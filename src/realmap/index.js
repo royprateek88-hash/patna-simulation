@@ -113,7 +113,17 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // ---------- city ----------
   const streets = decodeStreets(osm.streets);
   // Microsoft detections inside the river polygon are boats / sand-bar huts that fall in the water: drop them
-  const osmB = decodeBuildings(osm.buildings).filter((b, k) => osm.buildings[k][2] < 2 || land.classAt(b.pts[0][0], b.pts[0][1]) !== 1);
+  // [int] and the footprints on the river side of the road (floodplain, sand, water: real-river's region R), only
+  // along the road itself so the far bank and the old city past the road ends keep theirs
+  const rq = {}, landSide = (b) => {
+    let cx = 0, cz = 0; for (const [x, z] of b.pts) { cx += x; cz += z; } cx /= b.pts.length; cz /= b.pts.length;
+    if (!river.model.inR(cx, cz)) return true;
+    const r = index.query(cx, cz, 800, 0, rq);
+    return !(r && r.i > 2 && r.i < eb.n - 3 && r.u > CW_OUT);
+  };
+  const osmB0 = decodeBuildings(osm.buildings).filter((b, k) => osm.buildings[k][2] < 2 || land.classAt(b.pts[0][0], b.pts[0][1]) !== 1);
+  const osmB = osmB0.filter(landSide);
+  stats.riverSideBuildingsDropped = osmB0.length - osmB.length;
   const cityT = new Tiles(500);
   buildStreets(streets, cityT, (x, z) => terrain.at(x, z));
   // with the Microsoft footprints in the data the real fabric is complete: infill only on request (?fill=1)
@@ -124,7 +134,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // add the Ganga Path itself so roadside shops face it
   for (const c of cws) for (let i = 0; i + 4 < c.n; i += 4) streetGrid.addBox(Math.min(c.x[i], c.x[i + 4]), Math.min(c.z[i], c.z[i + 4]), Math.max(c.x[i], c.x[i + 4]), Math.max(c.z[i], c.z[i + 4]), [c.x[i], c.z[i], c.x[i + 4], c.z[i + 4]]);
   const { signs, extra } = placeSigns(osm.poi.pois, [...osmB, ...fill], streetGrid, R);
-  const allB = [...osmB, ...fill, ...extra];
+  const allB = [...osmB, ...fill, ...extra].filter(landSide);   // [int]
   // >>> real-city: building specs + landmarks, far LOD inset under the streamed near detail (houses.js)
   Object.assign(stats, prepareCity({ allB, index, citySide, streets, land, cws }));
   const tanks = buildBuildings(allB, cityT, R, (x, z) => terrain.at(x, z), 0.22);
@@ -148,6 +158,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // <<< real-city
   const ghatT = new Tiles(500);
   const ghatZones = river.zones;   // [real-river]
+  W.ghatZones = ghatZones;   // real-life: people sit on the ghat steps (src/realmap/life.js)
   const shopTex = shopTextures();
   const shopMat = new THREE.MeshStandardMaterial({ map: shopTex.map, roughness: 0.8, emissive: 0xffffff, emissiveMap: shopTex.emissive, emissiveIntensity: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   onNight((n) => { shopMat.emissiveIntensity = n * 1.1; });
@@ -167,7 +178,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const linkIndex = new LinkIndex([...links, ...RB.decks]);
   { // the Ganga Path's parapets, open where ramps, links and decks join at grade; median planting
     const ghatGaps = [];   // [real-river] openings at the at-grade ghats
-    for (const c of cws) for (let i = 0; i + 1 < c.n; i++) if (riverOpt.gap(c, i)) ghatGaps.push({ c, i0: i, i1: i, side: 1 });
+    for (const c of cws) for (let i = 0; i + 1 < c.n; i++) if (riverOpt.gap(c, i)) ghatGaps.push({ c, i0: i, i1: i, side: 1, ghat: true });
     const pt = buildParapets(cws, [...parapetGaps(cws, index, [...links, ...RB.decks]), ...ghatGaps], 500);
     for (const m of pt.meshes({ conc: concMat }, { shadow: { conc: true } })) { add(m); stream.add(m, 2600); }
     const sh = buildMedianShrubs(cws, R, quality); sh.meshes.forEach(add); stats.shrubs = sh.count;

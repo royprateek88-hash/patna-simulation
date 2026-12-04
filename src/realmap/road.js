@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Tiles } from './batch.js';
 import { EMB, CW_IN, CW_OUT, PARAPET } from './data.js';
+import { promenadeAt, PY } from './promenade.js';   // real-life: riverside promenade instead of the parapet
 
 const MEDIAN_MAX = 14;      // wider gaps get a kerb strip on each side and open ground between
 const UP = [0, 1, 0];
@@ -104,11 +105,12 @@ function pier(b, x, z, yaw, c1, c2) {
 export function buildParapets(cws, gaps = [], tileSize = 500) {
   const T = new Tiles(tileSize);
   const open = new Map();
-  for (const g of gaps) { let s = open.get(g.c); if (!s) open.set(g.c, s = new Set()); for (let i = g.i0; i <= g.i1; i++) s.add(i * g.side); }
+  for (const g of gaps) { let s = open.get(g.c); if (!s) open.set(g.c, s = new Set()); for (let i = g.i0; i <= g.i1; i++) { s.add(i * g.side); if (g.ghat) s.add('g' + i); } }
   for (const c of cws) {
     const o = open.get(c);
     for (let i = 0; i + 1 < c.n; i++) {
       if (!(o && o.has(i))) parapet(T, c, i, i + 1, 1);
+      else if (promenadeAt(c, i) && o.has('g' + i)) parapet(T, c, i, i + 1, 1);   // real-life: ghats open through the promenade railing, the kerb stays
       else T.get(c.x[i], c.z[i], 'conc').quad([c.x[i] + c.nx[i] * (PARAPET + 0.15), 0.02, c.z[i] + c.nz[i] * (PARAPET + 0.15)], [c.x[i + 1] + c.nx[i + 1] * (PARAPET + 0.15), 0.02, c.z[i + 1] + c.nz[i + 1] * (PARAPET + 0.15)], [c.x[i + 1] + c.nx[i + 1] * (PARAPET + 0.15), c.b[i] ? -1.0 : -0.4, c.z[i + 1] + c.nz[i + 1] * (PARAPET + 0.15)], [c.x[i] + c.nx[i] * (PARAPET + 0.15), c.b[i] ? -1.0 : -0.4, c.z[i] + c.nz[i] * (PARAPET + 0.15)], [c.nx[i], 0, c.nz[i]], null, new THREE.Color(0x8d8a84));
       if (c.gap[i] > MEDIAN_MAX && !(o && o.has(-i))) parapet(T, c, i, i + 1, -1);
     }
@@ -121,6 +123,11 @@ function parapet(T, c, i, j, side) {
   const out = [c.nx[i] * side, 0, c.nz[i] * side], inn = [-out[0], 0, -out[2]];
   const cConc = new THREE.Color(0xb9b4aa), cDark = new THREE.Color(0x8d8a84), bot = bridge ? -1.0 : -0.4;
   const a = side > 0 ? CW_OUT : CW_IN, b = side > 0 ? PARAPET + 0.15 : CW_IN - 0.5, s = side;
+  if (side > 0 && promenadeAt(c, i)) {   // real-life: low kerb up to the promenade paving (src/realmap/promenade.js)
+    con.quad(P(i, a, 0), P(j, a, 0), P(j, a, PY), P(i, a, PY), inn, null, cConc);
+    con.quad(P(i, a, PY), P(j, a, PY), P(j, b, PY), P(i, b, PY), UP, null, cDark);
+    return;
+  }
   con.quad(P(i, a, 0), P(j, a, 0), P(j, a + 0.12 * s, h), P(i, a + 0.12 * s, h), inn, null, cConc);
   con.quad(P(i, a + 0.12 * s, h), P(j, a + 0.12 * s, h), P(j, b, h), P(i, b, h), UP, null, cConc);
   con.quad(P(i, b, h), P(j, b, h), P(j, b, bot), P(i, b, bot), out, null, cDark);

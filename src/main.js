@@ -93,9 +93,10 @@ function updateLampLights(fx, fz) {
 }
 const traffic = new Traffic(scene, perLane, quality, world.parked);
 if (REAL) (await import('./realmap/traffic-bridge.js')).adoptTraffic(traffic, world);
-// the crowd and roadside life are laid out for the compressed world: stand-ins on the real map for now
-const crowd = REAL ? realmap.noCrowd(scene, world) : new Crowd(scene, world.stallSpots, world, quality);
-const life = REAL ? realmap.noLife() : new LifeFX(scene, world, quality);
+// the crowd and roadside life: real-map placement in src/realmap/life.js, compressed world as before
+const realLife = REAL ? (await import('./realmap/life.js')).realLife(scene, world, quality) : null;
+const crowd = REAL ? realLife.crowd : new Crowd(scene, world.stallSpots, world, quality);
+const life = REAL ? realLife.life : new LifeFX(scene, world, quality);
 const updateContacts = REAL ? null : streetContacts(scene,world,quality);
 traffic.cam = camera;
 // Upload streamed textures between presentation frames while the instanced car stays visible.

@@ -25,9 +25,17 @@ const PERSONALITIES = [
 const inGhatZ = (z, m = 0) => C.GHATS.some((g) => Math.abs(z - g.z) < g.len / 2 + m);
 
 export class Crowd {
-  constructor(scene, stallSpots, world, quality = {}) {
+  // `layout` (optional) replaces the compressed-world placement: the real-scale map passes one from
+  // src/realmap/life.js. It spawns / streams people and answers clamp() and decide() for its zones.
+  constructor(scene, stallSpots, world, quality = {}, layout = null) {
     this.quality = quality;
     this.world = world;
+    if (layout) {
+      this.layout = layout; this.people = []; this.groups = [];
+      this.buildRender(scene, quality, layout.capacity);
+      layout.attach(this);
+      return;
+    }
     const people = [];
     const add = (zone, x, z, o = {}) => { const p = { zone, x, z, yaw: o.yaw ?? (R() < 0.5 ? 0 : Math.PI), mode: 'stand', spd: 0, v: o.v ?? rr(1.15, 1.6), timer: rr(0, 6), path: [], hp: 3, ...o }; people.push(p); return p; };
     const LIM = C.ROAD_END - 20;
@@ -131,9 +139,7 @@ export class Crowd {
         yaw:Math.PI*.45, y:seat.y-SEAT, seat, timer:1e9 });
     }
 
-    for (const p of people) { this.clamp?.(p); p.tpl = p.tpl ?? ((R() * A.people.length) | 0); p.ph = R(); p.s = p.s || rr(0.94, 1.04); p.y = p.y ?? world.heightAt(p.x, p.z); p.look = p.look ?? p.yaw; p.act = p.act || 'idle'; p.gait = WOMEN.includes(p.tpl) || R() < 0.45 ? 'walk' : R() < 0.7 ? 'walk2' : 'walkF'; p.head = 0;
-      // nobody idles in lockstep: two idle loops, each person at their own tempo
-      p.idle = R() < 0.4 ? 'idle2' : 'idle'; p.tempo = rr(0.86, 1.14); }
+    for (const p of people) this.initPerson(p);
     // Place anchored people first. A seat belongs to its occupant, even during the first frame.
     const occupied = new Map();
     const priority = p => p.seat ? 0 : p.zone === 'keeper' ? 1 : p.mode === 'sit' ? 2 : 3;
@@ -157,12 +163,22 @@ export class Crowd {
       occupied.get(key(p.z)).push(p);
     }
     this.people = people;
+    this.buildRender(scene, quality, people.length);
+  }
 
+  // per-person defaults (template, size, gait, idle tempo); the same random draws in the same order as before
+  initPerson(p, world = this.world) {
+    this.clamp?.(p); p.tpl = p.tpl ?? ((R() * A.people.length) | 0); p.ph = R(); p.s = p.s || rr(0.94, 1.04); p.y = p.y ?? world.heightAt(p.x, p.z); p.look = p.look ?? p.yaw; p.act = p.act || 'idle'; p.gait = WOMEN.includes(p.tpl) || R() < 0.45 ? 'walk' : R() < 0.7 ? 'walk2' : 'walkF'; p.head = 0;
+    // nobody idles in lockstep: two idle loops, each person at their own tempo
+    p.idle = R() < 0.4 ? 'idle2' : 'idle'; p.tempo = rr(0.86, 1.14);
+  }
+
+  buildRender(scene, quality, capacity) {
     // far people: camera-facing cards cut from the real avatars (near ones are swapped for animated avatars)
     const geo = new THREE.PlaneGeometry(1, 2); geo.translate(0, 1, 0);
-    this.tpl = new THREE.InstancedBufferAttribute(new Float32Array(people.length), 1).setUsage(THREE.DynamicDrawUsage);
+    this.tpl = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('iTpl', this.tpl);
-    this.pose = new THREE.InstancedBufferAttribute(new Float32Array(people.length), 1); this.pose.setUsage(THREE.DynamicDrawUsage);
+    this.pose = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1); this.pose.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('iPose', this.pose);
     const mat = new THREE.MeshStandardMaterial({ map: A.peopleAtlas.tex, alphaTest: .34, alphaToCoverage: true, side: THREE.FrontSide, roughness: 0.9 });
     const NA = A.peopleAtlas.n;
@@ -184,7 +200,7 @@ export class Crowd {
           gl_Position = projectionMatrix * mvPosition;`);
     };
     mat.customProgramCacheKey = () => 'crowdCard';
-    this.mesh = new THREE.InstancedMesh(geo, mat, people.length);
+    this.mesh = new THREE.InstancedMesh(geo, mat, capacity); this.capacity = capacity;
     this.mesh.frustumCulled = false;
     this.mesh.count = 0; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(this.mesh);
@@ -196,6 +212,7 @@ export class Crowd {
   // ---------- behaviour ----------
   // where may this person stand? clamp into their zone so nobody wanders onto the carriageway
   clamp(p) {
+    if (this.layout) return this.layout.clamp(p);
     if (p.mode === 'sit' || p.zone === 'road') return;
     const inGhat = C.GHATS.find((g) => Math.abs(p.z - g.z) < g.len / 2 - 0.8);
     if (p.x > 12.9 && p.x < 22) { p.x = Math.max(13.2, Math.min(inGhat ? 22 : 21.5, p.x)); return; }
@@ -215,12 +232,13 @@ export class Crowd {
     const stand = (a, b, yaw) => {
       p.mode = 'stand'; p.timer = rr(a, b); if (yaw !== undefined) p.look = yaw;
       if (p.mate && R() < 0.55) { p.chat = true; p.ct = 0; }   // the couple stops to talk, face to face
-      if (!p.mate && !p.phone && SOLO[p.zone]) { const l = SOLO[p.zone]; p.act = l[(R() * l.length) | 0]; if (p.act === 'rail' || p.act === 'railC') { p.look = RIVER; p.x = 21.62; } }
+      if (!p.mate && !p.phone && SOLO[p.zone]) { const l = SOLO[p.zone]; p.act = l[(R() * l.length) | 0]; if (p.act === 'rail' || p.act === 'railC') { if (this.layout) this.layout.toRail(p); else { p.look = RIVER; p.x = 21.62; } } }
     };
     p.chat = false; if (p.mate && p.mate.mode !== 'sit') p.mate.act = 'idle';
     const sitBack = () => { p.mode = 'sit'; p.timer = 1e9; };
     if (p.phone && R() < 0.75) return stand(15, 50, p.look);
     if (p.mode !== 'walk' && !p.path.length && p.act !== 'idle' && !p.phone) p.act = 'idle';
+    if (this.layout && this.layout.decide(p, { go, stand, sitBack })) return;
     switch (p.zone) {
       case 'follow': p.mode = 'follow'; return;
       case 'group': {
@@ -388,6 +406,7 @@ export class Crowd {
     this.events.length = 0;
     const contacts = [];
     const W = this.world;
+    this.layout?.stream(this, focus, t);
     const safeCrossing = p => {
       const crossing = p.crossing, window = Math.abs(p.x) > 5 ? 8 : 4;
       return ![...traffic.near(p.x,crossing,75),...parked].some(v => {
@@ -399,7 +418,7 @@ export class Crowd {
       });
     };
     for (const G of this.groups) {
-      if (Math.abs(G.z - focus.z) > 140) continue;
+      if (Math.abs(G.z - focus.z) > 140 || (this.layout && Math.abs(G.x - focus.x) > 140)) continue;
       G.t -= dt;
       const live = G.mem.filter((q) => q.mode === 'stand' || q.mode === 'sit');
       if (G.t <= 0 && live.length) {
@@ -499,7 +518,7 @@ export class Crowd {
         }
         case 'sit':
           p.timer -= dt; dir = p.look; want = 0;
-          if (p.timer <= 0) { p.mode = 'stand'; p.act = 'idle'; p.x += Math.sin(p.yaw) * 0.25; p.z += Math.cos(p.yaw) * 0.25; p.y = W.heightAt(p.x, p.z); p.timer = rr(1, 3); }
+          if (p.timer <= 0) { p.mode = 'stand'; p.act = 'idle'; p.x += Math.sin(p.yaw) * 0.25; p.z += Math.cos(p.yaw) * 0.25; p.y = this.layout ? this.layout.standY(p) : W.heightAt(p.x, p.z); p.timer = rr(1, 3); }
           break;
         case 'follow': {
           const L = p.lead;
@@ -541,7 +560,7 @@ export class Crowd {
           if (p.timer <= 0) { p.mode = 'stand'; p.timer = rr(2, 6); p.look = ang(dir + Math.PI); p.dive = null; }
           break;
         case 'stagger':
-          p.act = 'idle'; { const gy = W.heightAt(p.x, p.z, p.zone === 'road' ? p.y : undefined); if (p.y < gy - 0.1) p.y = gy; }
+          p.act = 'idle'; { const gy = W.heightAt(p.x, p.z, p.zone === 'road' || this.layout ? p.y : undefined); if (p.y < gy - 0.1) p.y = gy; }
           p.timer -= dt; want = 0;
           if (p.timer <= 0) { p.mode = player && p.angry >= 2 && p.zone !== 'kid' ? 'fight' : 'flee'; p.timer = p.mode === 'fight' ? rr(8, 14) : rr(3, 5); p.cd = 0.5; const d = Math.hypot(p.kx, p.kz) || 1; p.fx = p.kx / d; p.fz = p.kz / d; }
           break;
@@ -687,7 +706,7 @@ export class Crowd {
         p.spd *= 0.28;
         if (p.mode === 'sit') { p.mode = 'stand'; p.act = 'idle'; p.timer = 2; }
       }
-      if ((p.x !== beforeX || p.z !== beforeZ) && p.mode !== 'sit') p.y = W.heightAt(p.x, p.z, p.zone === 'road' ? p.y : undefined);
+      if ((p.x !== beforeX || p.z !== beforeZ) && p.mode !== 'sit') p.y = W.heightAt(p.x, p.z, p.zone === 'road' || this.layout ? p.y : undefined);
       const forward = Math.sin(p.yaw) * (p.x - beforeX) + Math.cos(p.yaw) * (p.z - beforeZ);
       const distance = normalMove ? Math.min(Math.max(0, forward), Math.hypot(stepX, stepZ)) : 0;
       p.animSpeed = distance / Math.max(dt, 0.001);
@@ -704,7 +723,7 @@ export class Crowd {
       const dx = p.x - cx, dz = p.z - cz;
       return Math.abs(p.x - focus.x) < 220 && Math.abs(p.z - focus.z) < 230
         && (Math.abs(dx) + Math.abs(dz) < 9 || dx * dir.x + dz * dir.z > Math.hypot(dx, dz) * flat * 0.20);
-    }, W.heightAt);
+    }, W.heightAt, !!this.layout);
     for (const p of contacts) {
       const hand = p.av?.hand()?.getWorldPosition(this._fist ||= new THREE.Vector3());
       if (!hand || Math.hypot(hand.x - player.x, hand.y - player.y - 1.20, hand.z - player.z) < 0.68) {
@@ -722,6 +741,7 @@ export class Crowd {
     const limit = this.quality.low ? 150 : 235;
     let n = 0;
     for (const p of this.people) {
+      if (n >= this.capacity) break;
       if (p.av || p.fall > 0.5) continue;
       const dx = p.x - px, dz = p.z - pz;
       if (Math.abs(dx) > limit || Math.abs(dz) > limit) continue;
