@@ -1,4 +1,4 @@
-// Browser-synthesized vehicle and street sound. M toggles audio.
+// Browser-synthesized vehicle and street sound. N toggles audio.
 export class Sound {
   constructor() { this.ctx = null; this.on = false; }
   init() {

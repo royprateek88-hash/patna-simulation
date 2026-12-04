@@ -20,6 +20,7 @@ import { SCORPIO_S11 } from './scorpio-s11.js';
 import { VehicleInteractions } from './interactions.js';
 import { createInspector } from './inspection.js';
 import { Sound } from './audio.js';
+import { createFullMap } from './fullmap.js';
 import { loadAll, loadHi, A, VARIANTS, seatedPerson } from './assets.js';
 
 const Q = new URLSearchParams(location.search);
@@ -171,6 +172,8 @@ if (REAL) Object.assign(car, world.spawn(Q));
 car.setDriven(true); parked.push(car);
 const walker = new Walker(scene);
 let mode = 'car';
+const fullmap = createFullMap({ real: REAL, world, scene, hud, getFocus: () => mode === 'car' ? car : walker, getPolice: () => police?.active ?? [],
+  onPause: (p) => { if (sound.on && sound.master) sound.master.gain.setTargetAtTime(p ? 0 : 0.5, sound.ctx.currentTime, 0.05); } });
 for (const v of traffic.vehicles) if (Math.hypot(v.x - car.x, v.z - car.z) < 30) traffic.hide(v);
 
 // ---------- input ----------
@@ -467,6 +470,7 @@ document.body.appendChild(vign);
 function step(dt, draw = true) {
   const cpuStart = inspector.enabled ? performance.now() : 0;
   dt = Math.max(.001,dt);
+  if (fullmap.step(once, keys)) return;   // pause map open: the sim waits
   t += dt;
   if (once.has('KeyT')) {
     if (nightTarget > 0.5) { nightTarget = 0; goldTarget = 0; hud.toast('Afternoon haze'); }
@@ -480,7 +484,7 @@ function step(dt, draw = true) {
   if (once.has('KeyC')) { camS.mode = (camS.mode + 1) % MODES.length; camS.cine = null; camS.init = false; hud.toast(MODES[camS.mode]); }
   if (once.has('KeyY')) hud.toast(weather.cycle());
   if (once.has('F3')) inspector.toggle();
-  if (once.has('KeyM')) hud.toast(sound.toggle() ? 'Sound on' : 'Sound off');
+  if (once.has('KeyN')) hud.toast(sound.toggle() ? 'Sound on' : 'Sound off');
   if (once.has('KeyR')) resetCar();
   if (once.has('KeyH') && hornCd <= 0) { sound.horn(); crowd.hearHorn(car.x,car.y,car.z,t); hornCd = .45; }
   hornCd -= dt;
@@ -623,6 +627,7 @@ function step(dt, draw = true) {
   if (mapClock <= 0) {
     mapClock = 1 / 20;
     hud.minimap(focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw, traffic, parked.filter((p) => p !== car || mode === 'foot'), walker, police?.active);
+    fullmap.hudTick(hud.mg, hud.map.width, focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw);
   }
   if (sound.on) sound.ambience(focus, camS.yaw + camS.uYaw, mode === 'car', world.vendorSteam || [],
     traffic.near(focus.x,focus.z,95));
@@ -635,6 +640,7 @@ function step(dt, draw = true) {
   if (draw) drawFrame();
 }
 function drawFrame() {
+  if (fullmap.open) return;
   inspector.renderStart();
   if (post) post(scene,camera,weather.wetness,quality.budget);
   else renderer.render(scene,camera);
@@ -691,7 +697,7 @@ function begin() {
   if (started && startEl.classList.contains('hidden')) return;
   started = true; startEl.classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
-  if (!Q.has('capture') && !Q.has('autostart')) hud.toast('W/S drive · F get out · C camera · Y weather · Tab controls', 4);
+  if (!Q.has('capture') && !Q.has('autostart')) hud.toast('W/S drive · F get out · C camera · M map · Tab controls', 4);
 }
 startEl.addEventListener('click', begin);
 addEventListener('keydown', (e) => { if (!started && (e.code === 'Enter' || e.code === 'Space')) begin(); });
@@ -702,7 +708,7 @@ if (Q.has('capture')) {
   // deterministic stepping for headless checks
   window.__step = (dt, keysDown = [], draw = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); step(dt,draw); };
   window.__press = (c) => once.add(c);
-  window.__game = { scene, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; } };
+  window.__game = { scene, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap };
 } else {
   // Resolve and upload the first visible frame while the loading screen is still up.
   updateCamera(.016);
