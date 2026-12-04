@@ -67,9 +67,9 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
   <h1>GANGA <span>PATH</span></h1>
   <p>Drive Patna’s J.P. Ganga Path from Digha toward Didarganj. Pull over by the chai stalls at LCT Ghat or switch to the drone for a view over the Ganga.</p>
   <div class="go">Click to drive</div>
-  <a id="mapSwitch" class="mapSwitch" href="?map=real">Real-scale map: the full 21 km from OpenStreetMap →</a>
-  <script>{ const a = document.getElementById('mapSwitch'), real = new URLSearchParams(location.search).get('map') === 'real';
-    if (real) { a.href = location.pathname; a.textContent = '← Back to the compact 3 km drive'; }
+  <a id="mapSwitch" class="mapSwitch" href="?map=compact">Compact 3 km drive →</a>
+  <script>{ const a = document.getElementById('mapSwitch'), real = new URLSearchParams(location.search).get('map') !== 'compact';
+    if (!real) { a.href = location.pathname; a.textContent = '← Back to the real-scale map: the full 21 km from OpenStreetMap'; }
     a.addEventListener('click', (e) => e.stopPropagation()); }</script>
   <div class="keys">
     <div><b>W</b><b>S</b>accelerate / brake</div>

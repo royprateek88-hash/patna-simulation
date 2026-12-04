@@ -24,8 +24,8 @@ import { createFullMap } from './fullmap.js';
 import { loadAll, loadHi, A, VARIANTS, seatedPerson } from './assets.js';
 
 const Q = new URLSearchParams(location.search);
-// ?map=real: the real-scale OSM corridor (src/realmap/); default is the compressed 3 km world
-const REAL = Q.get('map') === 'real';
+// real-roads: the real-scale OSM corridor (src/realmap/) is the default; ?map=compact = the compressed 3 km world
+const REAL = Q.get('map') !== 'compact';
 installAtmosphericDepth();
 const canvas = document.getElementById('c');
 const profile = Q.get('q');
