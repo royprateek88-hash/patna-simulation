@@ -118,6 +118,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const tanks = buildBuildings(allB, cityT, R, (x, z) => terrain.at(x, z));
   const ghatT = new Tiles(500);
   const ghatZones = buildGhats(osm.poi.ghats, land, terrain, ghatT);
+  W.ghatZones = ghatZones;   // real-life: people sit on the ghat steps (src/realmap/life.js)
   const shopTex = shopTextures();
   const shopMat = new THREE.MeshStandardMaterial({ map: shopTex.map, roughness: 0.8, emissive: 0xffffff, emissiveMap: shopTex.emissive, emissiveIntensity: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   onNight((n) => { shopMat.emissiveIntensity = n * 1.1; });
