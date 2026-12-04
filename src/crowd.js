@@ -18,6 +18,10 @@ const SAND_X0 = C.SLOPE_R + 2, SAND_X1 = C.WATER_X - 1.2;
 const GHAT_FOOT = 22 + C.GHAT_N * C.GHAT_RUN;   // last step
 const SEAT = 0.46;                                // hip-to-seat height of the sitting clip
 const MEN = [0, 1, 3, 5, 6], WOMEN = [2, 4], TEEN = 7;   // AVATARS order in assets.js
+const PERSONALITIES = [
+  ['calm', .91, .72, 3.2], ['impatient', 1.13, .63, 2.1], ['curious', .98, .43, 4.2],
+  ['nervous', 1.10, .87, 3.5], ['confident', 1.04, .48, 2.7], ['distracted', .89, .28, 4.5],
+];
 const inGhatZ = (z, m = 0) => C.GHATS.some((g) => Math.abs(z - g.z) < g.len / 2 + m);
 
 export class Crowd {
@@ -304,32 +308,30 @@ export class Crowd {
     this.panic(p.x, p.z, power >= 3 ? 13 : 7, p);
     return true;
   }
-  // A driver or rider you dragged out of their vehicle: borrow someone far off-screen (same avatar
-  // when possible), put them at the door and throw them down on the road away from the vehicle.
-  eject(x, z, y, awayX, awayZ, tpl, focus, flee = false) {
-    let best = null, bd = -1;
-    for (const q of this.people) {
-      if (q.mode === 'down' || q.mode === 'getup' || q.mode === 'fight' || q.mode === 'sit' || q.G || q.mate) continue;
-      const d = Math.abs(q.z - focus.z) + Math.abs(q.x - focus.x);
-      if (d < 160) continue;
-      const score = d + (q.tpl === tpl ? 1e5 : 0);
-      if (score > bd) { bd = score; best = q; }
+  leaveVehicle(occupant, position, heading, y) {
+    const {x,z} = position;
+    const p = { x, z, y:this.world.heightAt(x,z,y), yaw:occupant.avatar.root.rotation.y, look:heading,
+      zone:'road', tpl:occupant.who, s:occupant.scale, hp:3, path:[], mode:'stagger', timer:.42,
+      v:1.65, spd:0, act:'idle', kx:-Math.sin(heading)*1.4, kz:-Math.cos(heading)*1.4,
+      flinch:.78, heavy:true, exDriver:true, tempo:1, phase:0 };
+    this.people.push(p);
+    this.pool.adopt(p,occupant.avatar);
+    this.panic(x,z,6,p);
+  }
+
+  hearHorn(x, y, z, time) {
+    for (const p of this.people) {
+      const d = Math.hypot(x-p.x,z-p.z);
+      if (d > 19 || Math.abs(p.y-y) > 2 || (p.listenAfter ?? 0) > time || !['stand','walk','follow','sit'].includes(p.mode)) continue;
+      const personality = this.personality(p);
+      p.listenAfter = time + personality[3];
+      p.attention = {x,z,until:time+1.35+personality[2], respond:time+.12+(1-personality[2])*.43};
+      if (personality[0] === 'nervous' && d < 7) p.flinch = .58;
     }
-    if (!best) return null;
-    const p = best;
-    p.x = x; p.z = z; p.y = y; p.path.length = 0; p.act = 'idle'; p.chat = false; p.body = null; p.dive = null;
-    p.home = null; p.phone = false; p.zone = 'road'; p.after = null; p.seat = null;
-    p.hp = 0; p.angry = 2; p.flinch = 1; p.heavy = true;
-    p.kx = awayX * 2.4; p.kz = awayZ * 2.4;
-    // he lands on his back, facing the vehicle he was pulled from
-    p.mode = 'down'; p.downT = 0; p.fall = 0; p.fallClip = 'knock'; p.timer = rr(0.55, 0.9); p.spd = 0; p.scram = true;
-    p.yaw = p.look = Math.atan2(-awayX, -awayZ);
-    if (flee) {   // a passenger: scrambles out and runs
-      p.hp = 3; p.angry = 0; p.heavy = false; p.kx = p.kz = 0; p.fall = 0;
-      p.mode = 'flee'; p.timer = rr(2.5, 4); p.fx = awayX; p.fz = awayZ; p.yaw = p.look = Math.atan2(awayX, awayZ);
-    }
-    this.panic(x, z, 9, p);
-    return p;
+  }
+
+  personality(p) {
+    return p.personality ||= PERSONALITIES[Math.abs(Math.round(p.z * 73 + p.x * 43)) % PERSONALITIES.length];
   }
   panic(x, z, r, except) {
     for (const q of this.people) {
@@ -420,6 +422,7 @@ export class Crowd {
     for (const p of this.people) {
       if (Math.abs(p.z - focus.z) > 230 || Math.abs(p.x - focus.x) > 210) continue;
       const beforeX = p.x, beforeZ = p.z;
+      const personality = this.personality(p);
       let want = 0, dir = null; p.flinch = Math.max(0, (p.flinch || 0) - dt * 3.8);
       // speeding vehicles: jump clear, or get knocked down if too late
       p.seeCar = null;
@@ -583,6 +586,14 @@ export class Crowd {
       const walls = W.near(p.z);
       const push = this._push ||= {};
       const hard = (x, z) => walls.some((wall) => circleOBB(x, z, pad, wall, push));
+      if (p.attention) {
+        const notice = p.attention;
+        if (t > notice.until) p.attention = null;
+        else if (t > notice.respond) {
+          p.head = THREE.MathUtils.clamp(ang(Math.atan2(notice.x-p.x,notice.z-p.z)-p.yaw),-1.1,1.1);
+          if (p.mode === 'walk' && personality[0] === 'curious') want *= .67;
+        }
+      }
       if (dir !== null && want > 0.1 && p.mode !== 'fight') {
         const fx = Math.sin(dir), fz = Math.cos(dir), cell = cellAt(p.x, p.z);
         let bias = 0;
@@ -608,7 +619,7 @@ export class Crowd {
         p.yaw += Math.max(-turn, Math.min(turn, change));
       }
       const facing = dir === null ? 0 : Math.max(0, Math.cos(ang(dir - p.yaw)));
-      const goal = want * facing;
+      const goal = want * facing * personality[1];
       p.spd = THREE.MathUtils.lerp(p.spd, goal, 1 - Math.exp(-(goal > p.spd ? 4.2 : 8) * dt));
       if (p.spd < 0.045) p.spd = 0;
       const normalMove = p.spd > 0 && p.mode !== 'sit' && p.mode !== 'down' && p.mode !== 'getup';

@@ -15,15 +15,18 @@ import { decodeBuildings, decodeStreets, buildStreets, infill, buildBuildings, b
 import { Terrain, landTexture, buildWater, buildGhats, ghatHeight } from './terrain.js';
 import { buildLanePaths } from './lanes.js';
 import { buildTrees } from './trees.js';
+import { roadPatina } from '../scene-detail.js';
 import { decodeLinks, LinkIndex, buildLinks } from './links.js';
 
 const MEDIAN_MAX = 14;
 
 export async function buildRealWorld(scene, quality = {}, opts = {}) {
+  const wet = { value: 0 };
   const t0 = performance.now();
   const osm = await loadOSM();
   const R = rng(20251204);
   const W = { real: true, osm, obbs: [], grid: new Map(), circles: [], parked: [], nightSet: [], tick: [], lampPos: [], stallSpots: [], vendorSteam: [] };
+  W.setWetness = amount => { wet.value = W.wetness = amount; };
   const onNight = (f) => W.nightSet.push(f);
   const add = (m) => { scene.add(m); return m; };
   const stream = new Streamer();
@@ -55,6 +58,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const facade = TX.facadeTextures();
   const bldMat = new THREE.MeshStandardMaterial({ map: facade.map, vertexColors: true, roughness: 0.92, emissive: 0xffffff, emissiveMap: facade.emissive, emissiveIntensity: 0 });
   onNight((n) => { bldMat.emissiveIntensity = n * 0.85; });
+  roadPatina(roadMat,wet);
   const streetMat = pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), A.tex.asphalt, 5, { k: 0.75, nor: 0.4, rough: 0.8 });
   const ghatMat = pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), A.tex.concrete, 2, { k: 0.5, nor: 0.5 });
   const headMat = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0xffe3b0, emissiveIntensity: 0 });
@@ -92,10 +96,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const keepTile = (x, z) => { const q = index.query(x, z, 3200); return !!q; };
   const groundMeshes = terrain.meshes(groundMat, 1000, keepTile);
   for (const m of groundMeshes) { add(m); stream.add(m, 3200); }
-  const water = buildWater(osm.land, A.tex.roadside.waterNormal);
+  const water = buildWater(osm.land, A.tex.roadside.waterNormal, opts.sky);
   add(water.mesh);
   W.water = water.mesh.material;
-  W.setLight = (n, g, dir) => { water.daylight.value = 1 - n; water.sunset.value = g; water.sun.value.copy(dir); };
 
   // ---------- city ----------
   const streets = decodeStreets(osm.streets);

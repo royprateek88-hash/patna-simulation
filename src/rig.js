@@ -19,22 +19,31 @@ export function aimJoint(joint, child, target) {
 const start = new THREE.Vector3(), mid = new THREE.Vector3(), end = new THREE.Vector3();
 const axis = new THREE.Vector3(), bend = new THREE.Vector3(), elbow = new THREE.Vector3(), tip = new THREE.Vector3();
 
-export function reach(joint, hinge, hand, target, pole) {
-  if (!joint || !hinge || !hand) return;
+const originalJoint = new THREE.Quaternion(), originalHinge = new THREE.Quaternion();
+export function reach(joint, hinge, hand, target, pole, influence = 1) {
+  if (!joint || !hinge || !hand || influence <= 0) return;
   joint.getWorldPosition(start);
   hinge.getWorldPosition(mid);
   hand.getWorldPosition(end);
   const a = start.distanceTo(mid), b = mid.distanceTo(end);
   axis.subVectors(target, start);
-  const d = Math.min(a + b - 0.002, Math.max(Math.abs(a - b) + 0.002, axis.length()));
+  const d = Math.min(a + b - 0.006, Math.max(Math.hypot(a - b, Math.min(a, b) * .28), axis.length()));
   if (axis.lengthSq() < 1e-8 || d <= 0) return;
   axis.normalize();
-  bend.copy(pole).addScaledVector(axis, -pole.dot(axis)).normalize();
+  bend.copy(pole).addScaledVector(axis, -pole.dot(axis));
+  if (bend.lengthSq() < 1e-5) bend.subVectors(mid, start).addScaledVector(axis, -axis.dot(bend));
+  bend.normalize();
   const along = (a * a - b * b + d * d) / (2 * d);
   elbow.copy(start).addScaledVector(axis, along).addScaledVector(bend, Math.sqrt(Math.max(0, a * a - along * along)));
   tip.copy(start).addScaledVector(axis, d);
+  if (influence < 1) { originalJoint.copy(joint.quaternion); originalHinge.copy(hinge.quaternion); }
   aimJoint(joint, hinge, elbow);
   aimJoint(hinge, hand, tip);
+  if (influence < 1) {
+    joint.quaternion.slerp(originalJoint, 1 - influence);
+    hinge.quaternion.slerp(originalHinge, 1 - influence);
+    joint.updateMatrixWorld(true);
+  }
 }
 
 const boneName = (name) => name.replace(/^mixamorig\d*:?/, '').replace(/_\d+$/, '');
