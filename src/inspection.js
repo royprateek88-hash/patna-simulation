@@ -33,7 +33,11 @@ export function createInspector(scene, renderer, walker, crowd, interactions, ge
     if (!enabled && pendingQuery) { gl.deleteQuery(pendingQuery); pendingQuery=null; }
   }
   function renderStart() {
-    if (!enabled || !timer) return;
+    if (!enabled) return;
+    const now=performance.now();
+    if (previous) frameMs+=(now-previous-frameMs)*.1;
+    previous=now;
+    if (!timer) return;
     if (pendingQuery && gl.getQueryParameter(pendingQuery,gl.QUERY_RESULT_AVAILABLE)) {
       if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) gpuMs=gl.getQueryParameter(pendingQuery,gl.QUERY_RESULT)/1e6;
       gl.deleteQuery(pendingQuery); pendingQuery=null;
@@ -52,8 +56,7 @@ export function createInspector(scene, renderer, walker, crowd, interactions, ge
   function update(ms) {
     if (!enabled) return;
     const now=performance.now();
-    if (previous) frameMs+=(now-previous-frameMs)*.1;
-    previous=now; cpuMs+=(ms-cpuMs)*.16;
+    cpuMs+=(ms-cpuMs)*.16;
     const j=interactions.active, v=j?.pv || getCar(), a=walker.av;
     v.group.updateWorldMatrix(true,false);
     const {W,L,H}=v.dims;
@@ -65,7 +68,7 @@ export function createInspector(scene, renderer, walker, crowd, interactions, ge
       [...v.doors.values()].filter(Boolean).map(p=>p.getWorldPosition(new THREE.Vector3())),
       [...v.doors.values()].filter(Boolean).map(p=>p.localToWorld(handle.copy(p.userData.handle)).clone()),
       v.driver ? [v.driver.getWorldPosition(scratch).clone()] : [],
-      a.reaction?.valid ? a.reaction.nodes.map(n=>n.position) : [],
+      [...crowd.pool.active].flatMap(p=>p.av.reaction?.valid ? p.av.reaction.nodes.map(n=>n.position) : []).slice(0,24),
     ];
     for (const [i,mesh] of marks.entries()) {
       mesh.count=points[i].length;

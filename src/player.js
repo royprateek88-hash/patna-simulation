@@ -42,12 +42,17 @@ function steeringPivot(src) {
 // cut out of the body so it can swing open on a hinge at its front edge. The source models have their
 // doors merged into the shell, so the shell is clipped exactly along the door's outline planes: clean,
 // straight shut lines instead of ragged triangles.
-function splitDoor(src, wheels, dims, side, owned) {
+function splitDoor(src, wheels, dims, side, owned, lining) {
   const fw = wheels.find((w) => w.front && w.pivot.position.x * side > 0);
   if (!fw) return null;
   src.updateWorldMatrix(true, true);
   const toModel = src.matrixWorld.clone().invert();
-  const meshes = []; src.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && !o.name.startsWith('door_') && o.geometry.attributes.position) meshes.push(o); });
+  const meshes = [];
+  src.traverse(o => {
+    if (!o.isMesh || o.isSkinnedMesh || !o.geometry.attributes.position || o.name.startsWith('door_')) return;
+    if (/^int_(?!door|cabin)/.test(o.name) || /int_carpet|int_fabric$|int_screen|^chassis$/.test(o.material.name)) return;
+    meshes.push(o);
+  });
   const matrices = new Map(meshes.map(o => [o, o.matrixWorld.clone().premultiply(toModel)]));
   const shell = new THREE.Box3();
   for (const o of meshes) if (!/^int/.test(o.name)) { o.geometry.computeBoundingBox(); shell.union(o.geometry.boundingBox.clone().applyMatrix4(matrices.get(o))); }
@@ -155,9 +160,18 @@ function splitDoor(src, wheels, dims, side, owned) {
     if (gd.attributes.normal) { const na = gd.attributes.normal; for (let e = 0; e < na.count; e++) { v.fromBufferAttribute(na, e).applyMatrix3(nm3).normalize(); na.setXYZ(e, v.x, v.y, v.z); } }
     if (gd.attributes.tangent) gd.deleteAttribute('tangent');
     // the door's inside face shows when it is open
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    const mat = mats[0].side === THREE.DoubleSide || mats[0].transparent ? mats[0] : (mats[0].userData.doorTwin ||= Object.assign(mats[0].clone(), { side: THREE.DoubleSide }));
-    if (mat !== mats[0]) { mat.userData = { ...mats[0].userData, doorTwin: null }; mat.onBeforeCompile = mats[0].onBeforeCompile; mat.customProgramCacheKey = mats[0].customProgramCacheKey; }
+    const source = Array.isArray(o.material) ? o.material[0] : o.material;
+    let mat = source;
+    if (source.side !== THREE.DoubleSide && !source.transparent) {
+      if (!lining.has(source)) {
+        const back = source.clone();
+        back.side = THREE.DoubleSide;
+        back.onBeforeCompile = source.onBeforeCompile;
+        back.customProgramCacheKey = source.customProgramCacheKey;
+        lining.set(source, back);
+      }
+      mat = lining.get(source);
+    }
     const dm = new THREE.Mesh(gd, mat); dm.castShadow = o.castShadow; dm.receiveShadow = o.receiveShadow; dm.name = 'door_' + o.name;
     door.add(dm); moved += doorTris.length;
   }
@@ -349,6 +363,7 @@ export class PlayerVehicle {
     this.backAxle = back.length ? back.reduce((n, w) => n + w.pivot.position.z, 0) / back.length : -vd.L * 0.31;
     this.wheelbase = Math.max(1.1, this.frontAxle - this.backAxle);
     this.ownedGeometry = new Set();
+    this.doorLining = new Map();
     this.model = src;
     this.steerWheel = steeringPivot(src);
     this.hasCabinDoors = !this.trafficOnly && /^(hatch|sedan|suv|car|bus|truck)$/.test(type);
@@ -419,7 +434,7 @@ export class PlayerVehicle {
   getDoor(side) {
     if (!this.hasCabinDoors) return null;
     if (!this.doors.has(side)) {
-      const pivot = splitDoor(this.model, this.wheels, this.dims, side, this.ownedGeometry);
+      const pivot = splitDoor(this.model, this.wheels, this.dims, side, this.ownedGeometry, this.doorLining);
       this.doors.set(side, pivot);
     }
     return this.doors.get(side);
@@ -428,6 +443,7 @@ export class PlayerVehicle {
   dispose() {
     this.group.removeFromParent();
     for (const geometry of this.ownedGeometry) geometry.dispose();
+    for (const material of this.doorLining.values()) material.dispose();
     for (const material of this.tyreMaterials) material.dispose();
     this.headMat.dispose(); this.tailMat.dispose(); this.centerStopMat?.dispose(); this.beamMat.dispose();
     this.contact?.geometry.dispose(); this.beam.geometry.dispose(); this.spot.dispose();
@@ -464,7 +480,8 @@ export class PlayerVehicle {
       const engine = P.accel * 0.69 * THREE.MathUtils.clamp(1 - Math.max(0, forward) / vmax, 0, 1.0);
       accel = this.pedal * engine - Math.sign(forward) * Math.min(Math.abs(forward) / dt, drag);
     }
-    const speed = forward + accel * dt;
+    const grade = drive && !hand && !brake ? Math.sin(this.slope || 0) * 9.81 : 0;
+    const speed = forward + (accel + grade) * dt;
     const maxTurn = P.steer / (1 + (Math.abs(speed) / 12) ** 1.55);
     this.steerAngle = this.steer * maxTurn;
     const grip = offRoad ? .65 : 1-(world.wetness ?? 0)*.17;
@@ -664,9 +681,16 @@ export class Walker {
     const beforeX = this.x, beforeZ = this.z;
     this.x += this.vx * dt; this.z += this.vz * dt;
     const tmp = {};
+    let propHeight = -Infinity;
     for (const o of world.near(this.z)) {
       const p = circleOBB(this.x, this.z, this.r, o, tmp, this.y);
-      if (p) { this.x += p.x; this.z += p.z; }
+      if (!p) continue;
+      const height = o.top - this.y;
+      if (this.ground && target > .3 && height > 0 && height < .22 && o.hw < .6 && o.hl < .6) {
+        propHeight = Math.max(propHeight,o.top);
+        continue;
+      }
+      this.x += p.x; this.z += p.z;
     }
     const b = bounds(this.x, this.z, this.r, world, true, this._px, this.y);
     if (b) { this.x += b.x; this.z += b.z; }
@@ -688,7 +712,7 @@ export class Walker {
     }
     this._px = this.x;
     // vertical
-    const h = world.heightAt(this.x, this.z, this.y);
+    const h = Math.max(propHeight,world.heightAt(this.x, this.z, this.y));
     if (inp.jump && this.ground && !inp.crouch) { this.vy = 4.6; this.ground = false; this.airTime = 0; }
     if (this.y-h > .55) this.ground = false;
     this.vy -= 14 * dt; this.y += this.vy * dt;
@@ -709,13 +733,14 @@ export class Walker {
     this.flinch = Math.max(0, (this.flinch || 0) - dt * 3.6); this._fl = this.flinch;
     this.balance.lean = THREE.MathUtils.damp(this.balance.lean, THREE.MathUtils.clamp((this.speed - priorSpeed) / dt * .020, -.13, .22) + (inp.crouch ? .22 : 0) + (this.stumble ? .16 : 0), 8, dt);
     this.balance.turn = THREE.MathUtils.damp(this.balance.turn, turn / dt * .12, 7, dt);
-    if (inp.crouch) this.group.position.y -= Math.min(.23, .095 + actualSpeed * .19);
+    this.crouchHeight = THREE.MathUtils.damp(this.crouchHeight || 0,inp.crouch ? Math.min(.23,.095+actualSpeed*.19) : 0,10,dt);
+    this.group.position.y -= this.crouchHeight;
     this.airTime = this.ground ? 0 : (this.airTime || 0) + dt;
     const leap = this.av.tpl.clips[this.vy > .25 ? 'hop' : 'land'];
     this.av.move(this.ground ? Math.max(actualSpeed, turnStride / dt) : 0, dt, inp.crouch ? 'crouch' : 'idle', gait, -this.balance.turn * .35, {
       phase: this.phase, groundAt: this.ground ? world.heightAt : null, fighting: inp.guarding || this.alert > 0,
       flinch: Math.max(this.flinch, this.stumble * .85), heavy: this.heavyHit, standing: !inp.crouch, balance: this.balance,
-      onStep: this.onStep, down: !this.ground && leap ? [leap.name, Math.min(this.airTime, leap.duration * .95)] : null,
+      onStep: this.onStep, alignFeet:true, down: !this.ground && leap ? [leap.name, Math.min(this.airTime, leap.duration * .95)] : null,
     });
   }
 }

@@ -69,6 +69,9 @@ export class Crowd {
     for (let i = 0; i < 16; i++) add('jog', rr(14.9, 16.2), rr(-LIM, LIM), { v: rr(3.1, 3.7), mode: 'walk' });
     // city-side footpath
     for (let i = 0; i < 90; i++) add('city', rr(-15.4, -13.2), rr(-LIM, LIM), { mode: 'walk', v: rr(1.2, 1.6) });
+    for (const z of world.crossings || []) {
+      for (const side of [-1,1]) add('road',side*9.85,z+rr(-.7,.7),{ mode:'crossWait',crossing:z,crossSide:side,timer:rr(.7,4.2) });
+    }
 
     // ---- social life: friends in circles, couples, families, phone calls, sitters ----
     const man = () => MEN[(R() * MEN.length) | 0], woman = () => WOMEN[(R() * WOMEN.length) | 0];
@@ -308,12 +311,13 @@ export class Crowd {
     this.panic(p.x, p.z, power >= 3 ? 13 : 7, p);
     return true;
   }
-  leaveVehicle(occupant, position, heading, y) {
+  leaveVehicle(occupant, position, heading, y, falls = false) {
     const {x,z} = position;
     const p = { x, z, y:this.world.heightAt(x,z,y), yaw:occupant.avatar.root.rotation.y, look:heading,
       zone:'road', tpl:occupant.who, s:occupant.scale, hp:3, path:[], mode:'stagger', timer:.42,
       v:1.65, spd:0, act:'idle', kx:-Math.sin(heading)*1.4, kz:-Math.cos(heading)*1.4,
       flinch:.78, heavy:true, exDriver:true, tempo:1, phase:0 };
+    if (falls) Object.assign(p,{mode:'down',timer:.74,fallClip:'knock',downT:0,fall:0,scram:true});
     this.people.push(p);
     this.pool.adopt(p,occupant.avatar);
     this.panic(x,z,6,p);
@@ -384,6 +388,16 @@ export class Crowd {
     this.events.length = 0;
     const contacts = [];
     const W = this.world;
+    const safeCrossing = p => {
+      const crossing = p.crossing, window = Math.abs(p.x) > 5 ? 8 : 4;
+      return ![...traffic.near(p.x,crossing,75),...parked].some(v => {
+        const gz=v.z-crossing, x=v.x;
+        if (Math.abs(x) > 10 || Math.abs(v.y-p.y) > 1.4 || Math.abs(gz) > 75) return false;
+        if (Math.abs(gz) < v.dims.L*.5+2.4) return true;
+        const vz=v.vz ?? Math.cos(v.yaw)*(v.speed||0);
+        return gz*vz < 0 && Math.abs(gz/vz) < window;
+      });
+    };
     for (const G of this.groups) {
       if (Math.abs(G.z - focus.z) > 140) continue;
       G.t -= dt;
@@ -453,6 +467,18 @@ export class Crowd {
         }
       }
       switch (p.mode) {
+        case 'crossWait':
+          p.timer-=dt; p.head=Math.sin(t*2.3+p.z)*.82; dir=p.crossSide*Math.PI*-.5;
+          if (p.timer<=0) {
+            if (safeCrossing(p)) { p.mode='crossing'; p.crossSide*=-1; }
+            p.timer=rr(.7,1.8);
+          }
+          break;
+        case 'crossing':
+          dir=Math.atan2(p.crossSide*9.85-p.x,p.crossing-p.z);
+          want=1.85;
+          if (p.crossSide*p.x>9.63) { p.mode='crossWait'; p.timer=rr(7,25); want=0; }
+          break;
         case 'stand':
           p.timer -= dt;
           if (p.timer <= 0) { this.decide(p); break; }
@@ -525,6 +551,8 @@ export class Crowd {
           break;
         case 'getup':
           // the lay-to-idle mocap takes ~1.5 s: stay 'down' for collisions until it is done
+          if ((p.upT || 0)<.40 && [...traffic.near(p.x,p.z,5),...parked].some(v =>
+            sameLevel(p.y,1.5,v)&&circleOBB(p.x,p.z,.55,vehicleBox(v)))) break;
           p.upT = (p.upT || 0) + dt; p.fall = Math.max(0, 1 - p.upT / 1.5);
           if (p.fall <= 0) {
             p.downT = 0; p.hp = 3; p.kx = p.kz = 0; p.mode = 'flee'; p.timer = rr(3, 6); p.fx = Math.sin(p.yaw + Math.PI); p.fz = Math.cos(p.yaw + Math.PI);
@@ -581,7 +609,7 @@ export class Crowd {
       } else if (p.mode === 'stand' || p.mode === 'sit' || p.mode === 'follow' || p.mode === 'watch') {
         if (player && Math.abs(player.z - p.z) < 7 && Math.hypot(player.x - p.x, player.z - p.z) < 6) p.head = Math.max(-1.1, Math.min(1.1, ang(Math.atan2(player.x - p.x, player.z - p.z) - p.yaw)));
         else if (!p.G && R() < dt * 0.3) p.head = R() < 0.5 ? 0 : rr(-0.9, 0.9);
-      } else p.head = 0;
+      } else if (p.mode !== 'crossWait') p.head = 0;
       const pad = Math.max(0.37, 0.46 * p.s);
       const walls = W.near(p.z);
       const push = this._push ||= {};

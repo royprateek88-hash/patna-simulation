@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { DRACOLoader } from '../lib/addons/DRACOLoader.js';
 import { GLTFLoader } from '../lib/addons/GLTFLoader.js';
 import { mergeGeometries } from '../lib/addons/BufferGeometryUtils.js';
-import { getBones, reach } from './rig.js';
+import { fallbackMotion, getBones, reach } from './rig.js';
 import * as SkeletonUtils from '../lib/addons/SkeletonUtils.js';
 import { waterNormal } from './tex.js';
 import { SCORPIO_S11, SCORPIO_S11_CABIN, Z_BLACK, finishScorpioS11 } from './scorpio-s11.js';
@@ -364,8 +364,11 @@ async function loadMotion() {
 
 async function loadPeople() {
   const [motion, list, tex] = await Promise.all([
-    loadMotion(),
-    Promise.all(AVATARS.map(name => loader.loadAsync(ROOT + `assets/models/crowd/${name}.glb`))),
+    loadMotion().catch(() => loadMotion()).catch(() => ({})),
+    Promise.all(AVATARS.map(name => {
+      const url=ROOT+`assets/models/crowd/${name}.glb`;
+      return loader.loadAsync(url).catch(() => loader.loadAsync(url));
+    })),
     loadImpostor('people'),
   ]);
   A.people = list.map(({scene: root}, i) => {
@@ -377,7 +380,7 @@ async function loadPeople() {
       if (mesh.material.alphaTest > 0) mesh.material.alphaToCoverage = true;
       mesh.material.envMapIntensity = .7;
     });
-    return { name, root, ...motion[name] };
+    return { name, root, ...(motion[name]?.clips?.idle && motion[name]?.clips?.walk ? motion[name] : fallbackMotion(root)) };
   });
   A.peopleAtlas = { tex, n: A.people.length, rows: 9, walkFrames: 8 };
 }
@@ -449,7 +452,7 @@ async function loadTrees() {
 function bakePose(tpl, clip, t) {
   const root = SkeletonUtils.clone(tpl.root), mx = new THREE.AnimationMixer(root);
   const driving = clip === 'drive';
-  mx.clipAction(tpl.clips[driving ? 'sitC' : clip]).play(); mx.setTime(t); root.updateMatrixWorld(true);
+  mx.clipAction(tpl.clips[driving ? 'sitC' : clip] || tpl.clips.sitC || tpl.clips.idle).play(); mx.setTime(t); root.updateMatrixWorld(true);
   const out = [], v = new THREE.Vector3(), hips = new THREE.Vector3();
   const bones = getBones(root);
   bones.Hips?.getWorldPosition(hips);

@@ -20,6 +20,7 @@ import { SCORPIO_S11 } from './scorpio-s11.js';
 import { VehicleInteractions } from './interactions.js';
 import { createInspector } from './inspection.js';
 import { Sound } from './audio.js';
+import { createFullMap } from './fullmap.js';
 import { loadAll, loadHi, A, VARIANTS, seatedPerson } from './assets.js';
 
 const Q = new URLSearchParams(location.search);
@@ -171,6 +172,8 @@ if (REAL) Object.assign(car, world.spawn(Q));
 car.setDriven(true); parked.push(car);
 const walker = new Walker(scene);
 let mode = 'car';
+const fullmap = createFullMap({ real: REAL, world, scene, hud, getFocus: () => mode === 'car' ? car : walker, getPolice: () => police?.active ?? [],
+  onPause: (p) => { if (sound.on && sound.master) sound.master.gain.setTargetAtTime(p ? 0 : 0.5, sound.ctx.currentTime, 0.05); } });
 for (const v of traffic.vehicles) if (Math.hypot(v.x - car.x, v.z - car.z) < 30) traffic.hide(v);
 
 // ---------- input ----------
@@ -211,7 +214,7 @@ const v3 = new THREE.Vector3(), look = new THREE.Vector3();
 const shadowX = new THREE.Vector3(), shadowY = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
 const shadowFocus = new THREE.Vector3();
 const ad = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
-const cameraHit = new THREE.Vector3();
+const cameraHit = new THREE.Vector3(), cameraAnchor = new THREE.Vector3();
 function easeCameraObstruction(subject, focus, desired, dt) {
   let usable = 1;
   const length = focus.distanceTo(desired);
@@ -230,11 +233,17 @@ function easeCameraObstruction(subject, focus, desired, dt) {
   desired.lerp(focus,1-camS.arm);
 }
 function updateCamera(dt) {
+  const interaction=interactions.active;
+  const inTransfer=interaction && ['transfer','recover','close'].includes(interaction.phase);
   const tgt = mode === 'car' ? car : walker;
+  const inside = inTransfer ? THREE.MathUtils.smoothstep(interaction.progress,.10,.83) : 0;
+  const followY = inTransfer ? THREE.MathUtils.lerp(walker.y,interaction.pv.y,inside) : tgt.y;
   // follow height is low-passed so stairs / kerbs don't shake the view
-  if (camS.py === undefined || !camS.init) camS.py = tgt.y;
-  camS.py += (tgt.y - camS.py) * Math.min(1, dt * (mode === 'car' ? 9 : 4.5));
-  const px = tgt.x, py = camS.py, pz = tgt.z;
+  if (camS.py === undefined || !camS.init) camS.py = followY;
+  camS.py += (followY - camS.py) * Math.min(1, dt * (mode === 'car' ? 9 : 4.5));
+  const px = inTransfer ? THREE.MathUtils.lerp(walker.x,interaction.pv.x,inside) : tgt.x;
+  const pz = inTransfer ? THREE.MathUtils.lerp(walker.z,interaction.pv.z,inside) : tgt.z;
+  const py = camS.py;
   camS.idle += dt;
   if (mode === 'car') {
     camS.yaw += ad(car.yaw, camS.yaw) * Math.min(1, dt * 3.4);
@@ -256,7 +265,7 @@ function updateCamera(dt) {
   const m = mode === 'car' ? camS.mode : (camS.mode === 2 ? 0 : camS.mode);
   const first = m === 5;
   car.driver.visible = false;
-  walker.group.visible = !first || Boolean(interactions.active);
+  walker.group.visible = !first;
   const near = first ? .095 : .38;
   if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
   if (first) {
@@ -274,12 +283,13 @@ function updateCamera(dt) {
     fov = 67 + motionAmount * Math.min(8,spd*.18);
   } else if (m === 0 || m === 1) {
     const big = mode === 'car' ? Math.max(car.dims.L, 3.6) : 1.2;
-    const boomLoad=mode==='car' ? THREE.MathUtils.clamp((car.accelLong || 0)*.043,-.32,.24) : 0;
+    const boomLoad=mode==='car' ? motionAmount * THREE.MathUtils.clamp((car.accelLong || 0)*.043,-.32,.24) : 0;
     camS.boomLoad=THREE.MathUtils.damp(camS.boomLoad||0,boomLoad,6,dt);
     const dist = (mode === 'car' ? (m === 1 ? 2.1 : 1.15) * big + 2.4 + spd * 0.04 : 4.2) * camS.zoom + camS.boomLoad;
     const h = (mode === 'car' ? (m === 1 ? 3.6 : 1.45) + car.dims.H * 0.41 : 1.9) + camS.uPitch * dist * 0.9;
     const shoulder = mode === 'car' && m === 0 ? .72 * camS.zoom : 0;
-    v3.set(px - fx * dist + fz * shoulder, py + h, pz - fz * dist - fx * shoulder);
+    const footRise=mode==='foot' && !inTransfer ? Math.sin(walker.phase*4*Math.PI)*Math.min(.027,spd*.009)*motionAmount : 0;
+    v3.set(px - fx * dist + fz * shoulder, py + h + footRise, pz - fz * dist - fx * shoulder);
     const gh = world.heightAt(v3.x, v3.z) + 0.5;
     camS.gh = camS.gh === undefined ? gh : camS.gh + (gh - camS.gh) * Math.min(1, dt * 4);
     if (v3.y < camS.gh) v3.y = camS.gh;
@@ -296,8 +306,17 @@ function updateCamera(dt) {
       const hit = circleOBB(camera.position.x, camera.position.z, 0.34, vehicleBox(v));
       if (hit) { camera.position.x += hit.x; camera.position.z += hit.z; }
     }
-    look.set(px + fx * (mode === 'car' ? 4 : 0.6), py + (mode === 'car' ? 1.1 + car.dims.H * 0.3 : 1.5), pz + fz * (mode === 'car' ? 4 : 0.6));
-    easeCameraObstruction(tgt,look,camera.position,dt);
+    const lead = mode === 'car' && !interaction ? 4 : .48;
+    look.set(px+fx*lead, py+(mode==='car'&&!interaction ? 1.1+car.dims.H*.3 : 1.40), pz+fz*lead);
+    if (Q.get('interactCam')==='1' && !reducedMotion && interaction?.pv && camS.idle>1.5) {
+      const v=interaction.pv;
+      cameraHit.set(v.x, v.y+1.05, v.z);
+      look.lerp(cameraHit,inTransfer ? .39 : .23);
+    }
+    const mounted = mode==='car' || inTransfer;
+    const body = inTransfer ? interaction.pv : car;
+    cameraAnchor.set(px,mounted ? body.y+body.dims.H+.24 : py+1.50,pz);
+    easeCameraObstruction(mounted ? body : tgt,cameraAnchor,camera.position,dt);
     camera.lookAt(look);
     fov = 54 + motionAmount * Math.min(9, spd * 0.21);
   } else if (m === 2) {
@@ -307,7 +326,7 @@ function updateCamera(dt) {
     camera.position.set(px + hx * hood, py + car.dims.H * (car.type === 'bike' ? 1 : 0.88), pz + hz * hood);
     look.set(camera.position.x + Math.sin(cy) * 10, camera.position.y - 0.6 + camS.uPitch * -8, camera.position.z + Math.cos(cy) * 10);
     camera.lookAt(look);
-    fov = 68 + Math.min(12, spd * 0.2);
+    fov = 68 + motionAmount * Math.min(12, spd * 0.2);
   } else if (m === 3) {
     const digha = THREE.MathUtils.smoothstep(-pz, 1230, 1385) * THREE.MathUtils.smoothstep(fz, 0.3, 0.95);
     const distance = 78 + digha * 158;
@@ -433,7 +452,7 @@ const interactions = new VehicleInteractions({
   release(v,pos,side) {
     const npc = v.npc;
     const heading = v.yaw - side * Math.PI * .5;
-    crowd.leaveVehicle(npc, pos, heading, v.y);
+    crowd.leaveVehicle(npc, pos, heading, v.y, v.type === 'bike');
     v.npc = null; v.taken = true;
   },
   sound: (event,x,y,z) => sound.contact(event,{x,y,z},walker,camS.yaw + camS.uYaw),
@@ -441,8 +460,8 @@ const interactions = new VehicleInteractions({
 const inspector = createInspector(scene,renderer,walker,crowd,interactions,()=>car);
 if (Q.has('inspect')) inspector.toggle(true);
 walker.onStep = (pos, side, event) => {
-  const surface = world.offRoad?.(pos.x,pos.z) || Math.abs(pos.x) > (C.SLOPE_R + 1) ? 'sand'
-    : Math.abs(pos.x) > 12.7 ? 'pavers' : 'step';
+  const surface = REAL ? (world.offRoad?.(pos.x,pos.z) ? 'sand' : 'step') : Math.abs(pos.x)>C.SLOPE_R+1 ? 'sand'
+    : Math.abs(pos.x)>12.7 ? 'pavers' : 'step';
   sound.contact(event || surface,pos,walker,camS.yaw + camS.uYaw);
 };
 function resetCar() {
@@ -467,6 +486,7 @@ document.body.appendChild(vign);
 function step(dt, draw = true) {
   const cpuStart = inspector.enabled ? performance.now() : 0;
   dt = Math.max(.001,dt);
+  if (fullmap.step(once, keys)) return;   // pause map open: the sim waits
   t += dt;
   if (once.has('KeyT')) {
     if (nightTarget > 0.5) { nightTarget = 0; goldTarget = 0; hud.toast('Afternoon haze'); }
@@ -480,7 +500,7 @@ function step(dt, draw = true) {
   if (once.has('KeyC')) { camS.mode = (camS.mode + 1) % MODES.length; camS.cine = null; camS.init = false; hud.toast(MODES[camS.mode]); }
   if (once.has('KeyY')) hud.toast(weather.cycle());
   if (once.has('F3')) inspector.toggle();
-  if (once.has('KeyM')) hud.toast(sound.toggle() ? 'Sound on' : 'Sound off');
+  if (once.has('KeyN')) hud.toast(sound.toggle() ? 'Sound on' : 'Sound off');
   if (once.has('KeyR')) resetCar();
   if (once.has('KeyH') && hornCd <= 0) { sound.horn(); crowd.hearHorn(car.x,car.y,car.z,t); hornCd = .45; }
   hornCd -= dt;
@@ -529,7 +549,10 @@ function step(dt, draw = true) {
       else hud.toast('Stop before getting out');
     } else {
       const nearby = nearestEnterable();
-      if (nearby) interactions.start(nearby);
+      if (nearby) {
+        if (!quality.low && nearby.kind === 'ai') loadHi(nearby.v.variant);
+        interactions.start(nearby);
+      }
     }
   }
   once.clear();
@@ -623,6 +646,7 @@ function step(dt, draw = true) {
   if (mapClock <= 0) {
     mapClock = 1 / 20;
     hud.minimap(focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw, traffic, parked.filter((p) => p !== car || mode === 'foot'), walker, police?.active);
+    fullmap.hudTick(hud.mg, hud.map.width, focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw);
   }
   if (sound.on) sound.ambience(focus, camS.yaw + camS.uYaw, mode === 'car', world.vendorSteam || [],
     traffic.near(focus.x,focus.z,95));
@@ -635,6 +659,7 @@ function step(dt, draw = true) {
   if (draw) drawFrame();
 }
 function drawFrame() {
+  if (fullmap.open) return;
   inspector.renderStart();
   if (post) post(scene,camera,weather.wetness,quality.budget);
   else renderer.render(scene,camera);
@@ -691,7 +716,7 @@ function begin() {
   if (started && startEl.classList.contains('hidden')) return;
   started = true; startEl.classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
-  if (!Q.has('capture') && !Q.has('autostart')) hud.toast('W/S drive · F get out · C camera · Y weather · Tab controls', 4);
+  if (!Q.has('capture') && !Q.has('autostart')) hud.toast('W/S drive · F get out · C camera · M map · Tab controls', 4);
 }
 startEl.addEventListener('click', begin);
 addEventListener('keydown', (e) => { if (!started && (e.code === 'Enter' || e.code === 'Space')) begin(); });
@@ -702,7 +727,7 @@ if (Q.has('capture')) {
   // deterministic stepping for headless checks
   window.__step = (dt, keysDown = [], draw = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); step(dt,draw); };
   window.__press = (c) => once.add(c);
-  window.__game = { scene, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; } };
+  window.__game = { scene, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap };
 } else {
   // Resolve and upload the first visible frame while the loading screen is still up.
   updateCamera(.016);

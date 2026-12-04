@@ -6,11 +6,11 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const angle = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const ease = (p) => smoothstep(p, 0, 1);
 const profiles = {
-  car: { side: .63, transfer: 1.08, pause: .29 },
-  auto: { side: .51, transfer: .88, pause: .24 },
-  tall: { side: .67, transfer: 1.31, pause: .33 },
-  bike: { side: .48, transfer: 1.03, pause: .26 },
-  scooter: { side: .41, transfer: .88, pause: .24 },
+  car: { transfer: 1.08, pause: .29 },
+  auto: { transfer: .88, pause: .24 },
+  tall: { transfer: 1.31, pause: .33 },
+  bike: { transfer: 1.03, pause: .26 },
+  scooter: { transfer: .88, pause: .24 },
 };
 const profileFor = (v) => v.type === 'bike' ? (v.variant.includes('03') || /Activa/i.test(v.variant) ? profiles.scooter : profiles.bike)
   : v.type === 'auto' ? profiles.auto : /^(bus|truck)$/.test(v.type) ? profiles.tall : profiles.car;
@@ -31,6 +31,7 @@ export class VehicleInteractions {
     Object.assign(this, services);
     this.active = null;
     this.seatLook = 0;
+    this.driverClock = 0;
     this.last = 'idle';
   }
 
@@ -63,11 +64,13 @@ export class VehicleInteractions {
     return around.sort((a, b) => Math.abs(a[0].z - start.z) - Math.abs(b[0].z - start.z))[0];
   }
 
-  access(v, side, exiting, pv = null, useRoute = true) {
+  access(v, side, exiting, pv = null) {
     const profile = profileFor(v);
     const pivot = pv?.getDoor(side);
+    if (pv?.hasCabinDoors && !pivot) return null;
     const seat = pv?.driver.position || v.seats?.[0];
     const baseZ = seat?.z ?? (v.type === 'bike' ? -.20 : v.type === 'auto' ? .37 : -.12);
+    if (side > 0 && pv?.passengers?.some(p => p.position.x > 0 && Math.abs(p.position.z-baseZ) < .56)) return null;
     const swingZ = pivot?.position.z ?? baseZ + .60;
     const length = pivot?.userData.length ?? Math.min(1.25, v.dims.L * .25);
     const z = pivot ? THREE.MathUtils.clamp(baseZ, swingZ - length + .25, swingZ - .27) : baseZ;
@@ -84,12 +87,12 @@ export class VehicleInteractions {
         }
       }
     }
-    const route = exiting || !useRoute ? [stand] : this.route(v, stand);
+    const route = exiting ? [stand] : this.route(v, stand);
     return route && { stand, side, route, profile, pivot, z };
   }
 
   start(target, exiting = false) {
-    if (this.active || !target?.v || target.v.interaction) return false;
+    if (this.active || !target?.v?.dims || target.v.interaction) return false;
     const { v } = target;
     if (Math.abs(v.speed || 0) > (exiting ? .9 : 2.2) || Math.abs(v.spin || 0) > .3 || Math.abs(v.lean || 0) > .65 && exiting) return false;
     const pv = target.kind === 'own' ? v : null;
@@ -104,13 +107,16 @@ export class VehicleInteractions {
     this.active = j;
     v.interaction = j;
     if (!pv) v.jacked = true;
-    if (pv?.tipped && !exiting) j.rightBike = true;
     return true;
   }
 
   next(j, phase) {
     j.phase = phase; j.elapsed = 0;
     this.last = phase;
+  }
+
+  beginTransfer(j) {
+    this.next(j,!j.exiting && j.pv.type === 'bike' && Math.abs(j.pv.lean) > .40 ? 'righting' : 'transfer');
   }
 
   cancel() {
@@ -150,7 +156,10 @@ export class VehicleInteractions {
     if (amount < .002) return;
     if (j.pivot) {
       grip.copy(j.pivot.userData.handle);
-      if (inside) { grip.x -= j.side * .12; grip.z += .11; }
+      if (inside) {
+        grip.x -= j.side * .17; grip.z += .27;
+        amount *= 1-smoothstep(j.pivot.userData.position,.42,.98);
+      }
       j.pivot.localToWorld(grip);
     } else {
       grip.set(j.side * j.pv.dims.W * .30, j.pv.driver.position.y + .22, j.pv.driver.position.z + .46);
@@ -163,10 +172,23 @@ export class VehicleInteractions {
     const w = this.walker, av = w.av, bike = v.type === 'bike';
     v.driver.getWorldPosition(hip);
     const steering = v.steerAngle || 0;
+    this.driverClock += dt;
     this.seatLook = THREE.MathUtils.damp(this.seatLook, v.vf < -.4 ? -.82 : clamp(steering * 1.05, -.4, .4), 5, dt);
     this.prepareWalker(hip, v.yaw, dt, v.driver.scale.x);
-    av.seatPose(bike ? 'bike' : 'car', 1, hip, clamp((v.accelLong || 0) * .016, -.14, .12), v.body.rotation.z * .72, this.seatLook);
+    const breath = Math.sin(this.driverClock * 2.9) * .012;
+    av.seatPose(bike ? 'bike' : 'car', 1, hip, clamp((v.accelLong || 0) * .016, -.14, .12) + breath, v.body.rotation.z * .72, this.seatLook);
     this.drivingHands(v, av);
+    if (!v.interaction && ['Thar','Roxx','ScorpioS11'].includes(v.variant) && v.vf > 0) {
+      const gear = [3.8,8.9,14,21,31].filter(speed=>v.vf>speed).length;
+      if (gear !== this.gear && this.gear !== undefined && !this.shifting) this.shifting=.44;
+      this.gear=gear;
+      if (this.shifting) {
+        this.shifting=Math.max(0,this.shifting-dt);
+        grip.set(v.driver.position.x+v.dims.W*.19,v.driver.position.y-.05,v.driver.position.z+.18);
+        v.body.localToWorld(grip);
+        av.handTo('Left',grip,Math.sin(this.shifting/.44*Math.PI)*.92);
+      }
+    }
   }
 
   drivingHands(v, av, influence = 1) {
@@ -259,7 +281,9 @@ export class VehicleInteractions {
     const v = j.pv;
     if (!v.group.parent) { this.finish(j,false); return false; }
     const drift = Math.hypot(v.x-j.origin.x,v.z-j.origin.z);
-    if (drift > .35 && this.cancel()) { this.message('Vehicle moved'); return false; }
+    if (drift > .35 && ['stop','approach','align','reach','open'].includes(j.phase) && this.cancel()) {
+      this.message('Vehicle moved'); return false;
+    }
     if (j.phase === 'approach' || j.phase === 'align') {
       this.walk(j, dt, input, cameraYaw, solids);
       if (j.elapsed > 5.5) { this.finish(j,false); this.message('Path to vehicle blocked'); }
@@ -267,7 +291,15 @@ export class VehicleInteractions {
     }
     const at = toWorld(v, j.stand.x, j.stand.z), y = this.world.heightAt(at.x, at.z, v.y);
     const heading = v.yaw - j.side * Math.PI * .49;
-    if (['reach','open','vacate'].includes(j.phase)) {
+    if (j.phase === 'reach' && j.elapsed < .055 && !this.pointClear(v,at.x,at.z,.38,.24,true)) {
+      this.finish(j,false); this.message('The way is blocked'); return false;
+    }
+    if (j.phase === 'transfer' && (drift > .55 || j.elapsed > .12 && !this.pointClear(v,at.x,at.z,.29,.23))) {
+      const toSeat = j.exiting || j.progress > .35;
+      j.recovery = { from:j.progress, to:toSeat ? 1 : 0, completed:toSeat !== j.exiting };
+      this.next(j,'recover');
+    }
+    if (['reach','open','vacate','righting'].includes(j.phase)) {
       if (j.exiting) this.drivePose(v,dt);
       else this.prepareWalker(target.set(w.x, y, w.z), heading, dt, 1);
     }
@@ -276,12 +308,15 @@ export class VehicleInteractions {
       if (j.elapsed > j.profile.pause) {
         this.sound('handle',at.x,y + .9,at.z);
         if (j.pivot) j.pivot.userData.target = 1.04;
-        this.next(j,j.pivot ? 'open' : j.occupied ? 'vacate' : 'transfer');
+        if (j.pivot || j.occupied) this.next(j,j.pivot ? 'open' : 'vacate');
+        else this.beginTransfer(j);
       }
     } else if (j.phase === 'open') {
       this.handle(j,w.av,1,j.exiting);
       if (j.elapsed > .10 && !j.hinge) { j.hinge = true; this.sound('hinge',at.x,y + .75,at.z); }
-      if (j.pivot.userData.position > .85) this.next(j,j.occupied ? 'vacate' : 'transfer');
+      if (j.pivot.userData.position > .85) {
+        if (j.occupied) this.next(j,'vacate'); else this.beginTransfer(j);
+      }
       else if (j.elapsed > 1.4) this.finish(j,false);
     } else if (j.phase === 'vacate') {
       if (!j.npcStand) {
@@ -290,7 +325,8 @@ export class VehicleInteractions {
           const spot = toWorld(v,p.x,p.z);
           return this.pointClear(v,spot.x,spot.z,.38,.18,true);
         });
-        if (!j.npcStand || !v.npc) { if (!v.npc) this.next(j,'transfer'); else this.finish(j,false); return true; }
+        if (!j.npcStand || !v.npc) { if (!v.npc) this.beginTransfer(j); else this.finish(j,false); return true; }
+        this.sound('startle',at.x,y+.9,at.z);
       }
       this.handle(j,w.av,.53);
       const amount = clamp(j.elapsed / (j.profile.transfer + .24), 0, 1);
@@ -299,13 +335,18 @@ export class VehicleInteractions {
         const pos = v.npc.avatar.root.position;
         this.release(v, pos, j.side);
         this.sound('land',pos.x,y,pos.z);
-        this.next(j,'transfer');
+        this.beginTransfer(j);
       }
+    } else if (j.phase === 'righting') {
+      const lift = smoothstep(j.elapsed,.04,.70);
+      j.support = lift;
+      this.handle(j,w.av,1);
+      w.av.bones.Spine?.rotateX(Math.sin(lift*Math.PI)*.34);
+      if (j.elapsed>.74 && Math.abs(v.lean)<.20) this.next(j,'transfer');
+      else if (j.elapsed>1.8) this.finish(j,false);
     } else if (j.phase === 'transfer') {
       const fraction = clamp(j.elapsed / j.profile.transfer, 0, 1);
-      if (!j.exiting && j.rightBike && Math.abs(v.lean) > .20 && fraction < .66) {
-        j.support = Math.max(j.support, .92);
-      } else j.support = j.exiting ? 1 - smoothstep(fraction,.3,1) : smoothstep(fraction,0,.65);
+      j.support = j.exiting ? 1 - smoothstep(fraction,.3,1) : Math.max(j.support,smoothstep(fraction,0,.65));
       j.progress = j.exiting ? 1-ease(fraction) : ease(fraction);
       this.transfer(j,w.av,j.progress,dt);
       if (!j.contactSound && fraction > .70) {
@@ -316,6 +357,12 @@ export class VehicleInteractions {
         if (j.pivot) { j.pivot.userData.target = 0; this.next(j,'close'); }
         else this.finish(j,true);
       }
+    } else if (j.phase === 'recover') {
+      const recovery = j.recovery;
+      const u = smoothstep(j.elapsed,0,.61);
+      j.progress = lerp(recovery.from,recovery.to,u);
+      this.transfer(j,w.av,j.progress,dt);
+      if (u >= 1) this.finish(j,recovery.completed);
     } else if (j.phase === 'close') {
       if (j.exiting) this.prepareWalker(target.set(at.x,y,at.z),heading,dt,1);
       else this.drivePose(v,dt);
