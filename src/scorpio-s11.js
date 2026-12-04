@@ -64,9 +64,10 @@ function plateTextures() {
 }
 
 // Plate positions on this model (vehicle space, +z = front). Real HSRP: 500 x 120 mm.
+// The rear plate sits on the right-hand half of the side-hinged tailgate, as on the real car.
 const PLATES = [
-  { x: 0.150, y: 0.685, z: -2.047, ry: Math.PI },   // rear, on the tail door (offset like the real car's)
-  { x: 0, y: 0.5, z: 2.2, ry: 0 },                   // front, on the bumper face
+  { x: -0.25, y: 0.900, z: -2.1735, ry: Math.PI },   // rear, on the tailgate plate pad
+  { x: 0, y: 0.676, z: 2.1865, ry: 0 },               // front, on the bumper plate pad
 ];
 function plates() {
   const geo = new THREE.PlaneGeometry(0.5, 0.12);
@@ -78,47 +79,9 @@ function plates() {
   });
 }
 
-// Re-finish the freshly loaded (unshared) classic Scorpio.
-export function finishScorpioS11(node, partName) {
-  const done = new Map();
-  const swap = (o, key, make) => { if (!done.has(key)) done.set(key, make(o.material)); o.material = done.get(key); };
-  node.traverse((o) => {
-    if (!o.isMesh) return;
-    const name = o.material.name, wheel = partName(o, node).startsWith('wheel');
-    if (name === 'Body_d2') swap(o, 'paint', (m) => new THREE.MeshPhysicalMaterial({
-      // solid Z-black under a sharp clear-coat (toned down: the sky probe would wash black out to grey)
-      name: 'z_black', userData: { paint: true }, color: Z_BLACK, roughness: 0.22, metalness: 0,
-      specularIntensity: 0.4, clearcoat: 1, clearcoatRoughness: 0.03, side: m.side }));
-    else if (name === 'black_int') swap(o, 'trim', () => new THREE.MeshStandardMaterial({
-      name: 'black_trim', color: 0x0c0d0e, roughness: 0.55, metalness: 0.05 }));
-    else if (/^Mat_landstal_01[23]$/.test(name)) swap(o, 'chrome', () => new THREE.MeshStandardMaterial({
-      name: 'chrome', color: 0xdde2e6, metalness: 1, roughness: 0.08, envMapIntensity: 1.6 }));
-    else if (name === 'New_Material_6_d1') o.visible = false;   // blank plate quad: the HSRP sits here
-    else if (o.material.transparent && !wheel && o.material.color?.r < 0.3) swap(o, 'glass', (src) => {
-      const t = src.clone(); t.setValues({ name: 'glass_tint', color: 0x0a0e11, opacity: 0.82, envMapIntensity: 1.5 }); return t;
-    });
-  });
+// The model (built in Blender for this project) carries its own Z-black 'carpaint', lamps
+// (head_/tail_ parts) and plate pads; only the HSRP plates are added here.
+export function finishScorpioS11(node) {
   const body = node.getObjectByName('body_' + SCORPIO_S11) || node;
   for (const p of plates()) body.add(p);
 }
-
-// The model has no separate lamp meshes: fit the glow quads to the real lamp shapes
-// (twin-pod headlamps in the front, tall vertical lamps on the D-pillars).
-export function scorpioS11Lamps(vd) {
-  const quads = (list) => {
-    const gs = list.map(([w, h, x, y, z, ry]) => new THREE.PlaneGeometry(w, h).rotateY(ry).translate(x, y, z).toNonIndexed());
-    const pos = [], uv = [];
-    for (const g of gs) { pos.push(...g.attributes.position.array); uv.push(...g.attributes.uv.array); }
-    const out = new THREE.BufferGeometry();
-    out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    out.computeVertexNormals();
-    return out;
-  };
-  const H = SCORPIO_S11_LAMPS;
-  vd.head = quads(H.head); vd.tail = quads(H.tail);
-}
-const SCORPIO_S11_LAMPS = {
-  head: [[0.42, 0.26, 0.62, 0.98, 2.13, 0], [0.42, 0.26, -0.62, 0.98, 2.13, 0]],
-  tail: [[0.13, 0.44, 0.76, 1.08, -2.08, Math.PI], [0.13, 0.44, -0.76, 1.08, -2.08, Math.PI]],
-};

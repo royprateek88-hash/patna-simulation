@@ -17,9 +17,9 @@
   - Ashok Leyland truck by asrafullislamsiam
   - Indian blue city bus by SuitableEar8187
 
-  - "Mahindra Scorpio" by unitygtt34 (Sketchfab, CC BY 4.0): the classic Scorpio used as the 'ScorpioS11' player car and occasional traffic SUV, in `assets/models/cars/ScorpioS11.glb`. We matched it by eye to the uncredited `old/Scorpio.glb` and did not compare files. The material names (`Mat_landstal_*`) suggest it started as a GTA San Andreas mod, so the uploader may not be the original modeller. Check this before publishing. Its paint, trim, chrome and glass are re-finished in code (`src/scorpio-s11.js`). The HSRP number plates, plate textures and lamp glow shapes are original to this project. The registration number is fictional.
+  The 'ScorpioS11' (Mahindra Scorpio Classic S11 in Z-black, the default player car and an occasional traffic SUV) is an original model built in Blender for this project from public photos and published dimensions, in `assets/models/cars/hi/ScorpioS11.glb` (full detail with cabin) and `assets/models/cars/ScorpioS11.glb` (traffic LOD). Source: `~/Documents/thar-blender/scorpio_s11.blend`. The HSRP number plates and plate textures are drawn in code (`src/scorpio-s11.js`). The registration number is fictional.
 
-  The auto-rickshaw (Auto) and e-rickshaw (Erick) are original models built in Blender for this project. The JP Setu, Atal Path, Gandhi Setu and train are built in code.
+  The auto-rickshaw (Auto), e-rickshaw (Erick) and Scorpio Classic S11 are original models built in Blender for this project. The JP Setu, Atal Path, Gandhi Setu and train are built in code.
 
   The vehicle shadow meshes are simplified silhouettes of the credited vehicle models. Tyre components on the Thar, Scorpio, Fortuner and truck have been regrouped around their authored wheel centres.
 

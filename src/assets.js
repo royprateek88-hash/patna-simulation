@@ -4,7 +4,7 @@ import { GLTFLoader } from '../lib/addons/GLTFLoader.js';
 import { mergeGeometries } from '../lib/addons/BufferGeometryUtils.js';
 import { getBones, reach } from './rig.js';
 import * as SkeletonUtils from '../lib/addons/SkeletonUtils.js';
-import { SCORPIO_S11, Z_BLACK, finishScorpioS11, scorpioS11Lamps } from './scorpio-s11.js';
+import { SCORPIO_S11, Z_BLACK, finishScorpioS11 } from './scorpio-s11.js';
 
 // Real assets: Indian traffic pack (traffic.glb), scanned/modelled Indian people (skinned),
 // Mixamo clips (Xbot) retargeted onto them, Poly Haven PBR textures + HDRIs.
@@ -243,7 +243,7 @@ const CAR_FIX = {
 };
 
 // Cars that have a separate full-detail model in assets/models/cars/hi/
-const HI = ['Thar', 'Roxx', 'Fortuner', 'Creta', 'Scorpio', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Truck', 'Bus'];
+const HI = ['Thar', 'Roxx', 'ScorpioS11', 'Fortuner', 'Creta', 'Scorpio', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Truck', 'Bus'];
 // Real car materials: clear-coated paint on the biggest painted surface, proper tinted glass, env reflections.
 const HI_GLASS = new THREE.MeshPhysicalMaterial({ ...glassOptions, clearcoat: 0.46, clearcoatRoughness: 0.16 });
 HI_GLASS.onBeforeCompile = glassPatch; HI_GLASS.customProgramCacheKey = () => 'car-glass-hi';
@@ -294,6 +294,7 @@ export function loadHi(name) {
     const h = g.scene.getObjectByName('veh_' + name) || g.scene, fx = CAR_FIX[name] || {};
     h.traverse((o) => { if (o.isMesh && fx[o.material.name]) Object.assign(o.material, fx[o.material.name]).userData.real = true; });
     h.updateMatrixWorld(true);
+    if (name === SCORPIO_S11) finishScorpioS11(h);
     polishCar(h, true); A.veh[name].hi = h;
   }).catch((e) => { delete _hiLoading[name]; console.warn('hi', name, e); });
 }
@@ -309,9 +310,9 @@ async function loadVehicles() {
   cars.forEach((g, i) => {
     const node = g.scene.getObjectByName('veh_' + CARS[i]) || g.scene;
     polishCar(node);
-    if (CARS[i] === SCORPIO_S11) finishScorpioS11(node, vehiclePartName);
+    if (CARS[i] === SCORPIO_S11) finishScorpioS11(node);
     A.veh[CARS[i]] = prepVehicle(node, CAR_FIX[CARS[i]]);
-    if (CARS[i] === SCORPIO_S11) { scorpioS11Lamps(A.veh[CARS[i]]); A.veh[CARS[i]].paint = Z_BLACK; }   // traffic keeps it Z-black
+    if (CARS[i] === SCORPIO_S11) A.veh[CARS[i]].paint = Z_BLACK;   // traffic keeps it Z-black
   });
   // Traffic and parking request the original meshes as they approach the camera.
   const query = new URLSearchParams(location.search);
