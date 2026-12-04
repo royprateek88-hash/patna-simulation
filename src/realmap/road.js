@@ -7,7 +7,7 @@ import { EMB, CW_IN, CW_OUT, PARAPET } from './data.js';
 const MEDIAN_MAX = 14;      // wider gaps get a kerb strip on each side and open ground between
 const UP = [0, 1, 0];
 
-export function buildRoad(cws, mats, tileSize = 500) {
+export function buildRoad(cws, mats, tileSize = 500, opt = {}) {
   const T = new Tiles(tileSize);
   const lamps = [];
   const cConc = new THREE.Color(0xb9b4aa), cConcDark = new THREE.Color(0x8d8a84), cDeck = new THREE.Color(0x9e9a92);
@@ -21,8 +21,8 @@ export function buildRoad(cws, mats, tileSize = 500) {
       const out = [c.nx[i], 0, c.nz[i]], inn = [-c.nx[i], 0, -c.nz[i]];
       // asphalt
       T.get(mx, mz, 'road').quad(P(c, i, CW_IN, 0.02), P(c, i, CW_OUT, 0.02), P(c, j, CW_OUT, 0.02), P(c, j, CW_IN, 0.02), UP, [[0, v0], [1, v0], [1, v1], [0, v1]]);
-      // outer parapet (New Jersey style block, 1.0 m)
-      {
+      // outer parapet (New Jersey style block, 1.0 m); [real-river] opt.gap opens it at the at-grade ghats
+      if (!(opt.gap && opt.gap(c, i))) {
         const a = CW_OUT, b = PARAPET + 0.15, h = 1.0;
         const con = T.get(mx, mz, 'conc');
         con.quad(P(c, i, a, 0), P(c, j, a, 0), P(c, j, a + 0.12, h), P(c, i, a + 0.12, h), inn, null, cConc);
@@ -53,7 +53,7 @@ export function buildRoad(cws, mats, tileSize = 500) {
         // deck soffit
         const lo = c.gap[i] > MEDIAN_MAX ? CW_IN - 0.5 : -g0, lo1 = c.gap[j] > MEDIAN_MAX ? CW_IN - 0.5 : -g1;
         T.get(mx, mz, 'conc').quad(P(c, i, lo, -1.9), P(c, i, PARAPET + 0.15, -1.9), P(c, j, PARAPET + 0.15, -1.9), P(c, j, lo1, -1.9), [0, -1, 0], null, cDeck);
-      } else {
+      } else if (!(opt.noRiverSlope && c.dir === 1)) {   // [real-river] river side: stone pitching in riverside.js
         // embankment slope on the outside, 1:2 down to the ground
         T.get(mx, mz, 'slope').quad(P(c, i, PARAPET + 0.15, -0.4), P(c, j, PARAPET + 0.15, -0.4), P(c, j, PARAPET + 0.15 + EMB * 2, -EMB - 0.3), P(c, i, PARAPET + 0.15 + EMB * 2, -EMB - 0.3), [out[0], 1, out[2]]);
       }

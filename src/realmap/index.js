@@ -19,6 +19,7 @@ import { roadPatina } from '../scene-detail.js';
 import { decodeLinks, LinkIndex, buildLinks } from './links.js';
 import { realHouses } from './houses.js';                                         // real-city
 import { prepareCity, mudGround, buildCitySide, cityLandmarks } from './cityside.js';   // real-city
+import { ghatSites, riverRoadOptions, buildRiverside } from './riverside.js';   // [real-river]
 
 const MEDIAN_MAX = 14;
 
@@ -67,7 +68,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   onNight((n) => { headMat.emissiveIntensity = 0.2 + n * 3; });
 
   // ---------- road ----------
-  const { tiles: roadTiles, lamps } = buildRoad(cws, null, 500);
+  const riverSites = ghatSites(osm.poi.ghats, eb);   // [real-river] ghats on the river side
+  const { tiles: roadTiles, lamps } = buildRoad(cws, null, 500, riverRoadOptions(riverSites));
   const roadMeshes = roadTiles.meshes({ road: roadMat, conc: concMat, median: medianMat, slope: slopeMat }, { shadow: { conc: true } });
   for (const m of roadMeshes) { add(m); stream.add(m, 2600); }
   for (const p of pads) {
@@ -94,10 +96,12 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // ---------- terrain + water ----------
   const land = new Land(osm.land);
   const terrain = new Terrain(land, 20);
+  // [real-river] floodplain, diara, channel bed, embankment pitching, ghats, kans, boats (src/realmap/riverside.js)
+  const river = W.river = buildRiverside(scene, { land, terrain, eb, sites: riverSites, stream, quality });
   const groundMat = pbrTop(new THREE.MeshStandardMaterial({ map: landTexture(osm.land.img), roughness: 1 }), A.tex.grass, 5, { k: 0.55, nor: 0.5 });
   mudGround(groundMat, osm.land.img);   // real-city: bare mud on the city land classes
   const keepTile = (x, z) => { const q = index.query(x, z, 3200); return !!q; };
-  const groundMeshes = terrain.meshes(groundMat, 1000, keepTile);
+  const groundMeshes = terrain.meshes(groundMat, 1000, keepTile, river.skipCell);
   for (const m of groundMeshes) { add(m); stream.add(m, 3200); }
   const water = buildWater(osm.land, A.tex.roadside.waterNormal, opts.sky);
   add(water.mesh);
@@ -140,7 +144,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   Object.assign(stats, { houseTiles: houses.tiles.length }, citySideBits.stats);
   // <<< real-city
   const ghatT = new Tiles(500);
-  const ghatZones = buildGhats(osm.poi.ghats, land, terrain, ghatT);
+  const ghatZones = river.zones;   // [real-river]
   const shopTex = shopTextures();
   const shopMat = new THREE.MeshStandardMaterial({ map: shopTex.map, roughness: 0.8, emissive: 0xffffff, emissiveMap: shopTex.emissive, emissiveIntensity: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   onNight((n) => { shopMat.emissiveIntensity = n * 1.1; });
@@ -211,6 +215,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   };
   W.groundAt = (x, z) => {
     if (onPad(x, z)) return 0;
+    { const gh = river.ghatAt(x, z); if (gh !== null) return gh; }   // [real-river] ghat steps
     const r = index.query(x, z, 36, -1, q);
     if (r && r.c.b[r.i] !== 1) {
       const gap = r.c.gap[r.i], sep = gap > MEDIAN_MAX;
@@ -219,7 +224,6 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       const t = r.u > 0 ? (r.u - PARAPET - 0.15) / (EMB * 2) : (lo - r.u) / (EMB * 2);
       if (t < 1) { const g = terrain.at(x, z); return Math.max(g, -0.4 - t * (EMB - 0.1)); }
     }
-    const gh = ghatHeight(ghatZones, x, z); if (gh !== null) return gh;
     return terrain.at(x, z);
   };
   W.heightAt = (x, z, y) => {
@@ -263,6 +267,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const lo = gap > MEDIAN_MAX ? CW_IN - (foot ? 0.1 : -0.25) + r : foot ? -gap : (gap > -CW_IN + 0.25 ? CW_IN + 0.25 + r : -1e9);
     let du = 0;
     if (s.u > hi) du = hi - s.u; else if (s.u < lo) du = lo - s.u;
+    if (du < 0 && foot && river.gateAt(x, z)) du = 0;   // [real-river] walk through a ghat's parapet gap
     let px = c.nx[i] * du, pz = c.nz[i] * du;
     const atEnd = (i === 0 && s.along < 0) || (i === c.n - 1 && s.along > 0);
     if (atEnd && !onPad(x, z, 2)) { px -= c.tx[i] * s.along; pz -= c.tz[i] * s.along; }
@@ -287,7 +292,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     }
     if (deck) return db;
     // street level: anywhere on land, buildings are solid, the river is not drivable
-    if (land.classAt(x, z) === 1 && terrain.at(x, z) < GROUND - 1.2) {
+    if (land.classAt(x, z) === 1 && terrain.at(x, z) < GROUND - 1.2 && river.ghatAt(x, z) === null) {   // [real-river] ghat steps
       for (let a = 0; a < 8; a++) for (const d of [4, 8, 14]) {
         const ax = x + Math.cos(a * Math.PI / 4) * d, az = z + Math.sin(a * Math.PI / 4) * d;
         if (terrain.at(ax, az) > GROUND - 0.6) return { x: (ax - x) * 0.5, z: (az - z) * 0.5 };
@@ -319,7 +324,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
 
   // ---------- zones: real ghats and neighbourhoods ----------
   const places = osm.poi.places.filter((p) => /suburb|neighbourhood|quarter|locality/.test(p.k));
-  const ghatNames = osm.poi.ghats;
+  const ghatNames = river.zones;   // [real-river] OSM ghats + the known ones missing from the extract
   // well-known landmarks name the area around them (markets, maidans, hospitals, colleges)
   const landmarks = osm.poi.pois.filter((p) => /market|maidan|chowk|hospital|college|university|park|stadium|mandir|masjid|gurudwara|church/i.test(p.n) && p.n.length < 34);
   W.zoneAt = (z, x) => {
@@ -376,6 +381,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       id.data[o] = col[0]; id.data[o + 1] = col[1]; id.data[o + 2] = col[2]; id.data[o + 3] = 255;
     }
     g.putImageData(id, 0, 0);
+    river.paintMinimap(g, osm.land);   // [real-river]
   }
   const bGrid = new SpatialGrid(100);
   for (const b of allB) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } bGrid.addBox(x0, z0, x1, z1, b); }
@@ -426,7 +432,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
 
   // ---------- per-frame ----------
   W.setNight = (n) => W.nightSet.forEach((f) => f(n));
-  W.update = (t) => { water.flow.value = t; };
+  W.update = (t) => { water.flow.value = t; river.update(t); };   // [real-river] boats
   W.treeFocus = () => {};
   W.updateScenery = (camera) => { stream.update(camera.position); W.cityUpdate?.(camera); };
   stream.update(new THREE.Vector3(eb.x[0], 0, eb.z[0]), true);
