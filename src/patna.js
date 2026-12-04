@@ -313,8 +313,8 @@ function addSleepingDogs(scene, spots) {
 
 // Bihar Tourism's 29-metre granary, west of Gandhi Maidan on the compressed route.
 export const GOLGHAR={x:-105,z:-372};
-export function addGolghar(scene,world) {
-  const {x,z}=GOLGHAR,y=-C.EMB+.045;
+export function addGolghar(scene,world,at=GOLGHAR,y=-C.EMB+.045) {
+  const {x,z}=at;
   const profile=[[0,0],[17.65,0],[17.3,.63],[17.15,2.5],[16.87,6],[16.13,10.3],
     [14.98,14.7],[13.05,19],[10.64,22.8],[7.38,25.6],[3.85,27.5],[1.31,28.6],[0,28.88]];
   const shell=new THREE.LatheGeometry(profile.map(p=>new THREE.Vector2(...p)),72).translate(x,y,z);

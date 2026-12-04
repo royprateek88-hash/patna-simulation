@@ -17,6 +17,8 @@ import { buildLanePaths } from './lanes.js';
 import { buildTrees } from './trees.js';
 import { roadPatina } from '../scene-detail.js';
 import { decodeLinks, LinkIndex, buildLinks } from './links.js';
+import { realHouses } from './houses.js';                                         // real-city
+import { prepareCity, mudGround, buildCitySide, cityLandmarks } from './cityside.js';   // real-city
 
 const MEDIAN_MAX = 14;
 
@@ -93,6 +95,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const land = new Land(osm.land);
   const terrain = new Terrain(land, 20);
   const groundMat = pbrTop(new THREE.MeshStandardMaterial({ map: landTexture(osm.land.img), roughness: 1 }), A.tex.grass, 5, { k: 0.55, nor: 0.5 });
+  mudGround(groundMat, osm.land.img);   // real-city: bare mud on the city land classes
   const keepTile = (x, z) => { const q = index.query(x, z, 3200); return !!q; };
   const groundMeshes = terrain.meshes(groundMat, 1000, keepTile);
   for (const m of groundMeshes) { add(m); stream.add(m, 3200); }
@@ -115,7 +118,27 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   for (const c of cws) for (let i = 0; i + 4 < c.n; i += 4) streetGrid.addBox(Math.min(c.x[i], c.x[i + 4]), Math.min(c.z[i], c.z[i + 4]), Math.max(c.x[i], c.x[i + 4]), Math.max(c.z[i], c.z[i + 4]), [c.x[i], c.z[i], c.x[i + 4], c.z[i + 4]]);
   const { signs, extra } = placeSigns(osm.poi.pois, [...osmB, ...fill], streetGrid, R);
   const allB = [...osmB, ...fill, ...extra];
-  const tanks = buildBuildings(allB, cityT, R, (x, z) => terrain.at(x, z));
+  // >>> real-city: building specs + landmarks, far LOD inset under the streamed near detail (houses.js)
+  Object.assign(stats, prepareCity({ allB, index, citySide, streets, land, cws }));
+  const tanks = buildBuildings(allB, cityT, R, (x, z) => terrain.at(x, z), 0.22);
+  const sClsGrid = new SpatialGrid(40);
+  for (const s of streets) for (let i = 0; i + 1 < s.pts.length; i++) { const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1]; sClsGrid.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz, s.cls]); }
+  const sClsSet = new Set();
+  const streetCls = (x, z, r) => {
+    let best = -1, bd = 1e9; sClsSet.clear();
+    for (const [ax, az, bx, bz, cls] of sClsGrid.around(x, z, r, sClsSet)) {
+      const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const d = Math.hypot(x - ax - dx * t, z - az - dz * t) - [13, 10, 8, 6, 4.5, 3][cls] / 2;
+      if (d < r && d < bd) { bd = d; best = cls; }
+    }
+    return best;
+  };
+  const houses = realHouses(scene, { buildings: allB, groundAt: (x, z) => terrain.at(x, z), streets, streetCls, onNight, quality });
+  W.cityUpdate = (camera) => houses.update(camera.position);
+  W.allB = allB; W.houses = houses;
+  const citySideBits = buildCitySide(scene, W, { cws, index, land, terrain, allB, streets, streetCls, quality, stream, citySide });
+  Object.assign(stats, { houseTiles: houses.tiles.length }, citySideBits.stats);
+  // <<< real-city
   const ghatT = new Tiles(500);
   const ghatZones = buildGhats(osm.poi.ghats, land, terrain, ghatT);
   const shopTex = shopTextures();
@@ -140,7 +163,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   for (const s of streets) for (let i = 0; i + 1 < s.pts.length; i++) { const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1]; sGridQ.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz, s.cls]); }
 
   // ---------- trees (parks, maidans, along streets, roadside) ----------
-  const trees = buildTrees({ land, streets, index, citySide, occupiedBy: allB, R, quality });
+  const trees = buildTrees({ land, streets, index, citySide, occupiedBy: allB, R, quality, extra: citySideBits.treeSpots, built: citySideBits.built });
   if (trees) { add(trees.mesh); stats.trees = trees.count; }
 
   // ---------- named bridges (visual only): JP Setu, Gandhi Setu, Atal Path, rail bridges ----------
@@ -292,6 +315,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     W.obbs.push(o); return o;
   };
   W.near = (z) => W.grid.get(Math.floor(z / 20)) || [];
+  Object.assign(stats, cityLandmarks(scene, W, { allB, index, land, terrain }));   // real-city
 
   // ---------- zones: real ghats and neighbourhoods ----------
   const places = osm.poi.places.filter((p) => /suburb|neighbourhood|quarter|locality/.test(p.k));
@@ -404,7 +428,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   W.setNight = (n) => W.nightSet.forEach((f) => f(n));
   W.update = (t) => { water.flow.value = t; };
   W.treeFocus = () => {};
-  W.updateScenery = (camera) => stream.update(camera.position);
+  W.updateScenery = (camera) => { stream.update(camera.position); W.cityUpdate?.(camera); };
   stream.update(new THREE.Vector3(eb.x[0], 0, eb.z[0]), true);
   stats.buildMs = Math.round(performance.now() - t0);
   stats.roadKm = +(eb.len / 1000).toFixed(2);

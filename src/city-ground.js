@@ -7,7 +7,7 @@ import { strip } from './geo.js';
 
 const ROOT = new URL('../', import.meta.url).href;
 let shared = null;
-function textures() {
+export function textures() {
   if (shared) return shared;
   const tl = new THREE.TextureLoader();
   const T = (f, srgb = true) => {

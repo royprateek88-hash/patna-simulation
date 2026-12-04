@@ -30,15 +30,17 @@ export function cellUV([c, r], v0 = 0, v1 = 1) {
 
 export function buildAtlas() {
   const mk = () => { const c = document.createElement('canvas'); c.width = c.height = SIZE; return c.getContext('2d', { willReadFrequently: true }); };
-  const C = mk(), M = mk(), E = mk();
+  const C = mk(), M = mk(), E = mk(), I = mk();   // I = room mask: 1 where a room shows through clear glass
   M.fillStyle = '#000'; M.fillRect(0, 0, SIZE, SIZE);
+  I.fillStyle = '#000'; I.fillRect(0, 0, SIZE, SIZE);
   E.fillStyle = '#000'; E.fillRect(0, 0, SIZE, SIZE);
   const R = rng(5150);
   let ox = 0, oy = 0;                       // current cell origin (px)
   const X = (m) => ox + m * PX, Y = (m) => oy + CPX - m * PX;   // metres from the cell's bottom-left
   // rectangle in metres (x, y = bottom-left), colour, tint mask, emission
-  const rect = (x, y, w, h, col, tint = 0, em = null) => {
+  const rect = (x, y, w, h, col, tint = 0, em = null, room = 0) => {
     C.fillStyle = col; C.fillRect(X(x), Y(y + h), w * PX, h * PX);
+    I.fillStyle = room ? '#fff' : '#000'; I.fillRect(X(x), Y(y + h), w * PX, h * PX);
     M.fillStyle = tint ? '#fff' : '#000'; M.fillRect(X(x), Y(y + h), w * PX, h * PX);
     if (em) { E.fillStyle = em; E.fillRect(X(x), Y(y + h), w * PX, h * PX); }
   };
@@ -86,13 +88,14 @@ export function buildAtlas() {
     C.globalAlpha = 0.18; C.fillStyle = '#9fb3bd'; C.beginPath();
     C.moveTo(X(x), Y(y + h)); C.lineTo(X(x + w * 0.45), Y(y + h)); C.lineTo(X(x + w * 0.1), Y(y)); C.lineTo(X(x), Y(y)); C.fill(); C.globalAlpha = 1;
     M.fillStyle = '#000'; M.fillRect(X(x), Y(y + h), w * PX, h * PX);
+    I.fillStyle = '#fff'; I.fillRect(X(x), Y(y + h), w * PX, h * PX);
     E.fillStyle = lit; E.fillRect(X(x), Y(y + h), w * PX, h * PX);
   };
   // steel window grill: vertical bars + two cross bars (painted dark green, black or blue)
   const grill = (x, y, w, h, col = '#24302a', step = 0.12, diamond = false) => {
-    C.fillStyle = col;
-    for (let gx = x + step / 2; gx < x + w; gx += step) C.fillRect(X(gx) - 1.5, Y(y + h), 3, h * PX);
-    for (const t of [0.33, 0.66]) C.fillRect(X(x), Y(y + h * t) - 2, w * PX, 4);
+    C.fillStyle = col; I.fillStyle = '#000';
+    for (let gx = x + step / 2; gx < x + w; gx += step) { C.fillRect(X(gx) - 1.5, Y(y + h), 3, h * PX); I.fillRect(X(gx) - 1.5, Y(y + h), 3, h * PX); }
+    for (const t of [0.33, 0.66]) { C.fillRect(X(x), Y(y + h * t) - 2, w * PX, 4); I.fillRect(X(x), Y(y + h * t) - 2, w * PX, 4); }
     if (diamond) {
       C.strokeStyle = col; C.lineWidth = 2.5; C.beginPath();
       for (let gx = x - h; gx < x + w; gx += 0.35) { C.moveTo(X(gx), Y(y)); C.lineTo(X(gx + h), Y(y + h)); C.moveTo(X(gx + h), Y(y)); C.lineTo(X(gx), Y(y + h)); }
@@ -253,7 +256,7 @@ export function buildAtlas() {
   const beam = () => concrete(0, W - 0.42, W, 0.42, '#a7a195');
   cell(CELL.brick); bricks(0, 0, W, W); column(0); beam();
   cell(CELL.brickWin); bricks(0, 0, W, W); column(0); beam();
-  rect(1.0, 0.9, 1.25, 1.35, '#111412'); concrete(0.95, 2.25, 1.35, 0.15, '#9d978c');
+  rect(1.0, 0.9, 1.25, 1.35, '#111412', 0, null, 1); concrete(0.95, 2.25, 1.35, 0.15, '#9d978c');
   cell(CELL.brickGrill); bricks(0, 0, W, W); column(0); beam();
   frame(1.0, 0.9, 1.25, 1.35, '#8c8a83'); glass(1.0, 0.9, 1.25, 1.35); grill(1.0, 0.9, 1.25, 1.35, GRILLS[1], 0.11);
   cell(CELL.brickDoor); bricks(0, 0, W, W); column(0); beam();
@@ -307,16 +310,17 @@ export function buildAtlas() {
   cell(CELL.aptShop); plaster(); shutter(0.15, 0, W - 0.3, 2.4, '#9a9c98'); board(0.05, 2.5, W - 0.1, 0.55, '#d8261c', '#fff');
   cell(CELL.aptBlank); plaster('#e9e5dc', 4);
 
-  const pack = (ctx, withMask) => {
+  const pack = (ctx, mask) => {
     const c = ctx.getImageData(0, 0, SIZE, SIZE).data;
-    if (withMask) { const m = M.getImageData(0, 0, SIZE, SIZE).data; for (let i = 3; i < c.length; i += 4) c[i] = m[i - 3]; }
+    if (mask) { const m = mask.getImageData(0, 0, SIZE, SIZE).data; for (let i = 3; i < c.length; i += 4) c[i] = m[i - 3]; }
     const t = new THREE.DataTexture(new Uint8Array(c.buffer.slice(0)), SIZE, SIZE, THREE.RGBAFormat);
     t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
     t.anisotropy = 4; t.needsUpdate = true;
     return t;
   };
-  const map = pack(C, true); map.colorSpace = THREE.SRGBColorSpace;
-  const emissive = pack(E, false); emissive.colorSpace = THREE.SRGBColorSpace;
+  const map = pack(C, M); map.colorSpace = THREE.SRGBColorSpace;
+  // emissive alpha = room mask (interior mapping behind the glass, see patchWalls)
+  const emissive = pack(E, I); emissive.colorSpace = THREE.SRGBColorSpace;
   return { map, emissive, canvas: C.canvas };
 }
 
