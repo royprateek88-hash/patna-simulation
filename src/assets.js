@@ -247,6 +247,9 @@ const HI = ['Thar', 'Roxx', 'ScorpioS11', 'Fortuner', 'Creta', 'Scorpio', 'Balen
 // Real car materials: clear-coated paint on the biggest painted surface, proper tinted glass, env reflections.
 const HI_GLASS = new THREE.MeshPhysicalMaterial({ ...glassOptions, clearcoat: 0.46, clearcoatRoughness: 0.16 });
 HI_GLASS.onBeforeCompile = glassPatch; HI_GLASS.customProgramCacheKey = () => 'car-glass-hi';
+// The S11 has factory-dark tinted glass: darker and more mirror-like than the default.
+const S11_GLASS = new THREE.MeshPhysicalMaterial({ ...glassOptions, color: 0x07090b, opacity: 0.8, envMapIntensity: 1.9, clearcoat: 0.6, clearcoatRoughness: 0.08 });
+S11_GLASS.onBeforeCompile = glassPatch; S11_GLASS.customProgramCacheKey = () => 'car-glass-s11';
 function polishCar(node, hi = false) {
   const noPaint = /veh_(Auto|Erick|Truck|Bus)/.test(node.name);   // these keep their own livery
   // Known paint slots in the authored GLBs. Avoid scanning every triangle when a car streams in.
@@ -296,6 +299,7 @@ export function loadHi(name) {
     h.updateMatrixWorld(true);
     if (name === SCORPIO_S11) finishScorpioS11(h);
     polishCar(h, true); A.veh[name].hi = h;
+    if (name === SCORPIO_S11) h.traverse((o) => { if (o.isMesh && o.material === HI_GLASS) o.material = S11_GLASS; });
   }).catch((e) => { delete _hiLoading[name]; console.warn('hi', name, e); });
 }
 async function loadVehicles() {
