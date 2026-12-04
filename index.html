@@ -29,6 +29,19 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 .keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 18px;margin-top:26px;max-width:900px;font-size:12.5px;color:#aab3bf}
 .keys b{display:inline-block;min-width:22px;padding:2px 6px;margin-right:8px;border:1px solid #4a5564;border-radius:4px;color:#fff;font:700 11px var(--body);text-align:center}
 
+#intro{position:fixed;inset:0;z-index:60;background:#000;transition:opacity .7s ease}
+#intro.out{opacity:0;pointer-events:none}
+#intro video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+#intro .bar{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:center;gap:12px;
+  padding:0 max(22px,4vw) max(22px,calc(env(safe-area-inset-bottom) + 18px))}
+#intro button{appearance:none;border:0;cursor:pointer;font:800 12px var(--body);letter-spacing:.24em;text-transform:uppercase;
+  padding:12px 18px;border-radius:2px;color:#fff;background:rgba(0,0,0,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  border-left:3px solid var(--acc)}
+#intro button.on{border-left-color:#fff}
+#intro .skip{background:#fff;color:#000;border-left:0}
+#intro .skip:after{content:" ▸"}
+@media (orientation:portrait){#intro button{font-size:11px;padding:11px 14px}}
+
 #hud{position:fixed;inset:0;pointer-events:none;z-index:5}
 #mapWrap{position:absolute;left:22px;bottom:22px;width:190px;height:190px;border-radius:50%;
   box-shadow:0 0 0 3px rgba(0,0,0,.65),0 6px 24px rgba(0,0,0,.5)}
@@ -55,6 +68,10 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 <body>
 <canvas id="c"></canvas>
 <div id="loading">LOADING GANGA PATH…</div>
+<div id="intro" class="hidden">
+  <video playsinline muted preload="auto"></video>
+  <div class="bar"><button class="snd" type="button">Sound on</button><button class="skip" type="button">Skip</button></div>
+</div>
 
 <div id="start">
   <div class="kick">Patna, Bihar</div>
@@ -100,6 +117,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
     <div><b>E</b> / click punch</div><div><b>Tab</b> this help</div>
   </div>
 </div>
+<script type="module" src="./src/intro.js"></script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
