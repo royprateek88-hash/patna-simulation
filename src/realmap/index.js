@@ -10,7 +10,8 @@ import * as TX from '../tex.js';
 import { rng } from '../geo.js';
 import { loadOSM, Carriageway, RoadIndex, Land, EMB, GROUND, CW_IN, CW_OUT, PARAPET, LANES, ring } from './data.js';
 import { Tiles, Streamer } from './batch.js';
-import { buildRoad, buildLamps } from './road.js';
+import { buildRoad, buildLamps, buildParapets, buildMedianShrubs } from './road.js';
+import { buildRealBridges, parapetGaps } from './bridges-real.js';   // real-roads
 import { decodeBuildings, decodeStreets, buildStreets, infill, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid, shopTextures } from './city.js';
 import { Terrain, landTexture, buildWater, buildGhats, ghatHeight } from './terrain.js';
 import { buildLanePaths } from './lanes.js';
@@ -69,7 +70,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
 
   // ---------- road ----------
   const riverSites = ghatSites(osm.poi.ghats, eb);   // [real-river] ghats on the river side
-  const { tiles: roadTiles, lamps } = buildRoad(cws, null, 500, riverRoadOptions(riverSites));
+  const riverOpt = riverRoadOptions(riverSites);
+  // real-roads: parapets come later (buildParapets), with openings at the ramps and [real-river] the at-grade ghats
+  const { tiles: roadTiles, lamps } = buildRoad(cws, null, 500, { ...riverOpt, parapets: false });
   const roadMeshes = roadTiles.meshes({ road: roadMat, conc: concMat, median: medianMat, slope: slopeMat }, { shadow: { conc: true } });
   for (const m of roadMeshes) { add(m); stream.add(m, 2600); }
   for (const p of pads) {
@@ -156,8 +159,20 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   Object.assign(stats, { osmBuildings: osmB.length, infill: fill.length, poiShops: extra.length, signs: signs.length, tanks: tanks.length, streets: streets.length, ghats: ghatZones.length });
 
   // ---------- junction ramps ----------
-  const links = decodeLinks(osm.road.links || [], (x, z) => terrain.at(x, z));
-  const linkIndex = new LinkIndex(links);
+  // real-roads: drivable bridges (J.P. Setu, Gandhi Setu + Gai Ghat ramps, Atal Path, flyovers) first, so ramp ends meet their decks
+  const RB = buildRealBridges({ osm, index, cws, terrain, land, quality, concMat, onNight });
+  for (const m of RB.meshes) { add(m); if (m.isMesh && !m.isInstancedMesh) stream.add(m, 3200); }
+  W.lampPos.push(...RB.lampPos); W.bridges = RB;
+  const links = decodeLinks(osm.road.links || [], (x, z) => terrain.at(x, z), RB.endAt);
+  const linkIndex = new LinkIndex([...links, ...RB.decks]);
+  { // the Ganga Path's parapets, open where ramps, links and decks join at grade; median planting
+    const ghatGaps = [];   // [real-river] openings at the at-grade ghats
+    for (const c of cws) for (let i = 0; i + 1 < c.n; i++) if (riverOpt.gap(c, i)) ghatGaps.push({ c, i0: i, i1: i, side: 1 });
+    const pt = buildParapets(cws, [...parapetGaps(cws, index, [...links, ...RB.decks]), ...ghatGaps], 500);
+    for (const m of pt.meshes({ conc: concMat }, { shadow: { conc: true } })) { add(m); stream.add(m, 2600); }
+    const sh = buildMedianShrubs(cws, R, quality); sh.meshes.forEach(add); stats.shrubs = sh.count;
+  }
+  stats.decks = RB.decks.length;
   const linkT = new Tiles(500);
   buildLinks(links, linkT, (x, z) => terrain.at(x, z));
   const linkMat = pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), A.tex.asphalt, 5, { k: 0.8, nor: 0.4 });
@@ -170,36 +185,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const trees = buildTrees({ land, streets, index, citySide, occupiedBy: allB, R, quality, extra: citySideBits.treeSpots, built: citySideBits.built });
   if (trees) { add(trees.mesh); stats.trees = trees.count; }
 
-  // ---------- named bridges (visual only): JP Setu, Gandhi Setu, Atal Path, rail bridges ----------
-  {
-    const T = new Tiles(1000), col = new THREE.Color(0xa7a29a), dark = new THREE.Color(0x6f6c68);
-    for (const b of osm.bridges) {
-      const p = []; for (let i = 0; i < b.p.length; i += 2) p.push([b.p[i], b.p[i + 1]]);
-      // a bridge that crosses the Ganga Path passes over it
-      const crosses = p.some(([x, z]) => { const r = index.query(x, z, 30); return r && Math.abs(r.u) < 12; });
-      const hw = b.k === 'rail' ? 3.2 : b.oneway ? 5.2 : 8.5, y = crosses ? 9 : b.k === 'rail' ? -1.5 : 0.5;
-      for (let i = 0; i + 1 < p.length; i++) {
-        const [ax, az] = p[i], [bx, bz] = p[i + 1], Lg = Math.hypot(bx - ax, bz - az); if (Lg < 1) continue;
-        // skip pieces that sit on the Ganga Path itself
-        const q = index.query((ax + bx) / 2, (az + bz) / 2, 12); if (!crosses && q && Math.abs(q.u) < 9) continue;
-        const nx = -(bz - az) / Lg * hw, nz = (bx - ax) / Lg * hw, B = T.get(ax, az, 'br');
-        B.quad([ax + nx, y, az + nz], [ax - nx, y, az - nz], [bx - nx, y, bz - nz], [bx + nx, y, bz + nz], [0, 1, 0], null, col);
-        for (const s of [1, -1]) B.quad([ax + nx * s, y + 1.1, az + nz * s], [bx + nx * s, y + 1.1, bz + nz * s], [bx + nx * s, y - 2.2, bz + nz * s], [ax + nx * s, y - 2.2, az + nz * s], [nx * s, 0, nz * s], null, dark);
-        B.quad([ax + nx, y - 2.2, az + nz], [ax - nx, y - 2.2, az - nz], [bx - nx, y - 2.2, bz - nz], [bx + nx, y - 2.2, bz + nz], [0, -1, 0], null, dark);
-        for (let s = 0; s < Lg; s += 45) {
-          const t = s / Lg, px = ax + (bx - ax) * t, pz = az + (bz - az) * t, g = terrain.at(px, pz);
-          const ux = (bx - ax) / Lg, uz = (bz - az) / Lg, w = hw * 0.55;
-          for (const side of [1, -1]) {
-            const cx = px + nx / hw * w * side, cz = pz + nz / hw * w * side;
-            const ax_ = nx / hw * 0.7, az_ = nz / hw * 0.7;   // 1.4 m square column
-            for (const [ox, oz, wx, wz] of [[ax_, az_, ux * 0.7, uz * 0.7], [-ax_, -az_, ux * 0.7, uz * 0.7], [ux * 0.7, uz * 0.7, ax_, az_], [-ux * 0.7, -uz * 0.7, ax_, az_]])
-              B.quad([cx + ox - wx, g - 3, cz + oz - wz], [cx + ox + wx, g - 3, cz + oz + wz], [cx + ox + wx, y - 2.2, cz + oz + wz], [cx + ox - wx, y - 2.2, cz + oz - wz], [ox, 0, oz], null, dark);
-          }
-        }
-      }
-    }
-    for (const m of T.meshes({ br: concMat })) { add(m); stream.add(m, 3500); }
-  }
+  // ---------- named bridges: built above with the junction ramps (bridges-real.js, real-roads) ----------
 
   // ---------- queries ----------
   // Two levels: the deck (Ganga Path, pads, ramps) around y = 0 and the city ground around y = -10.
@@ -355,8 +341,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (Number.isFinite(s) && params.has('s')) { const i = Math.max(4, Math.min(eb.n - 5, Math.round(s / (eb.len / eb.n)))); return W.poseAt(eb.x[i], eb.z[i], 1, 3.1); }
     const p = at && findNamed(at);
     if (p) return W.poseAt(p.x, p.z, 1, 3.1);
-    const k = findNamed('Kurji') || { x: eb.x[eb.n >> 3], z: eb.z[eb.n >> 3] };
-    return W.poseAt(k.x, k.z, 1, 3.1);
+    // real-roads: default spawn at the Digha end, on the eastbound shoulder, J.P. Setu crossing ahead
+    { const i = Math.max(4, Math.min(eb.n - 5, Math.round(640 / (eb.len / eb.n)))); return W.poseAt(eb.x[i], eb.z[i], 1, 3.1); }
   };
   W.resetPose = (car) => {
     const r = index.query(car.x, car.z, 50000, -1, {});
@@ -366,6 +352,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
 
   // ---------- traffic lanes (phase 3) ----------
   W.lanePaths = buildLanePaths(cws, pads);
+  W.bridgeRoutes = RB.routes(W.lanePaths, links);   // real-roads: J.P. Setu, Gandhi Setu, Atal Path through-routes
 
   // ---------- minimap ----------
   const mapCanvas = document.createElement('canvas');
@@ -432,7 +419,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
 
   // ---------- per-frame ----------
   W.setNight = (n) => W.nightSet.forEach((f) => f(n));
-  W.update = (t) => { water.flow.value = t; river.update(t); };   // [real-river] boats
+  W.update = (t, dt = 1 / 60) => { water.flow.value = t; river.update(t); RB.update(t, dt); };   // [real-river] boats, real-roads trains
   W.treeFocus = () => {};
   W.updateScenery = (camera) => { stream.update(camera.position); W.cityUpdate?.(camera); };
   stream.update(new THREE.Vector3(eb.x[0], 0, eb.z[0]), true);
