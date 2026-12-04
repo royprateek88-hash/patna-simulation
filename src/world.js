@@ -6,40 +6,41 @@ import { A, VARIANTS, pbrTop, tyreMat } from './assets.js';
 import { addBridgeHardware, addGandhiMaidan, addGolghar, GOLGHAR, addKans, addPMCHRamp, insideMaidan, installThelas, countryBoat, tetherNaav } from './patna.js';
 import { buildBridges, bridgeDeck, obbTop, underBridge } from './bridges.js';
 import { addRouteSigns, detailRotaries } from './signage.js';
-import { detailFacades, foliageWind, roadPatina, filterRoadDecals, riverfrontFurniture } from './scene-detail.js';
+import { foliageWind, roadPatina, filterRoadDecals, riverfrontFurniture } from './scene-detail.js';
 import { riverSurface } from './river.js';
+import { buildDefaultCity, cityBlocked, FRONT_X, FAR_X } from './city-houses.js';
+import { mudMaterial, cityGround } from './city-ground.js';
 
 const { ZEND, ROAD_END: RE, MEDIAN_END: ME } = C;
 const R = rng(20251204);
 const pick = (a) => a[(R() * a.length) | 0];
 const inGhat = (z, pad = 0) => C.GHATS.some((g) => Math.abs(z - g.z) < g.len / 2 + pad);
 
-// green strip between the foot of the city slope (past the service lane) and the first houses
-const CITY_GAP = 26;
+// mud strip with scrub and trees between the foot of the city slope (past the service lane) and the first houses
 const slopeY = (x) => 0.18 - (-16.3 - x) / (-16.3 - C.SLOPE_C) * (C.EMB + 0.18);
 function cityGreenBelt(scene, add) {
   const R = rng(9127), zz = ZEND + 600;
-  const x1 = C.SLOPE_C - 7, x0 = x1 - CITY_GAP - 6;
+  const x1 = C.SLOPE_C - 7, x0 = FRONT_X + 1;
   const blocked = (x, z) => Math.hypot(x, Math.abs(z) - ZEND) < 64 || (x < -30 && Math.abs(z + ZEND) < 16) || Math.abs(z - C.SETU_Z) < 16
     || insideMaidan(x, z, 4) || (x > C.PMCH_RAMP.end && Math.abs(z - C.pmchZ(x)) < 9);
   // bare mud ground: the real strip is earth with trees and odd plants, not lawn
-  add(new THREE.Mesh(strip(x0, -zz, x1, zz, -C.EMB + 0.03, 0, 1, 1 / 6, 60),
-    pbrTop(new THREE.MeshStandardMaterial({ map: A.tex.roadside.groundTexture, color: 0xc2a684, roughness: 1 }), A.tex.sand, 2.2, { k: 0.9, nor: 0.9 })), { receive: true });
+  cityGround(scene, FAR_X - 30, x1);
   const planes = [0, 1, 2].map((k) => { const p = new THREE.PlaneGeometry(1.6, 0.8); p.translate(0, 0.4, 0); p.rotateY(k * Math.PI / 3); return p; });
   const g = merge(planes.map((p) => { p.deleteAttribute('normal'); p.computeVertexNormals(); return p; }));
   { const nn = g.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, nn.getX(i) * 0.3, 1, nn.getZ(i) * 0.3); }
   const spots = [];
   // bushes and shrubs up the grass slope
-  for (let z = -zz; z < C.VIADUCT_START - 4; z += 2.5 + R() * 5) {
-    if (R() < 0.4) { z += 6 + R() * 14; continue; }
+  for (let z = -zz; z < C.VIADUCT_START - 4; z += 0.5 + R() * 1.4) {
+    if (R() < 0.1) { z += 3 + R() * 6; continue; }
     const x = C.SLOPE_C + 0.6 + R() * (-17.4 - C.SLOPE_C);
-    spots.push([x, z, slopeY(x) - 0.08, 0.9 + R() * 1.1]);
+    spots.push([x, z, slopeY(x) - 0.08, 1.6 + R() * 1.8]);
+    for (let k = 0; k < 2; k++) { const x2 = C.SLOPE_C + 0.6 + R() * (-17.4 - C.SLOPE_C); spots.push([x2, z + R(), slopeY(x2) - 0.08, 1.1 + R() * 1.6]); }
   }
   // dense clumps in the belt below
   for (let z = -zz; z < zz;) {
-    const cz = z + R() * 6, cx = x0 + 3 + R() * (x1 - x0 - 4), n = 1 + ((R() * 4) | 0);
-    for (let k = 0; k < n; k++) spots.push([cx + (R() - 0.5) * 7, cz + (R() - 0.5) * 7, -C.EMB + 0.02, 1.1 + R() * 1.6]);
-    z += 9 + R() * 16;
+    const cz = z + R() * 6, cx = x0 + 2 + R() * (x1 - x0 - 3), n = 1 + ((R() * 4) | 0);
+    for (let k = 0; k < n; k++) spots.push([Math.min(x1 - 0.5, Math.max(x0, cx + (R() - 0.5) * 5)), cz + (R() - 0.5) * 7, -C.EMB + 0.02, 1.3 + R() * 1.9]);
+    z += 3 + R() * 7;
   }
   const keep = spots.filter(([x, z]) => !blocked(x, z));
   const m = new THREE.MeshStandardMaterial({ map: A.tree.bush, alphaTest: .33, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.9 });
@@ -48,7 +49,7 @@ function cityGreenBelt(scene, add) {
   keep.forEach(([x, z, y, s], i) => {
     o.position.set(x, y, z); o.scale.set(s, s * (0.7 + R() * 0.6), s); o.rotation.set(0, R() * 6, 0);
     o.updateMatrix(); im.setMatrixAt(i, o.matrix);
-    im.setColorAt(i, col.setHSL(0.15 + R() * 0.1, 0.18 + R() * 0.15, 0.55 + R() * 0.3));
+    im.setColorAt(i, col.setHSL(0.16 + R() * 0.1, 0.2 + R() * 0.18, 0.62 + R() * 0.3));
   });
   add(im);
 }
@@ -288,7 +289,7 @@ export function buildWorld(scene, quality, sky) {
     const cs = strip(C.SLOPE_C, -zz, -16.3, C.VIADUCT_START, 0, 0, 1, 1 / 8, 60);
     { const p = cs.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getX(i) > -16.5 ? 0.18 : -C.EMB); cs.computeVertexNormals(); }
     // city slope is bare packed mud (no lawn), with scattered plants added in cityGreenBelt
-    add(new THREE.Mesh(cs, pbrTop(new THREE.MeshStandardMaterial({ map: A.tex.roadside.groundTexture, color: 0xc4ab88, roughness: 1 }), A.tex.sand, 2.2, { k: 0.9, nor: 0.8 })), { receive: true });
+    add(new THREE.Mesh(cs, mudMaterial({ slope: true, tint: 0xe2d8c8 })), { receive: true });
     // raised platforms carrying the roundabouts
     for (const sz of [-1, 1]) {
       const cg = new THREE.CylinderGeometry(37, 37 + C.EMB * 2, C.EMB, 72, 1); cg.translate(0, -C.EMB / 2 - 0.07, sz * ZEND);
@@ -641,109 +642,8 @@ export function buildWorld(scene, quality, sky) {
     add(new THREE.Mesh(merge(marks), lineMat));
   }
 
-  // ---------- city: buildings (down at city level, beyond the embankment slope and service lane) ----------
-  {
-    // Real Ganga Path: below the city slope there is a green strip (bushes, small trees) before the first houses.
-    const cityG = new THREE.Group(); cityG.position.set(C.SLOPE_C - 8 - (C.CITY_WALL - 3.5) - CITY_GAP, -C.EMB, 0); scene.add(cityG);
-    const addC = (m, o) => { add(m, o); scene.remove(m); cityG.add(m); return m; };
-    const { map, emissive } = A.tex.roadside;
-    const mat = pbrTop(new THREE.MeshStandardMaterial({ map, emissiveMap: emissive, emissive: 0xffffff, emissiveIntensity: 0, vertexColors: true, roughness: 0.92 }), A.tex.wall, 4, { k: 0.75, wall: true, tint: 1.1 });
-    onNight((n) => { mat.emissiveIntensity = n * 1.25; });
-    const P = [], Nn = [], U = [], Cc = [], I = [];
-    const pal = [0xc0b7a4, 0xd4c9b3, 0x988570, 0xcac7ba, 0xabae98, 0xa5aaae, 0x9b978d, 0xa3826c, 0xdcd2bb, 0xb4a9a4];
-    const tanks = [], extras = [], front = [], courts = [];
-    const cityRandom = rng(6403);
-    const T = 25.6; // texture tile in metres
-    const addBox = (x, z, w, d, h, color) => {
-      if (Math.abs(x+cityG.position.x-GOLGHAR.x)<w*.5+23 && Math.abs(z-GOLGHAR.z)<d*.5+25) return false;
-      const x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2;
-      const c = new THREE.Color(color), roof = c.clone().multiplyScalar(0.72);
-      const uo = Math.floor(R() * 8) / 8, vo = 0;
-      const face = (pts, n, uv, col) => {
-        const b = P.length / 3;
-        for (const p of pts) P.push(...p);
-        for (let k = 0; k < 4; k++) {
-          const ao = n[1] > .5 ? 1 : .69 + .31 * THREE.MathUtils.smoothstep(pts[k][1],0,6);
-          Nn.push(...n); Cc.push(col.r*ao,col.g*ao,col.b*ao);
-        }
-        U.push(...uv);
-        I.push(b, b + 1, b + 2, b, b + 2, b + 3);
-      };
-      const hv = h / T + vo;
-      face([[x1, 0, z1], [x1, 0, z0], [x1, h, z0], [x1, h, z1]], [1, 0, 0], [uo, vo, uo + d / T, vo, uo + d / T, hv, uo, hv], c);
-      face([[x0, 0, z0], [x0, 0, z1], [x0, h, z1], [x0, h, z0]], [-1, 0, 0], [uo, vo, uo + d / T, vo, uo + d / T, hv, uo, hv], c);
-      face([[x0, 0, z1], [x1, 0, z1], [x1, h, z1], [x0, h, z1]], [0, 0, 1], [uo, vo, uo + w / T, vo, uo + w / T, hv, uo, hv], c);
-      face([[x1, 0, z0], [x0, 0, z0], [x0, h, z0], [x1, h, z0]], [0, 0, -1], [uo, vo, uo + w / T, vo, uo + w / T, hv, uo, hv], c);
-      face([[x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0]], [0, 1, 0], [0.002, 0.002, 0.002, 0.002, 0.002, 0.002, 0.002, 0.002], roof);
-      // parapet + water tank + stair room
-      if (R() < 0.27) tanks.push(paint(cyl(0.7, 0.7, 1.3, 10, x - w * 0.25 + R() * w * 0.4, h + 0.65, z - d * 0.2 + R() * d * 0.3), 0x1a1a1a));
-      if (R() < 0.18) extras.push(paint(box(2.5, 2.6, 3, x + (R() - 0.5) * w * 0.4, h + 1.3, z + (R() - 0.5) * d * 0.4), roof.getHex()));
-      const style = cityRandom();
-      if (style < .62) {
-        const lip = c.clone().multiplyScalar(.88);
-        const cap = .24 + .51 * cityRandom();
-        extras.push(paint(box(.19,cap,d,x1-.10,h+cap*.5,z),lip),paint(box(w,.25,.17,x,h+.125,z1-.09),lip));
-        if (style < .31) {
-          extras.push(paint(box(w*.49,.14,d*.45,x-w*.16,h+.08,z+d*.15),0x827e73));
-          extras.push(paint(box(w*.26,1.3,d*.24,x+w*.14,h+.65,z-d*.23),lip));
-        }
-      } else if (style > .87 && h < 15) {
-        const roofZ=z+(cityRandom()-.5)*d*.4;
-        extras.push(paint(box(w*.64,.17,d*.62,x,h+.95,roofZ),0x858d89));
-        for (const sx of [-1,1]) for (const sz of [-1,1]) {
-          extras.push(paint(box(.13,.97,.13,x+sx*w*.29,h+.48,roofZ+sz*d*.27),0x6f7067));
-        }
-      }
-      return true;
-    };
-    // front row (faces the road)
-    for (let z = -ZEND - 280; z < ZEND + 280;) {
-      const w = 9 + R() * 14, d = 10 + R() * 10;
-      if ((z + w > C.SETU_Z - 19 && z < C.SETU_Z + 19) || (z + w > -ZEND - 14 && z < -ZEND + 14)) { z += w + 2; continue; }
-      const west = z < -630;
-      if (R() < (west ? 0.24 : 0.13)) { z += w + 14; continue; }
-      if (insideMaidan(C.SLOPE_C - 16 - CITY_GAP, z + w / 2, 6) || Math.abs(z+w/2-C.pmchZ(C.SLOPE_C - 16 - CITY_GAP)) < 15) { z += w + 4; continue; }
-      // front row: mostly small 1-2 storey houses, now and then a bigger block
-      const fr = R(), floors = fr < (west ? .06 : .12) ? 4 + ((R()*3)|0) : fr < .62 ? 1 + ((R()*2)|0) : 2 + ((R()*2)|0);
-      const bx=C.CITY_WALL - 3.5 - d / 2 - R() * (west ? 37 : 20), bz=z + w / 2;
-      const height=floors*3.15+.45, color=pick(pal);
-      if (!addBox(bx,bz,d,w,height,color)) { z += w + 4; continue; }
-      front.push({x:bx,z:bz,w:d,d:w,h:height,color});
-      courts.push(paint(groundQuad(bx-d*.5-.7,bz-w*.5-.55,bx+d*.5+1.6,bz+w*.5+.55,.035),
-        cityRandom() < .47 ? 0x82796a : 0x645f52));
-      if (w > 14 && cityRandom() > .48) {
-        const annexW=d*.38, annexD=w*.57;
-        addBox(bx-d*.64,bz+w*.16,annexW,annexD,Math.max(3.25,height-3.12),pick(pal));
-      }
-      z += w + 2 + R() * 6;
-    }
-    // deeper city
-    for (let x = -67; x > -535; x -= 32 + R() * 14) {
-      for (let z = -ZEND - 400; z < ZEND + 400;) {
-        const w = 12 + R() * 22, d = 12 + R() * 14;
-        if (R() < 0.18 || (z + w > C.SETU_Z - 19 && z < C.SETU_Z + 19) || (z + w > -ZEND - 16 && z < -ZEND + 16)) { z += w; continue; }
-        if (insideMaidan(x - 16 - CITY_GAP, z + w / 2, 13) || (x - CITY_GAP > C.PMCH_RAMP.end - 13 && Math.abs(z+w/2-C.pmchZ(x-16-CITY_GAP)) < 16)) { z += w + 8; continue; }
-        const far = Math.min(1, (-x - 60) / 400);
-        const floors = R() < 0.05 + far * 0.10 ? 6 + ((R() * 5) | 0) : 1 + ((R() * 5) | 0);
-        addBox(x + (R() - 0.5) * 6, z + w / 2, d, w, floors * 3.1 + 0.6, pick(pal));
-        z += w + 2 + R() * 6;
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
-    g.setIndex(I);
-    addC(new THREE.Mesh(g, mat), { receive: true, shadow: false });
-    addC(new THREE.Mesh(merge([...tanks, ...extras]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })));
-    if (courts.length) {
-      const courtMat=pbrTop(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.96}),A.tex.concrete,4.3,{k:.66,nor:.25});
-      addC(new THREE.Mesh(merge(courts),courtMat),{ receive: true });
-    }
-    if (!quality.low) detailFacades(scene,W,front,cityG.position);
-
-  }
+  // ---------- city: the mohalla behind the embankment (src/city-houses.js) ----------
+  buildDefaultCity(scene, W, quality, { onNight });
 
   cityGreenBelt(scene, add);
 
@@ -778,16 +678,16 @@ export function buildWorld(scene, quality, sky) {
   {
     const spots = [];
     for (let z = -RE + 4; z < RE; z += 9 + R() * 4) spots.push([-14.4, z, 1, true]);
-    for (let z = -ZEND - 200; z < ZEND + 200; z += 4 + R() * 8) if (R() < 0.75) spots.push([C.SLOPE_C - 9 - R() * (CITY_GAP - 4), z, 1.25, false, -C.EMB]);
-    for (let z = -ZEND - 200; z < ZEND + 200; z += 7 + R() * 9) if (R() < 0.6) spots.push([C.SLOPE_C - 9 - R() * (CITY_GAP - 4), z, 0.8 + R() * 0.5, false, -C.EMB]);
-    for (let z = -ZEND - 200; z < C.VIADUCT_START - 8; z += 14 + R() * 18) if (R() < 0.45) { const x = C.SLOPE_C + 2 + R() * 11; spots.push([x, z, 0.55 + R() * 0.3, false, slopeY(x)]); }
+    for (let z = -ZEND - 200; z < ZEND + 200; z += 3 + R() * 3.5) if (R() < 0.92) spots.push([C.SLOPE_C - 9.5 - R() * 4.5, z, 1.55 + R() * 0.45, false, -C.EMB]);
+    for (let z = -ZEND - 200; z < ZEND + 200; z += 6 + R() * 8) if (R() < 0.7) spots.push([FRONT_X + 2.5 + R() * 2, z, 1.0 + R() * 0.4, false, -C.EMB]);
+    for (let z = -ZEND - 200; z < C.VIADUCT_START - 8; z += 7 + R() * 10) if (R() < 0.6) { const x = C.SLOPE_C + 2 + R() * 11; spots.push([x, z, 0.55 + R() * 0.3, false, slopeY(x)]); }
     for (let z = -ZEND - 200; z < ZEND + 200; z += 9 + R() * 14) if (R() < 0.5) spots.push([C.SLOPE_R + 6 + R() * 40, z, 1.1, false, -C.EMB]);
     for (let i = 0; i < 900; i++) spots.push([C.SLOPE_C - 10 - R() * 520, (R() - 0.5) * (2 * ZEND + 800), 1.2, false, -C.EMB]);
     for (let z = -ME + 10; z < ME; z += 24 + R() * 10) spots.push([(R() - 0.5) * 0.4, z, 0.55, false, 0.26]);
     // keep trees out from under the flyovers, the JP Setu approach and its railway viaduct
     for (let i = spots.length - 1; i >= 0; i--) {
       const [x, z] = spots[i];
-      if ((x < -30 && Math.abs(z + ZEND) < 15) || (x > 30 && z < -ZEND + 12 && z > -ZEND - 1700) || (Math.abs(x) > 2 && Math.abs(z - C.SETU_Z) < 15) || (x > 30 && underBridge(x, z))) spots.splice(i, 1);
+      if ((x < FRONT_X + 2 && cityBlocked(x, z)) || (x < -30 && Math.abs(z + ZEND) < 15) || (x > 30 && z < -ZEND + 12 && z > -ZEND - 1700) || (Math.abs(x) > 2 && Math.abs(z - C.SETU_Z) < 15) || (x > 30 && underBridge(x, z))) spots.splice(i, 1);
     }
     // far: camera-facing impostor cards (rendered from the real tree); near: the real tree mesh
     const T = A.tree, n = spots.length;

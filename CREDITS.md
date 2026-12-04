@@ -50,6 +50,7 @@ These are retargeted onto the avatars above; only the skeleton motion is used, r
 ## Poly Haven (CC0)
 - Tree: tree_small_02 by Rico Cilliers (thinned LOD1)
 - Textures: asphalt_02, brick_pavement_02, concrete_pavers_02, brushed_concrete, coast_sand_01, grass_ground, concrete_wall_001, beige_wall_001
+- City-side mud (`assets/tex/city/`, 1k diffuse): dry_mud_field_001 (Rob Tuytel, Rico Cilliers), dry_ground_01 (Rob Tuytel), brown_mud_02 (Rob Tuytel)
 - HDRIs: kloppenheim_02_puresky, kloppenheim_06_puresky. The visible sky textures are graded crops of these panoramas. The reflection atlases combine their lighting with a capture of the local 3D street. The roadside tree LOD and foliage cards derive from tree_small_02.
 
 Before publishing, check the Free Standard licence terms for the three avatars that use it.
@@ -69,3 +70,6 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 The [BSRDCL alignment drawings](https://bsrdcl.bihar.gov.in/Document/Drawing_Volume_III_Part1_Stretch_A_B_C.pdf#page=6) informed local destinations and connectors. The blue [J.P. Ganga Path gantry photographed in Patna](https://navbharattimes.indiatimes.com/state/bihar/patna/7-km-ganga-driveway-digha-sabhyata-dwar-patna-become-a-world-class-tourist-hub-know-what-will-be-special/articleshow/129732005.cms) and the included Digha visual reference informed the new sign and island geometry. The signs are original redraws for the simulation. Roundabout dimensions and approach lengths are adapted to its compact layout.
 
 The original Golghar model uses the profile and height described by [Bihar Tourism](https://tourism.bihar.gov.in/in/en/home/destinations/patna/gol-ghar). The authored Sudha booths reference [Bihar State Milk Co-operative Federation](https://comfed.bihar.gov.in/overview) branding.
+
+## Patna mohalla (city side)
+The houses, the facade atlas (windows, grills, shutters, signboards, brick, tin) and the grill texture are procedural, drawn in code (`src/city-atlas.js`, `src/city-houses.js`). The ground blends the CC0 Poly Haven mud textures listed above (`src/city-ground.js`).
