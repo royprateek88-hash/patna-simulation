@@ -41,8 +41,8 @@ export class Terrain {
     if (tx + tz <= 1) return a + (b - a) * tx + (c - a) * tz;
     return d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
   }
-  // 1 km tiles of the height grid (only tiles within `keep(x, z)`)
-  meshes(material, TILE = 1000, keep = () => true) {
+  // 1 km tiles of the height grid (only tiles within `keep(x, z)`; cells where `skip(i, j)` are drawn elsewhere)
+  meshes(material, TILE = 1000, keep = () => true, skip = null) {
     const out = [], per = TILE / this.G;
     for (let ti = 0; ti * per < this.nx - 1; ti++) for (let tj = 0; tj * per < this.nz - 1; tj++) {
       const i0 = ti * per, j0 = tj * per, i1 = Math.min(this.nx - 1, i0 + per), j1 = Math.min(this.nz - 1, j0 + per);
@@ -58,10 +58,12 @@ export class Terrain {
       }
       const idx = [];
       for (let a = 0; a + 1 < W; a++) for (let b = 0; b + 1 < D; b++) {
+        if (skip && skip(i0 + a, j0 + b)) continue;   // [real-river] river region: src/realmap/riverside.js
         const p = a * D + b, q = (a + 1) * D + b, r = a * D + b + 1, s = (a + 1) * D + b + 1;
         // up-facing in (x north, z east): (q - p) x (r - p) = (+x) x (+z) = -y, so use p, r, q
         idx.push(p, r, q, s, q, r);
       }
+      if (!idx.length) continue;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
