@@ -50,7 +50,7 @@ export function measureGaits(template) {
   const mixer = new THREE.AnimationMixer(template.root);
   const gaits = {};
   const frames = 48, h = new THREE.Vector3(), t = new THREE.Vector3();
-  for (const name of ['walk', 'walk2', 'walkF', 'run']) {
+  for (const name of ['walk', 'walk2', 'walkF', 'walkU', 'run', 'jog', 'sprint', 'crouchW']) {
     const clip = template.clips[name];
     if (!clip || !bones.LeftFoot || !bones.RightFoot) continue;
     const action = mixer.clipAction(clip).play();
@@ -76,10 +76,13 @@ export function measureGaits(template) {
       });
     });
     backwards.sort((a, b) => a - b);
-    const stride = THREE.MathUtils.clamp(backwards[Math.floor(backwards.length * 0.48)] || (name === 'run' ? 3.7 : 1.5) * clip.duration, 0.72, 4.4);
+    const stride = THREE.MathUtils.clamp(backwards[Math.floor(backwards.length * 0.48)] || (name === 'sprint' ? 5.6 : name === 'run' || name === 'jog' ? 3.7 : 1.5) * clip.duration, 0.72, name === 'sprint' ? 6.5 : 4.4);
     const phase = contacts[0].findIndex((value, i, row) => value && !row[(i + frames - 1) % frames]);
     gaits[name] = { stride, offset: Math.max(0, phase) / frames, contacts };
   }
+  // UAL jog / sprint: the contact phase is too short for the sampler above, so scale them from the same pack's
+  // walk (foot travel measured on the source clips: jog 4.0x, sprint 4.13x the walk's stride per cycle)
+  if (gaits.walkU) for (const [name, k] of [['jog', 4.0], ['sprint', 4.13]]) if (gaits[name]) gaits[name].stride = gaits.walkU.stride * k;
   mixer.uncacheRoot(template.root);
   return gaits;
 }

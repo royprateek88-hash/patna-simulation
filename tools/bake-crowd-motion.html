@@ -19,7 +19,12 @@ async function templates() {
 
   // Quaternius Universal Animation Library (CC0): idle variety, rail lean, eating, squat, seated talk
   const UAL = { ual1: { crouch: 'Crouch_Idle_Loop', talkI: 'Idle_Talking_Loop', sitI: 'Sitting_Idle_Loop', sitT: 'Sitting_Talking_Loop', walkF: 'Walk_Formal_Loop', jab: 'Punch_Jab', cross: 'Punch_Cross', recoil: 'Hit_Chest', hitHead: 'Hit_Head', fall: 'Death01', idle2: 'Idle_Loop', roll: 'Roll', hop: 'Jump_Start', land: 'Jump_Land' },
-    ual2: { eat: 'Consume', fold: 'Idle_FoldArms_Loop', no: 'Idle_No_Loop', railC: 'Idle_Rail_Call', rail: 'Idle_Rail_Loop', phoneI: 'Idle_TalkingPhone_Loop', carry: 'Walk_Carry_Loop', yes: 'Yes', hook: 'Melee_Hook', knock: 'Hit_Knockback', getup: 'LayToIdle' } };
+    ual2: { eat: 'Consume', fold: 'Idle_FoldArms_Loop', no: 'Idle_No_Loop', railC: 'Idle_Rail_Call', rail: 'Idle_Rail_Loop', phoneI: 'Idle_TalkingPhone_Loop', carry: 'Walk_Carry_Loop', yes: 'Yes', hook: 'Melee_Hook', knock: 'Hit_Knockback', getup: 'LayToIdle' },
+    // the rest of the free UAL packs: a full locomotion set (walk / jog / sprint / jump loop) and street jobs
+    ual1_std: { walkU: 'Walk_Loop', jog: 'Jog_Fwd_Loop', sprint: 'Sprint_Loop', jumpL: 'Jump_Loop', drive: 'Driving_Loop', push: 'Push_Loop',
+      swim: 'Swim_Fwd_Loop', swimI: 'Swim_Idle_Loop', dance: 'Dance_Loop', fix: 'Fixing_Kneeling', pick: 'PickUp_Table', sitIn: 'Sitting_Enter',
+      sitOut: 'Sitting_Exit', crouchW: 'Crouch_Fwd_Loop', torch: 'Idle_Torch_Loop' },
+    ual2_std: { throw: 'OverhandThrow', hookRec: 'Melee_Hook_Rec', climb: 'ClimbUp_1m', lantern: 'Idle_Lantern_Loop', water: 'Farm_Watering', chop: 'TreeChopping_Loop' } };
   const [xb, list, extra, ual] = await Promise.all([
     loader.loadAsync(ROOT + 'assets/models/Xbot.glb'),
     Promise.all(AVATARS.map((n) => loader.loadAsync(ROOT + `assets/models/crowd/${n}.glb`))),

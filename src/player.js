@@ -548,8 +548,11 @@ export class Walker {
   update(dt, inp, camYaw, world, traffic, vehicles, pedestrians = []) {
     let mx = inp.mx, mz = inp.mz;
     const len = Math.hypot(mx, mz);
-    const run = inp.guarding ? 1.05 : inp.run ? 4.5 : 1.62;
+    // walk; Shift jogs, and keeping it held into a straight line opens up a full sprint
+    this.sprintT = inp.run && len > 0.01 && !inp.guarding ? (this.sprintT || 0) + dt : 0;
+    const run = inp.guarding ? 1.05 : inp.run ? (this.sprintT > 1.1 ? 6.8 : 4.6) : 1.62;
     let target = 0;
+    const yaw0 = this.yaw, speed0 = this.speed;
     if (len > 0.01) {
       mx /= len; mz /= len;
       // camera-relative: forward = camera look dir
@@ -557,8 +560,10 @@ export class Walker {
       const dx = fx * mz + rx * mx, dz = fz * mz + rz * mx;
       const want = Math.atan2(dx, dz);
       let d = want - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.yaw += d * Math.min(1, dt * 12);
-      target = run;
+      // turning rate drops with speed: a sprinter carves an arc, a walker pivots
+      this.yaw += d * Math.min(1, dt * THREE.MathUtils.lerp(12, 4.2, Math.min(1, this.speed / 6.8)));
+      // a hard reverse at speed sheds the run first instead of moonwalking round
+      target = Math.abs(d) > 2.2 && this.speed > 3 ? 1.2 : run;
     }
     if (this.av.pt > 0) target = Math.min(target, 0.28);
     this.speed += (target - this.speed) * (1 - Math.exp(-dt * (target > this.speed ? 7 : 12)));
@@ -591,11 +596,14 @@ export class Walker {
     this._px = this.x;
     // vertical
     const h = world.heightAt(this.x, this.z, this.y);
-    if (inp.jump && this.ground) { this.vy = 4.6; this.ground = false; }
+    if (inp.jump && this.ground && !this.av.pt) { this.vy = 4.6 + Math.min(this.speed, 6.8) * 0.12; this.ground = false; this.jumpT = 0; this.landT = -1; }
+    const wasGround = this.ground, fallV = -this.vy;
     this.vy -= 14 * dt; this.y += this.vy * dt;
     // on the ground: ease over steps instead of snapping (a step is ~0.34 m)
     if (this.ground && this.vy <= 0 && Math.abs(this.y - h) < 0.6) { this.y += (h - this.y) * Math.min(1, dt * 14); this.vy = 0; if (this.y < h - 0.12) this.y = h - 0.12; }
     else if (this.y <= h) { this.y = h; this.vy = 0; this.ground = true; }
+    else if (this.ground && this.y > h + 0.6) { this.ground = false; this.jumpT = 9; }   // walked off a ledge: straight into the fall loop
+    if (!wasGround && this.ground) { this.landT = 0; this.landHard = THREE.MathUtils.clamp((fallV - 3) / 7, 0.25, 1); this.speed *= 1 - 0.35 * this.landHard; }
     const distance = Math.min(this.speed * dt, Math.max(0,
       Math.sin(this.yaw) * (this.x - beforeX) + Math.cos(this.yaw) * (this.z - beforeZ)));
     const actualSpeed = distance / Math.max(dt, 0.001);
@@ -605,9 +613,35 @@ export class Walker {
     if ((this.flinch || 0) > (this._fl || 0) + 0.5) { this.alert = 3; this.heavyHit = Math.random() < 0.3; }
     this.alert = Math.max(0, (this.alert || 0) - dt);
     this.flinch = Math.max(0, (this.flinch || 0) - dt * 3.6); this._fl = this.flinch;
-    this.av.move(this.ground ? actualSpeed : Math.max(actualSpeed, this.speed * 0.57), dt, 'idle', 'walk', 0, {
+    // jump state machine (start -> fall loop -> land), like a third-person template's anim graph
+    let air = null;
+    if (!this.ground) {
+      this.jumpT += dt;
+      // take-off: the spring of Jump_Start (its crouch is skipped, the jump is instant), then the airborne loop
+      air = this.jumpT < 0.32 ? { clip: 'hop', t: 0.05 + this.jumpT, w: 1 } : { clip: 'jumpL', t: this.jumpT - 0.32, w: 1, loop: true };
+    } else if (this.landT >= 0) {
+      // landing absorbs by how hard you came down; at a run only the knees give and the stride carries on
+      this.landT += dt;
+      const len = 0.62 - 0.3 * Math.min(1, this.speed / 4), u = this.landT / len;
+      if (u >= 1) this.landT = -1;
+      else air = { clip: 'land', t: 0.06 + this.landT * 1.25, w: this.landHard * (this.speed > 2 ? 0.45 : 1) * (1 - THREE.MathUtils.smoothstep(u, 0.45, 1)) };
+    }
+    // pivot in place: stepping feet while turning from a standstill instead of spinning on the spot
+    const turnRate = Math.atan2(Math.sin(this.yaw - yaw0), Math.cos(this.yaw - yaw0)) / Math.max(dt, 1e-3);
+    let animSpeed = this.ground ? actualSpeed : Math.max(actualSpeed, this.speed * 0.57);
+    if (this.ground && actualSpeed < 0.4 && Math.abs(turnRate) > 0.8) {
+      const step = Math.min(0.9, Math.abs(turnRate) * 0.22);
+      advanceGait(this, this.av.tpl, step * dt, step, 'walk');
+      animSpeed = Math.max(animSpeed, step);
+    }
+    // lean into turns and with acceleration
+    const accel = (this.speed - speed0) / Math.max(dt, 1e-3);
+    const ease = 1 - Math.exp(-dt * 6);
+    this.lean = THREE.MathUtils.lerp(this.lean || 0, THREE.MathUtils.clamp(-turnRate * this.speed * 0.028, -0.26, 0.26), ease);
+    this.pitch = THREE.MathUtils.lerp(this.pitch || 0, this.ground ? THREE.MathUtils.clamp(accel * 0.018 + this.speed * 0.012, -0.14, 0.2) : 0, ease);
+    this.av.move(animSpeed, dt, 'idle', 'walk', 0, {
       phase: this.phase, groundAt: this.ground ? world.heightAt : null, fighting: inp.guarding || this.alert > 0,
-      flinch: this.flinch, heavy: this.heavyHit,
+      flinch: this.flinch, heavy: this.heavyHit, air, lean: this.lean, pitch: this.pitch,
     });
   }
 }

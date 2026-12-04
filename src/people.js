@@ -17,12 +17,38 @@ export const PUNCH_CONTACT = 0.195;
 export const PUNCH_LENGTH = 0.49;
 
 export function gaitFor(tpl, speed, gait = 'walk') {
-  return speed > 2.55 ? 'run' : tpl.gaits[gait] ? gait : 'walk';
+  const b = locoBlend(tpl, speed, gait).w;
+  let top = 'walk', best = -1;
+  for (const k in b) if (b[k] > best) { best = b[k]; top = k; }
+  return top;
+}
+
+// Unreal-style 1D locomotion blend space: every gait has its natural speed (stride / cycle), the two gaits
+// either side of the current speed are mixed, and all of them share one normalised phase (a sync group),
+// so a walk eases into a jog and a sprint with the feet landing on the same beat.
+const LADDER = ['run', 'jog', 'sprint'];
+const _blend = { w: {}, stride: 1 };
+export function locoBlend(tpl, speed, gait = 'walk') {
+  const base = tpl.gaits[gait] ? gait : 'walk';
+  const steps = [base, ...LADDER.filter((n) => tpl.gaits[n] && tpl.clips[n])];
+  const nat = (n) => tpl.gaits[n].stride / tpl.clips[n].duration;
+  const w = _blend.w; for (const k in w) delete w[k];
+  let i = 0;
+  while (i < steps.length - 1 && speed > nat(steps[i + 1])) i++;
+  if (i === steps.length - 1 || speed <= nat(steps[0])) {
+    const n = speed <= nat(steps[0]) ? steps[0] : steps[i];
+    w[n] = 1; _blend.stride = tpl.gaits[n].stride;
+  } else {
+    const a = steps[i], b = steps[i + 1];
+    const t = THREE.MathUtils.smoothstep(speed, nat(a), nat(b));
+    w[a] = 1 - t; w[b] = t;
+    _blend.stride = THREE.MathUtils.lerp(tpl.gaits[a].stride, tpl.gaits[b].stride, t);
+  }
+  return _blend;
 }
 
 export function advanceGait(p, tpl, distance, speed, gait, scale = 1) {
-  const name = gaitFor(tpl, speed, gait);
-  const stride = tpl.gaits[name].stride * scale;
+  const stride = locoBlend(tpl, speed, gait).stride * scale;
   p.phase = ((p.phase ?? p.ph ?? 0) + distance / stride) % 1;
 }
 
@@ -105,6 +131,21 @@ export class Avatar {
       this.blendUpper(hit, (1 - flinch) * hit.duration, Math.sin(Math.PI * Math.min(1, flinch * 1.15)), this.heavy ? 1 : 0.7);
     } else { this.flinchClip = null; this.heavy = false; }
     this.root.updateMatrixWorld(true);
+  }
+
+  // Bank into turns and tip with acceleration, spread down the spine (what a lean blend space does in a real engine).
+  leanBody(roll, pitch) {
+    const yaw = this.root.rotation.y;
+    fwdV.set(Math.sin(yaw), 0, Math.cos(yaw)); leftV.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    this.root.updateMatrixWorld(true);
+    for (const [b, share] of [[this.bones.Spine, 0.4], [this.bones.Spine1, 0.35], [this.bones.Spine2, 0.25]]) {
+      if (!b) continue;
+      q.setFromAxisAngle(fwdV, roll * share);
+      pq.setFromAxisAngle(leftV, pitch * share); q.multiply(pq);
+      b.getWorldQuaternion(pq); q.multiply(pq);
+      b.parent.getWorldQuaternion(pq);
+      b.quaternion.copy(pq.invert().multiply(q)); b.updateMatrixWorld(true);
+    }
   }
 
   // Offset the whole body in its own frame (forward, up) and twist it, on top of the position the crowd gave it.
@@ -242,24 +283,48 @@ export class Avatar {
       this.flinchClip = Math.random() < 0.5 && this.tpl.combat.hitHead || this.tpl.combat.recoil;
       this.heavy = !!motion.heavy; this.flinchTwist = (Math.random() - 0.5) * (this.heavy ? 0.7 : 0.35);
     }
-    const running = gaitFor(this.tpl, speed, gait);
     const still = act === 'idle' && this.tpl.clips[idle] ? idle : act;
-    const want = speed > 0.095 ? running : this.tpl.clips[still] && !this.tpl.combat[still] ? still : 'idle';
+    const moving = speed > 0.095;
     if (motion.phase === undefined) advanceGait(this, this.tpl, speed * dt, speed, gait, this.root.scale.x);
     const phase = motion.phase ?? this.phase;
-    const k = this.cur == null ? 1 : 1 - Math.exp(-dt * (want.startsWith('sit') || this.cur?.startsWith('sit') ? 5 : 9));
-    if (want !== this.cur) {
-      const a = this.act[want] ||= this.mixer.clipAction(this.tpl.clips[want]).play();
-      if ((this.w[want] || 0) < 0.02 && !this.tpl.gaits[want]) a.time = Math.random() * a.getClip().duration;
-      this.cur = want;
+    // target weights: the locomotion blend space while moving, else one standing / sitting pose
+    const goal = this._goal ||= {};
+    for (const k in goal) delete goal[k];
+    let want = 'idle';
+    if (moving) {
+      const b = locoBlend(this.tpl, speed, gait).w;
+      let best = -1;
+      for (const k in b) { goal[k] = b[k]; if (b[k] > best) { best = b[k]; want = k; } }
+    } else {
+      want = this.tpl.clips[still] && !this.tpl.combat[still] ? still : 'idle';
+      goal[want] = 1;
     }
+    // jump / landing: a full-body clip laid over the locomotion by weight, its clock owned by the caller
+    const air = motion.air && this.tpl.clips[motion.air.clip] ? motion.air : null;
+    if (air) {
+      for (const k in goal) goal[k] *= 1 - air.w;
+      goal[air.clip] = (goal[air.clip] || 0) + air.w;
+      if (air.w > 0.5) want = air.clip;
+    }
+    const sitting = want.startsWith('sit') || this.cur?.startsWith('sit');
+    const k = this.cur == null ? 1 : 1 - Math.exp(-dt * (air ? 18 : sitting ? 5 : moving && this.tpl.gaits[this.cur] ? 14 : 9));
+    for (const name in goal) {
+      if (this.act[name]) continue;
+      const a = this.act[name] = this.mixer.clipAction(this.tpl.clips[name]).play();
+      if (!this.tpl.gaits[name] && name !== air?.clip) a.time = Math.random() * a.getClip().duration;
+    }
+    this.cur = want;
     for (const [name, action] of Object.entries(this.act)) {
-      const w = THREE.MathUtils.lerp(this.w[name] || 0, name === want ? 1 : 0, k);
+      const w = THREE.MathUtils.lerp(this.w[name] || 0, goal[name] || 0, k);
       this.w[name] = w < 0.003 ? 0 : w;
       action.enabled = this.w[name] > 0;
       action.setEffectiveWeight(this.w[name]);
       const motion = this.tpl.gaits[name];
-      if (motion && action.enabled) {
+      if (air && name === air.clip) {
+        action.paused = true;
+        const d = action.getClip().duration;
+        action.time = air.loop ? air.t % d : Math.min(air.t, d * 0.95);
+      } else if (motion && action.enabled) {
         action.paused = true;
         action.time = ((phase + motion.offset) % 1) * action.getClip().duration;
       } else if (action.enabled) {
@@ -269,6 +334,7 @@ export class Avatar {
       }
     }
     this.mixer.update(dt);
+    if (motion.lean || motion.pitch) this.leanBody(motion.lean || 0, motion.pitch || 0);
     this.streetAction(speed < .25 && !fighting && !this.pt ? act : null, this.mixer.time);
     this.hy = THREE.MathUtils.lerp(this.hy || 0, head, 1 - Math.exp(-dt * 4));
     if ((Math.abs(this.hy) > 0.02 || flinch > 0) && this.bones.Head) {
@@ -293,7 +359,7 @@ export class Avatar {
     if (stance > 0.01) this.fightFeet(dt, stance);
     else {
       for (const f of this.feet) f.ok = false;
-      if (lockFeet) this.plantFeet(want, phase, dt, groundAt);
+      if (lockFeet && !(air && air.w > 0.3)) this.plantFeet(want, phase, dt, groundAt);
     }
     if (this.pt > 0) {
       this.pt += dt;

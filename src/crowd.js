@@ -13,7 +13,7 @@ const rr = (a, b) => a + R() * (b - a);
 const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const RIVER = Math.PI / 2;   // yaw that faces the Ganga (+x); avatars face +z at yaw 0
 // solo standing poses per zone (mocap + Quaternius UAL)
-const SOLO = { rail: ['rail', 'rail', 'railC', 'fold', 'idle'], prom: ['idle', 'fold', 'idle', 'no', 'idle'], sand: ['idle', 'fold', 'crouch', 'crouch', 'idle'], water: ['idle', 'crouch', 'fold'], watch: ['fold', 'idle', 'fold'], stall: ['eat', 'eat', 'talk', 'idle'], keeper: ['talkI', 'idle', 'fold'], city: ['idle', 'fold', 'idle'] };
+const SOLO = { rail: ['rail', 'rail', 'railC', 'fold', 'idle'], prom: ['idle', 'fold', 'idle', 'no', 'idle'], sand: ['idle', 'fold', 'crouch', 'crouch', 'idle', 'dance'], water: ['idle', 'crouch', 'fold'], watch: ['fold', 'idle', 'fold'], stall: ['eat', 'eat', 'talk', 'idle'], keeper: ['talkI', 'idle', 'fold'], city: ['idle', 'fold', 'idle', 'fix'] };
 const SAND_X0 = C.SLOPE_R + 2, SAND_X1 = C.WATER_X - 1.2;
 const GHAT_FOOT = 22 + C.GHAT_N * C.GHAT_RUN;   // last step
 const SEAT = 0.46;                                // hip-to-seat height of the sitting clip
