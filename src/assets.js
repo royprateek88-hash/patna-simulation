@@ -24,15 +24,17 @@ export const VARIANTS = {
 export const AVATARS = ['man_tshirt', 'man_kurta', 'woman_saree', 'man_pattern', 'woman_office', 'man_plain', 'man_kurta2', 'teen'];
 
 const ROOT = new URL('../', import.meta.url).href;
-const loader = new GLTFLoader();
-const generated = new GLTFLoader().setDRACOLoader(new DRACOLoader()
-  .setDecoderPath(new URL('../lib/draco/', import.meta.url).href).setDecoderConfig({ type: 'wasm' }).setWorkerLimit(2));
+// every model is Draco-compressed (tools/assets/optimize.mjs); geometry is decoded off the main thread
+const decoder = new DRACOLoader().setDecoderPath(new URL('../lib/draco/', import.meta.url).href).setDecoderConfig({ type: 'wasm' })
+  .setWorkerLimit(Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)));
+export const loader = new GLTFLoader().setDRACOLoader(decoder);
+const generated = loader;
 const tl = new THREE.TextureLoader();
 export const A = { veh: {}, people: [], tex: {} };
 
 function progress(msg) {
-  const overlay = document.getElementById('loading');
-  if (overlay && overlay.dataset.failed !== 'true') overlay.textContent = msg;
+  const stage = document.getElementById('loadStage');
+  if (stage) stage.textContent = msg;
 }
 
 // ---------- vehicles ----------
@@ -356,8 +358,26 @@ async function loadMotion() {
   if (!response.ok) throw new Error('Could not load crowd animations');
   const data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const headerLength = new DataView(data).getUint32(0, true);
-  const manifest = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, headerLength)));
-  const samples = new Float32Array(data, 4 + Math.ceil(headerLength / 4) * 4);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, headerLength)));
+  const body = 4 + Math.ceil(headerLength / 4) * 4;
+  let manifest = head, samples;
+  if (head.format === 2) {
+    // packed by tools/assets/pack-motion.mjs: shared key times, then 16-bit steps from the previous key
+    manifest = head.people; samples = new Float32Array(head.total);
+    const keyTimes = []; let at = body;
+    for (const count of head.times) { keyTimes.push(new Float32Array(data, at, count)); at += count * 4; }
+    const steps = new Int16Array(data, at);
+    let step = 0;
+    for (const [offset, count, width, timeIndex, scale] of head.tracks) {
+      samples.set(keyTimes[timeIndex], offset);
+      const unit = scale / 32767, n = count * width, start = offset + count;
+      for (let i = 0; i < n; i++) {
+        if (i >= width) steps[step + i] += steps[step + i - width];
+        samples[start + i] = steps[step + i] * unit;
+      }
+      step += n;
+    }
+  } else samples = new Float32Array(data, body);
   for (const person of Object.values(manifest)) {
     for (const [name, clip] of Object.entries(person.clips)) {
       const tracks = clip.tracks.map(([binding, offset, count]) => {
@@ -609,13 +629,13 @@ async function loadStreetKit(people) {
 
 export async function loadAll(renderer, quality = { high: true }, hero) {
   const roadside = loadTextures(Math.min(renderer.capabilities.getMaxAnisotropy(), quality.high ? 16 : quality.low ? 4 : 8));
-  progress('LOADING PATNA…');
+  progress('Loading Patna');
   const people = loadPeople();
   const shadows = loader.loadAsync(ROOT + 'assets/models/traffic-shadows.glb').then(({ scene }) => {
     A.shadows = new Map(scene.children.map(mesh => [mesh.name.slice(7), mesh.geometry]));
   });
   await Promise.all([roadside, loadVehicles(quality, hero), loadTrees(), loadStreetKit(people), shadows, loadRoadFonts() /* rx-road */, loadFacadePBR(quality) /* rx-houses */]);
-  progress('BUILDING GANGA PATH…');
+  progress('Unpacking models');
   return A;
 }
 
@@ -636,7 +656,7 @@ export function variantFor(type, r) { const l = VARIANTS[type]; return l[(r * l.
 // Project a PBR texture set onto a material in world XZ (top-down), multiplying the existing colour.
 // Works for any mostly-horizontal surface without needing UVs at the right scale.
 // k: how strongly the detail colour replaces the base (0 keep base, 1 detail only).
-export function pbrTop(mat, set, scale, { k = 0.6, nor = 1, rough = 1, tint = 1, wall = false, asphalt = false } = {}) {
+export function pbrTop(mat, set, scale, { k = 0.6, nor = 1, rough = 1, tint = 1, wall = false, asphalt = false, last = '' } = {}) {
   const u = { uPD: { value: set.map }, uPN: { value: set.nor }, uPR: { value: set.rough }, uPS: { value: 1 / scale }, uPK: { value: k }, uPNs: { value: nor }, uPRs: { value: rough }, uPT: { value: tint } };
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
@@ -665,8 +685,9 @@ export function pbrTop(mat, set, scale, { k = 0.6, nor = 1, rough = 1, tint = 1,
           vec3 wn = normalize(vec3(tn.x * uPNs, 1.0, -tn.y * uPNs));
           vec3 vn = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
           normal = normalize(normal + (vn - normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz))); }`);
+    if (last) sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + last);
   };
   const key = mat.customProgramCacheKey?.() || '';
-  mat.customProgramCacheKey = () => key + '|pbrTop' + (wall ? 'W' : asphalt ? 'road' : '');
+  mat.customProgramCacheKey = () => key + '|pbrTop' + (wall ? 'W' : asphalt ? 'road' : '') + (last ? '|' + last : '');
   return mat;
 }

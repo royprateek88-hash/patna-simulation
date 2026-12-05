@@ -9,6 +9,9 @@ import { createEnvPanel } from './env/panel.js';
 import { streetContacts } from './scene-detail.js';
 import { createWeather } from './weather.js';
 import { screenEffects } from './screen-effects.js';
+import { settings, saveSettings, autoQuality } from './settings.js';
+import { createMenu } from './menu.js';
+import { createTouch } from './touch.js';
 import { Traffic } from './traffic.js';
 import { Crowd } from './crowd.js';
 import { LifeFX } from './fx.js';
@@ -27,16 +30,29 @@ import { Sound } from './audio.js';
 import { createFullMap } from './fullmap.js';
 import { loadAll, loadHi, A, VARIANTS, seatedPerson } from './assets.js';
 import { createCityLife } from './env/city-life.js';
+import { remember, blendIn, blendOut } from './interp.js';
 
 const Q = new URLSearchParams(location.search);
 // real-roads: the real-scale OSM corridor (src/realmap/) is the default; ?map=compact = the compressed 3 km world
 const REAL = Q.get('map') !== 'compact';
 installAtmosphericDepth();
 const canvas = document.getElementById('c');
-const profile = Q.get('q');
+// the preset: named in the URL for this visit, else the saved choice, else one that suits the device
+const profile = Q.get('q') ?? (settings.quality === 'auto' ? autoQuality() : settings.quality);
+const qualityName = ['low', 'balanced', 'ultra'].includes(profile) ? profile : 'high';
+let lookGain = settings.sensitivity, bloomGain = settings.bloom;
 const quality = { high: profile !== 'balanced' && profile !== 'low', low: profile === 'low', ultra: profile === 'ultra' };
-const requestedTraffic = Number(Q.get('traffic') ?? (REAL ? (quality.low ? 70 : 120) : quality.low ? 38 : 62));
+const requestedTraffic = Number(Q.get('traffic') ?? (REAL ? (quality.low ? 44 : 76) : quality.low ? 38 : 62));
 const perLane = Number.isFinite(requestedTraffic) ? Math.max(0, Math.min(144, Math.round(requestedTraffic))) : 58;
+// The loading bar: files first, then the phases of building the city. It only ever moves forward.
+const loadUI = { fill: document.getElementById('loadFill'), stage: document.getElementById('loadStage'), value: 0 };
+function loadProgress(fraction, label) {
+  loadUI.value = Math.max(loadUI.value, Math.min(1, fraction));
+  if (loadUI.fill?.isConnected) loadUI.fill.style.transform = `scaleX(${loadUI.value.toFixed(3)})`;
+  if (label && loadUI.stage?.isConnected && loadUI.stage.textContent !== label) loadUI.stage.textContent = label;
+}
+const FILES = 0.55;   // share of the bar given to downloads
+THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => loadProgress(FILES * loaded / Math.max(total, 90), 'Loading Patna');
 function startupFailed(error) {
   const loading = document.getElementById('loading');
   if (loading) {
@@ -50,9 +66,11 @@ function startupFailed(error) {
   }
   throw error;
 }
+// with post-processing the scene is multisampled in its own target, so the canvas itself is not
+const usePost = Q.get('fx') !== '0' && (!quality.low || Q.get('fx') === '1');
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('capture') });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !usePost, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('capture') });
 } catch (error) {
   startupFailed(error);
 }
@@ -62,7 +80,14 @@ function pixelLimit() {
   return Math.min(devicePixelRatio, quality.ultra || quality.high ? 2 : quality.low ? 1 : 1.5,
     Math.sqrt(pixels / (innerWidth * innerHeight)));
 }
+// renderScale is the pixel ratio the world is drawn at. With post-processing the canvas stays at the
+// limit and only the scene target shrinks; without it the canvas itself is resized.
 let renderScale = pixelLimit();
+function applyRenderScale(resized) {
+  const cap = pixelLimit();
+  if (!post) renderer.setPixelRatio(renderScale);
+  else { if (resized) renderer.setPixelRatio(cap); post.setScale(renderScale / cap); }
+}
 renderer.setPixelRatio(renderScale);
 renderer.setSize(innerWidth, innerHeight, false);
 // rx-light: AgX keeps highlights neutral (no ACES orange/saturation push); exposure is set per time of day
@@ -73,7 +98,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.38, 6200);
-addEventListener('resize', () => { renderScale = pixelLimit(); renderer.setPixelRatio(renderScale); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+addEventListener('resize', () => { renderScale = pixelLimit(); applyRenderScale(true); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 
 // ---------- sky, env, lights ----------
 const mapSource = REAL ? import('./realmap/index.js').then(async module => ({
@@ -102,26 +127,47 @@ sun.shadow.bias = -0.00012; sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
 scene.fog = new THREE.FogExp2(0x0b1018, 0.002);
 
-const world = REAL ? await realmap.build(scene, quality, { osm: realmap.osm, infill: Q.get('fill') !== '0', forceInfill: Q.get('fill') === '1', sky: skyU }).catch(startupFailed) : buildWorld(scene, quality, skyU);
+loadProgress(FILES, 'Building the road');
+const world = REAL ? await realmap.build(scene, quality, { progress: (label, phase) => loadProgress(FILES + (1 - FILES) * .92 * phase / 6, label), osm: realmap.osm, infill: Q.get('fill') !== '0', forceInfill: Q.get('fill') === '1', sky: skyU }).catch(startupFailed) : buildWorld(scene, quality, skyU);
 const weather = createWeather(scene,quality);
 // rx-light: the grade runs on every preset except low; GTAO is half-res on high, full on ultra,
 // off on balanced/low. ?ao=0|1 overrides, P toggles it in game.
 const aoMode = Q.get('ao') === '0' ? false : Q.get('ao') === '1' ? 'half' : quality.ultra ? 'full' : quality.high ? 'half' : false;
-const post = Q.get('fx') !== '0' && (!quality.low || Q.get('fx') === '1')
-  ? screenEffects(renderer,!REAL,quality.ultra || Q.get('fx') === '1',{ ao: aoMode }) : null;
+const post = usePost ? screenEffects(renderer,!REAL,quality.ultra || Q.get('fx') === '1',{ ao: aoMode, samples: quality.high ? 4 : 2 }) : null;
 if (!REAL) buildDiara(scene, world);
 // real lights borrowed from the nearest street lamps (fixed count, so no shader recompiles)
 const LAMP_N = quality.ultra ? 5 : quality.low ? 1 : quality.high ? 3 : 2, lampLights = [];
 // rx-light: ~3000 K street LED, warm but not sodium-orange
 for (let i = 0; i < LAMP_N; i++) { const l = new THREE.PointLight(0xffd6a8, 0, 34, 1.4); scene.add(l); lampLights.push(l); }
-function updateLampLights(fx, fz) {
-  const near = world.lampPos.filter((p) => Math.abs(p[2] - fz) < 120)
-    .map((p) => [p, (p[0] - fx) ** 2 + (p[2] - fz) ** 2]).sort((a, b) => a[1] - b[1]);
+// Each light keeps its lamp for as long as that lamp is among the nearest, and fades out before it is
+// handed to another lamp, so pools of light never jump from one pole to the next.
+const lampSlots = lampLights.map(() => ({ lamp: null, gain: 0 })), nearLamps = [], nearLampD = [];
+function updateLampLights(fx, fz, dt) {
+  nearLamps.length = nearLampD.length = 0;
+  if (lampN >= 0.05) for (const p of world.lampPos) {
+    const dz = p[2] - fz; if (dz > 120 || dz < -120) continue;
+    const dx = p[0] - fx; if (dx > 120 || dx < -120) continue;
+    const d = dx * dx + dz * dz;
+    let i = nearLampD.length;
+    if (i === LAMP_N) { if (d >= nearLampD[i - 1]) continue; i--; }
+    while (i > 0 && nearLampD[i - 1] > d) { nearLampD[i] = nearLampD[i - 1]; nearLamps[i] = nearLamps[i - 1]; i--; }
+    nearLampD[i] = d; nearLamps[i] = p;
+  }
+  for (const slot of lampSlots) {
+    const wanted = slot.lamp !== null && nearLamps.includes(slot.lamp);
+    slot.gain = Math.max(0, Math.min(1, slot.gain + (wanted ? dt : -dt) * 3.2));
+    if (!wanted && slot.gain === 0) slot.lamp = null;
+  }
+  for (const lamp of nearLamps) {
+    if (lampSlots.some(slot => slot.lamp === lamp)) continue;
+    const free = lampSlots.find(slot => slot.lamp === null);
+    if (free) free.lamp = lamp;
+  }
   for (let i = 0; i < LAMP_N; i++) {
-    const l = lampLights[i], e = near[i];
-    if (!e || lampN < 0.05) { l.intensity = 0; continue; }
-    l.position.set(e[0][0], e[0][1], e[0][2]);
-    l.intensity = lampN * 55 * e[0][3] * Math.min(1, Math.max(0, 1.4 - Math.sqrt(e[1]) / 80));
+    const l = lampLights[i], slot = lampSlots[i], p = slot.lamp;
+    if (!p) { l.intensity = 0; continue; }
+    l.position.set(p[0], p[1], p[2]);
+    l.intensity = slot.gain * lampN * 55 * p[3] * Math.min(1, Math.max(0, 1.4 - Math.hypot(p[0] - fx, p[2] - fz) / 80));
   }
 }
 const traffic = new Traffic(scene, perLane, quality, world.parked, REAL);
@@ -154,7 +200,7 @@ traffic.warmModel = async (model) => {
 };
 const hud = new HUD();
 const police = REAL ? null : new Police(scene,traffic);
-if (REAL) hud.minimap = (px, pz, heading, tr, pk) => world.drawMinimap(hud.mg, hud.map.width, px, pz, heading, tr, pk);
+if (REAL) hud.minimap = (px, pz, heading, tr, pk) => world.drawMinimap(hud.mg, hud.mapSize, px, pz, heading, tr, pk);
 const sound = new Sound();
 
 // env-life: lights, crowd presence / weather behaviour, traffic and grip follow ENV
@@ -178,6 +224,7 @@ const stormColor = new THREE.Color(0x747e84), winterColor = new THREE.Color(0xa6
 const moonColor = new THREE.Color(0x9fb4d8), rainTint = new THREE.Color(), rainDay = new THREE.Color(.55, .64, .72), rainNight = new THREE.Color(.13, .155, .2);
 const flashDir = new THREE.Vector3(), lightDir = new THREE.Vector3(.3, 1, .2).normalize();
 let lampN = 0, lightingNight = -1, lightingGold = -1, lastFlash = 0;
+let nightShadows = true;
 // rx-light: daylight balance (sun : sky ~ 4 : 1 on the ground, as on a dusty clear afternoon)
 function lightOption(name, fallback) {
   const raw = Q.get(name), value = Number(raw);
@@ -220,6 +267,13 @@ function applyNight() {
   skyU.uMoon.value.fromArray(ENV.moon.dir);
   skyU.uMoonLit.value = ENV.moon.illumination; skyU.uMoonCos.value = 2 * ENV.moon.illumination - 1;
   skyU.uCloud.value = ENV.cloud;
+  {
+    // the cloud layer rides the wind (windDir is where it blows from)
+    const now = performance.now() / 1000, dt = Math.min(.25, now - (applyNight.at ?? now)), to = (ENV.windDir + 180) * DEG;
+    applyNight.at = now;
+    const speed = (.0016 + .0009 * Math.min(12, ENV.windSpeed || 0)) * dt;
+    skyU.uCloudDrift.value.x -= Math.cos(to) * speed; skyU.uCloudDrift.value.y -= Math.sin(to) * speed;
+  }
   const moonUp = smoothstep(-1 * DEG, 8 * DEG, moonAlt);
   skyU.uStars.value = (1 - .45 * ENV.moon.illumination * moonUp) * (1 - .45 * ENV.haze);
   if (flash > 0 && lastFlash === 0) { // each strike lights a different part of the cloud deck
@@ -251,12 +305,14 @@ function applyNight() {
     sun.color.copy(moonColor);
   }
   sunDir.normalize();
+  if (sunAlt > -1.5 * DEG) skyU.uCloudSun.value.copy(sun.color).multiplyScalar(.35 + .65 * sunVis * (1 - cloudDim * .5));
   // visible sun disc: transmittance colour, fades out below the horizon and behind cloud/fog
   const discVis = smoothstep(-1.2 * DEG, .3 * DEG, sunAlt) * (1 - cloudDim * .9) * (1 - winter * .85) * (1 - n);
   const discPeak = Math.max(trans[0], 1e-4), discGain = .6 + .9 * Math.min(1, trans[1] / trans40[1]);
   skyU.uSunDisc.value.setRGB(trans[0] / discPeak, trans[1] / discPeak, trans[2] / discPeak).multiplyScalar(discVis * discGain);
   sun.intensity = sunI + moonL + flash * 1.8;
-  sun.castShadow = !quality.low || n < 0.65;
+  // castShadow stays constant (toggling it recompiles every lit shader); the low preset drops the night shadow pass instead
+  nightShadows = !quality.low || n < 0.65; sun.shadow.intensity = nightShadows ? 1 : 0;
   // the haze glows toward whichever light is up
   const hx = sunAlt > -6 * DEG ? ENV.sun.dir : ENV.moon.dir, hl = Math.hypot(hx[0], hx[2]) || 1;
   FOG_SUN_DIR.x = hx[0] / hl; FOG_SUN_DIR.y = 0; FOG_SUN_DIR.z = hx[2] / hl;
@@ -275,6 +331,8 @@ function applyNight() {
   scene.environmentIntensity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(DAY.env, .8, g), .62, n) * (1 + cloudDim * .35 * (1 - n)) * (1 - storm * .25);
   renderer.toneMappingExposure = THREE.MathUtils.lerp(THREE.MathUtils.lerp(DAY.exposure, 1.05, g), .95, n) * (1 + .18 * cloudDim * (1 - n));
   rainTint.copy(rainDay).lerp(rainNight, n).multiplyScalar(1 + lampN * .35 * n);
+  // lights bleed further in the dark and through mist
+  if (post) post.bloom = (.3 + n * .35 + Math.min(.5, winter * .5 + ENV.haze * .12)) * bloomGain;
 }
 envCore.updateEnv(1 / 60);
 applyNight();
@@ -301,10 +359,35 @@ const fullmap = createFullMap({ real: REAL, world, scene, hud, getFocus: () => m
   onPause: (p) => sound.pause(p) });
 for (const v of traffic.vehicles) if (Math.hypot(v.x - car.x, v.z - car.z) < 30) traffic.hide(v);
 
+// ---------- settings, pause menu, touch ----------
+function applySettings(s) {
+  motionAmount = reducedMotion ? 0 : THREE.MathUtils.clamp(Number(Q.get('shake') ?? s.shake) || 0, 0, 1);
+  lookGain = s.sensitivity; bloomGain = s.bloom;
+  if (post) { post.setAO(s.ao && aoMode ? aoMode : false); post.lens = s.grain ? 1 : 0; applyNight(); }
+  sound.volume = s.volume;
+  if (started && s.sound !== sound.on) sound.toggle(); else sound.wake();
+}
+const menu = createMenu({ settings, save: saveSettings, apply: applySettings, quality: qualityName,
+  actions: {
+    reset: () => resetCar(), restart: () => location.reload(),
+    reload: () => { const next = new URL(location.href); next.searchParams.delete('q'); location.href = next.href; },
+  },
+  onToggle: (open) => { sound.pause(open); clearInput(); touch.show(!open); if (!open && !touch.state.active) lockPointer(); } });
+const touch = createTouch({
+  press: (code) => { if (code === 'Pause') menu.toggle(); else if (started) once.add(code); },
+  onFirstTouch: () => { const go = document.querySelector('#start .go'); if (go) go.textContent = 'Tap to drive'; },
+});
+// leaving the game (Esc out of mouse look, another window) pauses it
+document.addEventListener('pointerlockchange', () => {
+  if (!document.pointerLockElement && started && !fullmap.open && !envPanel.open && !Q.has('capture')) menu.toggle(true);
+});
+
 // ---------- input ----------
 const keys = new Set();
 const once = new Set();
 addEventListener('keydown', (e) => {
+  if (menu.open) { if (e.code === 'Escape') { e.preventDefault(); menu.toggle(false); } return; }
+  if (e.code === 'Escape' && started && !fullmap.open && !interactions.active && !envPanel.open && !Q.has('capture')) { menu.toggle(true); return; }
   if (e.code === 'Tab') { e.preventDefault(); document.getElementById('help').classList.toggle('hidden'); return; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.code === 'F3') e.preventDefault();
@@ -319,18 +402,20 @@ const k = (...c) => c.some((x) => keys.has(x)) ? 1 : 0;
 
 const camS = { mode: 0, yaw: 0, uYaw: 0, uPitch: 0.0, idle: 9, zoom: 1, cine: null, pos: new THREE.Vector3(), init: false };
 const reducedMotion = Q.get('motion') === '0' || matchMedia('(prefers-reduced-motion: reduce)').matches;
-const motionAmount = reducedMotion ? 0 : THREE.MathUtils.clamp(Number(Q.get('shake') ?? 1) || 0,0,1);
+let motionAmount = reducedMotion ? 0 : THREE.MathUtils.clamp(Number(Q.get('shake') ?? settings.shake) || 0,0,1);
 const MODES = ['Chase cam', 'Far chase', 'Hood cam', 'Drone (aerial)', 'Cinematic', 'First person'];
-let dragging = false, lx = 0, ly = 0;
-canvas.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; if (started && !document.pointerLockElement && !Q.has('capture')) canvas.requestPointerLock?.(); });
-addEventListener('pointerup', () => { dragging = false; });
+let dragging = false, dragId = -1, lx = 0, ly = 0;
+const lockPointer = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* the browser asks for a fresh click */ } };
+canvas.addEventListener('pointerdown', (e) => { dragging = true; dragId = e.pointerId; lx = e.clientX; ly = e.clientY; if (e.pointerType === 'mouse' && started && !document.pointerLockElement && !Q.has('capture')) lockPointer(); });
+addEventListener('pointerup', (e) => { if (e.pointerId === dragId) dragging = false; });
+addEventListener('pointercancel', (e) => { if (e.pointerId === dragId) dragging = false; });
 canvas.addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === canvas) once.add('Mouse0'); });
 addEventListener('pointermove', (e) => {
   let dx = 0, dy = 0;
   if (document.pointerLockElement === canvas) { dx = e.movementX; dy = e.movementY; }
-  else if (dragging) { dx = e.clientX - lx; dy = e.clientY - ly; lx = e.clientX; ly = e.clientY; }
+  else if (dragging && e.pointerId === dragId) { dx = e.clientX - lx; dy = e.clientY - ly; lx = e.clientX; ly = e.clientY; }
   else return;
-  camS.uYaw -= dx * 0.0042; camS.uPitch = Math.max(-0.35, Math.min(0.9, camS.uPitch + dy * 0.003)); camS.idle = 0;
+  camS.uYaw -= dx * 0.0042 * lookGain; camS.uPitch = Math.max(-0.35, Math.min(0.9, camS.uPitch + dy * 0.003 * lookGain)); camS.idle = 0;
 });
 addEventListener('wheel', (e) => { camS.zoom = Math.max(0.6, Math.min(2.2, camS.zoom * (e.deltaY > 0 ? 1.08 : 0.93))); }, { passive: true });
 
@@ -339,22 +424,30 @@ const v3 = new THREE.Vector3(), look = new THREE.Vector3();
 const shadowX = new THREE.Vector3(), shadowY = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
 const shadowFocus = new THREE.Vector3(), shadowAhead = new THREE.Vector3();
 const ad = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
-const cameraHit = new THREE.Vector3(), cameraAnchor = new THREE.Vector3();
+const cameraHit = new THREE.Vector3(), cameraAnchor = new THREE.Vector3(), cameraPushBox = {};
+const cameraBodies = [], cameraNear = [], cameraBoxes = [], cameraPush = {};
 function easeCameraObstruction(subject, focus, desired, dt) {
   let usable = 1;
   const length = focus.distanceTo(desired);
   const steps = Math.min(18,Math.ceil(length / .65));
   const props = world.near((focus.z+desired.z)/2);
-  const bodies = [...parked, ...traffic.near(focus.x,focus.z,length+2)]
-    .filter(v => v !== subject).map(v => ({ ...vehicleBox(v), top:v.y+v.dims.H, bottom:v.y }));
-  for (let i=2; i<=steps; i++) {
-    const p = cameraHit.lerpVectors(focus,desired,i/steps);
-    const blocks = w => (!Number.isFinite(w.bottom) || p.y >= w.bottom-.18) && circleOBB(p.x,p.z,.22,w,undefined,p.y-.18);
-    if (props.some(w => (w.top ?? 3) > p.y-.18 && blocks(w)) || bodies.some(blocks)) {
-      usable = Math.max(.20,(i-1.6)/steps); break;
+  cameraBodies.length = 0;
+  for (const v of parked) if (v !== subject) cameraBodies.push(v);
+  for (const v of traffic.near(focus.x,focus.z,length+2,cameraNear)) if (v !== subject) cameraBodies.push(v);
+  for (let k=0; k<cameraBodies.length; k++) vehicleBox(cameraBodies[k], cameraBoxes[k] ||= {});
+  scan: for (let i=2; i<=steps; i++) {
+    const p = cameraHit.lerpVectors(focus,desired,i/steps), y = p.y-.18;
+    for (const w of props) {
+      if ((w.top ?? 3) > y && (!Number.isFinite(w.bottom) || p.y >= w.bottom-.18) && circleOBB(p.x,p.z,.22,w,cameraPush,y)) { usable = Math.max(.20,(i-1.6)/steps); break scan; }
+    }
+    for (let k=0; k<cameraBodies.length; k++) {
+      const v = cameraBodies[k];
+      if (y <= v.y+v.dims.H && p.y >= v.y-.18 && circleOBB(p.x,p.z,.22,cameraBoxes[k],cameraPush)) { usable = Math.max(.20,(i-1.6)/steps); break scan; }
     }
   }
-  camS.arm = Math.min(usable, THREE.MathUtils.damp(camS.arm ?? 1,usable,7,dt));
+  // the boom shortens fast but continuously, and lengthens slowly, so a passing lamp post does not make it jump
+  const arm = camS.arm ?? 1;
+  camS.arm = THREE.MathUtils.damp(arm,usable,usable < arm ? 26 : 7,dt);
   desired.lerp(focus,1-camS.arm);
 }
 function updateCamera(dt) {
@@ -396,9 +489,10 @@ function updateCamera(dt) {
   if (first) {
     // The Thar and Roxx have a modelled cabin: sit the eye at the driver's seat behind the wheel.
     const cabin = mode === 'car' && (car.variant === 'Thar' || car.variant === 'Roxx');
-    const heading = tgt.yaw, ahead = mode === 'car' ? (car.type === 'bike' ? .08 : cabin ? -.5 : -.15) : .14;
+    const heading = tgt.yaw, ahead = mode === 'car' ? (car.type === 'bike' ? .08 : cabin ? -.5 : car.type === 'auto' ? -.15 : car.dims.L * .055) : .14;
     const side = mode === 'car' && car.type !== 'bike' && car.type !== 'auto' ? (cabin ? -.4 : -.39) : 0;
-    const height = mode === 'car' ? (cabin ? 1.56 : car.dims.H * .84) : 1.59;
+    // other cars have no modelled cabin: the eye sits close behind the windscreen, where the view is the bonnet and the road
+    const height = mode === 'car' ? (cabin ? 1.56 : car.type === 'bike' || car.type === 'auto' ? car.dims.H * .84 : car.dims.H * .775) : 1.59;
     const sway = motionAmount * Math.sin(t * (mode === 'car' ? 9 : 7.3)) * Math.min(.032,spd * .009);
     camera.position.set(px + Math.sin(heading)*ahead + Math.cos(heading)*side,
       py + height + sway, pz + Math.cos(heading)*ahead - Math.sin(heading)*side);
@@ -426,11 +520,19 @@ function updateCamera(dt) {
     camS.followX = px; camS.followZ = pz;
     camS.pos.lerp(v3, 1 - Math.exp(-dt * (mode === 'car' ? 14 : 10)));
     camera.position.copy(camS.pos);
-    for (const v of [...traffic.near(camS.pos.x, camS.pos.z, 9), ...parked, ...(police?.active ?? [])]) {
-      if (v === tgt || !sameLevel(camera.position.y - 0.18, 0.36, v)) continue;
-      const hit = circleOBB(camera.position.x, camera.position.z, 0.34, vehicleBox(v));
-      if (hit) { camera.position.x += hit.x; camera.position.z += hit.z; }
-    }
+    // keep the lens out of passing bodies; the push is eased so a car brushing past does not jolt the view
+    let pushX = 0, pushZ = 0;
+    const lens = (v) => {
+      if (v === tgt || !sameLevel(camera.position.y - 0.18, 0.36, v)) return;
+      const hit = circleOBB(camera.position.x + pushX, camera.position.z + pushZ, 0.34, vehicleBox(v, cameraPushBox), cameraPush);
+      if (hit) { pushX += hit.x; pushZ += hit.z; }
+    };
+    for (const v of traffic.near(camS.pos.x, camS.pos.z, 9, cameraNear)) lens(v);
+    for (const v of parked) lens(v);
+    if (police) for (const v of police.active) lens(v);
+    const ease = 1 - Math.exp(-dt * 18);
+    camS.pushX = (camS.pushX || 0) + (pushX - (camS.pushX || 0)) * ease; camS.pushZ = (camS.pushZ || 0) + (pushZ - (camS.pushZ || 0)) * ease;
+    camera.position.x += camS.pushX; camera.position.z += camS.pushZ;
     const lead = mode === 'car' && !interaction ? 4 : .48;
     look.set(px+fx*lead, py+(mode==='car'&&!interaction ? 1.1+car.dims.H*.3 : 1.40), pz+fz*lead);
     if (Q.get('interactCam')==='1' && !reducedMotion && interaction?.pv && camS.idle>1.5) {
@@ -613,6 +715,8 @@ function resetCar() {
 
 // ---------- loop ----------
 const inputCache = { up: 0, down: 0, steer: 0, hand: false, mx: 0, mz: 0, run: false, jump: false };
+const sceneCars = [], solidCars = [], obstacles = [], walkerObstacles = [], threats = [], threatPool = [], threatNear = [], ambientNear = [];
+let crashAt = -1, crashPeak = 0;
 let started = false, t = 0, last = performance.now(), hornCd = 0, mapClock = 0;
 let hp = 100, wasted = 0, flash = 0, punchCd = 0, punchAt = 0, punchSide = 1;
 // health bar + hit vignette
@@ -630,6 +734,7 @@ function step(dt, draw = true) {
   const cpuStart = inspector.enabled ? performance.now() : 0;
   dt = Math.max(.001,dt);
   if (fullmap.step(once, keys)) return;   // pause map open: the sim waits
+  if (menu.open) return;
   t += dt;
   if (once.has('KeyT')) {
     // shortcut into Custom mode: afternoon -> today's sunset -> night (the sun sweeps there smoothly)
@@ -645,9 +750,9 @@ function step(dt, draw = true) {
   }
   if (once.has('KeyC')) { camS.mode = (camS.mode + 1) % MODES.length; camS.cine = null; camS.init = false; hud.toast(MODES[camS.mode]); }
   if (once.has('KeyY')) hud.toast(weather.cycle());
-  if (once.has('KeyP') && post) hud.toast(post.setAO(post.ao ? false : (quality.ultra ? 'full' : 'half')) ? 'Ambient occlusion on' : 'Ambient occlusion off');
+  if (once.has('KeyP') && post && aoMode) { settings.ao = !post.ao; saveSettings(); hud.toast(post.setAO(settings.ao ? aoMode : false) ? 'Ambient occlusion on' : 'Ambient occlusion off'); }
   if (once.has('F3')) inspector.toggle();
-  if (once.has('KeyN')) hud.toast(sound.toggle() ? 'Sound on' : 'Sound off');
+  if (once.has('KeyN')) { settings.sound = sound.toggle(); saveSettings(); hud.toast(settings.sound ? 'Sound on' : 'Sound off'); }
   if (once.has('KeyR')) resetCar();
   if (once.has('KeyH') && hornCd <= 0) { sound.horn(); crowd.hearHorn(car.x,car.y,car.z,t); hornCd = .45; }
   hornCd -= dt;
@@ -675,6 +780,14 @@ function step(dt, draw = true) {
     if (pad.buttons[2]?.pressed && !inputCache.interactHeld) once.add('KeyF');
     inputCache.interactHeld = pad.buttons[2]?.pressed;
   } else inputCache.interactHeld = false;
+  if (touch.state.active) {
+    const thumb = touch.state;
+    touch.setMode(mode);
+    inputCache.steer ||= -thumb.x; inputCache.up ||= thumb.gas; inputCache.down ||= thumb.brake; inputCache.hand ||= thumb.hand;
+    if (!inputCache.mx && !inputCache.mz) { inputCache.mx = thumb.x; inputCache.mz = -thumb.y; }
+    inputCache.run ||= Math.hypot(thumb.x, thumb.y) > .94;
+    inputCache.crouch ||= mode === 'foot' && thumb.crouch;
+  }
   inputCache.jump = once.has('Space');
   inputCache.guarding = mode === 'foot' && (punchCd > 0 || k('KeyE'));
   if (!started || police?.detained) { inputCache.up = inputCache.down = inputCache.steer = 0; inputCache.hand = false; }
@@ -707,19 +820,28 @@ function step(dt, draw = true) {
   once.clear();
 
   // AI first (uses last-frame player positions)
-  const sceneCars = [...parked, ...world.parked, ...life.drift.map(({ v }) => v)];
-  const solidCars = [...sceneCars, ...(police?.active ?? [])];
-  const obstacles = [...solidCars];
+  sceneCars.length = solidCars.length = obstacles.length = 0;
+  for (const v of parked) sceneCars.push(v);
+  for (const v of world.parked) sceneCars.push(v);
+  for (const k of life.drift) sceneCars.push(k.v);
+  for (const v of sceneCars) solidCars.push(v);
+  if (police) for (const v of police.active) solidCars.push(v);
+  for (const v of solidCars) obstacles.push(v);
   if (mode === 'foot') obstacles.push(walker);
   const focus = mode === 'car' ? car : walker;
+  let walkers = 0;
   for (const person of crowd.people) {
     if (Math.abs(person.z - focus.z) > 75 || Math.abs(person.x - focus.x) > 38) continue;
     if (REAL ? !world.trafficSurfaceAt(person.x, person.z, person.y) : Math.abs(person.x) > 13.4) continue;
-    obstacles.push({ x: person.x, y: person.y, z: person.z, r: 0.5, speed: 0 });
+    const o = walkerObstacles[walkers++] ||= { x: 0, y: 0, z: 0, r: 0.5, speed: 0 };
+    o.x = person.x; o.y = person.y; o.z = person.z;
+    obstacles.push(o);
   }
   traffic.update(dt, obstacles, focus);
   for (const p of parked) p.update(dt, inputCache, world, traffic, solidCars, traffic.lights ?? traffic.night);
-  if (car.impact > 3) sound.crash(car.impact);
+  // one crash per hit: a car scraping along a wall reports an impact every tick
+  if (car.impact > 3 && (t - crashAt > .22 || car.impact > crashPeak * 1.6)) { sound.crash(car.impact); crashAt = t; crashPeak = car.impact; }
+  else if (car.impact < 1) crashPeak = 0;
   if (mode==='car' && car.impact>5 && police?.active.includes(car.impactVehicle)) police.report('patrol',2);
   if (interactions.active && (wasted > 0 || hp <= 0 || police?.detained)) interactions.cancel();
   const beforeMode = mode;
@@ -736,13 +858,21 @@ function step(dt, draw = true) {
     }
   } else punchAt = 0;
 
-  const threats = [{ x: car.x, y: car.y, z: car.z, width: car.dims.W, fast: car.speed > 2, spd: Math.abs(car.speed), vx: car.vx || 0, vz: car.vz || 0, player: mode === 'car' }];
+  threats.length = 0;
+  let threatCount = 0;
+  const threat = (x, y, z, width, spd, vx, vz, player) => {
+    const o = threatPool[threatCount++] ||= {};
+    o.x = x; o.y = y; o.z = z; o.width = width; o.fast = spd > 2; o.spd = spd; o.vx = vx; o.vz = vz; o.player = player;
+    threats.push(o);
+  };
+  threat(car.x, car.y, car.z, car.dims.W, Math.abs(car.speed), car.vx || 0, car.vz || 0, mode === 'car');
   life.threats(threats);
-  for (const v of traffic.near(focus.x, focus.z, 105)) {
+  for (const v of traffic.near(focus.x, focus.z, 105, threatNear)) {
     if (!REAL && (Math.abs(v.x) <= 9 || Math.abs(v.y) >= 3)) continue;
-    threats.push({ x: v.x, y: v.y, z: v.z, width: v.dims.W, fast: v.speed > 2, spd: v.speed, vx: Math.sin(v.yaw) * v.speed, vz: Math.cos(v.yaw) * v.speed });
+    // only moving traffic can frighten anyone: parked and queued cars are not threats
+    if (v.speed > 2) threat(v.x, v.y, v.z, v.dims.W, v.speed, Math.sin(v.yaw) * v.speed, Math.cos(v.yaw) * v.speed, false);
   }
-  updateCamera(dt);
+  if (cameraInStep) updateCamera(dt);
   const ev = crowd.update(t, dt, threats, focus, mode === 'foot' && !wasted && !interactions.active ? walker : null, traffic, solidCars, camera);
   for (const e of ev) {
     if (e.type === 'hitPlayer') {
@@ -754,8 +884,10 @@ function step(dt, draw = true) {
   }
   if (wasted > 0) { wasted -= dt; walker.speed = 0; if (wasted <= 0) { wasted = 0; hp = 100; hud.toast('Back on your feet'); } }
   hp = Math.min(100, hp + dt * 1.5); flash = Math.max(0, flash - dt);
-  hpEl.style.width = Math.max(0, hp) + '%'; hpWrap.style.opacity = mode === 'foot' ? 1 : 0;
-  vign.style.opacity = Math.min(0.85, flash * 2.4 + (wasted > 0 ? 0.6 : 0));
+  const hpShown = Math.round(Math.max(0, hp));
+  if (hpEl._shown !== hpShown) { hpEl._shown = hpShown; hpEl.style.width = hpShown + '%'; }
+  hud.fade(hpWrap, mode === 'foot' ? 1 : 0);
+  hud.fade(vign, Math.min(0.85, flash * 2.4 + (wasted > 0 ? 0.6 : 0)));
   life.update(t, dt, lampN, focus, mode === 'car' ? car : null);
   if (life.lastSmash) {
     if (life.lastSmash>=1) police?.report('checkpoint');
@@ -772,7 +904,7 @@ function step(dt, draw = true) {
     sound.siren(police.nearest,focus,camS.yaw,t);
   }
   world.update(t, dt);
-  if (lampN > 0.05 || lampLights[0].intensity > 0) updateLampLights(focus.x, focus.z);
+  if (lampN > 0.05 || lampSlots.some(slot => slot.gain > 0)) updateLampLights(focus.x, focus.z, dt);
 
   // HUD
   hud.tick(dt);
@@ -795,12 +927,12 @@ function step(dt, draw = true) {
   if (mapClock <= 0) {
     mapClock = 1 / 20;
     hud.minimap(focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw, traffic, parked.filter((p) => p !== car || mode === 'foot'), walker, police?.active);
-    fullmap.hudTick(hud.mg, hud.map.width, focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw);
+    fullmap.hudTick(hud.mg, hud.mapSize, focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw);
   }
   if (sound.on) sound.ambience(focus, camS.yaw + camS.uYaw, mode === 'car', world.vendorSteam || [],
-    traffic.near(focus.x,focus.z,95));
+    traffic.near(focus.x,focus.z,95,ambientNear));
   sound.envUpdate(dt, camera, envAudio(focus));   // env-audio: rain, thunder, wind, birds, river, traffic, crowd
-  if (t >= shadowAt) {
+  if (t >= shadowAt && nightShadows) {
     renderer.shadowMap.needsUpdate = true;
     shadowAt = t + (quality.low ? 1/30 : 1/60) - .001;
   }
@@ -808,10 +940,37 @@ function step(dt, draw = true) {
   if (draw) drawFrame(dt);
 }
 let presentedTime = 0;
-function drawFrame(dt = t - presentedTime) {
+// Headless checks step the camera with the simulation so they stay deterministic. In play the camera and
+// every moving thing are posed per drawn frame, blended between the last two ticks (src/interp.js).
+let cameraInStep = Q.has('capture');
+const walkerShift = { x: 0, y: 0, z: 0, yaw: 0, on: false };
+function blendSubjects(alpha) {
+  const lights = traffic.lights ?? traffic.night;
+  for (const p of parked) { blendIn(p, alpha); p.render(0, lights); }
+  if (blendIn(walker, alpha)) {
+    const now = walker._now, g = walker.group, d = walkerShift;
+    d.x = walker.x - now.x; d.y = walker.y - now.y; d.z = walker.z - now.z; d.yaw = walker.yaw - now.yaw; d.on = true;
+    g.position.x += d.x; g.position.y += d.y; g.position.z += d.z; g.rotation.y += d.yaw;
+  }
+}
+function releaseSubjects() {
+  for (const p of parked) blendOut(p);
+  if (walkerShift.on) {
+    const g = walker.group, d = walkerShift;
+    g.position.x -= d.x; g.position.y -= d.y; g.position.z -= d.z; g.rotation.y -= d.yaw; d.on = false;
+  }
+  blendOut(walker);
+}
+function drawFrame(dt = t - presentedTime, alpha = 1) {
   if (fullmap.open) return;
   presentedTime = t;
-  traffic.writeMatrices();
+  const live = !cameraInStep;
+  if (live) {
+    blendSubjects(alpha);
+    updateCamera(Math.max(.001, dt));
+    if (!quality.low && nightShadows) renderer.shadowMap.needsUpdate = true;
+  }
+  traffic.writeMatrices(live ? alpha : 1);
   world.treeFocus(camera.position.x, camera.position.z);
   world.updateScenery(camera, dt);
   updateContacts?.(camera, crowd.pool.active, mode === 'foot' ? walker : null);
@@ -823,6 +982,7 @@ function drawFrame(dt = t - presentedTime) {
   if (post) post(scene,camera,weather.wetness,quality.budget);
   else renderer.render(scene,camera);
   inspector.renderEnd();
+  if (live) releaseSubjects();
 }
 const carName = (t) => ({ hatch: 'Hatchback', sedan: 'Sedan', suv: 'SUV', auto: 'Auto-rickshaw', bus: 'Bus', truck: 'Truck', bike: 'Motorbike' }[t]);
 
@@ -835,17 +995,41 @@ function advanceSimulation(dt) {
   accumulator = Math.min(accumulator+dt,tick*3);
   let substeps=0;
   while (accumulator >= tick - 1e-5 && substeps++ < 3) {
+    for (const p of parked) remember(p);
+    remember(walker);
     step(tick,false); accumulator = Math.max(0,accumulator-tick);
   }
+  return Math.min(1, accumulator / tick);
 }
+// The display's own frame interval, from the median of recent frames snapped to a common refresh rate.
+const recentFrames = new Float32Array(90), sortedFrames = new Float32Array(90);
+let recentCount = 0, refresh = 1 / 60, halfRate = false, frameIndex = 0, starved = 0;
+function measureRefresh(raw) {
+  recentFrames[recentCount++ % 90] = raw;
+  if (recentCount < 30 || recentCount % 30) return;
+  const n = Math.min(recentCount, 90);
+  sortedFrames.set(recentFrames); const view = sortedFrames.subarray(0, n).sort();
+  const median = view[n >> 2];   // lower quartile: missed frames only ever make an interval longer
+  let best = refresh, error = Infinity;
+  for (const hz of [240, 165, 144, 120, 100, 90, 75, 72, 60, 50, 48, 30]) { const e = Math.abs(1 / hz - median); if (e < error) { error = e; best = 1 / hz; } }
+  refresh = best;
+}
+let padStart = false;
 function frame(now) {
   const raw = Math.max(0, (now - last) / 1000); last = now;
-  if (raw === 0) { requestAnimationFrame(frame); return; }
+  const start = !!navigator.getGamepads?.()[0]?.buttons[9]?.pressed;
+  if (start && !padStart && started && !fullmap.open) menu.toggle();
+  padStart = start;
+  // paused: the last frame stays on screen and nothing is simulated or drawn
+  if (raw === 0 || menu.open) { requestAnimationFrame(frame); return; }
+  // A display faster than the machine can feed at full detail is driven at half its rate, evenly.
+  if (halfRate && (frameIndex++ & 1)) { last -= raw * 1000; requestAnimationFrame(frame); return; }
   const dt = Math.min(.055, raw);
+  if (raw < .30 && !document.hidden) measureRefresh(halfRate ? raw / 2 : raw);
   if (!quality.ultra && raw < .30 && !document.hidden) {
     if (!sampleStart) sampleStart = now;
     sampleCount++;
-    if (raw > .022) lateFrames++;
+    if (raw > (halfRate ? refresh * 2 : refresh) * 1.5 + .001) lateFrames++;
     if (now - sampleStart >= 2000 && sampleCount >= 12) {
       const missed = lateFrames / sampleCount;
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
@@ -854,21 +1038,21 @@ function frame(now) {
       if (missed > .23 && now - lastChange > 2800) {
         quality.budget = Math.min(2, quality.budget + 1);
         next = Math.max(Math.min(cap, quality.low ? .8 : 1), renderScale * .88);
+        // already at the floor and still late on a fast display: settle for every second refresh instead
+        if (Math.abs(next - renderScale) <= .035 && !halfRate && refresh < 1 / 85 && ++starved >= 2) { halfRate = true; starved = 0; next = Math.min(cap, renderScale + .25); quality.budget = Math.max(0, quality.budget - 1); }
       } else if (healthyWindows >= 4 && now - lastChange > 8000) {
         quality.budget = Math.max(0, quality.budget - 1);
         next = Math.min(cap, renderScale + .125);
         healthyWindows = 0;
       }
       if (Math.abs(next - renderScale) > .035) {
-        renderScale = next; renderer.setPixelRatio(renderScale); lastChange = now;
+        renderScale = next; applyRenderScale(false); lastChange = now;
       }
       sampleStart = now; sampleCount = lateFrames = 0;
     }
   }
-  if (!document.hidden) {
-    advanceSimulation(dt);
-    drawFrame();
-  } else accumulator = 0;
+  if (!document.hidden) drawFrame(dt, advanceSimulation(dt));
+  else accumulator = 0;
   if (!Q.has('capture')) requestAnimationFrame(frame);
 }
 
@@ -878,10 +1062,13 @@ function begin() {
   if (started && startEl.classList.contains('hidden')) return;
   started = true; startEl.classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
-  if (!Q.has('capture') && !Q.has('autostart')) hud.toast('W/S drive · F get out · C camera · M map · Tab controls', 4);
+  // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
+  if (settings.sound && !sound.on && !Q.has('capture')) sound.toggle();
+  if (!Q.has('capture') && !Q.has('autostart')) hud.toast(touch.state.active ? 'Left thumb steers · drag to look around' : 'W/S drive · F get out · C camera · M map · Esc menu', 4);
 }
 startEl.addEventListener('click', begin);
-addEventListener('keydown', (e) => { if (!started && (e.code === 'Enter' || e.code === 'Space')) begin(); });
+applySettings(settings);
+addEventListener('keydown', (e) => { if (!started && (e.code === 'Enter' || e.code === 'Space')) { begin(); keys.clear(); once.clear(); } });
 if (Q.has('autostart') || Q.has('capture')) begin();
 
 if (Q.get('cam')) camS.mode = Math.max(0, MODES.findIndex((m) => m.toLowerCase().startsWith(Q.get('cam'))));
@@ -892,8 +1079,11 @@ if (Q.has('capture')) {
   window.__press = (c) => once.add(c);
   window.__game = { scene, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
-    city, ENV, sun, post, sound, draw() { renderer.shadowMap.needsUpdate = true; drawFrame(); } };
+    city, ENV, sun, post, sound, draw() { renderer.shadowMap.needsUpdate = true; drawFrame(); },
+    // one display frame of `seconds` through the real play path (blended poses, camera per frame)
+    frame(seconds) { cameraInStep = false; drawFrame(seconds, advanceSimulation(seconds)); cameraInStep = true; } };
 } else {
+  loadProgress(.985, 'Starting the engine');
   // Resolve and upload the first visible frame while the loading screen is still up.
   updateCamera(.016);
   world.treeFocus(camera.position.x, camera.position.z);

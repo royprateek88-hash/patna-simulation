@@ -12,6 +12,10 @@ const FOG_SUN = `(dot(fogSunDir,fogSunDir)>.25?fogSunDir:vec3(${SUN_H.x.toFixed(
 
 export function installAtmosphericDepth() {
   const chunks = THREE.ShaderChunk;
+  // The shadow map covers a box around the camera. Shadows fade out towards its rim instead of
+  // stopping on a line that slides over the ground as the camera moves.
+  chunks.shadowmap_pars_fragment = chunks.shadowmap_pars_fragment.replace('return mix( 1.0, shadow, shadowIntensity );',
+    'float shadowRim = max( abs( shadowCoord.x - 0.5 ), abs( shadowCoord.y - 0.5 ) ) * 2.0;\n\t\treturn mix( 1.0, shadow, shadowIntensity * ( 1.0 - smoothstep( 0.78, 0.98, shadowRim ) ) );');
   THREE.UniformsLib.fog.fogSunDir = { value: FOG_SUN_DIR };
   for (const shader of Object.values(THREE.ShaderLib)) if (shader.uniforms?.fogDensity) shader.uniforms.fogSunDir = { value: FOG_SUN_DIR };
   chunks.fog_pars_fragment = chunks.fog_pars_fragment.replace('#ifdef USE_FOG', '#ifdef USE_FOG\nuniform vec3 fogSunDir;\n#define FOG_SUN ' + FOG_SUN);
@@ -26,7 +30,14 @@ export function installAtmosphericDepth() {
     fogAltitude=cameraPosition.y+dot(mvPosition.xyz,viewMatrix[1].xyz);
   `);
   chunks.fog_fragment = chunks.fog_fragment.replace('#ifdef USE_FOG', `#ifdef USE_FOG
-    float vFogDepth=length(fogViewPosition);`).replace(
+    float vFogDepth=length(fogViewPosition);
+    #ifdef TILE_FADE
+      // streamed tiles (Streamer in realmap/batch.js) thin out through a screen-door pattern before they are switched off
+      if (vFogDepth > TILE_FADE - 220.) {
+        float tileKeep = 1. - smoothstep(TILE_FADE - 220., TILE_FADE - 10., vFogDepth);
+        if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) >= tileKeep) discard;
+      }
+    #endif`).replace(
     'float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );',
     `float lowAir=exp(-max(0.,(fogAltitude+cameraPosition.y)*.5+6.)*.008);
      float opticalDepth=fogDensity*vFogDepth*mix(.39,1.06,lowAir);
@@ -51,6 +62,8 @@ export async function makeSky() {
   for (const map of maps) {
     map.colorSpace = THREE.SRGBColorSpace;
     map.wrapS = THREE.RepeatWrapping;
+    // the azimuth lookup jumps at due south; with mipmaps that column samples the smallest mip and shows as a seam
+    map.generateMipmaps = false; map.minFilter = THREE.LinearFilter;
   }
   const uniforms = {
     uDay: { value: 1 }, uGold: { value: 1 }, uStorm: { value: 0 }, uFlash: { value: 0 },
@@ -64,6 +77,9 @@ export async function makeSky() {
     uSkyRot: { value: 0 }, uNightRot: { value: 0 }, uMoon: { value: new THREE.Vector3(0, -1, 0) },
     uMoonLit: { value: 1 }, uMoonCos: { value: 1 }, uCloud: { value: 0 }, uStars: { value: 1 },
     uFlashDir: { value: new THREE.Vector3(1, .3, 0) }, uSunDisc: { value: new THREE.Color(0, 0, 0) },
+    // fair-weather cumulus drawn over the clear day dome: uCloudDrift is how far the wind has carried the
+    // layer, uCloudSun the colour of the sunlight on it
+    uCloudDrift: { value: new THREE.Vector2() }, uCloudSun: { value: new THREE.Color(1, .97, .92) },
   };
   const material = new THREE.ShaderMaterial({
     uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
@@ -77,7 +93,12 @@ export async function makeSky() {
       uniform sampler2D daySky, duskSky, nightSky;
       uniform float uDay, uGold, uStorm, uFlash, uHazeAmount, uHazeFall, uSkyGain;
       uniform float uSkyRot, uNightRot, uMoonLit, uMoonCos, uCloud, uStars;
-      uniform vec3 uSun, uHaze, uMoon, uFlashDir, uSunDisc;
+      uniform vec3 uSun, uHaze, uMoon, uFlashDir, uSunDisc, uCloudSun;
+      uniform vec2 uCloudDrift;
+      float cHash(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+      float cNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+        return mix(mix(cHash(i), cHash(i + vec2(1., 0.)), f.x), mix(cHash(i + vec2(0., 1.)), cHash(i + vec2(1., 1.)), f.x), f.y); }
+      float cFbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * cNoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + vec2(17.3, 9.1); a *= .5; } return s; }
       // the moon baked into patna-night.webp (u .5996, 17.9 deg up); masked so only the real one shows
       const vec3 BAKED_MOON = vec3(.5823,.3074,.7525);
       void main() {
@@ -88,6 +109,28 @@ export async function makeSky() {
         vec2 uv = vec2(az - uSkyRot + .90802, clamp(altitude * .63661977, .001, .999));
         vec3 light;
         vec3 day = texture2D(daySky,uv).rgb * uSkyGain;
+        // the clear dome is a dusty grey-blue all the way up: deepen it away from the horizon
+        day *= mix(vec3(1.), vec3(.70, .90, 1.24), smoothstep(.04, .7, ray.y));
+        float cloudCover = 0.;
+        if (ray.y > .004 && uGold < .999) {
+          // one flat layer of cumulus a kilometre or two up; it packs together toward the horizon
+          vec2 cp = ray.xz / (ray.y + .11) * .82 + uCloudDrift;
+          float shape = cFbm(cp), puff = cFbm(cp * 3.3 + 5.);
+          float edge = mix(.63, .36, uCloud);
+          float dens = shape + (puff - .5) * .34;
+          cloudCover = smoothstep(edge, edge + .2, dens) * smoothstep(.004, .06, ray.y) * (1. - uGold);
+          if (cloudCover > 0.) {
+            // thick middles are shaded from below, thin edges and the side facing the sun are bright
+            vec2 toSun = normalize(uSun.xz + vec2(1e-4, 0.));
+            float behind = smoothstep(edge, edge + .34, cFbm(cp + toSun * .16));
+            float thick = smoothstep(edge + .05, edge + .42, dens);
+            float glow = pow(max(0., dot(ray, normalize(uSun))), 6.);
+            vec3 lit = mix(uCloudSun, vec3(dot(uCloudSun, vec3(.34))), .5) * (1.12 + .5 * glow);
+            vec3 shade = mix(day, vec3(dot(day, vec3(.33))), .6) * 1.05 + uCloudSun * .16;
+            vec3 cloud = mix(lit, shade, clamp(thick * .62 + behind * .38, 0., 1.) * mix(.72, .95, uCloud));
+            day = mix(day, cloud, cloudCover * mix(.92, 1., uCloud));
+          }
+        }
         if (uGold > .999) light = texture2D(duskSky,uv).rgb;
         else if (uGold < .001) light = day;
         else light = mix(day,texture2D(duskSky,uv).rgb,uGold);
@@ -119,7 +162,7 @@ export async function makeSky() {
         if (sd > .96 && uSunDisc.r + uSunDisc.g > 0.) {
           float disc = smoothstep(.999955, .99998, sd);              // ~0.55 deg across
           float aure = exp(-(1.-sd)*2500.) * .5 + exp(-(1.-sd)*160.) * .06;
-          light += uSunDisc * (disc * 6. + aure) * (1.-uStorm);
+          light += uSunDisc * (disc * 6. + aure) * (1.-uStorm) * (1. - cloudCover * .8);
         }
         if (uMoon.y > -.02 && md > .9) {
           vec3 toSun = normalize(uSun - dot(uSun,uMoon)*uMoon + vec3(0.,1e-4,0.));
