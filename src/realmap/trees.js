@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { GROUND } from './data.js';
 import { STREET_W } from './city.js';
 import { loader } from '../assets.js';
+import { BOTANY, barkMaterial } from './botany.js';
 
 const ROOT = new URL('../../', import.meta.url).href;
 // jacaranda frame (metres, trunk base at 0): impostor card side and centre offset, game scale
@@ -28,14 +29,14 @@ export function treeTextures() {
 const SPECIES = [
   [0.58, 1, 1, new THREE.Color(0.86, 0.9, 0.8)],        // neem
   [0.27, 1.22, 0.92, new THREE.Color(0.9, 0.94, 0.78)],  // peepal
-  [0.15, 0.5, 1.35, new THREE.Color(0.9, 0.95, 0.92)],   // eucalyptus
+  [0.15, 0.82, 0.95, new THREE.Color(0.84, 0.9, 0.78)],  // young neem (the real eucalyptus is its own tree now, botany.js)
 ];
 export function pickSpecies(r) { return r < SPECIES[0][0] ? 0 : r < SPECIES[0][0] + SPECIES[1][0] ? 1 : 2; }
 export const speciesTint = (k) => SPECIES[k][3];
 
 // camera-facing impostor material (non-uniform instance scale: x = width, y = height)
-export function impostorMaterial(key, color = 0xffffff) {
-  const im = new THREE.MeshStandardMaterial({ map: treeTextures().imp, alphaTest: 0.4, alphaToCoverage: true, roughness: 1, color });
+export function impostorMaterial(key, color = 0xffffff, map = null) {
+  const im = new THREE.MeshStandardMaterial({ map: map || treeTextures().imp, alphaTest: 0.4, alphaToCoverage: true, roughness: 1, color });
   im.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `
       vec3 transformed = vec3(position);
@@ -158,7 +159,7 @@ export function preloadTrees() {
 
 // extra: [x, z, scale, y?] spots from the city side (slope, slope-foot row, gaps between houses);
 // built(x, z): footprint occupancy so no tree grows out of a house
-export function buildTrees({ land, streets, index, R, quality, extra = [], built = null }) {
+export function buildTrees({ land, streets, index, R, quality, extra = [], built = null, groundAt = null }) {
   const spots = [];
   const max = quality.low ? 9000 : 26000;
   const ok = (x, z) => { const q = index.query(x, z, 26); return !q && !(built && built(x, z)); };
@@ -179,7 +180,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       for (let t = R() * 20; t < L; t += 14 + R() * 26) {
         if (R() < 0.45) continue;
         const side = R() < 0.5 ? 1 : -1, x = ax + (bx - ax) * t / L - (bz - az) / L * off * side, z = az + (bz - az) * t / L + (bx - ax) / L * off * side;
-        if (ok(x, z) && land.classAt(x, z) !== 1) spots.push([x, z, 0.75 + R() * 0.5]);
+        if (ok(x, z) && land.classAt(x, z) !== 1) spots.push([x, z, 0.75 + R() * 0.5, undefined, 0, 1]);
       }
     }
   }
@@ -190,49 +191,116 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     for (const s of spots) s[4] = index.about(s[0], s[1]);
     spots.sort((a, b) => a[4] - b[4]); spots.length = cap | 0;
   }
-  // ---------- far: impostor cards ----------
+  // ---------- species ----------
+  // kind 0 = neem (jacaranda-derived impostor + real limbs and leaf-cluster canopy); 1.. = procedural botany.js
+  // trees (peepal, ashoka, eucalyptus, palm) with impostors rendered from the same meshes. Street lines lean to
+  // ashoka and neem like Patna's avenues; palms are few, mostly in parks and gardens.
+  const KINDS = ['neem', 'peepal', 'ashoka', 'eucalyptus', 'palm'];
+  const pickKind = (street, park) => {
+    const r = R();
+    if (street) return r < 0.4 ? 2 : r < 0.75 ? 0 : 1;
+    if (park) return r < 0.34 ? 0 : r < 0.58 ? 1 : r < 0.74 ? 2 : r < 0.82 ? 3 : 4;
+    return r < 0.46 ? 0 : r < 0.72 ? 1 : r < 0.86 ? 2 : r < 0.94 ? 3 : 4;
+  };
   const n = spots.length;
-  const mesh = new THREE.InstancedMesh(impostorCard(), impostorMaterial('real', 0xc2cca8), n);
-  mesh.frustumCulled = false; mesh.name = 'tree impostors';
-  const M = [], tint = [], cc = new THREE.Color();
-  spots.forEach(([x, z, s, y], i) => {
-    const k = pickSpecies(R());
-    const m = treeMatrix(x, y ?? GROUND - 0.2, z, s, k, R() * 6.283); M.push(m); mesh.setMatrixAt(i, m);
-    cc.copy(SPECIES[k][3]).multiplyScalar(0.86 + R() * 0.22); tint.push(cc.clone()); mesh.setColorAt(i, cc);
-  });
-  // ---------- near: real trunk and limbs + leaf-cluster canopy for the K nearest trees ----------
   const K = quality.low ? 4 : quality.ultra ? 20 : 14, NEAR = 90;
   const group = new THREE.Group(); group.name = 'near trees';
-  const canopy = new THREE.InstancedMesh(canopyGeometry(CLUSTERS, BASE, 2.6), foliageMaterial('tree', 1, true), K);
-  const fade = new THREE.InstancedBufferAttribute(new Float32Array(K).fill(1), 1); fade.setUsage(THREE.DynamicDrawUsage);
-  canopy.geometry.setAttribute('fade', fade);
-  canopy.count = 0; canopy.castShadow = true; canopy.receiveShadow = false; canopy.frustumCulled = false;
-  canopy.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: treeTextures().cards, alphaTest: 0.45 });
-  group.add(canopy);
-  let wood = [], last = null, lastF = [1e9, 1e9];
-  loadWood().then((parts) => {
-    wood = parts.map((p) => { const m = new THREE.InstancedMesh(p.geo, p.mat, K); m.count = 0; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; group.add(m); return m; });
-    lastF = [1e9, 1e9];
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0), cc = new THREE.Color();
+  const tl = new THREE.TextureLoader();
+  const kinds = KINDS.map((name, k) => ({ name, k, list: [], M: [], tint: [] }));
+  const kindOf = new Uint8Array(n), slotOf = new Int32Array(n);
+  spots.forEach(([x, z, s, y, , street], i) => {
+    const k = pickKind(street, land.classAt(x, z) === 4), K_ = kinds[k];
+    const gy = y ?? (groundAt ? groundAt(x, z) - 0.05 : GROUND - 0.2);
+    let m, t;
+    if (k === 0) {
+      const v = pickSpecies(R());
+      m = treeMatrix(x, gy, z, s, v, R() * 6.283);
+      t = cc.copy(SPECIES[v][3]).multiplyScalar(0.86 + R() * 0.22).clone();
+    } else {
+      const sc = s * (0.85 + R() * 0.25) * (k === 4 ? 0.9 : 1);
+      _o.position.set(x, gy, z); _o.rotation.set(0, R() * 6.283, 0); _o.scale.setScalar(sc); _o.updateMatrix(); m = _o.matrix.clone();
+      t = cc.setRGB(1, 1, 1).multiplyScalar(0.84 + R() * 0.2).clone(); t.r *= 0.96 + R() * 0.08;
+    }
+    kindOf[i] = k; slotOf[i] = K_.list.length; K_.list.push(i); K_.M.push(m); K_.tint.push(t);
   });
+  const meshes = [];
+  for (const kd of kinds) {
+    if (!kd.list.length) continue;
+    let card, mat;
+    if (kd.k === 0) { card = impostorCard(); mat = impostorMaterial('real', 0xb4c29a); }
+    else {
+      const meta = SPECIES_IMP[kd.name], tex = tl.load(ROOT + 'assets/tex/trees/imp_' + kd.name + '.webp');
+      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+      card = new THREE.PlaneGeometry(meta.W, meta.H); card.translate(0, meta.H / 2 + meta.y0, 0);
+      mat = impostorMaterial(kd.name, 0xf2f2ea, tex);
+    }
+    const mesh = kd.mesh = new THREE.InstancedMesh(card, mat, kd.list.length);
+    mesh.frustumCulled = false; mesh.name = 'tree impostors ' + kd.name;
+    kd.M.forEach((m, j) => { mesh.setMatrixAt(j, m); mesh.setColorAt(j, kd.tint[j]); });
+    meshes.push(mesh);
+    // near LOD: K slots of real geometry with a dissolve-in fade attribute on the leaves
+    kd.fade = new THREE.InstancedBufferAttribute(new Float32Array(K).fill(1), 1); kd.fade.setUsage(THREE.DynamicDrawUsage);
+    kd.near = []; kd.leaf = null;
+    if (kd.k === 0) {
+      const canopy = new THREE.InstancedMesh(canopyGeometry(CLUSTERS, BASE, 2.6), foliageMaterial('tree', 1, true), K);
+      canopy.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: treeTextures().cards, alphaTest: 0.45 });
+      kd.leaf = canopy;
+      loadWood().then((parts) => {
+        for (const p of parts) { const w = new THREE.InstancedMesh(p.geo, p.mat, K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; group.add(w); kd.near.push(w); }
+        kd.dirty = true;
+      });
+    } else {
+      const geo = BOTANY[kd.name].build(BOTANY[kd.name].seed);
+      kd.leaf = new THREE.InstancedMesh(geo.leaves, cardFoliageMaterial('tree' + kd.name, { vertexColors: true, fade: true, wind: kd.k === 4 ? 1.4 : 1, alphaTest: 0.45 }), K);
+      kd.leaf.customDepthMaterial = cardDepthMaterial(0.45);
+      const w = new THREE.InstancedMesh(geo.wood, barkMaterial(), K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; group.add(w); kd.near.push(w);
+    }
+    kd.leaf.geometry.setAttribute('fade', kd.fade);
+    kd.leaf.count = 0; kd.leaf.castShadow = true; kd.leaf.receiveShadow = false; kd.leaf.frustumCulled = false;
+    group.add(kd.leaf);
+  }
+  const mesh = new THREE.Group(); mesh.name = 'tree impostors'; meshes.forEach((m) => mesh.add(m));
   // 50 m buckets for the nearest search
   const B = new Map(), bk = (x, z) => Math.floor(x / 50) * 100003 + Math.floor(z / 50);
   spots.forEach(([x, z], i) => { const k = bk(x, z); let a = B.get(k); if (!a) B.set(k, a = []); a.push(i); });
-  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-  // A tree that becomes one of the nearest gets a real canopy that dissolves in over its impostor card;
+  const Mi = (i) => kinds[kindOf[i]].M[slotOf[i]];
+  // A tree that becomes one of the nearest gets its real geometry, which dissolves in over the impostor card;
   // the card is removed once the canopy is solid. Only the instances that change are uploaded.
   const born = new Map(), carded = new Set();
-  const card = (i, matrix) => { mesh.setMatrixAt(i, matrix); mesh.instanceMatrix.addUpdateRange(i * 16, 16); mesh.instanceMatrix.needsUpdate = true; };
+  const card = (i, matrix) => { const m = kinds[kindOf[i]].mesh, j = slotOf[i]; m.setMatrixAt(j, matrix); m.instanceMatrix.addUpdateRange(j * 16, 16); m.instanceMatrix.needsUpdate = true; };
+  let last = null, lastF = [1e9, 1e9];
+  const place = () => {
+    const now = performance.now() / 1000, used = kinds.map(() => 0);
+    for (const i of last) {
+      const kd = kinds[kindOf[i]], j = used[kd.k]++;
+      kd.leaf.setMatrixAt(j, Mi(i)); kd.leaf.setColorAt(j, kd.tint[slotOf[i]]);
+      kd.fade.array[j] = Math.min(1, (now - born.get(i)) / 0.5); kd.slot = kd.slot || []; kd.slot[j] = i;
+      for (const w of kd.near) w.setMatrixAt(j, Mi(i));
+    }
+    for (const kd of kinds) {
+      if (!kd.leaf) continue;
+      const c = used[kd.k]; kd.used = c;
+      kd.leaf.count = c; kd.leaf.instanceMatrix.needsUpdate = true; if (kd.leaf.instanceColor) kd.leaf.instanceColor.needsUpdate = true; kd.fade.needsUpdate = true;
+      for (const w of kd.near) { w.count = c; w.instanceMatrix.needsUpdate = true; }
+      kd.dirty = false;
+    }
+  };
   const focus = (fx, fz) => {
     const now = performance.now() / 1000;
     windU.value = now;
     if (last) {
-      let changed = false;
-      last.forEach((i, j) => {
-        const f = Math.min(1, (now - born.get(i)) / 0.5);
-        if (fade.array[j] !== f) { fade.array[j] = f; changed = true; }
-        if (f >= 1 && !carded.has(i)) { carded.add(i); card(i, zero); }
-      });
-      if (changed) fade.needsUpdate = true;
+      for (const kd of kinds) {
+        if (!kd.leaf || !kd.used) continue;
+        let changed = false;
+        for (let j = 0; j < kd.used; j++) {
+          const i = kd.slot[j], f = Math.min(1, (now - born.get(i)) / 0.5);
+          if (kd.fade.array[j] !== f) { kd.fade.array[j] = f; changed = true; }
+          if (f >= 1 && !carded.has(i)) { carded.add(i); card(i, zero); }
+        }
+        if (changed) kd.fade.needsUpdate = true;
+      }
+      if (kinds.some((kd) => kd.dirty)) place();
     }
     const moved = Math.hypot(fx - lastF[0], fz - lastF[1]);
     if (moved < 5) return;
@@ -240,21 +308,133 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     lastF = [fx, fz];
     const cand = [];
     for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (const i of B.get(bk(fx + a * 50, fz + b * 50)) || []) {
-      const e = M[i].elements, d = Math.hypot(e[12] - fx, e[14] - fz); if (d < NEAR) cand.push([d - (born.has(i) ? 8 : 0), i]);
+      const e = Mi(i).elements, d = Math.hypot(e[12] - fx, e[14] - fz); if (d < NEAR) cand.push([d - (born.has(i) ? 8 : 0), i]);
     }
     cand.sort((p, q) => p[0] - q[0]);
-    const next = cand.slice(0, K).map((c) => c[1]);
-    for (const i of last || []) if (!next.includes(i)) { born.delete(i); if (carded.delete(i)) card(i, M[i]); }
+    // at most K per species (each species has K near slots), K overall
+    const per = kinds.map(() => 0), next = [];
+    for (const [, i] of cand) { if (next.length >= K) break; if (per[kindOf[i]] < K) { per[kindOf[i]]++; next.push(i); } }
+    for (const i of last || []) if (!next.includes(i)) { born.delete(i); if (carded.delete(i)) card(i, Mi(i)); }
     for (const i of next) if (!born.has(i)) born.set(i, arrived ? -1e9 : now);
     last = next;
-    last.forEach((i, j) => {
-      canopy.setMatrixAt(j, M[i]); canopy.setColorAt(j, tint[i]);
-      fade.array[j] = Math.min(1, (now - born.get(i)) / 0.5);
-      for (const w of wood) w.setMatrixAt(j, M[i]);
-    });
-    fade.needsUpdate = true;
-    canopy.count = last.length; canopy.instanceMatrix.needsUpdate = true; if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true;
-    for (const w of wood) { w.count = last.length; w.instanceMatrix.needsUpdate = true; }
+    place();
   };
   return { mesh, group, count: n, focus };
+}
+// far impostors of the botany.js species (metres: card width, height, bottom), rendered from their meshes
+const SPECIES_IMP = { peepal: { W: 15.46, H: 12.79, y0: -0.45 }, ashoka: { W: 3.44, H: 12.52, y0: -0.45 }, eucalyptus: { W: 11.23, H: 19.55, y0: -0.45 }, palm: { W: 8.93, H: 11.67, y0: -0.45 } };
+
+// ---------------------------------------------------------------- plant cards (tools/blender/plant_cards.py)
+// 4 x 2 atlas of 1 m sprays, stem base at the bottom centre: 0 oleander, 1 oleander in flower, 2 bougainvillea,
+// 3 peepal, 4 ashoka, 5 eucalyptus, 6 palm frond, 7 dense small-leaf filler.
+export const CARD = { OLEANDER: 0, OLEANDER_FLOWER: 1, BOUGAINVILLEA: 2, PEEPAL: 3, ASHOKA: 4, EUCALYPTUS: 5, PALM: 6, FILLER: 7 };
+let plantTex = null;
+export function plantCards() {
+  if (!plantTex) {
+    plantTex = new THREE.TextureLoader().load(ROOT + 'assets/tex/trees/plant_cards.webp');
+    plantTex.colorSpace = THREE.SRGBColorSpace; plantTex.anisotropy = 8;
+  }
+  return plantTex;
+}
+// card uv: local (u, v) in 0..1 of cell `c` (cell from the instance attribute `aCell` when the vertex's `cellFix` < 0)
+const CELL_UV = /* glsl */`
+  float cellK = cellFix < 0. ? aCell : cellFix;
+  vec2 cellUv = vec2((mod(cellK, 4.) + clamp(uv.x, .012, .988)) / 4., (clamp(uv.y, .01, .99) - floor(cellK / 4.)) / 2. + .5);`;
+
+// thin leaves vanish in the small mips: raise alpha with the mip level so far sprays keep their coverage
+const KEEP_ALPHA = `
+  { vec2 tdx = dFdx(vMapUv * vec2(2048., 1024.)), tdy = dFdy(vMapUv * vec2(2048., 1024.));
+    float lod = max(0., .5 * log2(max(dot(tdx, tdx), dot(tdy, tdy))));
+    diffuseColor.a = min(1., diffuseColor.a * (1. + lod * .45)); }`;
+// One median bush: three crossed spray cards of the instance's species round a core of dense filler cards,
+// stems entering the soil at y = 0 (the base is sunk 6 cm). About 1 m tall and wide before instance scaling.
+// Normals are bent round the crown so the whole bush shades as one mass.
+export function hedgeGeometry() {
+  const P = [], N = [], U = [], F = [], I = [];
+  const C = new THREE.Vector3(0, 0.45, 0), v = new THREE.Vector3();
+  const card = (yaw, w, h, y0, tilt, cell, cx = 0, cz = 0) => {
+    const ax = Math.cos(yaw), az = Math.sin(yaw), base = P.length / 3;
+    // tilt leans the top of the card away from the centre along its normal (−az, ax)
+    for (const [s, t] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) {
+      v.set(cx + ax * s * w / 2 - az * tilt * t, y0 + t * h, cz + az * s * w / 2 + ax * tilt * t);
+      P.push(v.x, v.y, v.z);
+      const n = v.clone().sub(C); n.y = n.y * 1.2 + 0.35; n.normalize();
+      N.push(n.x, n.y, n.z); U.push((s + 1) / 2, t); F.push(cell);
+    }
+    I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  for (let k = 0; k < 4; k++) card(k * Math.PI / 4 + 0.2, 1.2, 1.1, -0.06, (k % 2 ? 0.22 : -0.22), -1);
+  card(1.4, 0.9, 0.8, -0.06, 0.3, -1, 0.15, -0.1);
+  card(0.9, 1.25, 0.9, -0.04, 0, CARD.FILLER); card(0.9 + Math.PI / 2, 1.25, 0.9, -0.04, 0, CARD.FILLER);
+  // a slanted filler cap so the top reads full from a car seat
+  { const base = P.length / 3, h = 0.86;
+    for (const [s, t] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      v.set(s * 0.42, h + t * 0.08, t * 0.42); P.push(v.x, v.y, v.z);
+      const n = v.clone().sub(C).normalize(); n.y += 0.6; n.normalize(); N.push(n.x, n.y, n.z); U.push((s + 1) / 2, (t + 1) / 2); F.push(CARD.FILLER);
+    }
+    I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('cellFix', new THREE.Float32BufferAttribute(F, 1));
+  g.setIndex(I); g.computeBoundingSphere();
+  return g;
+}
+// card foliage with per-instance atlas cell (`aCell`), wind, darker at the foot of the plant
+export function cardFoliageMaterial(key, { wind = 1, alphaTest = 0.5, foot = 0.7, vertexColors = false, fade = false } = {}) {
+  const m = new THREE.MeshStandardMaterial({ map: plantCards(), alphaTest, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.88, vertexColors });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uWind = windU;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nattribute float cellFix;\nattribute float aCell;\nvarying float vFoot;' + (fade ? '\nattribute float fade; varying float vFade;' : ''))
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n' + CELL_UV + '\nvMapUv = cellUv;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 wp0 = instanceMatrix[3].xyz;
+        #else
+          vec3 wp0 = vec3(0.);
+        #endif
+        float sway = sin(uWind * 1.7 + wp0.x * .31 + wp0.z * .23 + position.y) * .6 + sin(uWind * 3.3 + wp0.z * .4) * .3;
+        transformed.xz += vec2(.6, .5) * sway * .02 * ${wind.toFixed(2)} * max(position.y, 0.);
+        vFoot = clamp(position.y / ${foot.toFixed(2)}, 0., 1.);${fade ? '\n        vFade = fade;' : ''}`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFoot;')
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);\n#if NUM_DIR_LIGHTS > 0\nnormal = normalize(normal + directionalLights[0].direction * .6);\n#endif')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(.42, 1., smoothstep(0., 1., vFoot));' + KEEP_ALPHA)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(.35, 1., vFoot);');
+    if (fade) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;')
+      .replace('#include <map_fragment>', 'if (vFade < 1. && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > vFade) discard;\n#include <map_fragment>');
+  };
+  m.customProgramCacheKey = () => 'cardLeaf' + key + (fade ? 'F' : '') + (vertexColors ? 'V' : '');
+  return m;
+}
+export function cardDepthMaterial(alphaTest = 0.5) {
+  const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: plantCards(), alphaTest });
+  d.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float cellFix;\nattribute float aCell;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n' + CELL_UV + '\nvMapUv = cellUv;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + KEEP_ALPHA);
+  };
+  d.customProgramCacheKey = () => 'cardDepth';
+  return d;
+}
+// planted soil bed: dark, crumbly, damp toward the plants (vertex colour carries the contact shade)
+export function soilBedMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.97 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSoilW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSoilW = (modelMatrix * vec4(transformed, 1.)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vSoilW;
+      float sH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float sN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+        return mix(mix(sH(i), sH(i + vec2(1, 0)), f.x), mix(sH(i + vec2(0, 1)), sH(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { vec2 p = vSoilW.xz; float n = sN(p * 3.1) * .5 + sN(p * 11.) * .3 + sN(p * 37.) * .2;
+          float clod = smoothstep(.62, .8, sN(p * 23. + 7.));
+          vec3 soil = mix(vec3(.17, .12, .08), vec3(.30, .23, .16), n);
+          soil = mix(soil, vec3(.36, .30, .22), clod * .5);
+          soil = mix(soil, vec3(.22, .2, .1), smoothstep(.7, .9, sN(p * 1.7 + 3.)) * .5);   // fallen leaves, weeds
+          diffuseColor.rgb = soil * vColor; }`);
+  };
+  m.customProgramCacheKey = () => 'soilBed';
+  return m;
 }

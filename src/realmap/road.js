@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Tiles } from './batch.js';
 import { EMB, CW_IN, CW_OUT, PARAPET } from './data.js';
 import { promenadeAt, PY } from './promenade.js';
-import { shrubLook } from './road-look.js';   // [rx-road]   // real-life: riverside promenade instead of the parapet
+import { hedgeGeometry, cardFoliageMaterial, cardDepthMaterial, soilBedMaterial } from './trees.js';   // median planting
 
 const MEDIAN_MAX = 14;      // wider gaps get a kerb strip on each side and open ground between
 const UP = [0, 1, 0];
@@ -217,50 +217,98 @@ function mergeAll(list) {
   return g;
 }
 
-// Median planting (real-roads): clipped dusty shrubs and the odd bougainvillea on the raised median,
-// clear of the median lamps. One instanced mesh.
+// Median planting: a planted soil bed down the raised median with a dense row of kaner (oleander) and
+// bougainvillea bushes, like the real Ganga Path median. Bushes and bed are built from the carriageway samples,
+// so they sit on the median at its own height everywhere (embankment, viaduct deck, end ramps), with their
+// stems in the soil. Narrow medians get one row of smaller bushes, wide ones a row along each kerb.
+// Returns ~600 m chunks (soil bed mesh + one instanced bush mesh each) for streaming.
 export function buildMedianShrubs(cws, R = Math.random, quality = {}, openings) {
-  const cw = cws[0], pts = [], median = openings.get(cw).median;
-  const every = quality.low ? 3 : 2;
-  for (let i = 1; i < cw.n - 1; i += every) {
-    const g = cw.gap[i];
-    if (g < 1.6 || g > MEDIAN_MAX || median[i - 1] || median[i]) continue;
-    if (Math.abs(((i - 3) % 9 + 9) % 9) < 1) continue;   // a lamp stands here
-    const along = (R() - 0.5) * 2.4, across = (R() - 0.5) * Math.max(0, Math.min(g, 3) - 1.2);
-    const off = -g + across;
-    pts.push([cw.x[i] + cw.nx[i] * off + cw.tx[i] * along, cw.z[i] + cw.nz[i] * off + cw.tz[i] * along, R(), cw.elevation(i)]);
-  }
-  // a clipped bush = three overlapping lumpy blobs (one geometry, instanced)
-  const blob = (r, x, y, z, seed) => {
-    const g = new THREE.IcosahedronGeometry(r, 1), p = g.attributes.position;
-    const nm = g.attributes.normal;
-    for (let k = 0; k < p.count; k++) {
-      const vx = p.getX(k), vy = p.getY(k), vz = p.getZ(k), n = 1 + 0.16 * Math.sin(vx * 9.1 + seed) * Math.cos(vz * 8.3 + vy * 7.7) + 0.09 * Math.sin(vx * 23 + vz * 19 + seed * 3) * Math.cos(vy * 21 - vz * 7);
-      p.setXYZ(k, vx * n + x, Math.max(-r * 0.35, vy) * n * 0.8 + y, vz * n + z);
-      const L = Math.hypot(vx, vy * 1.2 + r * 0.3, vz) || 1; nm.setXYZ(k, vx / L, (vy * 1.2 + r * 0.3) / L, vz / L);   // soft, sky-facing normals
+  const cw = cws[0], ow = cws[1], median = openings.get(cw).median;
+  const step = quality.low ? 1.5 : 0.95, CH = 600, TOP = 0.22;
+  const chunks = new Map(), chunk = (s) => { const k = Math.floor(s / CH); let c = chunks.get(k); if (!c) chunks.set(k, c = { bush: [], P: [], C: [], I: [] }); return c; };
+  // the other carriageway's sample nearest each of ours (30 m grid)
+  const other = new Int32Array(cw.n);
+  if (ow) {
+    const G = new Map(), key = (x, z) => Math.floor(x / 30) * 100003 + Math.floor(z / 30);
+    for (let k = 0; k < ow.n; k++) { const q = key(ow.x[k], ow.z[k]); let a = G.get(q); if (!a) G.set(q, a = []); a.push(k); }
+    for (let i = 0; i < cw.n; i++) {
+      let best = Infinity, bk = 0;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const k of G.get(key(cw.x[i] + a * 30, cw.z[i] + b * 30)) || []) {
+        const e = (ow.x[k] - cw.x[i]) ** 2 + (ow.z[k] - cw.z[i]) ** 2; if (e < best) { best = e; bk = k; }
+      }
+      other[i] = bk;
     }
-    return g;
+  }
+  const planted = (i) => {
+    const g = cw.gap[i];
+    if (g > MEDIAN_MAX || g < CW_IN * -1 + 0.25 || median[i] || median[Math.max(0, i - 1)]) return 0;
+    if (ow) { const oj = other[i]; if (openings.get(ow).median[oj] || Math.abs(ow.elevation(oj) - cw.elevation(i)) > 0.35) return 0; }
+    return 2 * (g + CW_IN) - 0.36;   // soil width between the kerb tops
   };
-  const parts = [blob(0.5, 0, 0.42, 0, 1), blob(0.42, 0.42, 0.34, 0.12, 2), blob(0.4, -0.36, 0.32, -0.16, 3)];
-  const geo = mergeAll(parts);
-  geo.translate(0, 0.22, 0);
-  const mat = shrubLook();   // [rx-road] leaf-cluster shader
-  // chunks of ~200 along the road so each is frustum-culled on its own
-  const meshes = [], o = new THREE.Object3D(), col = new THREE.Color(), CH = 200;
-  const greens = [0x4b5532, 0x535c36, 0x46512f, 0x5c613c, 0x4f5a36], bloom = [0x8a4a62, 0x94546a, 0x7e4a5e];
-  for (let c0 = 0; c0 < pts.length; c0 += CH) {
-    const part = pts.slice(c0, c0 + CH), im = new THREE.InstancedMesh(geo, mat, part.length);
-    part.forEach(([x, z, r, y], j) => {
-      const k = c0 + j, big = r > 0.93, s = big ? 1.3 + r * 0.2 : 0.8 + r * 0.4;
-      o.position.set(x, y, z); o.rotation.set(0, r * 6.28, 0); o.scale.set(s * (0.9 + r * 0.3), s * (big ? 1.25 : 0.9), s); o.updateMatrix();
-      im.setMatrixAt(j, o.matrix);
-      col.setHex(big && r > 0.975 ? bloom[k % 3] : greens[k % greens.length]); col.multiplyScalar(0.92 + 0.16 * ((k * 7919) % 13) / 13);
+  const level = (i) => ow ? Math.max(cw.elevation(i), ow.elevation(other[i])) : cw.elevation(i);
+  const rowsOf = (W) => W > 3.4 ? [-(W / 2 - 0.85), W / 2 - 0.85] : [0];
+  const bedW = (W) => Math.min(W > 3.4 ? 1.3 : W - 0.1, 1.5);
+  // soil bed ribbons: one quad strip per row between consecutive planted samples, a low mound (3 cm) in the middle
+  for (let i = 0; i + 1 < cw.n; i++) {
+    const W0 = planted(i), W1 = planted(i + 1);
+    if (W0 <= 0.25 || W1 <= 0.25 || rowsOf(W0).length !== rowsOf(W1).length) continue;
+    const c = chunk(cw.s[i]), r0 = rowsOf(W0), r1 = rowsOf(W1);
+    for (let r = 0; r < r0.length; r++) {
+      const base = c.P.length / 3;
+      for (const [k, W, ro] of [[i, W0, r0[r]], [i + 1, W1, r1[r]]]) {
+        const b = bedW(W), y = level(k) + TOP;
+        for (const [a, dy, sh] of [[-0.5, 0.004, 0.85], [-0.22, 0.03, 0.55], [0.22, 0.03, 0.55], [0.5, 0.004, 0.85]]) {
+          const off = -cw.gap[k] + ro + a * b;
+          c.P.push(cw.x[k] + cw.nx[k] * off, y + dy, cw.z[k] + cw.nz[k] * off); c.C.push(sh, sh, sh);
+        }
+      }
+      for (let q = 0; q < 3; q++) c.I.push(base + q, base + q + 1, base + 4 + q + 1, base + q, base + 4 + q + 1, base + 4 + q);
+    }
+  }
+  // bushes, clear of the median lamps (every 9th sample from 3, in the middle of the median)
+  let i = 0;
+  for (let s = 1 + R() * step; s < cw.len - 1; s += step * (0.8 + R() * 0.4)) {
+    while (i < cw.n - 2 && cw.s[i + 1] < s) i++;
+    const W = planted(i); if (W <= 0.25 || planted(i + 1) <= 0.25) continue;
+    const t = (s - cw.s[i]) / (cw.s[i + 1] - cw.s[i] || 1), lerp = (A) => A[i] + (A[i + 1] - A[i]) * t;
+    const rows = rowsOf(W);
+    for (const ro of rows) {
+      if (ro === 0) { const lampS = cw.s[Math.max(0, Math.round((i - 3) / 9) * 9 + 3)]; if (lampS !== undefined && Math.abs(s - lampS) < 0.75) continue; }
+      if (R() < 0.04) continue;   // the odd gap where a plant died
+      const across = (R() - 0.5) * Math.min(0.25, bedW(W) * 0.2), off = -lerp(cw.gap) + ro + across;
+      const x = lerp(cw.x) + lerp(cw.nx) * off, z = lerp(cw.z) + lerp(cw.nz) * off;
+      const y = level(i) + (level(i + 1) - level(i)) * t + TOP;
+      const r = R(), kind = r < 0.16 ? 2 : r < 0.3 ? 1 : 0;   // bougainvillea, oleander in flower, oleander
+      const narrow = Math.min(1, bedW(W) / 1.1);
+      const h = (kind === 2 ? 0.8 + R() * 0.3 : 0.85 + R() * 0.45) * (0.75 + 0.25 * narrow);
+      const w = (1.15 + R() * 0.4) * (0.8 + 0.2 * narrow);
+      chunk(s).bush.push([x, y, z, w, h, R() * 6.283, kind]);
+    }
+  }
+  const geo = hedgeGeometry(), mat = cardFoliageMaterial('hedge', { wind: 0.6, alphaTest: 0.45 }), depth = cardDepthMaterial(0.45), soil = soilBedMaterial();
+  const meshes = [], o = new THREE.Object3D(), col = new THREE.Color();
+  let count = 0;
+  for (const c of chunks.values()) {
+    if (c.I.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(c.P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c.C, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(c.P.length).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+      g.setIndex(c.I); g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, soil); m.receiveShadow = true; m.name = 'median soil bed'; meshes.push(m);
+    }
+    if (!c.bush.length) continue;
+    const im = new THREE.InstancedMesh(geo, mat, c.bush.length), cell = new Float32Array(c.bush.length);
+    c.bush.forEach(([x, y, z, w, h, yaw, kind], j) => {
+      o.position.set(x, y, z); o.rotation.set(0, yaw, 0); o.scale.set(w, h, w); o.updateMatrix(); im.setMatrixAt(j, o.matrix);
+      cell[j] = kind;
+      col.setRGB(0.8, 0.8, 0.74).multiplyScalar(0.72 + R() * 0.3); col.g *= 0.95 + R() * 0.08; col.b *= 0.85 + R() * 0.2;   // dusty
       im.setColorAt(j, col);
     });
-    im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere();
-    meshes.push(im);
+    im.geometry = geo.clone(); im.geometry.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 1));
+    im.customDepthMaterial = depth; im.castShadow = true; im.receiveShadow = true; im.name = 'median bushes';
+    im.computeBoundingSphere(); meshes.push(im); count += c.bush.length;
   }
-  return { meshes, count: pts.length };
+  return { meshes, count };
 }
 
 // [rx-road] road studs (cat's eyes) every 9 m, in the gaps of the dashes: amber on the yellow median edge line,
