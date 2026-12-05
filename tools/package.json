@@ -1,0 +1,21 @@
+{
+  "name": "ganga-path-tools",
+  "private": true,
+  "type": "module",
+  "description": "Offline tooling for Patna Marine Drive. The game itself needs no install or build.",
+  "scripts": {
+    "capture": "node capture.mjs",
+    "checks": "node checks.mjs"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "clipper-lib": "^6.4.2",
+    "draco3dgltf": "^1.5.9",
+    "earcut": "^3.0.1",
+    "meshoptimizer": "^1.3.0",
+    "playwright-core": "1.62.1",
+    "sharp": "^0.35.6"
+  }
+}
