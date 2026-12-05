@@ -355,6 +355,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (link && link.d < link.hw + 1.5) {
       const limit = Math.max(0.1, link.hw - r - 0.1);
       if (link.d <= limit) return null;
+      // at a fork the car can be off this ribbon but on its sibling: no kerb wall there
+      if (linkIndex.levelAt(x, z, link.y, -r - 0.1, link.l, 0.9)) return null;
       if (link.y - terrain.at(x, z) > 1.2) {
         const k = limit / link.d;
         const push = { x: (x - link.px) * (k - 1), z: (z - link.pz) * (k - 1) };
