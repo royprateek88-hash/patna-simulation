@@ -102,6 +102,7 @@ All from [Poly Haven](https://polyhaven.com), CC0 1.0. They are repacked into al
 - Stone pitching: coral_stone_wall (Dimitrios Savva).
 - Trees and shrubs: jacaranda_tree (Rico Cilliers, with guidance from Rob Tuytel). The trunk and limbs were decimated in Blender into `assets/models/neem_wood.glb`. The impostor `assets/tex/trees/neem_imp.png` and the leaf-cluster cards `assets/tex/trees/neem_cards.png` are renders of this model.
 - The grass blades, stones, brick pieces, leaves, litter and kans clumps are built in code.
+- Median planting and roadside species (peepal, ashoka, eucalyptus, palm, kaner/oleander, bougainvillea): made for this project, no third-party models. The leaf-spray atlas `assets/tex/trees/plant_cards.webp` is rendered from procedural leaves by `tools/blender/plant_cards.py`; the trees are built in code (`src/realmap/botany.js`), and their impostors `assets/tex/trees/imp_*.webp` are renders of those meshes. Their bark uses `tree_a_branch_diff.jpg` (from Poly Haven tree_small_02, CC0, credited above).
 
 ## Environment audio (src/env/audio-*.js)
 All ambience is synthesized in the browser with WebAudio; no recordings are used. Rain (roar, drops on road/water/leaves,
