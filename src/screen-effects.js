@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GTAOPass } from '../lib/addons/GTAOPass.js';
+import { WU, WET_DECL, WET_GLSL } from './env/wet.js';   // [wet] rain rings in puddle reflections
 
 // The frame after the world is drawn. One multisampled HDR render of the scene, then:
 //   1. ambient occlusion (three's GTAOPass at half resolution, joined back with a depth-aware filter);
@@ -14,7 +15,8 @@ import { GTAOPass } from '../lib/addons/GTAOPass.js';
 // options.ao: false, 'half' or 'full'. options.samples: MSAA samples of the scene target.
 
 // A road material marks itself as reflective when wet by ending its fragment shader with this line.
-// Alpha is otherwise 1 everywhere, blended decals on top pull the mark back towards 1 and additive
+// [wet] Alpha 1..2 = how reflective a wet film makes it (scaled by the wetness), 2..3 = standing water
+// (a puddle: an almost clean mirror, rippled by the rain). Alpha is otherwise 1 everywhere, blended decals on top pull the mark back towards 1 and additive
 // light pools leave it alone, so the mark survives exactly where bare asphalt shows.
 export const WET_MASK = 'gl_FragColor.a = 2.0;';
 
@@ -78,7 +80,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
     source: { value: target.texture }, depth: { value: target.depthTexture }, aoMap: { value: white }, glow: { value: glow[0].texture },
     pixel: { value: new THREE.Vector2() }, aoPixel: { value: new THREE.Vector2(1, 1) }, projection: { value: new THREE.Matrix4() },
     inverseProjection: { value: new THREE.Matrix4() }, inverseView: { value: new THREE.Matrix4() },
-    wet: { value: 0 }, aoStrength: { value: 0 }, exposure: { value: 1 }, bloom: { value: .4 }, grade: { value: 1 },
+    ...WU, wet: { value: 0 }, aoStrength: { value: 0 }, exposure: { value: 1 }, bloom: { value: .4 }, grade: { value: 1 },
   };
   const material = pass(`
     varying vec2 screenUV;
@@ -86,6 +88,8 @@ export function screenEffects(renderer, compact, force, options = {}) {
     uniform vec2 pixel, aoPixel;
     uniform mat4 projection, inverseProjection, inverseView;
     uniform float wet, aoStrength, exposure, bloom, grade;
+    ${WET_DECL}
+    ${WET_GLSL}
 
     vec3 viewAt(vec2 uv, float d){
       vec4 p = inverseProjection * vec4(uv * 2. - 1., d * 2. - 1., 1.);
@@ -117,7 +121,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
       }
       return sum / weight;
     }
-    vec3 reflectionRay(vec3 p, vec3 normal, float jitter, out float amount){
+    vec3 reflectionRay(vec3 p, vec3 normal, float jitter, float sharp, out float amount){
       vec3 ray = reflect(normalize(p), normal);
       float stepSize = .2 + length(p) * .014;
       vec3 r = p + normal * .1 + ray * stepSize * jitter, before = r;
@@ -142,7 +146,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
           vec2 border = smoothstep(vec2(.004), vec2(.10), min(uv, 1. - uv));
           amount = border.x * border.y * (1. - float(i) / 26.);
           // wet asphalt smears what it mirrors along the line of sight
-          vec2 smear = vec2(0., pixel.y * (2. + float(i) * .9));
+          vec2 smear = vec2(0., pixel.y * (2. + float(i) * .9)) * (1. - sharp * .75);
           return (texture2D(source, uv).rgb * 2. + texture2D(source, uv + smear).rgb + texture2D(source, uv - smear).rgb
             + texture2D(source, uv + smear * 2.2).rgb * .5 + texture2D(source, uv - smear * 2.2).rgb * .5) / 5.;
         }
@@ -177,7 +181,8 @@ export function screenEffects(renderer, compact, force, options = {}) {
           float fade = 1. - smoothstep(60., 180., dist);
           if (fade > 0.) color *= mix(1., occlusion(uv, dist), aoStrength * fade);
         }
-        float mask = clamp(scene.a - 1., 0., 1.) * wet;
+        float pud = clamp(scene.a - 2., 0., 1.) * step(.001, wet);
+        float mask = max(clamp(scene.a - 1., 0., 1.) * wet, pud);
         if (mask > .03 && dist < 110.) {
           vec3 px = dFdx(p), py = dFdy(p);
           vec3 n = normalize(cross(px, py) + vec3(0., 0., 1e-10));
@@ -185,14 +190,17 @@ export function screenEffects(renderer, compact, force, options = {}) {
           float stable = 1. - smoothstep(.12, .7, (length(px) + length(py)) / max(1., dist * .06));
           // the film of water is not flat: wobble the mirror with the same pattern every frame
           vec3 world = (inverseView * vec4(p, 1.)).xyz;
-          vec2 wobble = vec2(noise(world.xz * 2.3), noise(world.zx * 2.3 + 7.)) - .5;
+          vec2 wobble = (vec2(noise(world.xz * 2.3), noise(world.zx * 2.3 + 7.)) - .5) * .05 * (1. - pud * .8);
+          // [wet] standing water: the mirror is flat but the rain rings and the wind ruffle break it up
+          if (pud > .02) { vec2 s = wetPuddleSlope(world.xz, dist); wobble += vec2(dot(s, inverseView[0].xz), dot(s, inverseView[2].xz)) * .5 * pud; }
           vec3 right = normalize(vec3(inverseView[0][0], inverseView[1][0], inverseView[2][0]));
-          vec3 tilted = normalize(n + (right * wobble.x + cross(n, right) * wobble.y) * .05);
+          vec3 tilted = normalize(n + right * wobble.x + cross(n, right) * wobble.y);
           float confidence;
-          vec3 glossy = reflectionRay(p, tilted, hash(gl_FragCoord.xy), confidence);
+          vec3 glossy = reflectionRay(p, tilted, hash(gl_FragCoord.xy), pud, confidence);
           float f = pow(1. - max(0., dot(n, normalize(-p))), 3.);
-          float film = .55 + .45 * noise(world.xz * .23);
-          color = mix(color, glossy, confidence * mask * (.05 + .62 * f) * film * stable * (1. - smoothstep(70., 110., dist)));
+          float film = mix(.55 + .45 * noise(world.xz * .23), 1., pud);
+          float strength = mix(.05 + .62 * f, .3 + .62 * f, pud);
+          color = mix(color, glossy, confidence * mask * strength * film * stable * (1. - smoothstep(70., 110., dist)));
         }
       }
       color += texture2D(glow, uv).rgb * (bloom / ${BLOOM_LEVELS}.) / exposure;

@@ -56,12 +56,12 @@ function flotsam() {
   return merge(parts.map((g) => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); return g; }));
 }
 
-export function buildRiverLife(scene, { model, waterY, quality = {} }) {
+export function buildRiverLife(scene, { model, waterY, quality = {}, level = () => 0 }) {   // [wet] level(): seasonal offset (m)
   const { NX, NZ, H, x0, z0 } = model, G = 10;
   const depthAt = (x, z) => {
     const i = Math.round((x - x0) / G), j = Math.round((z - z0) / G);
     if (i < 0 || j < 0 || i >= NX || j >= NZ) return -1;
-    const h = H[i * NZ + j]; return Number.isNaN(h) ? -1 : waterY - h;
+    const h = H[i * NZ + j]; return Number.isNaN(h) ? -1 : waterY + level() - h;
   };
   const BOX = quality.low ? 380 : 560;       // half size of the live box around the camera
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, side: THREE.DoubleSide });
@@ -112,7 +112,7 @@ export function buildRiverLife(scene, { model, waterY, quality = {} }) {
         }
         if (!it.live) { o.scale.setScalar(0); o.position.set(0, -1e4, 0); }
         else {
-          o.position.set(it.x, waterY + Math.sin(t * 1.4 + it.ph) * k.bob, it.z);
+          o.position.set(it.x, waterY + level() + Math.sin(t * 1.4 + it.ph) * k.bob, it.z);
           o.rotation.set(Math.sin(t * 1.1 + it.ph) * .03, it.yaw + t * .004 * (it.ph - 3), 0);
           o.scale.setScalar(it.s);
         }

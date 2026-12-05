@@ -5,6 +5,7 @@ import { riverSurface, riverDepthTexture } from '../river.js';
 import { GROUND, WATER_Y } from './data.js';
 import { Tiles } from './batch.js';
 import { splatMaterial, fbm2 } from '../ground-pbr.js';   // [rx-ground]
+import { registerWater } from '../env/wet.js';   // [wet] seasonal river level
 
 export const LAND_RGB = [
   [150, 138, 116],  // 0 city ground (dusty)
@@ -161,15 +162,51 @@ export function terrainMaterial(land) {
 }
 
 // Ganga surface: same silt-flow look as the compressed world, as one large subdivided plane.
-export function buildWater(land, waterNormal, sky, model = null) {   // [rx-water] model: RiverModel for the depth texture
+// [wet] With the river model it is two meshes on one geometry: the river side of the embankment, lifted with
+// the seasonal level (src/env/wet.js registerWater), and the city-side ponds, which stay where they are.
+// Each mesh is merged runs of 10 m river-grid cells (no discard in the shader, so hidden water is still
+// rejected by the depth test before it is shaded).
+function cellRuns(model, keep) {
+  const { NX, NZ, x0, z0 } = model, G = 10, pos = [], idx = [];
+  for (let i = 0; i < NX; i++) {
+    let j = 0;
+    while (j < NZ) {
+      if (!keep(i, j)) { j++; continue; }
+      const a = j; while (j < NZ && keep(i, j)) j++;
+      const xa = x0 + (i - 0.5) * G, xb = xa + G, za = z0 + (a - 0.5) * G, zb = z0 + (j - 0.5) * G, v = pos.length / 3;
+      pos.push(xa, 0, za, xb, 0, za, xb, 0, zb, xa, 0, zb);
+      idx.push(v, v + 2, v + 1, v, v + 3, v + 2);   // up-facing in (x north, z east)
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+  g.setIndex(idx); g.computeBoundingSphere();
+  return g;
+}
+export function buildWater(land, waterNormal, sky, model = null, classAt = null) {   // [rx-water] model: RiverModel for the depth texture; [wet] classAt: Land.classAt
   const ex = land.x1 - land.x0, ez = land.z1 - land.z0;
-  const geometry = new THREE.PlaneGeometry(ex,ez).rotateX(-Math.PI/2)
-    .translate((land.x0+land.x1)*.5,WATER_Y,(land.z0+land.z1)*.5);
-  const { material, flow } = riverSurface(waterNormal,sky,0,model ? riverDepthTexture(model, WATER_Y) : null);   // [rx-water]
+  const depth = model ? riverDepthTexture(model, WATER_Y) : null;
+  const flow = { value: 0 };
+  const geometry = model ? cellRuns(model, (i, j) => model.R[i * model.NZ + j] === 1)
+    : new THREE.PlaneGeometry(ex,ez).rotateX(-Math.PI/2).translate((land.x0+land.x1)*.5,0,(land.z0+land.z1)*.5);
+  const { material } = riverSurface(waterNormal,sky,0,depth,{ part: depth ? 1 : 0, flow });   // [rx-water]
   const mesh = new THREE.Mesh(geometry,material);
   mesh.receiveShadow = true;   // [rx-water] bridge, boat and parapet shadows fall on the silty water
   mesh.name = 'Ganga river';
-  return { mesh, flow };
+  registerWater(mesh, WATER_Y);
+  let ponds = null;
+  if (model && classAt) {
+    // city-side ponds: cells off the river side where the land raster has water (one cell of margin)
+    const { NX, NZ, x0, z0, R } = model;
+    const wetCell = (i, j) => classAt(x0 + i * 10, z0 + j * 10) === 1;
+    const g = cellRuns(model, (i, j) => R[i * NZ + j] !== 1 && (wetCell(i, j) || (i > 0 && wetCell(i - 1, j)) || (i < NX - 1 && wetCell(i + 1, j)) || (j > 0 && wetCell(i, j - 1)) || (j < NZ - 1 && wetCell(i, j + 1))));
+    if (g.index.count) {
+      ponds = new THREE.Mesh(g, riverSurface(waterNormal,sky,0,depth,{ part: 2, flow }).material);
+      ponds.receiveShadow = true; ponds.name = 'city ponds'; ponds.position.y = WATER_Y;
+    }
+  }
+  return { mesh, ponds, flow };
 }
 
 // A ghat: stone steps from the bank down into the water at the real location, with a small shrine,

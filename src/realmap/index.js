@@ -114,8 +114,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const { x, z } = m.geometry.boundingSphere.center;
     add(m); stream.add(m, jpLanding(x, z) ? 5600 : 3200);
   }
-  const water = buildWater(osm.land, A.tex.roadside.waterNormal, opts.sky, river.model);   // [rx-water] depth from the river grid
-  add(water.mesh);
+  const water = buildWater(osm.land, A.tex.roadside.waterNormal, opts.sky, river.model, (x, z) => land.classAt(x, z));   // [rx-water] depth from the river grid
+  add(water.mesh); if (water.ponds) add(water.ponds);   // [wet] river side rises with the season, city ponds stay
   W.water = water.mesh.material;
 
   await stage('Raising the city');

@@ -8,9 +8,9 @@
 //  - medianLook: dusty brown median earth with patchy, sun-dried grass.
 //  - paverLook: granite pavers with dirt in the joints, rocked slabs and stains (promenade).
 // All of it is shader work on the existing batched meshes: no extra draw calls except the road studs.
-import { WET_MASK } from '../screen-effects.js';
 import * as THREE from 'three';
 import { A } from '../assets.js';
+import { WU, WET_DECL, WET_GLSL } from '../env/wet.js';   // [wet] shared weather uniforms (src/env/wet.js)
 
 // ---------------------------------------------------------------- shared GLSL
 export const RX_NOISE = /* glsl */`
@@ -85,14 +85,16 @@ export function asphaltLook(opts = {}) {
   const u = {
     rxAD: { value: t.asphalt.map }, rxAN: { value: t.asphalt.nor }, rxAR: { value: t.asphalt.rough },
     rxMD: { value: t.macro.map }, rxMN: { value: t.macro.nor }, rxSD: { value: A.tex.sand.map },
-    rxWet: wet, rxJ: { value: junctions }, rxDrift: { value: new THREE.Vector4(0, 0, 0, 0) },
+    rxWet: WU.uWetW, rxJ: { value: junctions }, rxDrift: { value: new THREE.Vector4(0, 0, 0, 0) },
   };
   mat.userData.junctions = junctions; mat.userData.drift = u.rxDrift.value;   // drift = (x, z, radius, strength)
   const M = mode === 'gp' ? 1 : mode === 'deck' ? 2 : 0;
   inject(mat, 'asphalt' + M + (low ? 'L' : ''), {
-    last: WET_MASK,
-    uniforms: u,
+    last: 'gl_FragColor.a = 2.0 + wPud;',   // [wet] reflective when wet (screen-effects.js WET_MASK), mirror in puddles
+    uniforms: { ...u, ...WU },
     decl: `uniform sampler2D rxAD, rxAN, rxAR, rxMD, rxMN, rxSD; uniform float rxWet; uniform vec4 rxJ[24]; uniform vec4 rxDrift;
+      ${WET_DECL}
+      ${WET_GLSL}
       #define RX_MODE ${M}
       #define RX_LOW ${low ? 1 : 0}`,
     color: /* glsl */`
@@ -210,14 +212,29 @@ export function asphaltLook(opts = {}) {
       vec3 sandC = texture2D(rxSD, wp / 2.2).rgb / vec3(.225, .171, .108) * vec3(.40, .285, .16);
       col = mix(col, sandC, sandA);
       col *= mix(.8, 1., ao);
-      col *= 1. - rxWet * .38 * (1. - sandA);
+      // [wet] a film of water darkens the blacktop (sand and dust darken too, less); standing water collects
+      // in the gutters by the kerb and median, in the wheel ruts and in low spots, never on the crown
+      col *= 1. - rxWet * mix(.42, .3, sandA);
+      float wLow = -.08, wPud = 0., wHalo = 0.;
+      #if RX_MODE == 1
+        wLow = smoothstep(1.7, 0., Wd - A) * .5 + smoothstep(.9, 0., A) * .3 + trk * .2 - max(paintW, paintY) * .12 - .1;
+      #elif RX_MODE == 2
+        wLow = smoothstep(1.4, 0., min(A, Wd - A)) * .42 + trk * .2 - .1;
+      #endif
+      wLow += patchE * .25 + crack * .15;
+      if (uWetP > .02) wetPuddle(P, wLow, wPud, wHalo);
+      wPud *= 1. - smoothstep(.2, .9, sandA) * .7;
+      col *= 1. - wHalo * .18;
+      col = mix(col, col * .32, wPud);
       diffuseColor.rgb = col;
     `,
     rough: /* glsl */`
       { float rr = mix(texture2D(rxAR, tuv).r, texture2D(rxAR, tuv2).r, bl);
         float r = .9 + (rr - .8) * .5 - trk * .12 + patchM * -.04 - oil * .3;
         r = mix(r, .62, max(paintW, paintY)); r = mix(r, 1., max(sandA, dustF * .5));
-        roughnessFactor = mix(clamp(r, .3, 1.), .26, rxWet * (1. - sandA)); }
+        roughnessFactor = mix(clamp(r, .3, 1.), mix(.24, .55, sandA), rxWet);
+        roughnessFactor = mix(roughnessFactor, roughnessFactor * .6, wHalo);
+        roughnessFactor = mix(roughnessFactor, .04, wPud); }
     `,
     normal: /* glsl */`
       { vec3 tn = mix(texture2D(rxAN, tuv).xyz, texture2D(rxAN, vec2(-tuv2.y, tuv2.x)).xyz, bl) * 2. - 1.;
@@ -226,7 +243,12 @@ export function asphaltLook(opts = {}) {
         vec3 wn = normalize(vec3(tn.x * ns + mn.x * .25, 1., -tn.y * ns - mn.y * .25));
         vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
         normal = normalize(normal + (normalize((viewMatrix * vec4(wn, 0.)).xyz) - up));
-        normal = rxBump(-vViewPosition, normal, hgt); }
+        normal = rxBump(-vViewPosition, normal, hgt);
+        // [wet] puddles are flat water: rain rings close up, a shiver in the wind
+        if (wPud > 0.) {
+          vec2 wS = wetPuddleSlope(P, rxDist);
+          normal = normalize(mix(normal, normalize((viewMatrix * vec4(normalize(vec3(wS.x, 1., wS.y)), 0.)).xyz), wPud));
+        } }
     `,
     ao: /* glsl */`
       reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= ao;
@@ -242,8 +264,8 @@ export function concreteLook(base = {}, { formwork = 1, tint = 1 } = {}) {
   const t = T();
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, ...base });
   inject(mat, 'concrete', {
-    uniforms: { rxCD: { value: t.concrete.map }, rxCN: { value: t.concrete.nor }, rxCR: { value: t.concrete.rough } },
-    decl: `uniform sampler2D rxCD, rxCN, rxCR;`,
+    uniforms: { rxCD: { value: t.concrete.map }, rxCN: { value: t.concrete.nor }, rxCR: { value: t.concrete.rough }, uWetW: WU.uWetW },
+    decl: `uniform sampler2D rxCD, rxCN, rxCR; uniform float uWetW;`,
     color: /* glsl */`
       vec3 cn = normalize(rxWN), an = abs(cn);
       int ax = an.y > max(an.x, an.z) ? 1 : an.x > an.z ? 0 : 2;
@@ -287,10 +309,14 @@ export function concreteLook(base = {}, { formwork = 1, tint = 1 } = {}) {
         paintK = 1. - peel * .7;
         col = mix(col, pk, paintK);
       }
+      // [wet] rain soaks the concrete: tops darken most, faces in streaks running down from them
+      float cWet = uWetW * (upF + (1. - upF) * (.55 + .45 * smoothstep(.3, .6, st)));
+      col *= 1. - cWet * .34 * (1. - paintK * .5);
       diffuseColor.rgb = col;
     `,
     rough: /* glsl */`
       roughnessFactor = clamp(.62 + texture2D(rxCR, ctuv).r * .4 + upF * .15 - paintK * .15, .4, 1.);
+      roughnessFactor = mix(roughnessFactor, roughnessFactor * .55, cWet);
     `,
     normal: /* glsl */`
       { vec3 tn = texture2D(rxCN, ctuv).xyz * 2. - 1.;
@@ -313,8 +339,8 @@ export function medianLook(base = {}) {
   const t = T();
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, ...base });
   inject(mat, 'median', {
-    uniforms: { rxSoD: { value: t.soil.map }, rxSoN: { value: t.soil.nor }, rxGD: { value: A.tex.grass.map }, rxGN: { value: A.tex.grass.nor } },
-    decl: 'uniform sampler2D rxSoD, rxSoN, rxGD, rxGN;',
+    uniforms: { rxSoD: { value: t.soil.map }, rxSoN: { value: t.soil.nor }, rxGD: { value: A.tex.grass.map }, rxGN: { value: A.tex.grass.nor }, uWetW: WU.uWetW },
+    decl: 'uniform sampler2D rxSoD, rxSoN, rxGD, rxGN; uniform float uWetW;',
     color: /* glsl */`
       vec2 P = rxPW.xz, wp = mod(P, 128.);
       vec3 soil = texture2D(rxSoD, wp / 2.).rgb / vec3(.234, .196, .145) * vec3(.26, .19, .12);
@@ -325,9 +351,10 @@ export function medianLook(base = {}) {
       col = mix(col, vec3(.3, .25, .15), smoothstep(.55, .8, rxN(P * 1.9)) * g * .45);   // straw
       col = mix(col, vec3(.36, .31, .24), (1. - g) * .25 * rxN(P * .5));                // dust
       float gm = g;
+      col *= 1. - uWetW * mix(.42, .22, g);   // [wet] soaked earth goes dark brown, grass a little deeper
       diffuseColor.rgb = col;
     `,
-    rough: 'roughnessFactor = .97;',
+    rough: 'roughnessFactor = mix(.97, mix(.6, .8, gm), uWetW);',
     normal: /* glsl */`
       { vec3 tn = mix(texture2D(rxSoN, wp / 2.).xyz, texture2D(rxGN, wp / 1.6).xyz, gm) * 2. - 1.;
         vec3 wn = normalize(vec3(tn.x * .8, 1., -tn.y * .8));
@@ -344,8 +371,9 @@ export function paverLook(base = {}) {
   const t = T();
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, ...base });
   inject(mat, 'pavers', {
-    uniforms: { rxCD: { value: t.concrete.map }, rxCN: { value: t.concrete.nor } },
-    decl: 'uniform sampler2D rxCD, rxCN;',
+    uniforms: { rxCD: { value: t.concrete.map }, rxCN: { value: t.concrete.nor }, ...WU },
+    decl: 'uniform sampler2D rxCD, rxCN;\n' + WET_DECL + WET_GLSL,
+    last: 'gl_FragColor.a = 1.75 + wPud * 1.25;',   // [wet] glossy when wet, a mirror in the puddles
     color: /* glsl */`
       vec2 q = rxUV * 4.;                                   // slab units (60 cm)
       q.x += step(1., mod(floor(q.y), 2.)) * .5;           // stagger alternate rows
@@ -362,16 +390,23 @@ export function paverLook(base = {}) {
       col = mix(col, col * .7, smoothstep(.7, .95, rxN(rxPW.xz * 2.3 + 5.)) * .5);
       col = mix(col, vec3(.1, .085, .065), joint * .75);                                       // dirt in the joints
       col = mix(col, col * .85, (1. - smoothstep(0., .08, jd)) * .4);                            // grime along slab edges
+      // [wet] darker slabs, joints darkest; shallow puddles where rocked slabs dip
+      col *= 1. - uWetW * (.3 + .15 * joint);
+      float wPud = 0., wHalo = 0.;
+      if (uWetP > .02) wetPuddle(rxPW.xz, (h - .5) * .2 + joint * .1 - .12, wPud, wHalo);
+      col *= 1. - wHalo * .15; col = mix(col, col * .45, wPud);
       diffuseColor.rgb = col;
     `,
-    rough: 'roughnessFactor = mix(.62 + .2 * rxN(rxPW.xz * 4.), 1., joint);',
+    rough: `roughnessFactor = mix(.62 + .2 * rxN(rxPW.xz * 4.), 1., joint);
+      roughnessFactor = mix(roughnessFactor, roughnessFactor * .5, uWetW); roughnessFactor = mix(roughnessFactor, .05, wPud);`,
     normal: /* glsl */`
       { vec3 tn = texture2D(rxCN, wp / 1.3).xyz * 2. - 1.;
         vec2 tilt = (vec2(h, h2) - .5) * .05;                 // slabs rocked slightly out of plane
         vec3 wn = normalize(vec3(tn.x * .35 + tilt.x, 1., -tn.y * .35 + tilt.y));
         vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
         normal = normalize(normal + (normalize((viewMatrix * vec4(wn, 0.)).xyz) - up));
-        normal = rxBump(-vViewPosition, normal, -joint * .006 * (1. - smoothstep(20., 60., rxDist))); }
+        normal = rxBump(-vViewPosition, normal, -joint * .006 * (1. - smoothstep(20., 60., rxDist)));
+        if (wPud > 0.) { vec2 wS = wetPuddleSlope(rxPW.xz, rxDist); normal = normalize(mix(normal, normalize((viewMatrix * vec4(normalize(vec3(wS.x, 1., wS.y)), 0.)).xyz), wPud)); } }
     `,
     ao: 'reflectedLight.indirectDiffuse *= 1. - joint * .5;',
   });
