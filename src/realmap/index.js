@@ -242,7 +242,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       for (const pts of chunks.values()) for (const m of RX.buildStuds(pts, onNight)) { add(m); stream.items.push({ mesh: m, range: 320, c: m.boundingSphere.center, r: m.boundingSphere.radius }); nStud += m.count / 2; }
       stats.studs = nStud;
     }
-    const sh = buildMedianShrubs(cws, R, quality, openings); sh.meshes.forEach(add); stats.shrubs = sh.count;
+    const sh = buildMedianShrubs(cws, R, quality, openings); stats.shrubs = sh.count;
+    for (const m of sh.meshes) { const b = m.isInstancedMesh ? m.boundingSphere : m.geometry.boundingSphere; add(m); stream.items.push({ mesh: m, range: quality.low ? 600 : 1100, c: b.center, r: b.radius }); }   // median planting, streamed
   }
   stats.decks = RB.decks.length;
   const linkT = new Tiles(500);
@@ -254,7 +255,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
 
   await stage('Planting trees');
   // ---------- trees (parks, maidans, along streets, roadside) ----------
-  const trees = buildTrees({ land, streets, index, citySide, occupiedBy: allB, R, quality, extra: citySideBits.treeSpots, built: citySideBits.built });
+  const trees = buildTrees({ land, streets, index, citySide, occupiedBy: allB, R, quality, extra: citySideBits.treeSpots, built: citySideBits.built, groundAt: (x, z) => terrain.at(x, z) });
   if (trees) { add(trees.mesh); scene.add(trees.group); stats.trees = trees.count; }   // [rx-ground] near LOD group
 
   // ---------- named bridges: built above with the junction ramps (bridges-real.js, real-roads) ----------
