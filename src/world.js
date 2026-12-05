@@ -13,6 +13,7 @@ import { registerWater, waterY as liveWaterY } from './env/wet.js';   // [wet] s
 import { buildDefaultCity, cityBlocked, FRONT_X, FAR_X } from './city-houses.js';
 import { mudMaterial, cityGround } from './city-ground.js';
 import { waveMaterial } from './env/city-life.js';
+import { compactChowpati } from './realmap/chowpati.js';   // digha2
 
 const { ZEND, ROAD_END: RE, MEDIAN_END: ME } = C;
 const R = rng(20251204);
@@ -586,6 +587,7 @@ export function buildWorld(scene, quality, sky) {
     add(new THREE.Mesh(merge(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })), { shadow: true, receive: true });
     const riverside = C.SAND_STALLS.map(st => ({ ...st, y: C.floodHeight(st.x, st.z), yaw: 0 }));
     installThelas(scene, W, [...thelas, ...riverside]);
+    compactChowpati(scene, W, { bays: C.MARKET_BAYS, inGhat, taken: [...W.stallSpots] });   // digha2: the chowpati rows in the market bays
     W.marketSeats = riverside.map(st => {
       W.addOBB(st.x, st.z, .75, 1.12);
       W.addOBB(st.x + .82, st.z + .66, .19, .19);
