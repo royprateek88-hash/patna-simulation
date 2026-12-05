@@ -8,6 +8,7 @@
 // Everything is placed on the GPU from the near-field texture: a handful of draw calls, no per-frame
 // instance uploads.
 import * as THREE from 'three';
+import { groundSet } from '../ground-pbr.js';
 const toHalfFloat = THREE.DataUtils.toHalfFloat;
 
 const N = 128, CELL = 1, WIN = N * CELL;
@@ -123,6 +124,8 @@ function cells(g, spacing, win) {
 export function buildGroundDetail(scene, { sample, quality = {}, R }) {
   const low = !!quality.low;
   const field = new NearField(sample);
+  // the ground splat reads the same near field (litter / brick dust round houses, see gNearAt)
+  { const S = groundSet(); S.near.tex = field.tex; S.near.size.value = WIN; S.near.on.value = 1; }
   const U = { uNear: { value: field.tex }, uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 } };
   const meshes = [];
   const mk = (geo, spacing, win, mat, name, nearR, far) => {

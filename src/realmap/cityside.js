@@ -110,20 +110,29 @@ function mohallaInfill({ allB, index, streets, land, cws }) {
 }
 
 // ---------------------------------------------------------------- slope ground
-// [rx-ground] The city-side embankment slope on the PBR splat (ground-pbr.js): dusty soil, cracked pans and
-// patchy dry grass, with erosion rills running down the slope and darker shrub litter.
+// [rx-ground] The city-side embankment slope on the PBR splat (ground-pbr.js): bare compacted mud with
+// scattered dry tufts (not a lawn), crusted silt near the top, damper darker earth towards the foot,
+// erosion rills running down the fall line, goat tracks along the slope and shrub litter.
 function slopeMudMaterial() {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   return splatMaterial(mat, {
-    key: 'slopeMudReal',
+    key: 'slopeMudReal2',
     vdecl: 'attribute float aRill; varying float vRill;', vertex: 'vRill = aRill;',
     fdecl: 'varying float vRill;',
-    weights: soilWeights({ grass: 1.5, damp: 0.4 }),
+    weights: soilWeights({ grass: 1.2, damp: 0.35, crack: 0.8 }) + `
+      float foot = smoothstep(${(GROUND + 3.5).toFixed(1)}, ${(GROUND + 0.4).toFixed(1)}, vGW.y);
+      w0.z += foot * (.35 + .5 * n2);                        // damp earth at the slope foot
+      w0.y += (1. - foot) * smoothstep(.45, .7, n1) * .5;    // sun-baked crust higher up
+      // goat / foot tracks contouring along the slope
+      float tr = abs(fract(vGW.y * .55 + gFbm(vGW.xz * .03) * 1.4) - .5);
+      gApplyPath((1. - smoothstep(.02, .06, tr)) * smoothstep(.55, .75, gNoise(vGW.xz * .02 + 7.)) * .8, w0, w1);`,
     post: `
-      float rill = smoothstep(.83, .97, gNoise(vec2(vRill * .9, vGW.y * .3)));
+      float rill = smoothstep(.8, .97, gNoise(vec2(vRill * .9, vGW.y * .3))) * (1. - gsFar * .6);
       float litter = smoothstep(.5, .75, gFbm(vGW.xz * .35 + 9.));
-      diffuseColor.rgb *= 1. - rill * .3;
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.72, .7, .6), litter * .35);`,
+      diffuseColor.rgb *= 1. - rill * .28;
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.74, .7, .6), litter * .3);
+      vec4 nn = gNearAt(vGW);
+      diffuseColor.rgb *= mix(vec3(1.), vec3(.82, .78, .74), nn.b * nn.a * .5);`,
   });
 }
 
