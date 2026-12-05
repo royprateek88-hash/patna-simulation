@@ -611,49 +611,44 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
 // waterline, cracked silt pans where the flood left mud, dry grass, and seasonal field strips (tilled soil
 // with furrows, or wheat / mustard / vegetable rows) running out from the embankment.
 function floodplainMaterial() {
+  const wy = (d) => (WATER_Y + d).toFixed(2);
   return splatMaterial(new THREE.MeshStandardMaterial({ roughness: 1 }), {
-    key: 'realFloodplain',
+    key: 'realFloodplain2',
     vdecl: 'attribute vec4 gw; attribute vec3 fld; varying vec4 vGw; varying vec3 vFld;',
     vertex: 'vGw = gw; vFld = fld;',
-    fdecl: `varying vec4 vGw; varying vec3 vFld; float fRow; vec3 fTint;
-      float rh(float n) { return fract(sin(n * 12.9898) * 43758.5453); }`,
+    fdecl: 'varying vec4 vGw; varying vec3 vFld; float fSand;',
     weights: `
       vec2 p = vGW.xz;
-      float n1 = gFbm(p * .04 + 3.), n2 = gFbm(p * .13 + 11.), n3 = gFbm(p * .07 + 41.);
+      vec2 q = p + (vec2(gFbm(p * .011 + 3.), gFbm(p * .011 + 9.)) - .5) * 50.;
+      float n1 = gFbm(q * .04 + 3.), n2 = gFbm(q * .13 + 11.), n3 = gFbm(q * .07 + 41.), n5 = gFbm(p * .8 + 2.);
       float sand = vGw.x, wetW = vGw.y, grass = vGw.z, mud = vGw.w;
-      // silt left by the last flood: cracked pans on the lower sand, damp mud in the hollows
-      float silt = smoothstep(.55, .72, n1) * (.12 + wetW);
-      w0 = vec4(0., silt * sand * 1.5, mud + wetW * smoothstep(.55, .75, n2) * .6, sand * (.8 + .4 * n2));
-      w1 = vec4(wetW * 1.1, grass * (.2 + .9 * smoothstep(.45, .75, n3)), 0., grass * (.6 + .8 * (1. - smoothstep(.35, .7, n3))));
-      gsWet = smoothstep(${(WATER_Y + 0.55).toFixed(2)}, ${(WATER_Y + 0.04).toFixed(2)}, vGW.y);
+      // grass patches: wander the vertex mask so a patch thins out through scattered tufts, with a straw halo
+      float gHalo = sqrt(clamp(grass, 0., 1.)) * smoothstep(.25, .75, n3);
+      grass = clamp(grass * (.5 + .9 * n3) - .1 + .2 * n2, 0., 1.);
+      float hw = vGW.y - ${wy(0)};                           // height above the river
+      // moisture: wet at the waterline, a damp darker band up to ~0.5 m, pale dry sand above; flood-line streaks
+      float damp = 1. - smoothstep(.1, .45 + .35 * n2, hw + (n1 - .5) * .25);
+      float streak = smoothstep(.75, .95, gNoise(vec2(hw * 9. + n2 * 2., dot(p, vec2(.004, .003)))));
+      // silt left by the last flood: pale cracked crust in the low flats, damp mud in the hollows
+      float silt = smoothstep(.5, .72, n1) * (.25 + wetW + damp * .5);
+      w0 = vec4(0., silt * sand * 1.4, mud + damp * smoothstep(.55, .8, n2) * .5, sand * (.85 + .3 * n2));
+      // dry grass on the sand: sparse tufts thinning out at the edges of each patch
+      float tuft = smoothstep(.35, .7, n5 + grass * .45 - .15);
+      w1 = vec4(wetW * 1.1 + damp * .55 + streak * damp * .4, grass * tuft * (.1 + .45 * smoothstep(.45, .75, n3)), 0., (grass * .35 + gHalo * .5) * (.5 + .7 * n5));
+      gsWet = smoothstep(${wy(0.45)}, ${wy(0.03)}, vGW.y);
       w1.x += gsWet * 2.;
-      fRow = 0.; fTint = vec3(1.);
-      if (vFld.x > .01) {
-        vec2 dir = normalize(vFld.yz + vec2(1e-4)), per = vec2(-dir.y, dir.x);
-        float a = dot(p, dir), b = dot(p, per);
-        // hand-dug boundaries wander a little, and some farmers hold two strips side by side
-        b += (gFbm(p * .034 + 9.) - .5) * 9.; a += (gFbm(p * .027 + 71.) - .5) * 14.;
-        float k = floor(b / 17.), lb = fract(b / 17.), wide = 17., pair = floor(k * .5);
-        if (rh(pair * 3.7) < .42) { lb = (lb + k - pair * 2.) * .5; k = pair * 2.; wide = 34.; }
-        float a2 = a + rh(k) * 140., kk = floor(a2 / 110.), la = fract(a2 / 110.);
-        float h = rh(k * 7.13 + kk * 1.91);
-        float px = fwidth(b);
-        float edge = min(min(lb, 1. - lb) * wide, min(la, 1. - la) * 110.);
-        float inF = smoothstep(.0, .6, vFld.x) * smoothstep(.35, .9 + px, edge);
-        // crop strips (wheat, young wheat, mustard) grow as rows on the grass layer, the rest is tilled soil
-        float crop = h < .72 ? 1. : 0.;
-        float furrow = .5 + .5 * sin(b * 7.85), fine = 1. - smoothstep(.15, .7, px);
-        w0 *= 1. - inF; w1 *= 1. - inF;
-        w1.z += inF * (1. - crop * (.3 + .7 * furrow * fine));
-        w1.y += inF * crop * (.3 + .9 * mix(.6, furrow, fine));
-        // standing wheat, young wheat, a few plots of mustard; fallow soil is duller than the red field texture
-        vec3 cropTint = h < .34 ? vec3(.5, .78, .3) : h < .62 ? vec3(.68, .9, .42) : vec3(1.02, 1.04, .4);
-        fTint = mix(vec3(1.), mix(vec3(.84, .86, .76), cropTint, crop) * (.86 + .26 * rh(h * 31.7 + k)), inF);
-        fRow = inF * (1. - crop) * (1. - furrow) * fine;
-      }`,
+      fSand = w0.w / (w0.x + w0.y + w0.z + w0.w + w1.x + w1.y + w1.z + w1.w + 1e-3);
+      // footpaths and bicycle / tractor tracks from the ghats out to the fields and the boats
+      gApplyPath(gPaths(p * 1.3, .35 * (1. - gsWet)) * (1. - damp * .6) * (1. - smoothstep(.2, .6, sand)), w0, w1);
+      if (vFld.x > .01) gFields(p, normalize(vFld.yz + vec2(1e-4)), vFld.x, w0, w1);`,
     post: `
-      diffuseColor.rgb *= fTint;
-      diffuseColor.rgb *= 1. - fRow * .22;`,
+      // wind ripples on the dry sand (close up), slightly darker trampled sand on the paths
+      float px = length(fwidth(vGW.xz));
+      vec2 rd = normalize(vec2(.8, .6) + (vec2(gNoise(vGW.xz * .05), gNoise(vGW.xz * .05 + 4.)) - .5));
+      float ph = dot(vGW.xz, rd) * 52. + gNoise(vGW.xz * .9) * 6.;
+      float rip = fSand * (1. - smoothstep(.015, .05, px)) * (1. - gsWet);
+      gsN = normalize(gsN + vec3(rd.x, 0., rd.y) * cos(ph) * .22 * rip);
+      diffuseColor.rgb *= 1. - gsPath * fSand * .1;`,
   });
 }
 

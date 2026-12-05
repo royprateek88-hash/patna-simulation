@@ -94,22 +94,24 @@ export function landTexture(land) {
 // broken up by noise so patches of grass, cracked pans and damp hollows have height-blended edges.
 // (weights are stored in 8-bit textures: keep every value within 0..1)
 const CLASS_W = [
-  [0.5, 0.18, 0.12, 0, 0, 1, 0, 0.42],     // 0 city ground: trodden earth with grass wherever nobody walks
+  [0.75, 0.15, 0.25, 0, 0, 1.0, 0, 0.4],  // 0 city ground: trodden dusty earth, dry grass only where nobody walks
   [0, 0, 1, 0.2, 0.5, 0, 0, 0],            // 1 river bed
-  [0, 0, 0, 1, 0, 0, 0, 0.05],             // 2 sand
-  [0.18, 0.05, 0, 0.05, 0, 1, 0, 0.55],    // 3 wild grass / scrub
-  [0.15, 0, 0, 0, 0, 0.9, 0, 0.45],        // 4 park
-  [0.6, 0.15, 0, 0, 0, 0.35, 0, 0.6],      // 5 pitch / maidan (dusty, worn)
-  [0.1, 0, 0, 0, 0, 1.0, 0.75, 0.15],      // 6 farmland: winter crop with bare tilled patches
-  [0.4, 0.08, 0, 0, 0, 0.9, 0, 0.35],      // 7 campus
-  [0.3, 0, 0, 0, 0, 0.5, 0, 0.6],          // 8 cemetery
+  [0, 0.06, 0, 1, 0, 0, 0, 0.05],          // 2 sand
+  [0.3, 0.05, 0.08, 0.05, 0, 1.0, 0, 0.6],  // 3 wild grass / scrub
+  [0.22, 0, 0, 0, 0, 1.0, 0, 0.4],         // 4 park
+  [0.8, 0.2, 0, 0, 0, 0.3, 0, 0.5],        // 5 pitch / maidan (dusty, worn)
+  [0.15, 0, 0, 0, 0, 0.35, 1.0, 0.2],      // 6 farmland: small plots (gFields), tilled / crop / stubble
+  [0.5, 0.1, 0, 0, 0, 0.8, 0, 0.35],       // 7 campus
+  [0.4, 0, 0, 0, 0, 0.5, 0, 0.7],          // 8 cemetery
 ];
 const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-// per-layer noise factors (same formulas as the shader below)
+// per-layer noise factors (same formulas as the shader below, without paths and plots)
 function classMod(x, z) {
-  const n1 = fbm2(x * 0.045, z * 0.045), n2 = fbm2(x * 0.11 + 19, z * 0.11 + 19), n3 = fbm2(x * 0.07 + 41, z * 0.07 + 41), n4 = fbm2(x * 0.21 + 5, z * 0.21 + 5);
-  const g = sm(0.35, 0.7, n3);
-  return [0.7 + 0.6 * n4, sm(0.5, 0.72, n1) * 1.6, sm(0.58, 0.78, n2) * 1.4, 1, 1, 0.25 + 1.4 * g, 0.8 + 0.4 * n4, 0.3 + 1.2 * g];
+  const qx = x + (fbm2(x * 0.013 + 3, z * 0.013 + 3) - 0.5) * 40, qz = z + (fbm2(x * 0.013 + 9, z * 0.013 + 9) - 0.5) * 40;
+  const n1 = fbm2(qx * 0.045, qz * 0.045), n2 = fbm2(qx * 0.11 + 19, qz * 0.11 + 19), n3 = fbm2(qx * 0.05 + 41, qz * 0.05 + 41);
+  const n4 = fbm2(x * 0.21 + 5, z * 0.21 + 5), n5 = fbm2(x * 0.7 + 2, z * 0.7 + 2);
+  const gd = sm(0.2, 0.72, n3), tuft = sm(0.3, 0.7, n5 + gd * 0.5 - 0.2);
+  return [0.7 + 0.6 * n4, sm(0.5, 0.8, n1) * 1.5, sm(0.55, 0.85, n2) * 1.3, 1, 1, (0.15 + 1.3 * gd) * tuft, 0.8 + 0.4 * n4, 0.3 + 1.1 * gd];
 }
 // share of the two grass layers at a point (drives the 3D grass density)
 export function terrainGrass(land, x, z) {
@@ -127,7 +129,7 @@ export function terrainMaterial(land) {
   const tex = (d) => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
   const ex = land.cell * h, ez = land.cell * w;
   return splatMaterial(new THREE.MeshStandardMaterial({ roughness: 1 }), {
-    key: 'realTerrain',
+    key: 'realTerrain2',
     uniforms: { gLW0: { value: tex(a) }, gLW1: { value: tex(b) }, gLand: { value: new THREE.Vector4(land.x0, land.z0, 1 / ex, 1 / ez) } },
     fdecl: 'uniform sampler2D gLW0, gLW1; uniform vec4 gLand;',
     weights: `
@@ -136,10 +138,25 @@ export function terrainMaterial(land) {
       vec2 wander = (vec2(gFbm(p * .021 + 61.), gFbm(p * .021 + 17.)) - .5) * 26. + (vec2(gFbm(p * .09 + 5.), gFbm(p * .09 + 33.)) - .5) * 7.;
       vec2 luv = vec2((vGW.z + wander.y - gLand.y) * gLand.w, (vGW.x + wander.x - gLand.x) * gLand.z);
       vec4 c0 = texture2D(gLW0, luv), c1 = texture2D(gLW1, luv);
-      float n1 = gFbm(p * .045), n2 = gFbm(p * .11 + 19.), n3 = gFbm(p * .07 + 41.), n4 = gFbm(p * .21 + 5.);
-      float g = smoothstep(.35, .7, n3);
-      w0 = c0 * vec4(.7 + .6 * n4, smoothstep(.5, .72, n1) * 1.6, smoothstep(.58, .78, n2) * 1.4, 1.);
-      w1 = c1 * vec4(1., .25 + 1.4 * g, .8 + .4 * n4, .3 + 1.2 * g);`,
+      vec2 q = p + (vec2(gFbm(p * .013 + 3.), gFbm(p * .013 + 9.)) - .5) * 40.;
+      float n1 = gFbm(q * .045), n2 = gFbm(q * .11 + 19.), n3 = gFbm(q * .05 + 41.), n4 = gFbm(p * .21 + 5.), n5 = gFbm(p * .7 + 2.);
+      float gd = smoothstep(.2, .72, n3), tuft = smoothstep(.3, .7, n5 + gd * .5 - .2);
+      w0 = c0 * vec4(.7 + .6 * n4, smoothstep(.5, .8, n1) * 1.5, smoothstep(.55, .85, n2) * 1.3, 1.);
+      w1 = c1 * vec4(1., (.15 + 1.3 * gd) * tuft, .8 + .4 * n4, .3 + 1.1 * gd);
+      // footpaths and cart tracks across open city ground, maidans and scrub (not on sand or fields)
+      gApplyPath(gPaths(p, c0.x * 1.15 * (1. - c1.z)), w0, w1);
+      // small plots on farmland: strip direction fixed per ~700 m block (blocks meet on a plot boundary)
+      vec2 cb = floor(p / 700.); float ang = gRh(cb.x * 3.1 + cb.y * 17.7) * 3.1416;
+      w1.z = 0.;
+      gFields(p, vec2(cos(ang), sin(ang)), c1.z, w0, w1);
+      w1.z += c1.z * .05;`,
+    post: `
+      // litter, ash and brick dust round the houses and lanes (near field, ~50 m round the camera)
+      vec4 nn = gNearAt(vGW);
+      float junk = nn.b * nn.a;
+      float speck = smoothstep(.55, .8, gNoise(vGW.xz * 2.3 + 4.)) * junk;
+      diffuseColor.rgb *= mix(vec3(1.), vec3(.8, .77, .74), junk * .45);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .17, .1), speck * .35);`,
   });
 }
 
