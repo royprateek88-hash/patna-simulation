@@ -10,7 +10,7 @@ import { rng } from '../geo.js';
 const STOREY = 3.2, BAY = 3.6;
 const U_PER_M = 1 / (8 * BAY), V_PER_M = 1 / (8 * STOREY);   // facade texture = 8 bays x 8 storeys
 // Patna facades: lime-washed cream and white, pastel pinks/yellows/greens, raw grey concrete, exposed brick
-const PALETTE = [0xe9e2cf, 0xf1ece0, 0xe7d6b0, 0xd9c79c, 0xe8c9b8, 0xd8b4a0, 0xcfd7c0, 0xbfd0c9, 0xc9c7c1, 0xa9a59d, 0xb27a5c, 0xe3d3a1, 0xf0dcc0, 0xc4ccd6];
+const PALETTE = [0xe4dcc6, 0xe2d6b4, 0xe2b4a4, 0xe8c3b8, 0xe6cb7c, 0xdcb766, 0xbcd2b0, 0xc8d49c, 0xb0c6d4, 0xcdbcd2, 0xecc6a2, 0xb3aea4, 0xb27a5c, 0xa8a399];
 const SHOP_COLS = [['#c8102e', '#ffffff'], ['#ffd400', '#1a1a1a'], ['#0b4f9c', '#ffffff'], ['#0f7b3f', '#ffffff'], ['#f26a1b', '#ffffff'], ['#ffffff', '#b0161d'], ['#5a1d7a', '#ffe680'], ['#111111', '#ffcc33']];
 
 export class SpatialGrid {
