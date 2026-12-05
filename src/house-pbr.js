@@ -111,7 +111,7 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
         // ---- plaster loss: faded chalky paint, grey cement render, spalled patches showing brick
         float fBn = fNoise(fW * vec2(.8, 1.1) + fNF.xz * 23.) * .7 + fNoise(fW * 3.7 + 5.) * .3;
         float fLow = 1. - smoothstep(.6, 4.5, fHy);
-        float fOld = smoothstep(.5, .8, fNoise(vPW.xz * .045 + 1.7));   // only some houses are in bad repair
+        float fOld = smoothstep(.32, .7, fNoise(vPW.xz * .045 + 1.7));   // only some houses are in bad repair
         float fTh = 1.02 - (.12 + .1 * fLow) * fOld - .04 * fLow;
         float fSp = ${far ? '0.' : 'smoothstep(fTh, fTh + .012, fBn) * (1. - fHz)'};
         float fRim = ${far ? '0.' : 'smoothstep(fTh - .035, fTh, fBn) * (1. - fSp) * (1. - fHz)'};
@@ -130,7 +130,9 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
           pc *= mix(vec3(1.), g.rgb / uFMean[1], .22);   // trowel marks and patchy render under the paint
           float bare = max(fRim, smoothstep(.70, .86, fFn) * fArea * .8);
           pc = mix(pc, cem, bare) * (1. - .45 * smoothstep(fTh - .012, fTh, fBn) * (1. - fSp));`}
-          pc *= ${far ? 'fAtl.rgb' : 'fAtl.rgb'};
+          pc *= fAtl.rgb;
+          // dust film: Patna plaster is never clean, the pastel sits under a warm grey haze
+          pc = mix(pc, vec3(dot(pc, vec3(.3, .59, .11))) * vec3(1.02, .97, .88), .18 + .14 * fArea) * (.84 - .08 * fArea);
           fCol += pc * wP; fR += mix(a.a, .92, .55) * wP;
           ${nmap ? `vec4 n = fSN(0, fUV, fDX, fDY); fTn += (n.xyz * 2. - 1.) * wP; fA += mix(1., n.a, .6) * wP;` : 'fA += wP;'}
         }
@@ -143,7 +145,7 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
         if (wC > .001) {
           vec4 a = fSA(3, fUV, fDX, fDY);
           vec3 cc = mix(vec3(dot(a.rgb, vec3(.33))), a.rgb, .5) / dot(uFMean[3], vec3(.33));
-          fCol += cc * fAtl.rgb * wC; fR += mix(a.a, .92, .4) * wC;
+          fCol += cc * fAtl.rgb * fPaint * wC; fR += mix(a.a, .92, .4) * wC;
           ${nmap ? `vec4 n = fSN(3, fUV, fDX, fDY); fTn += (n.xyz * 2. - 1.) * wC; fA += mix(1., n.a, .7) * wC;` : 'fA += wC;'}
         }
         if (wS > .001) {
@@ -155,10 +157,15 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
         ${far ? `if (fHz > .5) {   // far roofs: flat cement terraces, each house its own shade, with a few damp stains
           vec4 a = fSA(3, fW * .5, fDX * .5, fDY * .5);
           float tone = fNoise(vPW.xz * .031 + 4.1);
-          vec3 slab = mix(vec3(.40, .385, .36), vec3(.60, .575, .53), tone);
-          slab = mix(slab, fPaint * .78, .22 * step(.62, fNoise(vPW.xz * .019 + 8.)));   // some terraces are painted
-          float stain = smoothstep(.45, .9, fNoise(vPW.xz * .09 + 9.));
-          fCol = slab * mix(vec3(1.), a.rgb / max(vec3(.05), uFMean[3]), .3 * (1. - smoothstep(.02, .12, length(fDX) + length(fDY)))) * mix(1., .78, stain);
+          vec3 slab = mix(vec3(.10, .097, .09), vec3(.24, .23, .21), tone);
+          slab = mix(slab, fPaint * .32, .25 * step(.7, fNoise(vPW.xz * .019 + 8.)));   // some terraces are painted
+          float stain = smoothstep(.4, .85, fNoise(vPW.xz * .09 + 9.)) + .5 * smoothstep(.55, .9, fNoise(vPW.xz * .4 + 2.));
+          // black Sintex tanks and stair rooms read as dark dots from the air
+          vec2 tc = vPW.xz / 7.; vec2 ti = floor(tc); float th = fHash(ti * 1.7 + 3.1);
+          vec2 to = vec2(.3) + .4 * vec2(fHash(ti + 9.2), fHash(ti + 4.7));
+          float tank = step(.55, th) * (1. - smoothstep(.07, .1, length(fract(tc) - to)));
+          slab *= 1. - .85 * tank;
+          fCol = slab * mix(vec3(1.), a.rgb / max(vec3(.05), uFMean[3]), .3 * (1. - smoothstep(.02, .12, length(fDX) + length(fDY)))) * mix(1., .7, clamp(stain, 0., 1.));
         }` : ''}
         fTN = normalize(fTn); fRg = fR; fAO = fA;
         // ---- monsoon algae: black streaks hanging from every slab line and window sill
@@ -177,9 +184,10 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
         fAlg += smoothstep(.45, .8, fN1) * exp(-fBelow / fLen) * (.3 + .5 * fN2) * mix(.35, 1., fFine) * smoothstep(.35, .6, fN3);
         fAlg += exp(-fBelow / .12) * .25 * (.5 + .5 * fN1);
         ${wall ? 'fAlg += fAtl.a * (.55 + .45 * fN1);' : ''}
-        fAlg *= (1. - fHz) * fG * (.45 + .7 * fArea);
+        fAlg *= (1. - fHz) * fG * (.6 + .8 * fArea);
         // flat roofs and slab tops: black algae and dust patches
-        fAlg += fHz * step(0., fNw.y) * smoothstep(.5, .95, fNoise(vPW.xz * .2 + 3.)) * ${far ? '.14' : '.4'};
+        fAlg += fHz * step(0., fNw.y) * (smoothstep(.38, .92, fNoise(vPW.xz * .2 + 3.)) * ${far ? '.2' : '.55'}
+          + smoothstep(.45, .85, fNoise(vPW.xz * .06 + 6.)) * .35 + smoothstep(.6, .95, fNoise(vPW.xz * .9 + 1.)) * .2);
         fCol = mix(fCol, fCol * vec3(.2, .21, .18), clamp(fAlg, 0., .85));
         // ---- rising damp with a salt tide line, mud splashed at the foot
         float fDh = .35 + .5 * fNoise(vec2(fW.x * .55, 3.7)) + .12 * fNoise(vec2(fW.x * 3., 1.1));

@@ -15,11 +15,18 @@ import { insideMaidan, GOLGHAR } from './patna.js';
 export const FH = 3.1, PLINTH = 0.45;
 const col = new THREE.Color();
 
-// faded Bihar house paints (the atlas plaster is near white, these tint it)
+// Bihar house paints as they look after a few monsoons (the atlas plaster is near white, these tint it):
+// a few off-whites and creams, then the distemper pastels every Patna mohalla has (salmon and baby pink,
+// lemon and ochre yellow, pista and mint green, sky blue, lilac, peach), grey cement render left unpainted
+// and the odd terracotta or turquoise house.
 const PAINT = [
-  [0xe9dfc6, 7], [0xeadbb0, 5], [0xe6d29c, 3], [0xdccb98, 3], [0xe3c4ad, 3], [0xdcb5a0, 2], [0xcfd3c0, 1],
-  [0xc8d0cf, 1], [0xeeeae0, 7], [0xe0dbcd, 5], [0xd9cfb6, 4], [0xe8cfae, 3], [0xd2c6b6, 2], [0xc9c3b6, 2],
-  [0xd8bd86, 1], [0xefe4c9, 4],
+  [0xe4dcc6, 6], [0xe2d6b4, 5], [0xd9cfb8, 4], [0xdcd5c8, 3],                 // cream / off-white
+  [0xe2b4a4, 4], [0xe8c3b8, 4], [0xd99b8a, 2], [0xdfa7a0, 2],                 // salmon / pink
+  [0xe6cb7c, 4], [0xdcb766, 3], [0xe9dc9e, 3], [0xd4a85a, 1],                 // lemon / ochre
+  [0xbcd2b0, 3], [0xc8d49c, 2], [0xa9c8b0, 2],                                // mint / pista
+  [0xb0c6d4, 3], [0xc4d2dc, 2], [0x94b6c8, 1], [0x8fc0bb, 1],                 // sky blue / turquoise
+  [0xcdbcd2, 2], [0xecc6a2, 3], [0xc48a6c, 1],                                // lilac / peach / terracotta
+  [0xb3aea4, 4], [0xa8a399, 2],                                               // unpainted cement render
 ];
 const PAINT_SUM = PAINT.reduce((a, p) => a + p[1], 0);
 export function paintFor(r) {
@@ -452,7 +459,9 @@ export function patchWalls(mat, ground) {
       .replace('#include <emissivemap_fragment>', `{
         vec4 emC = texture2D(emissiveMap, vEmissiveMapUv);
         float lit = step(0.6, cHash(floor(vPW.xz / 2.7) + floor(vPW.y / 3.1) * vec2(7.13, 3.71)));
-        totalEmissiveRadiance *= emC.rgb * lit * mix(1., .4 + 1.4 * dot(roomCol, vec3(.33)), roomM);
+        float lk = cHash(floor(vPW.xz / 2.7) * 1.31 + floor(vPW.y / 3.1) * vec2(2.9, 5.3));
+        vec3 bulb = lk < .55 ? vec3(.92, .97, 1.06) : lk < .85 ? vec3(1.08, .86, .6) : vec3(1.0, .7, .45);   // tube light / CFL / warm bulb
+        totalEmissiveRadiance *= emC.rgb * bulb * lit * mix(1., .4 + 1.4 * dot(roomCol, vec3(.33)), roomM);
         totalEmissiveRadiance += roomCol * roomM * .3 * uRoomDay; }`)
       .replace('#include <metalnessmap_fragment>', `roughnessFactor = mix(roughnessFactor, .08, roomM * .9);
         #include <metalnessmap_fragment>`);
