@@ -5,6 +5,7 @@ import { pier } from './road.js';
 
 const SLAB = 1.15;   // depth of an elevated link's deck slab
 const BANK = 1.7;    // run per metre of fall on an earth bank
+const CLEAR = 5.0;   // headroom under a link bridge over the Ganga Path
 
 const blend=(a,b,t)=>a+(b-a)*t;
 const pair=flat=>Array.from({length:flat.length/2},(_,i)=>[flat[i*2],flat[i*2+1]]);
@@ -22,7 +23,7 @@ export function groundSpans(joins) {
   return spans;
 }
 
-export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight) {
+export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight, overMain = () => null) {
   const points=new Map();
   const get=(id,p)=> {
     if(!points.has(id)) points.set(id,{p,edges:[],fixed:null,rank:0});
@@ -42,12 +43,27 @@ export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight) {
       const y=type==='main'?mainHeight(x,z):type==='bridge'?bridgeHeight(x,z,r.nodes[i]):terrainAt(x,z);
       if(Number.isFinite(y)&&rank>n.rank) { n.fixed=y;n.rank=rank; }
     }
-    const laneWidth = Math.max(1, r.lanes) * 1.75 + 0.75;
+    const laneWidth = Math.max(1, r.lanes) * 1.75 + 1.75;   // IRC ramps: 3.5 m lanes plus ~1.75 m paved shoulder each side
     const surfaceWidth = r.embankment ? 0 : (STREET_WIDTHS[r.streetClass] || 0) / 2;
     const hw = Math.max(laneWidth, surfaceWidth);
     return {...r,p,s,hw,nodes,nodeIds:r.nodes||[],junctionNodes:new Set(r.nodes),joins,mainConnection:joins.some(([,type])=>type==='main'),
       streetSpans:r.streetKey&&r.streetClass!=null&&!r.br?groundSpans(joins):[]};
   });
+
+  // A mapped bridge link that flies over the Ganga Path without joining it (the Digha loop ramp) must
+  // clear the carriageway under it: pin its nodes at the deck height plus clearance, so the approaches
+  // climb to it instead of averaging down into the embankment.
+  for(const l of links){
+    if(!l.br||l.joins.some(([,type])=>type==='main'||type==='bridge'))continue;
+    let top=-Infinity;
+    for(let i=0;i+1<l.p.length;i++){
+      const [ax,az]=l.p[i],[bx,bz]=l.p[i+1],L=Math.hypot(bx-ax,bz-az);
+      for(let t=0;t<=L;t+=2){const y=overMain(ax+(bx-ax)*t/L,az+(bz-az)*t/L);if(y!==null&&y>top)top=y;}
+    }
+    if(top===-Infinity)continue;
+    const y=top+CLEAR+SLAB;
+    for(const n of l.nodes) if(n.rank<2){n.fixed=y;n.rank=2;}
+  }
 
   // Fit heights across the whole connected network. A split in the OSM way never makes a
   // second ramp profile. Ground and bridge junctions only participate when the node is shared.

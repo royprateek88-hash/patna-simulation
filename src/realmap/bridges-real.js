@@ -186,7 +186,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     if (kind === 'fly' && ch.layer < 2 && onMain > p.length * 0.8) { for (const node of ch.nodes) carriagewayNodes.add(node); continue; }
     const slip = kind === 'fly' && ch.layer < 2 && beside === p.length && ch.grade[0] === 'main' && ch.grade[1] === 'main';
     const d = { slip, p, kind, name: ch.name, layer: ch.layer, lanes: ch.lanes, oneway: ch.oneway, open, members: ch.members, ids:ch.ids, nodes:ch.nodes, ends:ch.ends, grade:ch.grade, br: 1, ow: ch.oneway ? 1 : 0, id: 'osm-bridge-' + ch.members.join('-') };
-    d.hwV = Math.max(1, ch.lanes) * 1.75 + (ch.oneway ? 1.0 : 1.5);
+    d.hwV = Math.max(1, ch.lanes) * 1.75 + (ch.oneway ? 1.75 : 2.25);
     decks.push(d);
   }
   const jp = decks.find((d) => d.kind === 'jp');
@@ -257,7 +257,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     }
     return y;
   };
-  const links=decodeLinks(osm.road.links||[],tAt,bridgeHeight,mainHeight);
+  const links=decodeLinks(osm.road.links||[],tAt,bridgeHeight,mainHeight,(x,z)=>overGP(x,z,0)?mainHeight(x,z):null);
   const linkIndex=new LinkIndex([...links,...decks]);
   const embankmentEnds = new Set(links.filter(link => link.embankment)
     .flatMap(link => [link.nodeIds[0], link.nodeIds.at(-1)]));
