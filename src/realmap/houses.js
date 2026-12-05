@@ -41,13 +41,13 @@ export function specFor(b, landmark) {
   else if (b.type === 5) kind = 'temple';
   else if (b.type === 6 || landmark) kind = 'inst';
   else if (b.type === 2 || (floors >= 6 && area > 180)) kind = 'apt';
-  else if (kr < 0.07) kind = 'brick';
-  else if (kr < 0.11) kind = 'cement';
+  else if (kr < 0.14) kind = 'brick';
+  else if (kr < 0.22) kind = 'cement';
   if (kind === 'shed') floors = 1;
   const s = {
     floors, kind, paint: landmark?.paint ?? (kind === 'temple' ? (R() < 0.5 ? 0xf0e6d2 : 0xe9b26a) : paintFor(R)),
     parapet: kind === 'shed' ? 0 : kind === 'apt' || kind === 'inst' ? 1.0 : R() < 0.85 ? 0.85 + R() * 0.25 : 0,
-    unfinished: kind !== 'apt' && kind !== 'inst' && kind !== 'temple' && R() < (kind === 'brick' ? 0.5 : 0.13),
+    unfinished: kind !== 'apt' && kind !== 'inst' && kind !== 'temple' && R() < (kind === 'brick' ? 0.6 : kind === 'cement' ? 0.35 : 0.16),
     seed: (R() * 1e9) | 0, area,
   };
   if (s.unfinished) s.parapet = 0;
@@ -115,7 +115,7 @@ function polyHouse(K, b, ctx) {
   const winA = pick(R, CELL.win), winB = R() < 0.6 ? winA : pick(R, CELL.win);
   const sideA = pick(R, CELL.side), sideB = pick(R, CELL.side), plain = CELL.side[(R() * 4) | 0];
   const aptCell = kind === 'inst' ? CELL.apt[R() < 0.5 ? 0 : 2] : CELL.apt[(R() * 4) | 0];
-  const halfBrick = kind === 'plaster' && floors > 1 && R() < 0.1;
+  const halfBrick = kind === 'plaster' && floors > 1 && R() < 0.18;
   const balcony = !shed && !brick && floors > 1 && R() < 0.45, cage = balcony && R() < 0.45;
   const shopHouse = b.type === 3 || b.shop;
   // lowest ground under the footprint: the plinth reaches down to it
@@ -227,7 +227,8 @@ function polyHouse(K, b, ctx) {
     K.obox(D, p[0], topY / 2 + 0.1, p[1], bx / L, bz / L, 0.12, topY / 2 - 0.1, 0.12, brick ? concrete : wall.clone().multiplyScalar(0.93));
   }
   // roof slab (triangulated footprint)
-  roof(K, W, pts, topY, shed);
+  const rt = 0.42 + R() * 0.33, roofTone = R() < 0.05 ? wall.clone().lerp(new THREE.Color(0.6, 0.6, 0.6), 0.5).multiplyScalar(0.8) : new THREE.Color(rt * 0.9, rt * (0.93 + R() * 0.03), rt * (0.97 + R() * 0.05));
+  roof(K, W, pts, topY, shed, roofTone);
   if (shed) return;
   if (kind === 'temple') { shikhara(K, D, cx, cz, Math.sqrt(s.area) * 0.32, topY, wall); return; }
   // roof clutter: stair room (mumty), water tanks, rebar on unfinished houses, clothes line
@@ -240,7 +241,30 @@ function polyHouse(K, b, ctx) {
     return fits(cx, cz, hu + 0.3, hw + 0.3) ? [cx, cz] : null;
   };
   let tankAt = null, tankY = topY;
-  if (!s.unfinished && floors > 1 && s.area > 30 && R() < (apt ? 0.9 : 0.6)) {
+  // barsati: a set-back room built later on part of the terrace (one storey, windows, its own slab)
+  if (!s.unfinished && !apt && kind !== 'inst' && floors >= 2 && s.area > 70 && R() < 0.32) {
+    const hu = Math.min(4.2, 1.8 + R() * 2.6), hw = Math.min(3.2, 1.6 + R() * 1.8), p = spot(hu, hw);
+    if (p) {
+      const [mx, mz] = p, P = (a, c) => [mx + ux * hu * a + wx * hw * c, mz + uz * hu * a + wz * hw * c];
+      const y0 = topY, y1 = topY + FH - PLINTH;
+      const wc = brick ? CELL.brickWin : cement ? CELL.cementWin : winA, pc = brick ? CELL.brickPlain : cement ? CELL.cement : plain;
+      const side = (L, Rr, cellA, cellB) => {
+        const len = Math.hypot(Rr[0] - L[0], Rr[1] - L[1]), nb = Math.max(1, Math.round(len / 3.2));
+        for (let k = 0; k < nb; k++) {
+          const a = k / nb, e = (k + 1) / nb;
+          K.face(W, [L[0] + (Rr[0] - L[0]) * a, L[1] + (Rr[1] - L[1]) * a], [L[0] + (Rr[0] - L[0]) * e, L[1] + (Rr[1] - L[1]) * e], y0, y1, (k + nb) % 2 ? cellA : cellB, tint, 0, (y1 - y0) / FH);
+        }
+      };
+      side(P(-1, 1), P(1, 1), wc, pc); side(P(1, -1), P(-1, -1), pc, wc);
+      side(P(1, 1), P(1, -1), brick ? CELL.brickDoor : CELL.door, wc); side(P(-1, -1), P(-1, 1), pc, pc);
+      K.obox(D, mx, y1 + 0.05, mz, ux, uz, hu + 0.15, 0.07, hw + 0.15, concrete, true);
+      if (R() < 0.6) {   // chhajja over the door side
+        const q = P(1, 0); K.obox(D, q[0] + ux * 0.35, y1 - 0.75, q[1] + uz * 0.35, ux, uz, 0.35, 0.04, hw * 0.6, concrete, true);
+      }
+      tankAt = [mx, mz]; tankY = y1 + 0.12;
+    }
+  }
+  if (!tankAt && !s.unfinished && floors > 1 && s.area > 30 && R() < (apt ? 0.9 : 0.62)) {
     const hu = 1.5, hw = 1.35, mh = 2.5, p = spot(hu, hw);
     if (p) {
       const [mx, mz] = p, P = (a, c) => [mx + ux * hu * a + wx * hw * c, mz + uz * hu * a + wz * hw * c];
@@ -264,13 +288,31 @@ function polyHouse(K, b, ctx) {
     K.cyl(D, p[0], y, p[1], r, th, 9, R() < 0.12 ? col.setHex(0xd8d4c8).clone() : black);
     K.cyl(D, p[0], y + th, p[1], r * 0.35, 0.12, 6, black);
   }
-  if (s.unfinished) {   // column stubs with rusty rebar sticking out
-    const rust = col.setHex(0x5b3d2a).clone();
+  // Big footprints are usually a row of separate houses (or a large block) under one outline: split the
+  // terrace into plots with low dividing walls, each plot with its own tanks, sometimes a stair room.
+  if (!s.unfinished && kind !== 'temple' && s.area > 150) plots(K, D, W, R, pts, { ux, uz, wx, wz, topY, apt, tint, wall, dark, concrete, plain, brick, black, parapet: s.parapet });
+  if (s.unfinished) {   // the next storey begun: bare RCC columns (sometimes a full open frame) with rusty rebar
+    const rust = col.setHex(0x5b3d2a).clone(), frame = floors >= 1 && s.area < 400 && R() < 0.42;
+    const colH = frame ? FH - 0.1 : 0.3, cps = [];
     for (let i = 0; i < n; i++) {
-      const p = pts[i], x = p[0] + (cx - p[0]) * 0.04, z = p[1] + (cz - p[1]) * 0.04;
-      K.box(D, x, topY + 0.15, z, 0.15, 0.15, 0.15, concrete);
-      const len = 0.7 + R() * 0.7;
-      for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) K.cyl(D, x + a * 0.09, topY + 0.3, z + c * 0.09, 0.016, len * (0.85 + R() * 0.3), 3, rust, false);
+      const p = pts[i], q = pts[(i + 1) % n], x = p[0] + (cx - p[0]) * 0.04, z = p[1] + (cz - p[1]) * 0.04;
+      cps.push([x, z]);
+      const L = Math.hypot(q[0] - p[0], q[1] - p[1]);   // long walls get columns in between too
+      if (frame) for (let k = 1, m = Math.round(L / 3.6); k < m; k++) { const t = k / m; cps.push([p[0] + (q[0] - p[0]) * t + (cx - p[0]) * 0.04, p[1] + (q[1] - p[1]) * t + (cz - p[1]) * 0.04]); }
+    }
+    for (const [x, z] of cps) {
+      K.box(D, x, topY + colH / 2, z, 0.15, colH / 2, 0.15, concrete);
+      const len = 0.6 + R() * 0.8;
+      for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) K.cyl(D, x + a * 0.09, topY + colH, z + c * 0.09, 0.016, len * (0.85 + R() * 0.3), 3, rust, false);
+    }
+    if (frame) {   // brick walls half way up between the columns on some sides, a few courses on others
+      for (const e of exposedEdges) {
+        const r = R(); if (r < 0.3) continue;
+        const h = r < 0.65 ? 0.5 + R() * 0.5 : 1.2 + R() * 0.8;
+        const iL = [e.B[0] - e.nx * 0.05, e.B[1] - e.nz * 0.05], iR = [e.A[0] - e.nx * 0.05, e.A[1] - e.nz * 0.05];
+        K.faceS(W, iL, iR, topY, topY + h, CELL.brickPlain, WHITE, 0, h / 3.2);
+        K.faceS(W, [iR[0] - e.nx * 0.2, iR[1] - e.nz * 0.2], [iL[0] - e.nx * 0.2, iL[1] - e.nz * 0.2], topY, topY + h, CELL.brickPlain, WHITE, 0, h / 3.2);
+      }
     }
   }
   if (R() < 0.3 && s.area > 40) {   // clothes line with washing
@@ -286,22 +328,100 @@ function polyHouse(K, b, ctx) {
       }
     }
   }
-  if (R() < 0.12) {   // dish antenna on a short mast
+  if (R() < 0.3) {   // dish antenna on a short mast
     const p = spot(0.4, 0.4);
     if (p) { K.box(D, p[0], topY + 0.5, p[1], 0.03, 0.5, 0.03, col.setHex(0x444444)); K.cyl(D, p[0], topY + 0.95, p[1], 0.32, 0.05, 8, col.setHex(0xd6d3cc)); }
   }
 }
 
-function roof(K, W, pts, y, shed) {
+// interval(s) of the line p + d t inside the polygon
+function clipLine(pts, px, pz, dx, dz) {
+  const ts = [];
+  for (let i = 0, n = pts.length; i < n; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], ex = bx - ax, ez = bz - az;
+    const den = dx * ez - dz * ex; if (Math.abs(den) < 1e-9) continue;
+    const t = ((ax - px) * ez - (az - pz) * ex) / den, u = ((ax - px) * dz - (az - pz) * dx) / den;
+    if (u >= 0 && u < 1) ts.push(t);
+  }
+  ts.sort((a, b) => a - b);
+  const out = []; for (let i = 0; i + 1 < ts.length; i += 2) out.push([ts[i], ts[i + 1]]);
+  return out;
+}
+
+function plots(K, D, W, R, pts, o) {
+  const { ux, uz, wx, wz, topY, apt } = o;
+  let u0 = 1e9, u1 = -1e9, w0 = 1e9, w1 = -1e9;
+  for (const [x, z] of pts) { const u = x * ux + z * uz, w = x * wx + z * wz; u0 = Math.min(u0, u); u1 = Math.max(u1, u); w0 = Math.min(w0, w); w1 = Math.max(w1, w); }
+  const at = (u, w) => [ux * u + wx * w, uz * u + wz * w];
+  const tank = (x, z, y) => {
+    const r = 0.45 + R() * 0.25, th = 0.9 + R() * 0.4;
+    if (R() < 0.3) { for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) K.box(D, x + a * r * 0.7, y + 0.5, z + c * r * 0.7, 0.03, 0.5, 0.03, col.setHex(0x3a3d3b)); y += 1.0; }
+    K.cyl(D, x, y, z, r, th, 8, R() < 0.1 ? col.setHex(0xd8d4c8).clone() : o.black);
+    K.cyl(D, x, y + th, z, r * 0.35, 0.1, 6, o.black);
+  };
+  const inside = (x, z, m) => pointIn(pts, x, z) && pointIn(pts, x + ux * m, z + uz * m) && pointIn(pts, x - ux * m, z - uz * m) && pointIn(pts, x + wx * m, z + wz * m) && pointIn(pts, x - wx * m, z - wz * m);
+  // plot widths along the long axis: houses 5-9 m wide, apartment blocks keep one terrace with many tanks
+  const cuts = [];
+  if (!apt) for (let u = u0 + 5 + R() * 4; u < u1 - 4; u += 5 + R() * 4) cuts.push(u);
+  const wallC = o.dark.clone().multiplyScalar(0.95);
+  for (const u of cuts) {
+    const [px, pz] = at(u, 0);
+    const h = o.parapet ? 0.75 + R() * 0.4 : 0.2 + R() * 0.5;
+    for (const [t0, t1] of clipLine(pts, px, pz, wx, wz)) {
+      if (t1 - t0 < 1.5) continue;
+      const a = t0 + 0.15, b = t1 - 0.15, m = (a + b) / 2;
+      K.obox(D, px + wx * m, topY + h / 2, pz + wz * m, wx, wz, (b - a) / 2, h / 2, 0.1, R() < 0.5 ? wallC : o.concrete);
+    }
+  }
+  // per plot: tanks near the back, sometimes a stair room, clothes line, dish
+  const edges = [u0, ...cuts, u1];
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const ua = edges[i], ub = edges[i + 1], um = (ua + ub) / 2;
+    const [px, pz] = at(um, 0);
+    for (const [t0, t1] of clipLine(pts, px, pz, wx, wz)) {
+      if (t1 - t0 < 4) continue;
+      const nT = apt ? Math.max(1, Math.round((t1 - t0) / 6)) : 1 + (R() < 0.3 ? 1 : 0);
+      if (R() < (apt ? 0.95 : 0.8)) for (let k = 0; k < nT; k++) {
+        const t = apt ? t0 + (t1 - t0) * (k + 0.5) / nT : (R() < 0.5 ? t0 + 1.4 + k * 1.3 : t1 - 1.4 - k * 1.3);
+        const x = px + wx * t + ux * (R() - 0.5) * (ub - ua) * 0.4, z = pz + wz * t + uz * (R() - 0.5) * (ub - ua) * 0.4;
+        if (inside(x, z, 0.9)) tank(x, z, topY);
+      }
+      if (!apt && R() < 0.35 && ub - ua > 4.5 && t1 - t0 > 7) {   // stair room
+        const hu = Math.min(1.4, (ub - ua) / 2 - 0.4), hw = 1.3, mh = 2.5, t = t0 + (t1 - t0) * (0.3 + R() * 0.4);
+        const mx = px + wx * t, mz = pz + wz * t;
+        if (inside(mx, mz, 2.0)) {
+          const P = (a, c) => [mx + ux * hu * a + wx * hw * c, mz + uz * hu * a + wz * hw * c], mc = o.brick ? CELL.brickPlain : o.plain;
+          K.face(W, P(-1, 1), P(1, 1), topY, topY + mh, mc, o.tint, 0, mh / 3.2);
+          K.face(W, P(1, -1), P(-1, -1), topY, topY + mh, R() < 0.5 ? CELL.stairOpen : mc, o.tint, 0, mh / 3.2);
+          K.face(W, P(1, 1), P(1, -1), topY, topY + mh, mc, o.tint, 0, mh / 3.2);
+          K.face(W, P(-1, -1), P(-1, 1), topY, topY + mh, mc, o.tint, 0, mh / 3.2);
+          K.obox(D, mx, topY + mh + 0.05, mz, ux, uz, hu + 0.12, 0.06, hw + 0.12, o.concrete, true);
+          if (R() < 0.6) tank(mx, mz, topY + mh + 0.11);
+        }
+      }
+      if (R() < 0.18 && t1 - t0 > 6) {   // clothes line across the plot
+        const t = t0 + (t1 - t0) * (0.3 + R() * 0.4), x = px + wx * t, z = pz + wz * t, hl = Math.min(2, (ub - ua) / 2 - 0.5);
+        if (hl > 1 && inside(x, z, hl)) {
+          const pole = col.setHex(0x55575a).clone();
+          for (const sg of [-1, 1]) K.box(D, x + ux * hl * sg, topY + 0.9, z + uz * hl * sg, 0.025, 0.9, 0.025, pole);
+          K.obox(D, x, topY + 1.75, z, ux, uz, hl, 0.008, 0.008, pole);
+          for (let q = -hl + 0.4; q < hl - 0.3; q += 0.75) if (R() < 0.7) { const hh = 0.4 + R() * 0.5; K.obox(D, x + ux * q, topY + 1.75 - hh / 2, z + uz * q, ux, uz, 0.25 + R() * 0.12, hh / 2, 0.01, col.setHSL(R(), 0.35 + R() * 0.4, 0.35 + R() * 0.35).clone()); }
+        }
+      }
+    }
+  }
+}
+
+function roof(K, W, pts, y, shed, tone = WHITE) {
   const contour = pts.map((p) => new THREE.Vector2(p[0], p[1]));
   let tris; try { tris = THREE.ShapeUtils.triangulateShape(contour, []); } catch { return; }
   const [u0, vb, u1, vt] = cellUV(shed ? CELL.tin : CELL.roof);
   const i0 = W.P.length / 3;
   for (const p of pts) {
-    K._p(W, p[0], y + 0.01, p[1]); K._n(W, 0, 1, 0); W.C.push(1, 1, 1);
-    // world-space metres folded into the cell (roof cell is plain concrete, seams do not show)
-    const fu = ((p[1] / 3.2) % 1 + 1) % 1, fv = ((p[0] / 3.2) % 1 + 1) % 1;
-    W.U.push(u0 + (u1 - u0) * (0.2 + fu * 0.6), vb + (vt - vb) * (0.2 + fv * 0.6));
+    K._p(W, p[0], y + 0.01, p[1]); K._n(W, 0, 1, 0); W.C.push(tone.r, tone.g, tone.b);
+    // one texel of the plain concrete cell: the scan detail is world-space in the shader (folding world
+    // metres into the cell per vertex smeared the cell across big triangles)
+    W.U.push((u0 + u1) / 2, (vb + vt) / 2);
   }
   for (const [a, b, c] of tris) {
     const A_ = pts[a], B_ = pts[b], C_ = pts[c];
