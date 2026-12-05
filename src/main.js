@@ -838,6 +838,7 @@ function step(dt, draw = true) {
     obstacles.push(o);
   }
   traffic.update(dt, obstacles, focus);
+  weather.splash(dt, { car, carActive: mode === 'car', walker, traffic, renderer });   // [wet] tyre spray
   for (const p of parked) p.update(dt, inputCache, world, traffic, solidCars, traffic.lights ?? traffic.night);
   // one crash per hit: a car scraping along a wall reports an impact every tick
   if (car.impact > 3 && (t - crashAt > .22 || car.impact > crashPeak * 1.6)) { sound.crash(car.impact); crashAt = t; crashPeak = car.impact; }

@@ -147,6 +147,7 @@ export function createEnvCore(opts = {}) {
     mode = 'custom'; ENV.mode = 'custom';
     custom.hour = Q.has('hour') ? +Q.get('hour') : T0 === 'night' ? 21.67 : T0 === 'day' ? sunsetHour() - 2.3 : T0 ? sunsetHour() : istParts(Date.now()).hour;
     if (W0) applyPreset(W0);
+    if (Q.get('date')) { const mo = +Q.get('date').split('-')[1]; if (mo >= 1 && mo <= 12) custom.month = mo; }   // [wet] ?date= picks the season in custom mode too
     displayMs = customTargetMs();
   } else if (envQ === 'timelapse') { mode = 'timelapse'; ENV.mode = 'timelapse'; }
 
