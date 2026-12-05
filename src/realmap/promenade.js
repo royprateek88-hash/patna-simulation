@@ -147,7 +147,7 @@ function canvasTex(w, h, draw, repeat = true) {
 }
 
 // ---------------------------------------------------------------- build
-export function buildPromenade(scene, W, quality = {}) {
+export function buildPromenade(scene, W, quality = {}, opts = {}) {
   const eb = W.cws[0], F = new RoadFrame(eb, W.index, 0), R = rng(5150);
   ensureSceneryRows(W);
   // runs of consecutive promenade samples -> [s0, s1]
@@ -270,7 +270,7 @@ export function buildPromenade(scene, W, quality = {}) {
       const p = F.at(s, PU1 - 0.62); lamps.push({ x: p.x, y: PY, z: p.z, yaw: Math.atan2(p.nz, -p.nx), s });   // arm over the walk
     }
     for (let s = run.s0 + 27; s < run.s1 - 6; s += 30) {
-      if (inOpen(s, 3)) continue;
+      if (inOpen(s, 3) || (opts.benchAt && !opts.benchAt(s))) continue;   // the chowpati stalls take the railing there
       const p = F.at(s, PU1 - 1.05); benches.push({ x: p.x, y: PY, z: p.z, yaw: p.yaw + Math.PI, s, nx: p.nx, nz: p.nz, tx: p.tx, tz: p.tz });
     }
     for (let s = run.s0 + 42; s < run.s1 - 10; s += 60) {
