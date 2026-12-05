@@ -9,6 +9,7 @@ import { addRouteSigns, detailRotaries } from './signage.js';
 import * as RXL from './realmap/road-look.js';   // [rx-road]
 import { foliageWind, roadPatina, filterRoadDecals, riverfrontFurniture } from './scene-detail.js';
 import { riverSurface } from './river.js';
+import { registerWater, waterY as liveWaterY } from './env/wet.js';   // [wet] seasonal river level
 import { buildDefaultCity, cityBlocked, FRONT_X, FAR_X } from './city-houses.js';
 import { mudMaterial, cityGround } from './city-ground.js';
 import { waveMaterial } from './env/city-life.js';
@@ -372,11 +373,11 @@ export function buildWorld(scene, quality, sky) {
       add(new THREE.Mesh(fp, sandMat), { receive: true });
     }
 
-    const { material: wm, flow } = riverSurface(A.tex.roadside.waterNormal, sky, C.WATER_X + 22);
+    const { material: wm, flow } = riverSurface(A.tex.roadside.waterNormal, sky, C.WATER_X + 22, null, { bank: { foot: C.SLOPE_R, top: -C.EMB, drop: -C.EMB - C.WATER_Y } });
     const water = new THREE.Mesh(new THREE.PlaneGeometry(7000, 10000), wm);
     water.name = 'Ganga river';
     water.rotation.x = -Math.PI / 2; water.position.set(22 + 3500, C.WATER_Y, 0);
-    add(water);
+    add(water); registerWater(water, C.WATER_Y);   // [wet]
     onTick((t) => { flow.value = t; });
     // An irregular tree line and low sand spits break the opposite bank's horizon.
     const fs = plane(5850, 12000, 44, 100, 1090 + 2925, C.WATER_Y + .5, 0, 100);
@@ -840,14 +841,15 @@ export function buildWorld(scene, quality, sky) {
     onTick((t, dt) => {
       boats.forEach((b, i) => {
         b.z += b.v * dt; if (b.z > 1500) b.z = -1500; if (b.z < -1500) b.z = 1500;
-        o.position.set(b.x, C.WATER_Y - NAAV_DRAFT + (b.beached ? 0.1 : Math.sin(t * 1.3 + b.ph) * 0.05), b.z);   // [rx-water] at its draft
+        const WY = liveWaterY(C.WATER_Y);   // [wet] today's river level
+        o.position.set(b.x, (b.beached ? Math.max(C.WATER_Y, WY) : WY) - NAAV_DRAFT + (b.beached ? 0.1 : Math.sin(t * 1.3 + b.ph) * 0.05), b.z);   // [rx-water] at its draft
         o.rotation.set(Math.sin(t * 0.9 + b.ph) * 0.03, b.v > 0 ? 0 : Math.PI, Math.sin(t * 1.1 + b.ph) * 0.04);
         o.updateMatrix(); bm.setMatrixAt(i, o.matrix);
         if (i < moving) {
-          o.position.set(b.x,C.WATER_Y+.018,b.z-Math.sign(b.v)*13);
+          o.position.set(b.x,WY+.018,b.z-Math.sign(b.v)*13);
           o.rotation.set(0,b.v>0?0:Math.PI,0); o.updateMatrix(); wake.setMatrixAt(i,o.matrix);
         }
-        lp.set([b.x, C.WATER_Y + 1.9, b.z + (b.v > 0 ? -1 : 1)], i * 3);
+        lp.set([b.x, WY + 1.9, b.z + (b.v > 0 ? -1 : 1)], i * 3);
       });
       bm.instanceMatrix.needsUpdate = true; wake.instanceMatrix.needsUpdate = true; lg.attributes.position.needsUpdate = true;
     });

@@ -10,6 +10,7 @@ import * as TX from '../tex.js';
 import { countryBoat, naavMaterial, naavBoatman, NAAV_DRAFT } from '../patna.js';   // [rx-water]
 import { buildRiverLife } from './river-life.js';   // [rx-water]
 import { tintPatch } from '../geo.js';   // [rx-water]
+import { WET, WU, waterY as liveWaterY } from '../env/wet.js';   // [wet] seasonal level, rain-soaked sand
 import { box, cyl, paint, merge, rng } from '../geo.js';
 import { Tiles } from './batch.js';
 import { GROUND, WATER_Y, CW_OUT, PARAPET } from './data.js';
@@ -152,7 +153,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
   const baseAt = terrain.at.bind(terrain);
   terrain.at = (x, z) => (isMine(x, z) ? fineAt(x, z) : baseAt(x, z));
   const groundY = (x, z) => terrain.at(x, z);
-  const wet = (x, z) => M.inR(x, z) && groundY(x, z) < WATER_Y - 0.45;
+  const wet = (x, z) => M.inR(x, z) && groundY(x, z) < liveWaterY(WATER_Y) - 0.45;   // [wet] follows the season
 
   // ---------- floodplain / diara / channel bed mesh (1 km tiles, 10 m grid) ----------
   const fieldMat = floodplainMaterial();
@@ -547,7 +548,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     new THREE.MeshBasicMaterial({ map: TX.wakeTexture(), color: 0xb4ab98, opacity: 0.32, transparent: true, depthWrite: false }), Math.max(1, moving.length));
   wake.count = moving.length; wake.frustumCulled = false; wake.renderOrder = 1; wake.name = 'country boat wakes';
   scene.add(wake);
-  const life = buildRiverLife(scene, { model: M, waterY: WATER_Y, quality });
+  const life = buildRiverLife(scene, { model: M, waterY: WATER_Y, quality, level: () => WET.level });   // [wet] floats on today's level
   const bo = new THREE.Object3D();
   const placeBoats = (t, dt) => {
     let wi = 0;
@@ -557,16 +558,17 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
         if (!wet(nx + b.dx * 6, nz + b.dz * 6) || Math.hypot(nx - b.ox, nz - b.oz) > 700) { b.dx = -b.dx; b.dz = -b.dz; }
         else { b.x = nx; b.z = nz; }
       }
-      const gy = groundY(b.x, b.z), afloat = gy < WATER_Y - NAAV_DRAFT - 0.05;
+      const WY = liveWaterY(WATER_Y), chop = 1 + Math.min(1.5, WET.windSpeed / 6);   // [wet] the river's level today, wind chop
+      const gy = groundY(b.x, b.z), afloat = gy < WY - NAAV_DRAFT - 0.05;
       // afloat: keel NAAV_DRAFT under the surface, bobbing; pulled up: resting on the sand, a little nose-up
-      const y = afloat ? WATER_Y - NAAV_DRAFT + Math.sin(t * 1.3 + b.ph) * (b.beached ? 0.02 : 0.045) : Math.max(WATER_Y - NAAV_DRAFT, gy - 0.04);
+      const y = afloat ? WY - NAAV_DRAFT + Math.sin(t * 1.3 + b.ph) * (b.beached ? 0.02 : 0.045) * chop : Math.max(WY - NAAV_DRAFT, gy - 0.04);
       bo.position.set(b.x, y, b.z);
-      const roll = afloat ? Math.sin(t * 1.1 + b.ph) * (b.beached ? 0.015 : 0.035) : 0.03;
+      const roll = afloat ? Math.sin(t * 1.1 + b.ph) * (b.beached ? 0.015 : 0.035) * chop : 0.03;
       bo.rotation.set(afloat ? Math.sin(t * 0.9 + b.ph) * 0.02 : -0.04, b.beached ? b.yaw : Math.atan2(b.dx, b.dz), roll);
       bo.updateMatrix(); boatMesh.setMatrixAt(i, bo.matrix);
       if (b.crew) b.crew[0].setMatrixAt(b.crew[1], bo.matrix);
       if (!b.beached) {
-        bo.position.y = WATER_Y + 0.02; bo.rotation.set(0, Math.atan2(b.dx, b.dz), 0); bo.scale.setScalar(0.6 + b.v * 0.18);
+        bo.position.y = WY + 0.02; bo.rotation.set(0, Math.atan2(b.dx, b.dz), 0); bo.scale.setScalar(0.6 + b.v * 0.18);
         bo.updateMatrix(); wake.setMatrixAt(wi++, bo.matrix); bo.scale.setScalar(1);
       }
     });
@@ -616,7 +618,8 @@ function floodplainMaterial() {
     key: 'realFloodplain2',
     vdecl: 'attribute vec4 gw; attribute vec3 fld; varying vec4 vGw; varying vec3 vFld;',
     vertex: 'vGw = gw; vFld = fld;',
-    fdecl: 'varying vec4 vGw; varying vec3 vFld; float fSand;',
+    uniforms: { uWetLvl: WU.uWetLvl, uWetW: WU.uWetW },   // [wet]
+    fdecl: 'varying vec4 vGw; varying vec3 vFld; float fSand; uniform float uWetLvl, uWetW;',
     weights: `
       vec2 p = vGW.xz;
       vec2 q = p + (vec2(gFbm(p * .011 + 3.), gFbm(p * .011 + 9.)) - .5) * 50.;
@@ -635,7 +638,12 @@ function floodplainMaterial() {
       // dry grass on the sand: sparse tufts thinning out at the edges of each patch
       float tuft = smoothstep(.35, .7, n5 + grass * .45 - .15);
       w1 = vec4(wetW * 1.1 + damp * .55 + streak * damp * .4, grass * tuft * (.1 + .45 * smoothstep(.45, .75, n3)), 0., (grass * .35 + gHalo * .5) * (.5 + .7 * n5));
-      gsWet = smoothstep(${wy(0.45)}, ${wy(0.03)}, vGW.y);
+      // [wet] the wet band follows the river's level; ground the falling river left behind stays damp silt,
+      // and rain darkens the sand everywhere
+      float wlY = vGW.y - uWetLvl;
+      gsWet = smoothstep(${wy(0.45)}, ${wy(0.03)}, wlY);
+      gsWet = max(gsWet, smoothstep(${wy(0.15)}, ${wy(-0.4)}, vGW.y) * .75);
+      gsWet = max(gsWet, uWetW * .7 * (.75 + .25 * n2));
       w1.x += gsWet * 2.;
       fSand = w0.w / (w0.x + w0.y + w0.z + w0.w + w1.x + w1.y + w1.z + w1.w + 1e-3);
       // footpaths and bicycle / tractor tracks from the ghats out to the fields and the boats

@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { ENV } from './env/env.js';
+import { updateWet, createSpray } from './env/wet.js';   // [wet] wet surfaces, puddles, river level, tyre spray
 
 // Weather FX driven by the shared ENV (src/env/core.js owns the numbers; this only draws them).
 // Rain: camera-centred volume of line streaks. Drop count follows intensity (light rain is sparse,
 // not just faint), streaks slant with the real wind relative to the falling drop, length follows
 // drop size/speed, and each streak fades with depth so near drops read as streaks and far ones as
-// a soft curtain. Lit by the sky/lamp colour so night rain isn't grey-blue paint. No splashes yet.
+// a soft curtain. Lit by the sky/lamp colour so night rain isn't grey-blue paint.
+// [wet] update() also drives src/env/wet.js (the shared wet-surface / river uniforms) and splash() throws
+// tyre spray from the player's wheels and close traffic.
 const presets = ['clear', 'monsoon', 'fog'];
 const labels = { clear: 'Clear skies', monsoon: 'Monsoon rain', fog: 'Winter river fog', storm: 'Thunderstorm' };
 
@@ -62,7 +65,8 @@ export function createWeather(scene, quality) {
   const lines = new THREE.LineSegments(geometry, material);
   lines.name = 'Monsoon rain'; lines.frustumCulled = false; lines.renderOrder = 5; lines.visible = false;
   scene.add(lines);
-  let presetIndex = 0, onCycle = null, time = 0;
+  let presetIndex = 0, onCycle = null, time = 0, cam = null;
+  const spray = createSpray(scene, quality);
   return {
     get name() { return ENV.storm > .3 ? 'storm' : ENV.rain > .05 ? 'monsoon' : ENV.fog > .3 ? 'fog' : 'clear'; },
     get rain() { return ENV.rain; },
@@ -73,6 +77,8 @@ export function createWeather(scene, quality) {
     set onCycle(f) { onCycle = f; },
     cycle() { presetIndex = (presetIndex + 1) % presets.length; onCycle?.(presets[presetIndex]); return labels[presets[presetIndex]]; },
     update(dt, t, camera, tint) {
+      updateWet(dt); cam = camera;
+      if (tint) spray.tint = tint;
       const s = ENV.rain;
       lines.visible = s > .02;
       if (lines.visible) {
@@ -85,6 +91,12 @@ export function createWeather(scene, quality) {
         if (tint) u.tint.value.copy(tint);
       }
     },
-    dispose() { scene.remove(lines); geometry.dispose(); material.dispose(); },
+    // state: { car, carActive, walker, traffic, renderer } (after the simulation step moved them)
+    splash(dt, state) {
+      if (state.renderer && cam) spray.setPixelScale(state.renderer, cam);
+      state.tint = spray.tint; spray.update(dt, state);
+    },
+    get spray() { return spray; },
+    dispose() { scene.remove(lines); geometry.dispose(); material.dispose(); spray.dispose(); },
   };
 }
