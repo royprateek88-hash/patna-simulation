@@ -2,10 +2,103 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0b1018">
-<title>GANGA PATH: Patna Marine Drive</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b1018'/%3E%3Cpath d='M8 44h48' stroke='%23ffb04a' stroke-width='5'/%3E%3Cpath d='M8 52h48' stroke='%233a8bd0' stroke-width='5'/%3E%3Ccircle cx='32' cy='22' r='9' fill='%23ff7a12'/%3E%3C/svg%3E">
+<title>Ganga Path: drive Patna’s Marine Drive</title>
+<meta name="description" content="Drive Patna’s J.P. Ganga Path in your browser: the real 21 km riverside road from OpenStreetMap, with live Patna weather, traffic, chai stalls at the ghats and day-to-night lighting.">
+<meta name="application-name" content="Ganga Path">
+<meta name="apple-mobile-web-app-title" content="Ganga Path">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ganga Path">
+<meta property="og:title" content="Ganga Path: drive Patna’s Marine Drive">
+<meta property="og:description" content="The real J.P. Ganga Path from Digha toward Didarganj, with live Patna weather, traffic and the ghats along the river. Runs in the browser.">
+<meta property="og:image" content="og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A black SUV on J.P. Ganga Path beside the Ganga promenade in Patna">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Ganga Path: drive Patna’s Marine Drive">
+<meta name="twitter:description" content="The real J.P. Ganga Path with live Patna weather, traffic and the ghats along the river. Runs in the browser.">
+<meta name="twitter:image" content="og-image.jpg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<script>
+// Shell: browser support check, friendly error and lost-graphics screens, a loading watchdog, and a quiet
+// console. Runs before the game module so a failed download or an old browser still gets a message.
+(() => {
+  const Q = new URLSearchParams(location.search);
+  // normal play keeps the console clean; ?debug (and the ?capture test hooks) show the [tagged] diagnostics
+  if (!Q.has('debug') && !Q.has('capture')) for (const k of ['log', 'info', 'debug']) console[k] = () => {};
+  const el = (tag, text) => { const e = document.createElement(tag); if (text) e.textContent = text; return e; };
+  const card = (title, text, button, onClick) => {
+    const box = el('div'); box.className = 'fail';
+    box.append(el('h2', title), el('p', text));
+    if (button) { const b = el('button', button); b.type = 'button'; b.addEventListener('click', onClick || (() => location.reload())); box.append(b); }
+    return box;
+  };
+  let done = false;
+  // one message at a time: on the loading screen while it is up, else as an overlay
+  function show(title, text, button, onClick) {
+    const loading = document.getElementById('loading');
+    if (loading) { loading.dataset.failed = 'true'; loading.replaceChildren(card(title, text, button, onClick)); return; }
+    let box = document.getElementById('gpMsg');
+    if (!box) { box = el('div'); box.id = 'gpMsg'; box.setAttribute('role', 'alertdialog'); document.body.append(box); }
+    box.replaceChildren(card(title, text, button, onClick));
+    if (document.pointerLockElement) document.exitPointerLock?.();
+  }
+  const reasons = {
+    webgl: ['Your browser can’t run Ganga Path', 'It needs WebGL 2 with hardware acceleration. Try the latest Chrome, Edge, Firefox or Safari, and check that graphics acceleration is turned on in the browser settings.'],
+    old: ['Please update your browser', 'Ganga Path needs a recent browser (Chrome or Edge 89+, Firefox 108+, Safari 16.4+).'],
+    load: ['Couldn’t load Ganga Path', 'Part of the game didn’t download. Check your connection and try again.'],
+    crash: ['Something went wrong', 'The drive stopped because of an unexpected error. Reloading the page usually fixes it.'],
+  };
+  window.__gpFatal = (error, kind = 'crash') => {
+    if (done) return; done = true;
+    const [title, text] = reasons[kind] || reasons.crash;
+    show(title, text, kind === 'webgl' || kind === 'old' ? null : kind === 'load' ? 'Retry' : 'Reload');
+    if (error && Q.has('debug')) console.error(error);
+  };
+  window.__gpNotice = (state) => {
+    if (done) return;
+    if (state === 'lost') show('Graphics paused', 'The browser reset the graphics device (this can happen after sleep or with many tabs open). The drive continues when it comes back, or reload now.', 'Reload');
+    else document.getElementById('gpMsg')?.remove();
+  };
+  // can this browser run it at all?
+  const gl2 = (() => { try { const c = document.createElement('canvas'); return !!(window.WebGL2RenderingContext && c.getContext('webgl2')); } catch { return false; } })();
+  if (!HTMLScriptElement.supports?.('importmap')) { addEventListener('DOMContentLoaded', () => window.__gpFatal(null, 'old')); window.__gpBlocked = true; }
+  else if (!gl2) { addEventListener('DOMContentLoaded', () => window.__gpFatal(null, 'webgl')); window.__gpBlocked = true; }
+  // errors while loading: a script that fails to download is fatal at once; any other uncaught error is
+  // fatal if the loading bar then stops moving
+  let loadError = null;
+  addEventListener('error', (e) => {
+    if (!document.getElementById('loading')) return;
+    if (e.target instanceof HTMLScriptElement) { window.__gpFatal(null, 'load'); return; }
+    if (e.target === window || !e.target) loadError = e.error || e.message || 'error';
+  }, true);
+  addEventListener('unhandledrejection', (e) => { if (document.getElementById('loading')) loadError = e.reason || 'rejection'; });
+  addEventListener('DOMContentLoaded', () => {
+    const fill = document.getElementById('loadFill');
+    let seen = '', since = performance.now(), slow = null;
+    const watch = setInterval(() => {
+      const loading = document.getElementById('loading');
+      if (!loading || done || loading.dataset.failed) { clearInterval(watch); return; }
+      const now = performance.now(), value = fill?.style.transform || '';
+      if (value !== seen) { seen = value; since = now; slow?.remove(); slow = null; return; }
+      if (loadError && now - since > 4000) { clearInterval(watch); window.__gpFatal(loadError, /fetch|import|load/i.test(String(loadError?.message || loadError)) ? 'load' : 'crash'); return; }
+      if (!slow && now - since > 45000) {
+        slow = el('div', 'This is taking longer than usual. On a slow connection the first visit can take a few minutes.'); slow.className = 'slow';
+        const b = el('button', 'Reload'); b.type = 'button'; b.addEventListener('click', () => location.reload()); slow.append(b);
+        loading.querySelector('.load')?.append(slow);
+      }
+    }, 1000);
+  });
+})();
+</script>
+<script nomodule>document.addEventListener('DOMContentLoaded', function () { window.__gpFatal && window.__gpFatal(null, 'old'); });</script>
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
 <style>
 :root{ --disp:"Arial Black",Impact,"Helvetica Neue",sans-serif; --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --acc:#ffb04a; }
@@ -143,6 +236,43 @@ body.touch #prompt{bottom:auto;top:calc(64px + env(safe-area-inset-top));font-si
 #help{position:fixed;right:20px;top:56px;z-index:6;background:rgba(5,8,12,.86);padding:16px 18px;border:1px solid #2a3240;font-size:12.5px;color:#cfd6df;pointer-events:none}
 #help .keys{margin-top:8px;grid-template-columns:1fr 1fr}
 #tip{position:absolute;right:26px;top:48px;font:600 11px var(--body);letter-spacing:.16em;color:#8a96a6;text-transform:uppercase}
+
+#gpMsg{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:24px;background:rgba(5,7,11,.88);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font:14px/1.55 var(--body);color:#cfd6df;user-select:text;-webkit-user-select:text}
+#gpMsg>div,#loading .fail{max-width:460px;text-align:left;letter-spacing:normal}
+#gpMsg h2,#loading .fail h2{margin:0 0 10px;font:900 italic 28px/1.1 var(--disp);color:#f4f8f7;letter-spacing:.01em}
+#gpMsg p,#loading .fail p{margin:0 0 16px;font:500 14px/1.55 var(--body);color:#aab3bf;letter-spacing:normal;text-transform:none}
+#gpMsg button,#loading .fail button{padding:10px 18px;border:0;background:var(--acc);color:#000;font:800 12px var(--body);letter-spacing:.16em;text-transform:uppercase;cursor:pointer;border-radius:2px}
+#loading .slow{margin-top:14px;font:500 12.5px/1.5 var(--body);letter-spacing:normal;text-transform:none;color:#8a96a6}
+#loading .slow button{margin:0 0 0 8px;padding:4px 10px;font:700 11px var(--body)}
+#rotate{display:none}
+#hpBar{left:24px;bottom:224px;width:180px}
+body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + env(safe-area-inset-top));bottom:auto;width:116px}
+#help,.envPanel{top:72px}
+body.touch #wpDist{left:calc(14px + env(safe-area-inset-left));top:calc(150px + env(safe-area-inset-top));bottom:auto}
+.envPanel{max-height:calc(100vh - 210px)}
+@media (max-height:560px){
+  #start{padding:4vh 5vw}
+  #start h1{font-size:clamp(40px,11vh,96px)}
+  #start p{font-size:13.5px;margin-bottom:14px}
+  #start .go{padding:11px 18px}
+  #start .keys{display:none}
+  #pause .sheet{padding:16px 20px}
+  #pause .head{margin-bottom:10px}
+  #pause h2{font-size:28px}
+  #pause button{padding:9px 12px}
+  #pause .cols{grid-template-columns:170px 1fr;gap:20px}
+  #pause .row{padding:5px 0}
+  .envPanel{max-height:calc(100vh - 90px)}
+}
+@media (pointer:coarse){#start .keys{display:none}}
+/* phones held upright: the drive needs the wide view and both thumbs */
+@media (orientation:portrait) and (pointer:coarse) and (max-width:820px){
+  #rotate{display:grid;position:fixed;inset:0;z-index:45;place-items:center;padding:32px;background:rgba(5,7,11,.94);text-align:center;font:600 15px/1.5 var(--body);color:#cfd6df}
+  #rotate b{display:block;margin:14px 0 6px;font:900 italic 26px var(--disp);color:#fff}
+  #rotate i{display:block;margin:0 auto;width:44px;height:72px;border:3px solid var(--acc);border-radius:9px;animation:gpTurn 2.4s ease-in-out infinite}
+  @keyframes gpTurn{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+}
+@media (prefers-reduced-motion:reduce){#rotate i{animation:none;transform:rotate(-90deg)}}
 </style>
 </head>
 <body>
@@ -203,6 +333,8 @@ body.touch #prompt{bottom:auto;top:calc(64px + env(safe-area-inset-top));font-si
     <div><b>Tab</b> controls</div><div><b>F3</b> inspect movement</div>
   </div>
 </div>
+<div id="rotate" aria-live="polite"><div><i></i><b>Turn your phone sideways</b>Ganga Path is played in landscape, with a thumb on each side.</div></div>
+<noscript><div style="position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#05070b;color:#cfd6df;font:15px system-ui;padding:24px;text-align:center">Ganga Path needs JavaScript and WebGL 2 to run.</div></noscript>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

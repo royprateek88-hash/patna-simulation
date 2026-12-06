@@ -9,7 +9,7 @@ import { createEnvPanel } from './env/panel.js';
 import { streetContacts } from './scene-detail.js';
 import { createWeather } from './weather.js';
 import { screenEffects } from './screen-effects.js';
-import { settings, saveSettings, autoQuality } from './settings.js';
+import { settings, saveSettings, autoQuality, canSave } from './settings.js';
 import { createMenu } from './menu.js';
 import { createTouch } from './touch.js';
 import { Traffic } from './traffic.js';
@@ -53,7 +53,12 @@ function loadProgress(fraction, label) {
 }
 const FILES = 0.55;   // share of the bar given to downloads
 THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => loadProgress(FILES * loaded / Math.max(total, 90), 'Loading Patna');
-function startupFailed(error) {
+function startupFailed(error, kind) {
+  // the page shell (index.html) shows the message: a download problem, an unsupported GPU, or a crash
+  if (window.__gpFatal) {
+    window.__gpFatal(error, typeof kind === 'string' ? kind : /fetch|load|network|import|404|decod/i.test(String(error?.message ?? error)) ? 'load' : 'crash');
+    throw error;
+  }
   const loading = document.getElementById('loading');
   if (loading) {
     loading.dataset.failed = 'true';
@@ -72,8 +77,13 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: !usePost, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('capture') });
 } catch (error) {
-  startupFailed(error);
+  startupFailed(error, 'webgl');
 }
+// The GPU can drop the context (driver reset, sleep, too many tabs). The game pauses and says so; if the
+// browser restores the context three.js rebuilds its GPU state and play continues.
+let contextLost = false;
+canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); contextLost = true; window.__gpNotice?.('lost'); });
+canvas.addEventListener('webglcontextrestored', () => { contextLost = false; window.__gpNotice?.(null); renderer.shadowMap.needsUpdate = true; });
 // A pixel budget keeps the same preset usable across laptop and external displays.
 function pixelLimit() {
   const pixels = quality.ultra ? 11000000 : quality.low ? 1800000 : quality.high ? 4500000 : 2900000;
@@ -387,7 +397,8 @@ function applySettings(s) {
 const menu = createMenu({ settings, save: saveSettings, apply: applySettings, quality: qualityName,
   actions: {
     reset: () => resetCar(), restart: () => location.reload(),
-    reload: () => { const next = new URL(location.href); next.searchParams.delete('q'); location.href = next.href; },
+    // the saved choice applies after the reload; without storage (private mode, blocked cookies) the URL carries it
+    reload: () => { const next = new URL(location.href); if (canSave()) next.searchParams.delete('q'); else next.searchParams.set('q', settings.quality === 'auto' ? autoQuality() : settings.quality); location.href = next.href; },
   },
   onToggle: (open) => { sound.pause(open); clearInput(); touch.show(!open); if (!open && !touch.state.active) lockPointer(); } });
 const touch = createTouch({
@@ -737,7 +748,7 @@ let crashAt = -1, crashPeak = 0;
 let started = false, t = 0, last = performance.now(), hornCd = 0, mapClock = 0;
 let hp = 100, wasted = 0, flash = 0, punchCd = 0, punchAt = 0, punchSide = 1;
 // health bar + hit vignette
-const hpWrap = Object.assign(document.createElement('div'), { style: 'position:fixed;left:24px;bottom:206px;width:180px;height:7px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:2px;z-index:20;opacity:0;transition:opacity .3s' });
+const hpWrap = Object.assign(document.createElement('div'), { id: 'hpBar', style: 'position:fixed;height:7px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:2px;z-index:20;opacity:0;transition:opacity .3s' });
 const hpEl = Object.assign(document.createElement('div'), { style: 'height:100%;width:100%;background:linear-gradient(90deg,#3fb950,#7ee787)' });
 hpWrap.appendChild(hpEl); document.body.appendChild(hpWrap);
 const vign = Object.assign(document.createElement('div'), { style: 'position:fixed;inset:0;pointer-events:none;z-index:15;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(150,0,0,.75) 100%)' });
@@ -1036,13 +1047,25 @@ function measureRefresh(raw) {
   refresh = best;
 }
 let padStart = false;
+// An exception inside one frame must not stop the loop (a frozen picture with no message). A frame that
+// keeps failing shows the crash screen instead of repeating the error sixty times a second.
+let frameErrors = 0, frameErrorAt = 0;
 function frame(now) {
+  try { playFrame(now); frameErrors = Math.max(0, frameErrors - .02); }
+  catch (error) {
+    if (frameErrors++ < 1 || performance.now() - frameErrorAt > 5000) console.error(error);
+    frameErrorAt = performance.now();
+    if (frameErrors > 8) { window.__gpFatal?.(error); return; }
+    requestAnimationFrame(frame);
+  }
+}
+function playFrame(now) {
   const raw = Math.max(0, (now - last) / 1000); last = now;
   const start = !!navigator.getGamepads?.()[0]?.buttons[9]?.pressed;
   if (start && !padStart && started && !fullmap.open) menu.toggle();
   padStart = start;
   // paused: the last frame stays on screen and nothing is simulated or drawn
-  if (raw === 0 || menu.open) { requestAnimationFrame(frame); return; }
+  if (raw === 0 || menu.open || contextLost) { requestAnimationFrame(frame); return; }
   // A display faster than the machine can feed at full detail is driven at half its rate, evenly.
   if (halfRate && (frameIndex++ & 1)) { last -= raw * 1000; requestAnimationFrame(frame); return; }
   const dt = Math.min(.055, raw);
@@ -1132,8 +1155,8 @@ updateCamera(.016);
 world.treeFocus(camera.position.x, camera.position.z);
 world.updateScenery(camera, 0);
 if (Q.get('warm') !== '0') { loadProgress(.97, 'Preparing the city'); await prewarm().catch(startupFailed); }
-if (Q.has('capture')) {
-  // deterministic stepping for headless checks
+if (Q.has('capture') || Q.has('debug')) {
+  // deterministic stepping for headless checks (?debug exposes the same handles during normal play)
   window.__step = (dt, keysDown = [], draw = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); step(dt,draw); };
   window.__advance = advanceSimulation;
   window.__press = (c) => once.add(c);
@@ -1141,8 +1164,9 @@ if (Q.has('capture')) {
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
     city, ENV, sun, post, sound, draw() { renderer.shadowMap.needsUpdate = true; drawFrame(); },
     // one display frame of `seconds` through the real play path (blended poses, camera per frame)
-    frame(seconds) { cameraInStep = false; drawFrame(seconds, advanceSimulation(seconds)); cameraInStep = true; } };
-} else {
+    frame(seconds) { cameraInStep = false; drawFrame(seconds, advanceSimulation(seconds)); cameraInStep = Q.has('capture'); } };
+}
+if (!Q.has('capture')) {
   loadProgress(.985, 'Starting the engine');
   // Resolve and upload the first visible frame while the loading screen is still up.
   step(1 / 60);

@@ -61,7 +61,7 @@ export function createTouch({ press, onFirstTouch }) {
       const key = button.dataset.hold;
       const set = (down) => (event) => {
         event.preventDefault();
-        if (down) button.setPointerCapture(event.pointerId);
+        if (down) try { button.setPointerCapture(event.pointerId); } catch { /* pointer already released */ }
         button.classList.toggle('down', down);
         // on foot the pedals are one-shot actions
         if (mode === 'foot') { if (down) { if (key === 'hand') state.crouch = !state.crouch; else press(key === 'gas' ? 'Space' : 'KeyE'); } return; }
@@ -70,7 +70,9 @@ export function createTouch({ press, onFirstTouch }) {
       button.addEventListener('pointerdown', set(true));
       button.addEventListener('pointerup', set(false)); button.addEventListener('pointercancel', set(false));
     }
-    for (const button of root.querySelectorAll('[data-tap]')) button.addEventListener('pointerdown', (event) => { event.preventDefault(); press(button.dataset.tap); });
+    // taps act on click, after the finger lifts: acting on pointerdown let the same tap's click land on the
+    // menu or map that had just opened under the finger (the pause menu closed again at once)
+    for (const button of root.querySelectorAll('[data-tap]')) button.addEventListener('click', (event) => { event.preventDefault(); press(button.dataset.tap); });
     root.addEventListener('contextmenu', (event) => event.preventDefault());
   }
   function relabel() {
