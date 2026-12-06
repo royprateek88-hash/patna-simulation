@@ -115,12 +115,43 @@ function classMod(x, z) {
   return [0.7 + 0.6 * n4, sm(0.5, 0.8, n1) * 1.5, sm(0.55, 0.85, n2) * 1.3, 1, 1, (0.15 + 1.3 * gd) * tuft, 0.8 + 0.4 * n4, 0.3 + 1.1 * gd];
 }
 // share of the two grass layers at a point (drives the 3D grass density)
+let seamJS = null;
 export function terrainGrass(land, x, z) {
   const c = CLASS_W[land.classAt(x, z)] || CLASS_W[0], m = classMod(x, z);
   let s = 0; const w = c.map((v, k) => { const q = v * m[k]; s += q; return q; });
-  return s > 0 ? (w[5] + w[7]) / s : 0;
+  let f = 1;
+  if (seamJS) {   // [polish3] no grass on the sand strip next to the floodplain
+    const S = seamJS, i = Math.round((x - S.x0) / S.G), j = Math.round((z - S.z0) / S.G);
+    if (i >= 0 && j >= 0 && i < S.nx && j < S.nz) f = sm(10, 50, S.d[i * S.nz + j]);
+  }
+  return s > 0 ? f * (w[5] + w[7]) / s : 0;
 }
-export function terrainMaterial(land) {
+// [polish3] Distance (m, 8-bit) from every 20 m terrain node to the river region drawn by riverside.js, so the city
+// ground can fade into the floodplain's sand instead of ending on the staircase of 20 m cells.
+export function riverSeam(terrain, skipCell) {
+  const { nx, nz, G } = terrain, d = new Float32Array(nx * nz).fill(1e9);
+  for (let i = 0; i + 1 < nx; i++) for (let j = 0; j + 1 < nz; j++) if (skipCell(i, j)) d[i * nz + j] = d[(i + 1) * nz + j] = d[i * nz + j + 1] = d[(i + 1) * nz + j + 1] = 0;
+  const D1 = G, D2 = G * Math.SQRT2;
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {   // chamfer: forward then backward pass
+    const k = i * nz + j; let v = d[k];
+    if (i > 0) { v = Math.min(v, d[k - nz] + D1); if (j > 0) v = Math.min(v, d[k - nz - 1] + D2); if (j + 1 < nz) v = Math.min(v, d[k - nz + 1] + D2); }
+    if (j > 0) v = Math.min(v, d[k - 1] + D1);
+    d[k] = v;
+  }
+  for (let i = nx - 1; i >= 0; i--) for (let j = nz - 1; j >= 0; j--) {
+    const k = i * nz + j; let v = d[k];
+    if (i + 1 < nx) { v = Math.min(v, d[k + nz] + D1); if (j > 0) v = Math.min(v, d[k + nz - 1] + D2); if (j + 1 < nz) v = Math.min(v, d[k + nz + 1] + D2); }
+    if (j + 1 < nz) v = Math.min(v, d[k + 1] + D1);
+    d[k] = v;
+  }
+  const px = new Uint8Array(nx * nz); for (let k = 0; k < px.length; k++) px[k] = Math.min(255, Math.round(d[k]));
+  seamJS = { d, nx, nz, G, x0: terrain.x0, z0: terrain.z0 };
+  const t = new THREE.DataTexture(px, nz, nx, THREE.RedFormat, THREE.UnsignedByteType);
+  t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return { tex: t, box: new THREE.Vector4(terrain.x0, terrain.z0, 1 / (G * nx), 1 / (G * nz)), G };
+}
+
+export function terrainMaterial(land, seam = null) {
   const { w, h, data } = land;
   const a = new Uint8Array(w * h * 4), b = new Uint8Array(w * h * 4);
   for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
@@ -130,9 +161,10 @@ export function terrainMaterial(land) {
   const tex = (d) => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
   const ex = land.cell * h, ez = land.cell * w;
   return splatMaterial(new THREE.MeshStandardMaterial({ roughness: 1 }), {
-    key: 'realTerrain2',
-    uniforms: { gLW0: { value: tex(a) }, gLW1: { value: tex(b) }, gLand: { value: new THREE.Vector4(land.x0, land.z0, 1 / ex, 1 / ez) } },
-    fdecl: 'uniform sampler2D gLW0, gLW1; uniform vec4 gLand;',
+    key: 'realTerrain2' + (seam ? 's' : ''),
+    uniforms: { gLW0: { value: tex(a) }, gLW1: { value: tex(b) }, gLand: { value: new THREE.Vector4(land.x0, land.z0, 1 / ex, 1 / ez) },
+      gSeam: { value: seam?.tex ?? null }, gSeamBox: { value: seam?.box ?? new THREE.Vector4() }, gSeamHalf: { value: seam ? seam.G / 2 : 0 } },
+    fdecl: 'uniform sampler2D gLW0, gLW1, gSeam; uniform vec4 gLand, gSeamBox; uniform float gSeamHalf;',
     weights: `
       vec2 p = vGW.xz;
       // the land raster has 8 m cells: wander its borders so fields and scrub do not end on a staircase
@@ -150,7 +182,22 @@ export function terrainMaterial(land) {
       vec2 cb = floor(p / 700.); float ang = gRh(cb.x * 3.1 + cb.y * 17.7) * 3.1416;
       w1.z = 0.;
       gFields(p, vec2(cos(ang), sin(ang)), c1.z, w0, w1);
-      w1.z += c1.z * .05;`,
+      w1.z += c1.z * .05;
+      ${seam ? `
+      // [polish3] next to the floodplain the ground is the same river sand, fading out over ~25-60 m
+      float sd = texture2D(gSeam, vec2((vGW.z - gSeamBox.y + gSeamHalf) * gSeamBox.w, (vGW.x - gSeamBox.x + gSeamHalf) * gSeamBox.z)).r * 255.;
+      float sf = 1. - smoothstep(4., 26. + 34. * n3, sd + (n2 - .5) * 18.);
+      w0 = mix(w0, vec4(0., .12 + .2 * n1, .04, 1.), sf);
+      w1 = mix(w1, vec4(0., .12 * tuft, 0., .12 + .2 * gd), sf);
+      // ... and like the floodplain it is damp, then wet silt, close to the river's height
+      // (the same damp band and wet line as floodplainMaterial in riverside.js, so the two meshes meet unseen)
+      float shw = vGW.y - (${WATER_Y.toFixed(2)});
+      float sdamp = 1. - smoothstep(.1, .45 + .35 * n2, shw + (n1 - .5) * .25);
+      float swet = max(smoothstep(.45, .03, shw), smoothstep(.15, -.4, shw) * .75) * sf;
+      w0.y += sf * smoothstep(.5, .72, n1) * (.25 + sdamp * .5) * 1.4;
+      w0.z += sf * sdamp * smoothstep(.55, .8, n2) * .5;
+      w1.x += sf * sdamp * .55 + swet * 2.;
+      gsWet = max(gsWet, swet);` : ''}`,
     post: `
       // litter, ash and brick dust round the houses and lanes (near field, ~50 m round the camera)
       vec4 nn = gNearAt(vGW);

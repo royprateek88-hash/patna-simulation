@@ -314,17 +314,18 @@ export function stoneTextures() {
   stoneTex = { c: T('coral_stone_wall_c.jpg', true), n: T('coral_stone_wall_n.jpg', false) };
   return stoneTex;
 }
-export function pitchingMaterial({ waterY = -10.2, tile = 2.2 } = {}) {
+export function pitchingMaterial({ waterY = -10.2, tile = 2.2, level = null } = {}) {
   const t = stoneTextures();
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.sC = { value: t.c }; sh.uniforms.sN = { value: t.n };
+    sh.uniforms.sLvl = level || { value: 0 };   // river level offset (src/env/wet.js WU.uWetLvl): silt and algae follow it
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSW; varying vec3 vSN;')
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nvSW = (modelMatrix * vec4(transformed, 1.0)).xyz; vSN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vSW; varying vec3 vSN; uniform sampler2D sC, sN; vec3 sNW; float sR;
+        varying vec3 vSW; varying vec3 vSN; uniform sampler2D sC, sN; uniform float sLvl; vec3 sNW; float sR;
         ${NOISE_GLSL}`)
       .replace('#include <map_fragment>', `
         // slope-plane coordinates: along the bank (horizontal) and down the slope (true length)
@@ -342,16 +343,17 @@ export function pitchingMaterial({ waterY = -10.2, tile = 2.2 } = {}) {
         // stone-to-stone colour variation, river silt caked low on the bank, algae at the waterline
         col *= .86 + .28 * gFbm(vSW.xz * .9);
         col *= mix(vec3(1.), vec3(1.05, .98, .88), gFbm(vSW.xz * .05 + 3.));
-        float silt = smoothstep(${(waterY + 4.5).toFixed(2)}, ${(waterY + 0.8).toFixed(2)}, vSW.y) * (.55 + .45 * gFbm(vSW.xz * .3));
+        float sY = vSW.y - sLvl;
+        float silt = smoothstep(${(waterY + 4.5).toFixed(2)}, ${(waterY + 0.8).toFixed(2)}, sY) * (.55 + .45 * gFbm(vSW.xz * .3));
         col = mix(col, col * .5 + vec3(.2, .17, .13), silt * .55);
-        float alg = smoothstep(${(waterY + 1.2).toFixed(2)}, ${(waterY + 0.1).toFixed(2)}, vSW.y);
+        float alg = smoothstep(${(waterY + 1.2).toFixed(2)} + .4 * gNoise(vSW.xz * .7), ${(waterY + 0.1).toFixed(2)}, sY);
         col = mix(col, col * vec3(.55, .6, .45), alg * .6);
         float dust = smoothstep(.55, .8, gFbm(vSW.xz * .18 + 9.)) * (1. - silt);
         col = mix(col, vec3(.62, .56, .47), dust * .3);
         diffuseColor.rgb *= col;`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(sR, .45, 1.);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(sR + .15, .66, 1.);')   // [polish3] dry stone: no wet-look glitter in low sun
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(sNW, 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => 'stonePitching' + waterY + tile;
+  m.customProgramCacheKey = () => 'stonePitching2' + waterY + tile;
   return m;
 }
