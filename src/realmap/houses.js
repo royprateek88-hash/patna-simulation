@@ -517,42 +517,76 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
       }
     }
   };
+  // A tile is built as a job that can stop after any house and carry on next frame: the houses, then the
+  // poles, then one geometry per step. Its meshes join the scene one per frame, so their buffer uploads
+  // are spread out too. The far facade stays visible until the detail is in.
   const K = new PolyKit();
-  const build = (t) => {
-    K.T = null;
-    for (const b of t.list) polyHouse(K, b, { role: role(b), party: (x, z) => party(x, z, b), groundAt });
-    poles(K, t.k);
-    const out = [];
-    const T = K.T; if (!T) { t.meshes = []; return; }
-    if (!T.W.empty) { const m = new THREE.Mesh(T.W.geometry(), wallMat); m.receiveShadow = true; m.castShadow = !low && extraShadow; out.push(m); }
-    if (!T.D.empty) { const m = new THREE.Mesh(T.D.geometry(), detailMat); m.receiveShadow = true; m.castShadow = !low; out.push(m); }
-    if (!T.G.empty && !low) out.push(new THREE.Mesh(T.G.geometry(), grillMat));
-    if (!T.O.empty) { const m = new THREE.Mesh(T.O.geometry(), aoMat); m.renderOrder = 1; out.push(m); }
-    for (const m of out) { m.matrixAutoUpdate = false; m.name = 'houses ' + t.k; scene.add(m); }
-    t.meshes = out; K.T = null;
+  const PARTS = ['W', 'D', 'G', 'O'];
+  const meshFor = (T, part) => {
+    const B = T[part];
+    if (B.empty || (part === 'G' && low)) return null;
+    const m = new THREE.Mesh(B.geometry(), part === 'W' ? wallMat : part === 'D' ? detailMat : part === 'G' ? grillMat : aoMat);
+    if (part === 'W') { m.receiveShadow = true; m.castShadow = !low && extraShadow; }
+    else if (part === 'D') { m.receiveShadow = true; m.castShadow = !low; }
+    else if (part === 'O') m.renderOrder = 1;
+    m.matrixAutoUpdate = false; m.name = 'houses ' + K.job.t.k;
+    return m;
   };
-  const drop = (t) => { for (const m of t.meshes) { scene.remove(m); m.geometry.dispose(); } t.meshes = null; };
+  // works on the current job until `until` (ms timestamp); true once the tile's meshes all exist
+  const work = (until) => {
+    const J = K.job, t = J.t;
+    K.T = J.T;
+    while (J.i < t.list.length) {
+      const b = t.list[J.i++];
+      polyHouse(K, b, { role: role(b), party: (x, z) => party(x, z, b), groundAt });
+      if (performance.now() > until) { J.T = K.T; K.T = null; return false; }
+    }
+    if (!J.poles) { poles(K, t.k); J.poles = true; J.T = K.T; if (performance.now() > until) { K.T = null; return false; } }
+    J.T = K.T; K.T = null;
+    while (J.p < PARTS.length) {
+      if (J.T) { const m = meshFor(J.T, PARTS[J.p]); if (m) J.out.push(m); }
+      J.p++;
+      if (J.p < PARTS.length && performance.now() > until) return false;
+    }
+    return true;
+  };
+  const show = [];   // [tile, mesh] waiting to join the scene, one per frame
+  const begin = (t) => { K.job = { t, i: 0, poles: false, p: 0, T: null, out: [] }; };
+  const drop = (t) => {
+    for (const m of t.meshes) { scene.remove(m); m.geometry.dispose(); }
+    t.meshes = null;
+    for (let i = show.length - 1; i >= 0; i--) if (show[i][0] === t) show.splice(i, 1);
+  };
   const list = [...tiles.values()];
   const last = new THREE.Vector3(Infinity, 0, Infinity), pending = [];
   let cursor = 0;
   const stats = { built: 0, live: 0 };
+  const BUDGET = 2.5;   // ms of house building per frame
   return {
     stats, tiles: list,
     update(cam, force = false) {
-      // The far facade remains visible while the detailed facade is assembled.
       if (force || (cam.x - last.x) ** 2 + (cam.z - last.z) ** 2 > 9) {
         last.copy(cam); pending.length = 0; cursor = 0;
         for (const tile of list) {
           const distance = Math.hypot(tile.x - cam.x, tile.z - cam.z);
           if (tile.meshes && distance > DROP) { drop(tile); stats.live--; }
-          else if (!tile.meshes && distance < RANGE + TILE * 0.7) pending.push([distance, tile]);
+          else if (!tile.meshes && distance < RANGE + TILE * 0.7 && tile !== K.job?.t) pending.push([distance, tile]);
         }
         pending.sort((a, b) => a[0] - b[0]);
+        // a half-built tile that has fallen out of range is abandoned
+        if (K.job && Math.hypot(K.job.t.x - cam.x, K.job.t.z - cam.z) > DROP) K.job = null;
       }
       const start = performance.now();
-      while (cursor < pending.length) {
-        build(pending[cursor++][1]); stats.built++; stats.live++;
-        if (!force && performance.now() - start > 6) break;
+      if (force) { for (const [, m] of show) scene.add(m); show.length = 0; }
+      else if (show.length) { const [, m] = show.shift(); scene.add(m); }
+      const until = force ? Infinity : start + BUDGET;
+      while (K.job || cursor < pending.length) {
+        if (!K.job) begin(pending[cursor++][1]);
+        if (!work(until)) break;
+        const t = K.job.t, out = K.job.out; K.job = null;
+        t.meshes = out; stats.built++; stats.live++;
+        for (const m of out) if (force) scene.add(m); else show.push([t, m]);
+        if (performance.now() > until) break;
       }
       if (!force) stats.maxMs = Math.max(stats.maxMs || 0, Math.round(performance.now() - start));
     },
