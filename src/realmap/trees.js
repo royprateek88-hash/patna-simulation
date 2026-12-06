@@ -17,6 +17,7 @@ const IMP = 24.9, IMP_X = -1.38, BASE = 0.5;
 // leaf clusters: [x, y, z, radius, nx, ny, nz]
 const CLUSTERS = [[5.92,9.38,1.82,1.61,0.95,0.04,0.31],[3.02,11.26,-0.06,2.03,0.98,0.21,0.04],[-4.43,15.07,-3.08,0.91,-0.56,0.74,-0.38],[-7.8,14.02,-2.43,0.91,-0.79,0.57,-0.23],[-5,9.65,0.68,1.41,-0.98,-0.02,0.18],[-1.76,15.58,7.12,0.48,-0.15,0.69,0.71],[8.68,12.24,-1.89,0.65,0.9,0.4,-0.17],[8.37,12.48,-5.12,1.01,0.79,0.42,-0.45],[-0.88,14.79,7.91,0.81,-0.07,0.62,0.78],[4.7,13.63,-4.18,0.94,0.64,0.57,-0.52],[5.89,10.91,7.03,1.12,0.62,0.29,0.73],[7.07,13.34,0.68,0.56,0.85,0.52,0.1],[8.65,11.79,0.04,0.74,0.93,0.36,0.02],[-3.31,11.05,-1.93,1.65,-0.86,0.18,-0.48],[1.65,17.65,5.05,0.98,0.18,0.85,0.5],[-1.56,17.16,2.11,0.65,-0.17,0.94,0.28],[6.73,12.24,-6.76,0.96,0.67,0.4,-0.63],[-1.13,14.63,5.9,0.7,-0.11,0.66,0.74],[-9.12,15.46,2.43,0.78,-0.74,0.63,0.22],[3.94,6.7,5.6,0.64,0.57,-0.23,0.79],[-10.37,13.28,0.63,1.17,-0.88,0.48,0.07],[5.82,9.46,7.08,0.97,0.63,0.15,0.76],[7.27,12.95,-0.41,0.78,0.88,0.48,-0.03],[-0.08,10.88,7.83,0.76,0.02,0.27,0.96],[2.86,14.08,4.93,1.29,0.4,0.62,0.67],[-0.13,12.77,-6.26,1.38,0.01,0.48,-0.88],[-9.25,9.6,0.52,1.39,-0.98,0.16,0.08],[-7.29,10.13,-4.34,0.72,-0.85,0.19,-0.5],[-2.07,17.43,2.96,0.7,-0.21,0.91,0.35],[-3.88,13.84,4.1,1.21,-0.52,0.61,0.6],[-4.87,11.22,-5.51,1.26,-0.63,0.3,-0.72],[1.94,18.07,2.19,1.29,0.23,0.94,0.25],[-8.01,13.85,-4.17,0.69,-0.75,0.54,-0.38],[2.39,4.62,-4.16,1.55,0.43,-0.62,-0.66],[-7.11,15.76,-1.85,0.68,-0.69,0.71,-0.17],[-2.36,5.53,-5.79,1.2,-0.32,-0.43,-0.84],[3.2,10.85,-4.01,1.51,0.65,0.2,-0.73],[6.96,7.51,8.21,1.2,0.65,0.04,0.76],[-2.11,15.6,6.53,0.39,-0.19,0.7,0.69],[7.15,6.58,-2.43,1.36,0.94,-0.2,-0.29],[-7.42,14.05,1.49,1,-0.79,0.58,0.18],[3.51,9.75,3.77,1.62,0.68,0.04,0.73],[-2.64,5.99,3.72,1.28,-0.45,-0.53,0.72],[-9.88,15.28,3.45,0.87,-0.75,0.6,0.28],[-1.59,8.58,0.4,1.86,-0.58,-0.78,0.24],[-8.14,14.54,0.84,0.89,-0.79,0.6,0.1],[-0.93,13.4,4.17,1.43,-0.13,0.61,0.78],[-4.18,13.53,7.59,0.52,-0.39,0.51,0.77],[-6.31,15.01,-2.04,0.75,-0.7,0.68,-0.21],[5.93,14.43,-4.66,0.73,0.64,0.6,-0.47],[2.33,7.68,3,1.55,0.57,-0.41,0.71],[0.2,17.5,-1.04,0.62,0.05,0.99,-0.11],[-6.04,3.1,1.77,1.07,-0.77,-0.59,0.26],[-12.19,14.3,0.01,0.8,-0.85,0.52,0.01],[0.95,11.6,5.14,1.53,0.2,0.33,0.92],[-5.61,13.95,-6,1.13,-0.56,0.56,-0.61],[5.5,7,6.55,0.68,0.64,-0.1,0.76],[-1.57,9.43,-6.05,0.85,-0.23,0.03,-0.97],[-0.69,16,0.86,0.95,-0.08,0.98,0.18],[1.26,12.34,-3.98,1.11,0.32,0.46,-0.83],[1.29,15.31,3.43,1.4,0.22,0.82,0.53],[-0.32,16.54,-4.9,0.65,-0.01,0.84,-0.54],[-3.78,12.88,7.31,0.56,-0.38,0.47,0.8],[-6.46,11.64,-2.49,1.03,-0.88,0.34,-0.33],[0.74,13.97,-7.81,0.84,0.1,0.57,-0.82],[8.21,13.42,0.6,0.46,0.86,0.51,0.08],[7.41,11.92,-2.68,1.09,0.88,0.38,-0.29],[-7.13,8.23,-0.19,1.44,-1,-0.07,-0],[-3.26,16.14,-5.5,0.86,-0.32,0.76,-0.56],[9.67,12.5,-0.28,0.63,0.91,0.42,-0.01],[-1.5,10.69,2.94,1.56,-0.38,0.07,0.92],[-7.14,11.07,-0.01,1.25,-0.96,0.28,0.02]];
 
+const CHUNK = 2600;   // most far cards in one culled draw
 let texCache = null;
 export function treeTextures() {
   if (texCache) return texCache;
@@ -208,7 +209,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
   const zero = new THREE.Matrix4().makeScale(0, 0, 0), cc = new THREE.Color();
   const tl = new THREE.TextureLoader();
   const kinds = KINDS.map((name, k) => ({ name, k, list: [], M: [], tint: [] }));
-  const kindOf = new Uint8Array(n), slotOf = new Int32Array(n);
+  const kindOf = new Uint8Array(n), slotOf = new Int32Array(n), cardOf = new Int32Array(n), meshOf = new Array(n);
   spots.forEach(([x, z, s, y, , street], i) => {
     const k = pickKind(street, land.classAt(x, z) === 4), K_ = kinds[k];
     const gy = y ?? (groundAt ? groundAt(x, z) - 0.05 : GROUND - 0.2);
@@ -235,10 +236,34 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       card = new THREE.PlaneGeometry(meta.W, meta.H); card.translate(0, meta.H / 2 + meta.y0, 0);
       mat = impostorMaterial(kd.name, 0xf2f2ea, tex);
     }
-    const mesh = kd.mesh = new THREE.InstancedMesh(card, mat, kd.list.length);
-    mesh.frustumCulled = false; mesh.name = 'tree impostors ' + kd.name;
-    kd.M.forEach((m, j) => { mesh.setMatrixAt(j, m); mesh.setColorAt(j, kd.tint[j]); });
-    meshes.push(mesh);
+    // Far cards in spatial chunks, each its own instanced draw with a bounding sphere, so the renderer
+    // skips the chunks behind and beside the camera instead of drawing all of the map's trees every frame.
+    card.computeBoundingSphere();
+    const reach = card.boundingSphere.center.length() + card.boundingSphere.radius;
+    // balanced chunks (median splits along the longer side): few enough draws that the culling pays
+    const cells = [], split = (js) => {
+      if (js.length <= CHUNK) { cells.push(js); return; }
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const j of js) { const e = kd.M[j].elements; x0 = Math.min(x0, e[12]); x1 = Math.max(x1, e[12]); z0 = Math.min(z0, e[14]); z1 = Math.max(z1, e[14]); }
+      const c = x1 - x0 > z1 - z0 ? 12 : 14;
+      js.sort((a, b) => kd.M[a].elements[c] - kd.M[b].elements[c]);
+      const h = js.length >> 1; split(js.slice(0, h)); split(js.slice(h));
+    };
+    split(kd.list.map((_, j) => j));
+    for (const js of cells) {
+      const mesh = new THREE.InstancedMesh(card, mat, js.length);
+      mesh.name = 'tree impostors ' + kd.name;
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, sMax = 0;
+      js.forEach((j, n) => {
+        const m = kd.M[j], e = m.elements, i = kd.list[j];
+        mesh.setMatrixAt(n, m); mesh.setColorAt(n, kd.tint[j]);
+        meshOf[i] = mesh; cardOf[i] = n;
+        x0 = Math.min(x0, e[12]); x1 = Math.max(x1, e[12]); y0 = Math.min(y0, e[13]); y1 = Math.max(y1, e[13]); z0 = Math.min(z0, e[14]); z1 = Math.max(z1, e[14]);
+        sMax = Math.max(sMax, Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]));
+      });
+      mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + reach * sMax);
+      meshes.push(mesh);
+    }
     // near LOD: K slots of real geometry with a dissolve-in fade attribute on the leaves
     kd.fade = new THREE.InstancedBufferAttribute(new Float32Array(K).fill(1), 1); kd.fade.setUsage(THREE.DynamicDrawUsage);
     kd.near = []; kd.leaf = null;
@@ -268,7 +293,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
   // A tree that becomes one of the nearest gets its real geometry, which dissolves in over the impostor card;
   // the card is removed once the canopy is solid. Only the instances that change are uploaded.
   const born = new Map(), carded = new Set();
-  const card = (i, matrix) => { const m = kinds[kindOf[i]].mesh, j = slotOf[i]; m.setMatrixAt(j, matrix); m.instanceMatrix.addUpdateRange(j * 16, 16); m.instanceMatrix.needsUpdate = true; };
+  const card = (i, matrix) => { const m = meshOf[i], j = cardOf[i]; m.setMatrixAt(j, matrix); m.instanceMatrix.addUpdateRange(j * 16, 16); m.instanceMatrix.needsUpdate = true; };
   let last = null, lastF = [1e9, 1e9];
   const place = () => {
     const now = performance.now() / 1000, used = kinds.map(() => 0);
