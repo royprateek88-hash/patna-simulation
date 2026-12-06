@@ -16,7 +16,7 @@ import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets,
 import * as RX from './road-look.js';   // [rx-road]
 import { buildRealBridges } from './bridges-real.js';   // real-roads
 import { decodeBuildings, decodeStreets, buildStreets, buildStreetSurface, infill, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid, shopTextures } from './city.js';
-import { Terrain, landTexture, buildWater, buildGhats, ghatHeight, terrainMaterial, terrainGrass } from './terrain.js';
+import { Terrain, landTexture, buildWater, buildGhats, ghatHeight, terrainMaterial, riverSeam, terrainGrass } from './terrain.js';
 import { groundSet, soilMaterial, soilGrass, stoneTextures } from '../ground-pbr.js';   // [rx-ground]
 import { buildGroundDetail } from './ground-detail.js';   // [rx-ground]
 import { WATER_Y } from './data.js';   // [rx-ground]
@@ -107,7 +107,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const terrain = new Terrain(land, 20);
   // [real-river] floodplain, diara, channel bed, embankment pitching, ghats, kans, boats (src/realmap/riverside.js)
   const river = W.river = buildRiverside(scene, { land, terrain, eb, sites: riverSites, stream, quality });
-  const groundMat = terrainMaterial(land);   // [rx-ground] PBR splat ground on the land classes (terrain.js)
+  const groundMat = terrainMaterial(land, riverSeam(terrain, river.skipCell));   // [polish3] seam blend   // [rx-ground] PBR splat ground on the land classes (terrain.js)
   const jpLanding = (x, z) => osm.jpRail?.length && x > 4200 && z > -6100 && z < 300;
   const keepTile = (x, z) => jpLanding(x, z) || index.about(x, z) < 3200;
   const groundMeshes = terrain.meshes(groundMat, 1000, keepTile, river.skipCell);

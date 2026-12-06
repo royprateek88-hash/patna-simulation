@@ -11,6 +11,7 @@ import { box, cyl, paint, merge, rng } from '../geo.js';
 import { Tiles, Streamer } from './batch.js';
 import { EMB, CW_OUT, PARAPET } from './data.js';
 import { waveMaterial } from '../env/city-life.js';
+import { shrubGeometry, foliageMaterial } from './trees.js';   // [polish3]
 import { lightPool } from '../tex.js';
 
 export const PU0 = PARAPET + 0.15;      // promenade inner edge (the kerb's outer edge)
@@ -194,7 +195,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
   // ---- deck, ledge, outer wall, railing, posts (2 m pieces along the curve) ----
   const T = new Tiles(500), UP = [0, 1, 0];
   const cGran = new THREE.Color(0x9d968a), cWall = new THREE.Color(0x8c8273), cDark = new THREE.Color(0x4d4a46);
-  const cCream = new THREE.Color(0xd9cfb4), cRed = new THREE.Color(0xa0473a), cStep = new THREE.Color(0xb3ab9d);
+  const cCream = new THREE.Color(0xd9cfb4), cRed = new THREE.Color(0x2d5196), cStep = new THREE.Color(0xb3ab9d);   // [polish3] blue top rail, as the blue-white railing in the photos
   const a = {}, b = {};
   const P = (p, u, y) => [p.x + p.nx * (u), y, p.z + p.nz * (u)];
   const ST = 2;
@@ -311,12 +312,22 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
   for (const sx of [-1.35, -0.45, 0.45, 1.35]) for (const sz of [-0.55, 0.55]) pparts.push(paint(cyl(0.015, 0.015, 0.38, 5, sx, 0.75, sz), 0xc9a64a));
   for (const sz of [-0.55, 0.55]) for (const y of [0.78, 0.92]) pparts.push(paint(box(2.7, 0.02, 0.02, 0, y, sz), 0xc9a64a));
   for (const sx of [-1.35, 1.35]) for (const y of [0.78, 0.92]) pparts.push(paint(box(0.02, 0.02, 1.1, sx, y, 0), 0xc9a64a));
-  for (let k = 0; k < 9; k++) pparts.push(paint(new THREE.IcosahedronGeometry(0.28 + R() * 0.12, 0).scale(1, 0.62, 1).translate(-1.15 + k * 0.29, 0.66, (R() - 0.5) * 0.6), [0x2e4a24, 0x3a5a2c, 0x26401f][k % 3]));
-  // a young tree tied to a bamboo stake, as in the photo
+  // a young tree tied to a bamboo stake, as in the photo (its crown and the shrubs are leaf clusters below)
   pparts.push(paint(cyl(0.02, 0.03, 2.4, 5, 0.25, 1.75, 0.05), 0x8a7650), paint(cyl(0.025, 0.035, 1.9, 5, 0.2, 1.5, 0), 0x5a4a36));
-  for (let k = 0; k < 5; k++) pparts.push(paint(new THREE.IcosahedronGeometry(0.16 + R() * 0.1, 0).scale(1, 0.8, 1).translate(0.2 + (R() - 0.5) * 0.45, 2.25 + R() * 0.55, (R() - 0.5) * 0.45), [0x3d5a2a, 0x4a6630, 0x34502a][k % 3]));
   instanceRow(W, scene, merge(pparts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), planters, 320, true);
   planters.forEach((p) => W.addOBB(p.x, p.z, 0.7, 1.55, p.heading));
+  { // [polish3] planter shrubs and the sapling's crown: leaf-cluster domes (trees.js) instead of faceted blobs
+    const geo = shrubGeometry(R), mat = foliageMaterial('planter', 0.5), spots = [], o = new THREE.Object3D(), col = new THREE.Color();
+    for (const p of planters) {
+      const ca = Math.cos(p.yaw), sa = Math.sin(p.yaw), at = (lx, lz) => [p.x + lx * ca + lz * sa, p.z - lx * sa + lz * ca];
+      for (const lx of [-1.05, -0.4, 0.4, 1.05]) { const [x, z] = at(lx + (R() - 0.5) * 0.15, (R() - 0.5) * 0.3); spots.push([x, PY + 0.5, z, 0.75 + R() * 0.25, 0.55 + R() * 0.25]); }
+      const [x, z] = at(0.2, 0); spots.push([x, PY + 1.95, z, 0.9 + R() * 0.25, 0.85 + R() * 0.2]);
+    }
+    const im = new THREE.InstancedMesh(geo, mat, Math.max(1, spots.length));
+    spots.forEach(([x, y, z, w, h], k) => { o.position.set(x, y, z); o.rotation.set(0, R() * 6.28, 0); o.scale.set(w, h, w); o.updateMatrix(); im.setMatrixAt(k, o.matrix); im.setColorAt(k, col.setHSL(0.2 + R() * 0.07, 0.3 + R() * 0.15, 0.36 + R() * 0.1)); });
+    im.castShadow = true; im.receiveShadow = true; im.name = 'planter shrubs'; scene.add(im);
+    W.sceneryRow([im], spots.map(([x, y, z]) => new THREE.Vector3(x, y, z)), 320);
+  }
 
   // warm pools on the paving under the lamps (additive decals, night only)
   {
