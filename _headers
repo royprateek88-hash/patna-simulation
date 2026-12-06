@@ -1,0 +1,35 @@
+# Static hosting headers (Netlify, Cloudflare Pages). vercel.json carries the same rules for Vercel.
+# Nothing is content-hashed: the page and the game code revalidate on every visit; models, textures and
+# map data are cached for a week and refreshed in the background; lib/ holds pinned third-party builds.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/src/*
+  Cache-Control: no-cache
+  Content-Type: text/javascript; charset=utf-8
+/lib/*
+  Cache-Control: public, max-age=2592000, immutable
+/lib/three.module.min.js
+  Content-Type: text/javascript; charset=utf-8
+/assets/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+# the .gz files are unpacked by the game itself (DecompressionStream): they must arrive as plain bytes,
+# never with Content-Encoding: gzip
+/assets/osm/streetmesh.bin.gz
+  Content-Type: application/octet-stream
+/assets/anims/crowd-motion.bin.gz
+  Content-Type: application/octet-stream
+/assets/hdri/patna-dusk.env.gz
+  Content-Type: application/octet-stream
+/assets/hdri/patna-night.env.gz
+  Content-Type: application/octet-stream
+/lib/draco/draco_decoder.wasm
+  Content-Type: application/wasm
+/manifest.webmanifest
+  Content-Type: application/manifest+json
+  Cache-Control: no-cache

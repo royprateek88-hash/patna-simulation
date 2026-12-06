@@ -49,7 +49,11 @@ export class HUD {
     if (label === this.lastClock) return;
     this.lastClock = label; (this.clockTime || this.clockEl).textContent = label;
   }
-  prompt(text) { this.text(this.promptEl, text || ''); this.fade(this.promptEl, text ? 1 : 0); }
+  prompt(text) {
+    // touch players have an In · Out button, not an F key
+    if (text && document.body.classList.contains('touch')) text = text.replace(/^F\s+(.)/, (_, c) => c.toUpperCase());
+    this.text(this.promptEl, text || ''); this.fade(this.promptEl, text ? 1 : 0);
+  }
 
   wanted(level, status) {
     if (this.lastWanted===level && this.lastPoliceStatus===status) return;
