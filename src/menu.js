@@ -11,7 +11,7 @@ const NOTES = {
   low: 'For phones and older laptops: no post-processing, shorter view.',
   balanced: 'Bloom and anti-aliasing, lighter shadows.',
   high: 'Everything on. Resolution adapts to keep frames smooth.',
-  ultra: 'Full resolution, sharper shadows, no adaptive scaling.',
+  ultra: 'Sharpest shadows, most people and trees; resolution adapts to hold the frame rate.',
 };
 
 export function createMenu({ settings, save, apply, quality, actions, onToggle }) {
