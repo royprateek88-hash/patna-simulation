@@ -15,7 +15,7 @@ import { box, cyl, paint, merge, rng } from '../geo.js';
 import { Tiles } from './batch.js';
 import { GROUND, WATER_Y, CW_OUT, PARAPET } from './data.js';
 import { RiverModel, G2 } from './river-model.js';
-import { splatMaterial, pitchingMaterial as stonePitching } from '../ground-pbr.js';   // [rx-ground]
+import { splatMaterial, pitchingMaterial as stonePitching, NOISE_GLSL } from '../ground-pbr.js';   // [rx-ground]
 import { impostorCard, impostorMaterial, treeMatrix, pickSpecies, speciesTint } from './trees.js';   // [rx-ground]
 import { promenadeAt, PU1 as PROM_U1, PY as PROM_Y, BANK_TOP, LEDGE as PROM_LEDGE } from './promenade.js';   // real-life
 
@@ -238,31 +238,37 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       B.quad(Q(i, u1, -10.3), Q(j, u1, -10.3), Q(j, u2, -11.6), Q(i, u2, -11.6), up, [[8.9, v0], [8.9, v1], [10.1, v1], [10.1, v0]]);
     }
   }
-  const pitchMat = stonePitching({ waterY: WATER_Y });   // [rx-ground] real stone pitching PBR, world-scaled
+  const pitchMat = stonePitching({ waterY: WATER_Y, level: WU.uWetLvl });   // [polish3] waterline follows the season   // [rx-ground] real stone pitching PBR, world-scaled
   for (const m of ST.meshes({ pitch: pitchMat })) add(m, 2600);
 
   // ---------- ghats ----------
   const GT = new Tiles(500), props = [], boards = [];
   const cStone = new THREE.Color(0xcdbb9a), cStoneD = new THREE.Color(0xb3a283), cWall = new THREE.Color(0xc2a77f), cPlat = new THREE.Color(0xd2c4a6);
+  // [polish3] uv carries (wear edge, across): x = 1 at a step's nosing / a riser's top edge, y = w / (W/2) on the
+  // treads (worn smooth in the middle where people walk), 1.6 on walls; ghatStoneMaterial() reads them.
+  const treads = [];
   const stepsAt = (B, g, u0, y0, N, run, rise, W) => {
     for (let k = 0; k < N; k++) {
       const y = y0 - (k + 1) * rise, a = u0 + k * run, b = a + run, c = k % 2 ? cStone : cStoneD;
-      B.quad(P(g, a, -W / 2, y), P(g, a, W / 2, y), P(g, b, W / 2, y), P(g, b, -W / 2, y), [0, 1, 0], null, c);
-      B.quad(P(g, a, -W / 2, y + rise), P(g, a, W / 2, y + rise), P(g, a, W / 2, y), P(g, a, -W / 2, y), [g.nx, 0, g.nz], null, cStoneD);
+      B.quad(P(g, a, -W / 2, y), P(g, a, W / 2, y), P(g, b, W / 2, y), P(g, b, -W / 2, y), [0, 1, 0], [[0, -1], [0, 1], [1, 1], [1, -1]], c);
+      B.quad(P(g, a, -W / 2, y + rise), P(g, a, W / 2, y + rise), P(g, a, W / 2, y), P(g, a, -W / 2, y), [g.nx, 0, g.nz], [[1, -1], [1, 1], [0, 1], [0, -1]], cStoneD);
+      treads.push({ g, a, b, y, W, k, N });
     }
   };
   const slab = (B, g, ua, ub, wa, wb, y, yb, c) => {   // box in the ghat frame (top + 4 sides)
-    B.quad(P(g, ua, wa, y), P(g, ua, wb, y), P(g, ub, wb, y), P(g, ub, wa, y), [0, 1, 0], null, c);
-    B.quad(P(g, ua, wa, y), P(g, ua, wb, y), P(g, ua, wb, yb), P(g, ua, wa, yb), [-g.nx, 0, -g.nz], null, cStoneD);
-    B.quad(P(g, ub, wa, y), P(g, ub, wb, y), P(g, ub, wb, yb), P(g, ub, wa, yb), [g.nx, 0, g.nz], null, cStoneD);
-    B.quad(P(g, ua, wa, y), P(g, ub, wa, y), P(g, ub, wa, yb), P(g, ua, wa, yb), [-g.tx, 0, -g.tz], null, cStoneD);
-    B.quad(P(g, ua, wb, y), P(g, ub, wb, y), P(g, ub, wb, yb), P(g, ua, wb, yb), [g.tx, 0, g.tz], null, cStoneD);
+    const h = Math.max(1, g.W / 2), top = [[0, wa / h], [0, wb / h], [0, wb / h], [0, wa / h]], side = [[1, 1.6], [1, 1.6], [0, 1.6], [0, 1.6]];
+    B.quad(P(g, ua, wa, y), P(g, ua, wb, y), P(g, ub, wb, y), P(g, ub, wa, y), [0, 1, 0], top, c);
+    B.quad(P(g, ua, wa, y), P(g, ua, wb, y), P(g, ua, wb, yb), P(g, ua, wa, yb), [-g.nx, 0, -g.nz], side, cStoneD);
+    B.quad(P(g, ub, wa, y), P(g, ub, wb, y), P(g, ub, wb, yb), P(g, ub, wa, yb), [g.nx, 0, g.nz], side, cStoneD);
+    B.quad(P(g, ua, wa, y), P(g, ub, wa, y), P(g, ub, wa, yb), P(g, ua, wa, yb), [-g.tx, 0, -g.tz], side, cStoneD);
+    B.quad(P(g, ua, wb, y), P(g, ub, wb, y), P(g, ub, wb, yb), P(g, ua, wb, yb), [g.tx, 0, g.tz], side, cStoneD);
   };
   // sloping side wall (cheek) from (ua, ya) to (ub, yb) at w in [wa, wb]
   const cheek = (B, g, ua, ya, ub, yb, wa, wb, bottom) => {
-    B.quad(P(g, ua, wa, ya), P(g, ua, wb, ya), P(g, ub, wb, yb), P(g, ub, wa, yb), [g.nx * 0.3, 1, g.nz * 0.3], null, cWall);
-    for (const w of [wa, wb]) B.quad(P(g, ua, w, ya), P(g, ub, w, yb), P(g, ub, w, bottom), P(g, ua, w, bottom), [g.tx * Math.sign(w), 0, g.tz * Math.sign(w)], null, cWall);
-    B.quad(P(g, ub, wa, yb), P(g, ub, wb, yb), P(g, ub, wb, bottom), P(g, ub, wa, bottom), [g.nx, 0, g.nz], null, cWall);
+    const top = [[0.6, 1.6], [0.6, 1.6], [0.6, 1.6], [0.6, 1.6]], side = [[1, 1.6], [1, 1.6], [0, 1.6], [0, 1.6]];
+    B.quad(P(g, ua, wa, ya), P(g, ua, wb, ya), P(g, ub, wb, yb), P(g, ub, wa, yb), [g.nx * 0.3, 1, g.nz * 0.3], top, cWall);
+    for (const w of [wa, wb]) B.quad(P(g, ua, w, ya), P(g, ub, w, yb), P(g, ub, w, bottom), P(g, ua, w, bottom), [g.tx * Math.sign(w), 0, g.tz * Math.sign(w)], side, cWall);
+    B.quad(P(g, ub, wa, yb), P(g, ub, wb, yb), P(g, ub, wb, bottom), P(g, ub, wa, bottom), [g.nx, 0, g.nz], side, cWall);
   };
   const ob = (g, u, w) => ({ x: g.ox + g.nx * u + g.tx * w, z: g.oz + g.nz * u + g.tz * w });
   const yawOf = (g) => Math.atan2(g.nx, g.nz);
@@ -387,7 +393,61 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
         top: g.U1, run: EV.RUN, rise: EV.RISE, steps: g.N, y0: EV.Y, land: [g.U0, g.U1], landY: EV.Y });   // real-life: step frame for the crowd
     }
   }
-  const ghatMat = pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), A.tex.concrete, 2, { k: 0.5, nor: 0.5 });
+  // ---------- [polish3] offerings and litter on the lower steps, steel pipe railings down the flights ----------
+  {
+    const up = new THREE.Vector3(0, 1, 0), dv = new THREE.Vector3(), qq = new THREE.Quaternion();
+    const rails = [];
+    const pipe = (a, b, r = 0.024) => {
+      dv.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const L = dv.length(); if (L < 1e-3) return;
+      const c = new THREE.CylinderGeometry(r, r, L, 6, 1, true);
+      c.applyQuaternion(qq.setFromUnitVectors(up, dv.normalize())); c.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+      rails.push(paint(c, 0xc9cdd0));
+    };
+    for (const z of zones) {
+      // the nosing line of the flight and the tread under a point
+      const top = z.top, run = z.run, rise = z.rise, n = z.steps, y0 = z.y0, end = top + n * run;
+      const nose = (u) => y0 - Math.max(0, Math.min(n, (u - top) / run)) * rise;
+      const tread = (u) => (u < top ? y0 : u >= end ? y0 - n * rise : y0 - (Math.floor((u - top) / run) + 1) * rise);
+      const cnt = Math.max(1, Math.round(z.W / 16) - 1);
+      for (let r = 0; r < cnt; r++) {
+        const w = (r + 1) * z.W / (cnt + 1) - z.W / 2, u0 = top + 0.5, u1 = end + (z.kind === 'grade' ? 2.5 : -0.3);
+        const posts = []; for (let u = u0; u <= u1 + 1e-3; u += Math.min(2.4, (u1 - u0) / Math.max(1, Math.round((u1 - u0) / 2.4)))) posts.push(u);
+        const pt = (u, dy) => { const p = ob(z, u, w); return [p.x, Math.max(nose(u), tread(u)) + dy, p.z]; };
+        for (const u of posts) { const p = ob(z, u, w), yb = tread(u); pipe([p.x, yb, p.z], [p.x, Math.max(nose(u), yb) + 0.98, p.z], 0.03); }
+        for (let k = 0; k + 1 < posts.length; k++) for (const dy of [0.95, 0.5]) pipe(pt(posts[k], dy), pt(posts[k + 1], dy), dy > 0.9 ? 0.026 : 0.018);
+      }
+    }
+    if (rails.length) {
+      const rm = new THREE.Mesh(merge(rails), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.38 }));
+      rm.castShadow = true; rm.receiveShadow = true; rm.name = 'ghat railings'; add(rm, 900);
+    }
+    // marigold heaps and garlands, leaf bowls (dona), clay diyas, coconuts and wrappers left after the puja
+    const lit = [];
+    const MARI = [0xf08a10, 0xf5b616, 0xd9531a, 0xe8a020];
+    const item = (x, y, z) => {
+      const r = R(), yaw = R() * 6.283;
+      if (r < 0.26) { for (let k = 0; k < 6; k++) lit.push(paint(new THREE.IcosahedronGeometry(0.04 + R() * 0.015, 0).translate(x + rr(-0.12, 0.12), y + 0.03 + (k > 3 ? 0.04 : 0), z + rr(-0.12, 0.12)), MARI[k % 4])); }
+      else if (r < 0.4) lit.push(paint(new THREE.TorusGeometry(0.15, 0.028, 4, 12).rotateX(Math.PI / 2).scale(1, 1, 0.55 + R() * 0.4).rotateY(yaw).translate(x, y + 0.025, z), MARI[(R() * 4) | 0]));
+      else if (r < 0.6) lit.push(paint(cyl(0.1, 0.07, 0.035, 8, x, y + 0.018, z), R() < 0.5 ? 0x6b7a3a : 0x9a8a5a));
+      else if (r < 0.72) lit.push(paint(cyl(0.045, 0.03, 0.03, 8, x, y + 0.015, z), 0x9c4e2a));
+      else if (r < 0.8) lit.push(paint(new THREE.IcosahedronGeometry(0.085, 1).scale(1, 0.85, 1).translate(x, y + 0.07, z), 0x6a4a2a));
+      else lit.push(paint(box(0.12 + R() * 0.08, 0.006, 0.08 + R() * 0.05, x, y + 0.004, z, yaw), [0xe9e6dc, 0x3a6ab0, 0xd04a7a, 0xb9bcc0, 0xe2c23a][(R() * 5) | 0]));
+    };
+    for (const t of treads) {
+      if (t.k < t.N * 0.3) continue;
+      const p = (t.k / t.N) * (t.g.aarti ? 1.4 : 1) * 1.1 * t.W / 14;
+      for (let q = R() * 1.2; q < p; q += 1) { const o = ob(t.g, rr(t.a + 0.08, t.b - 0.12), rr(-t.W / 2 + 0.3, t.W / 2 - 0.3)); item(o.x, t.y, o.z); }
+    }
+    for (const z of zones) {   // the landing on the sand / the platform at the head of the flight
+      const [la, lb] = z.land, n = Math.round(z.W * 0.7);
+      for (let k = 0; k < n; k++) { const o = ob(z, rr(la + 0.3, lb - 0.3), rr(-z.W / 2 + 0.5, z.W / 2 - 0.5)); item(o.x, z.landY, o.z); }
+    }
+    if (lit.length) {
+      const lm = new THREE.Mesh(merge(lit), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+      lm.receiveShadow = true; lm.name = 'ghat offerings'; add(lm, 260);
+    }
+  }
+  const ghatMat = ghatStoneMaterial();   // [polish3] weathered steps: stains, worn nosings, silt and algae at today's waterline
   for (const m of GT.meshes({ ghat: ghatMat })) { m.castShadow = true; add(m, 2400); }
   if (props.length) {
     const pm = new THREE.Mesh(merge(props), pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), A.tex.wall, 1.8, { k: 0.45, wall: true }));
@@ -606,6 +666,77 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     return gr / (sd + gr + 1e-3);
   };
   return { model: M, zones, paintMinimap, skipCell: (i, j) => mine[i * TNZ + j] === 1, ghatAt, gateAt, update, stats, wet, grassAt };
+}
+
+// [polish3] Ghat steps and walls: old plastered concrete and brick, sun-bleached and stained, the nosings worn
+// pale and chipped, a smoother trodden band down the middle, rain streaks on the walls, a crust of grey river
+// silt below the last flood line and slimy green-black algae at today's water level (WU.uWetLvl).
+function ghatStoneMaterial() {
+  const t = A.tex.wall, m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { gtD: { value: t.map }, gtN: { value: t.nor }, uWetLvl: WU.uWetLvl, uWetW: WU.uWetW });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTP; varying vec3 vTN; varying vec2 vTU;')
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvTP = (modelMatrix * vec4(transformed, 1.0)).xyz; vTN = normalize(mat3(modelMatrix) * objectNormal); vTU = uv;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vTP; varying vec3 vTN; varying vec2 vTU; uniform sampler2D gtD, gtN; uniform float uWetLvl, uWetW;
+        float tR; vec3 tNW;
+        ${NOISE_GLSL}`)
+      .replace('#include <map_fragment>', `
+        vec3 nn = normalize(vTN); bool flat_ = nn.y > .6;
+        vec3 ta = flat_ ? vec3(1, 0, 0) : normalize(vec3(-nn.z, 0., nn.x)), tb = flat_ ? vec3(0, 0, 1) : vec3(0, 1, 0);
+        vec2 tuv = vec2(dot(vTP, ta), dot(vTP, tb)) / 1.8;
+        vec3 tc = mix(texture2D(gtD, tuv).rgb, texture2D(gtD, tuv * .31 + .17).rgb, .4);
+        vec3 tn = texture2D(gtN, tuv).xyz * 2. - 1.;
+        tNW = normalize(nn + (ta * tn.x + tb * tn.y) * .7);
+        vec3 gc = diffuseColor.rgb * (.45 + 1.25 * tc);
+        float edge = vTU.x, acr = abs(vTU.y), wall = step(1.5, acr);
+        // flags of the platforms and treads (1.2 m, dark joints), step to step: patched concrete never matches
+        vec2 fp = vec2(dot(vTP, ta), dot(vTP, tb)) / vec2(1.2, flat_ ? 1.2 : 30.);
+        vec2 fj = abs(fract(fp) - .5);
+        float joint = flat_ ? smoothstep(.485, .497, max(fj.x, fj.y)) : 0.;
+        float slabH = gHash(floor(fp) + floor(vTP.y * 3.) * 7.1);
+        gc *= (.86 + .22 * slabH) * (1. - joint * .45);
+        // broad grime and dark weathering patches, mortar-brown in the hollows
+        float f1 = gFbm(vTP.xz * .23 + vTP.y * .3), f2 = gFbm(vec2(dot(vTP, ta), vTP.y) * vec2(3., .25)), f3 = gFbm(vTP.xz * .045 + 11.);
+        gc *= .8 + .35 * f3;
+        gc = mix(gc, gc * vec3(.6, .56, .5), smoothstep(.45, .75, f1) * .8);
+        // rain streaks running down walls and risers
+        if (!flat_) gc *= 1. - smoothstep(.55, .85, f2) * .28;
+        // worn nosings and riser tops: chipped, paler, the aggregate showing
+        float fn0 = gNoise(vTP.xz * 3.1);
+        float nose = smoothstep(.8, 1., edge) * (1. - wall);
+        float chip = smoothstep(.45, .7, gNoise(vTP.xz * 9. + vTP.y * 5.)) * nose;
+        gc = mix(gc, gc * 1.18 + .03, nose * .55);
+        gc = mix(gc, vec3(.48, .45, .4), chip * .5);
+        // the trodden middle of a flight: smoother, a little paler; dust in the corners and at the sides
+        float trod = (1. - smoothstep(.2, .7, acr)) * (1. - wall) * (flat_ ? 1. : .4);
+        gc = mix(gc, gc * 1.08, trod * .5);
+        float dust = smoothstep(.75, 1., acr) * (1. - wall) * (flat_ ? 1. : 0.);
+        gc = mix(gc, vec3(.6, .55, .46), dust * .35);
+        // blown river sand and trodden mud drifting over the flats, darker oil / water stains
+        float sandP = smoothstep(.5, .8, gFbm(vTP.xz * .11 + 23.)) * (flat_ ? 1. : 0.) * (1. - trod * .6);
+        gc = mix(gc, vec3(.66, .58, .45) * (.9 + .2 * fn0), sandP * .55);
+        gc *= 1. - smoothstep(.62, .82, gFbm(vTP.xz * .5 + 41.)) * .22;
+        // river: grey-brown silt crust below the last flood line, damp then slimy algae at today's level
+        float lvl = ${WATER_Y.toFixed(2)} + uWetLvl, h = vTP.y - lvl, fn = gFbm(vTP.xz * .6 + vTP.y);
+        float silt = smoothstep(${(WATER_Y + 4.8).toFixed(2)} + fn * .5, ${(WATER_Y + 3.6).toFixed(2)}, vTP.y) * smoothstep(-.2, .9, h);
+        gc = mix(gc, vec3(.46, .42, .35) * (.8 + .4 * fn), silt * (flat_ ? .55 : .4) * (.6 + .4 * fn));
+        float fl = smoothstep(.08, 0., abs(vTP.y - ${(WATER_Y + 4.2).toFixed(2)} - (fn - .5) * .3));   // the flood's tide mark
+        gc *= 1. - fl * .18;
+        float damp = 1. - smoothstep(.1, .7 + fn * .5, h);
+        float alg = (1. - smoothstep(.0, .35 + fn * .45, h)) * smoothstep(-2.5, -.2, h);
+        gc *= 1. - damp * .32;
+        gc = mix(gc, vec3(.13, .16, .085) * (.7 + .6 * fn), alg * .75);
+        gc *= 1. - uWetW * .25;
+        diffuseColor.rgb = gc;
+        tR = clamp(.93 - trod * .2 - nose * .05 - damp * .35 - alg * .2 - uWetW * .4 + (f1 - .5) * .1, .28, 1.);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = tR;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(tNW, 0.0)).xyz);');
+  };
+  m.customProgramCacheKey = () => 'ghatStone1';
+  return m;
 }
 
 // ------------------------------------------------------------------------------------------------

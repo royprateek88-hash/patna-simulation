@@ -253,7 +253,11 @@ export function buildCitySide(scene, W, { cws, index, land, terrain, allB, stree
       const im = new THREE.InstancedMesh(g, m, list.length);
       list.forEach(([x, y, z, s], i) => {
         o.position.set(x, y, z); o.scale.set(s, s * (0.7 + R() * 0.7), s); o.rotation.set(0, R() * 6, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix);
-        im.setColorAt(i, cc.setHSL(0.16 + R() * 0.08, 0.12 + R() * 0.15, 0.45 + R() * 0.2));
+        // [polish3] dusty but green: olive to deep green, a few grey-dusted and a few dry ones
+        const r = R();
+        if (r < 0.12) im.setColorAt(i, cc.setHSL(0.13 + R() * 0.04, 0.14 + R() * 0.08, 0.4 + R() * 0.08));
+        else if (r < 0.2) im.setColorAt(i, cc.setHSL(0.1 + R() * 0.03, 0.3 + R() * 0.1, 0.36 + R() * 0.06));
+        else im.setColorAt(i, cc.setHSL(0.19 + R() * 0.08, 0.26 + R() * 0.18, 0.27 + R() * 0.12));
       });
       im.computeBoundingSphere(); im.name = 'city shrubs';
       // streamed by the instances' bounds (Streamer.add would read the card geometry)

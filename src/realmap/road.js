@@ -286,6 +286,21 @@ export function buildMedianShrubs(cws, R = Math.random, quality = {}, openings) 
     }
   }
   const geo = hedgeGeometry(), mat = cardFoliageMaterial('hedge', { wind: 0.6, alphaTest: 0.45 }), depth = cardDepthMaterial(0.45), soil = soilBedMaterial();
+  { // [polish3] the hedge's shadow on the inner lane: a screen-door share of each bush (35-100 %, varying per bush
+    // and in 40 cm patches), which the soft shadow filter turns into lighter, dappled, irregular shade
+    const prev = depth.onBeforeCompile;
+    depth.onBeforeCompile = (sh, r) => {
+      prev.call(depth, sh, r);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMedW; varying float vMedI;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef USE_INSTANCING\nvMedI = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);\nvMedW = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;\n#else\nvMedI = .5; vMedW = (modelMatrix * vec4(transformed, 1.)).xyz;\n#endif');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMedW; varying float vMedI;')
+        .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+          { float n = fract(sin(dot(floor(vMedW.xz * 2.5 + vMedW.y), vec2(41.3, 289.1))) * 15731.7);
+            float keep = .3 + .4 * vMedI + .3 * n;
+            if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > keep) discard; }`);
+    };
+    depth.customProgramCacheKey = () => 'cardDepthMedian';
+  }
   const meshes = [], o = new THREE.Object3D(), col = new THREE.Color();
   let count = 0;
   for (const c of chunks.values()) {
