@@ -211,7 +211,7 @@ export class Crowd {
     this.mesh.frustumCulled = false;
     this.mesh.count = 0; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(this.mesh);
-    this.pool = new AvatarPool(scene, quality.ultra ? 84 : quality.high ? 58 : quality.low ? 22 : 44);
+    this.pool = new AvatarPool(scene, quality.ultra ? 84 : quality.high ? 58 : quality.low ? 22 : 44, { far: !!(quality.ultra || quality.high) });
     // env-life: people sent home by the hour / weather wait here (not updated, not drawn) until they are wanted back
     this.away = [];
     // low-poly umbrellas (shaft + canopy), instanced; the canopy opens and closes by scale
@@ -747,7 +747,7 @@ export class Crowd {
       const dx = p.x - cx, dz = p.z - cz;
       return Math.abs(p.x - focus.x) < 220 && Math.abs(p.z - focus.z) < 230
         && (Math.abs(dx) + Math.abs(dz) < 9 || dx * dir.x + dz * dir.z > Math.hypot(dx, dz) * flat * 0.20);
-    }, W.heightAt, !!this.layout);
+    }, W.heightAt, !!this.layout, camera);
     for (const p of contacts) {
       const hand = p.av?.hand()?.getWorldPosition(this._fist ||= new THREE.Vector3());
       if (!hand || Math.hypot(hand.x - player.x, hand.y - player.y - 1.20, hand.z - player.z) < 0.68) {
@@ -960,7 +960,7 @@ export class Crowd {
     let n = 0;
     for (const p of this.people) {
       if (n >= this.capacity) break;
-      if (p.av || p.fall > 0.5) continue;
+      if (p.av || p.vat || p.fall > 0.5) continue;
       const dx = p.x - px, dz = p.z - pz;
       if (Math.abs(dx) > limit || Math.abs(dz) > limit) continue;
       const dist = Math.hypot(dx, dz);

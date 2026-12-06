@@ -4,6 +4,7 @@ import { A } from './assets.js';
 
 import { getBones, reach } from './rig.js';
 import { GroundReaction } from './reaction.js';
+import { FarCrowd } from './people-far.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
 const phoneGeo = new THREE.BoxGeometry(.068,.119,.012);
@@ -29,12 +30,27 @@ export function advanceGait(p, tpl, distance, speed, gait, scale = 1) {
   p.phase = ((p.phase ?? p.ph ?? 0) + distance / stride + 1) % 1;
 }
 
+// SkeletonUtils.clone gives every skinned mesh of a person its own copy of the same skeleton: body and
+// hair then each compute and upload the same bone matrices every frame. Meshes bound to the same bones with
+// the same inverses share one skeleton (the renderer updates a skeleton once per frame).
+function shareSkeleton(meshes) {
+  const first = meshes.find((m) => m.skeleton)?.skeleton;
+  if (!first) return;
+  for (const m of meshes) {
+    const sk = m.skeleton;
+    if (!sk || sk === first || sk.bones.length !== first.bones.length) continue;
+    if (sk.bones.some((b, i) => b !== first.bones[i]) || sk.boneInverses.some((q, i) => !q.equals(first.boneInverses[i]))) continue;
+    m.skeleton = first; sk.dispose();
+  }
+}
+
 // One animated person (a clone of a template) with idle / walk / run actions.
 export class Avatar {
   constructor(tpl) {
     this.tpl = tpl;
     this.root = SkeletonUtils.clone(tpl.root);
     this.meshes = []; this.root.traverse((o) => { if (o.isMesh) this.meshes.push(o); });
+    shareSkeleton(this.meshes);
     this.mixer = new THREE.AnimationMixer(this.root);
     this.act = {};
     this.act.idle = this.mixer.clipAction(tpl.clips.idle).play();
@@ -406,12 +422,17 @@ function weatherArms(a, p) {
 }
 
 export class AvatarPool {
-  constructor(scene, capacity = 90) {
+  // far: draw people past `farPose` m from baked vertex animation (people-far.js) instead of skinned avatars
+  constructor(scene, capacity = 90, { far = false } = {}) {
     this.scene = scene;
     this.capacity = capacity;
     this.free = A.people.map(() => []);
     this.active = new Set();
     this.count = 0;
+    this.nearPose = 18; this.midPose = 34;   // m: posed every frame / every 2nd frame / every 4th beyond
+    this.far = far && A.people.length ? new FarCrowd(scene, A.people, capacity) : null;
+    this.farPose = 36; this.farPeople = new Set();
+    this.lod = { tick: 0, slots: 0, m: new THREE.Matrix4(), frustum: new THREE.Frustum(), s: new THREE.Vector3(), sphere: new THREE.Sphere() };
   }
 
   adopt(person, avatar) {
@@ -419,7 +440,16 @@ export class AvatarPool {
     person.av = avatar; this.active.add(person); this.count++;
   }
 
-  update(people, fx, fz, dt, rIn, visible, groundAt, levelAware = false) {
+  // Animation LOD. Near people (and anyone fighting, falling, punched, hit or holding an umbrella) are
+  // posed every frame with foot IK; further out the pose is re-sampled every 2nd, then every 4th frame with
+  // the elapsed time (the body itself still moves every frame), people outside the view are not re-posed,
+  // and when a person's pose and place are both unchanged their skeleton is neither re-walked nor re-uploaded.
+  // Past a per-frame time budget the remaining (non-critical, not near) poses wait for a later frame.
+  update(people, fx, fz, dt, rIn, visible, groundAt, levelAware = false, camera = null) {
+    const lod = this.lod;
+    if (camera) { camera.updateMatrixWorld(); lod.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); lod.frustum.setFromProjectionMatrix(lod.m); }
+    const t0 = performance.now(), budget = this.budgetMs ?? 4;
+
     const candidates = [];
     if (rIn > 0) for (const p of people) {
       const d2 = (p.x - fx) ** 2 + (p.z - fz) ** 2;
@@ -427,14 +457,31 @@ export class AvatarPool {
     }
     candidates.sort((a, b) => a[0] - b[0]);
     const selected = new Set(candidates.slice(0, this.limit || this.capacity).map(([, p]) => p));
+    // far tier: everyone past farPose (back to a full avatar inside farPose - 3 m) who is just standing,
+    // sitting or walking about, once their template's poses are baked
+    const far = this.far, farSet = new Set();
+    if (far) {
+      if (far.queue.length) far.bake(1.5);
+      far.begin();
+      for (const p of selected) {
+        if (!far.ready(p.tpl) || p.flinch || p.fall || p.body || p.doPunch || p.mode === 'fight' || p.umbO > 0.02 || p.coverO > 0.02 || (p.av && (p.av.pt || p.av.fw > 0.01))) continue;
+        const r = p.vat ? this.farPose - 3 : this.farPose;
+        if ((p.x - fx) ** 2 + (p.z - fz) ** 2 > r * r && far.add(p, dt)) farSet.add(p);
+      }
+      for (const p of this.farPeople) if (!farSet.has(p)) p.vat = false;
+      for (const p of farSet) p.vat = true;
+      this.farPeople = farSet;
+      far.end();
+    }
     for (const p of this.active) {
-      if (selected.has(p)) continue;
+      if (selected.has(p) && !farSet.has(p)) continue;
       p.av.root.visible = false;
       p.av.root.removeFromParent();
       this.free[p.tpl].push(p.av); p.av = null;
       this.active.delete(p);
     }
     for (const p of selected) {
+      if (farSet.has(p)) continue;
       if (!p.av) {
         let a = this.free[p.tpl].pop();
         if (!a) {
@@ -461,8 +508,17 @@ export class AvatarPool {
       a.shadow(d2 < 19 ** 2);
       if (p.doPunch) { a.punch(p.doPunch); p.doPunch = 0; }
       p.poseTime = (p.poseTime || 0) + dt;
-      if (d2 > 25 ** 2 && p.poseTime < 1/30 && !a.pt && !p.flinch && !f && !p.body && a.cur) continue;
+      const critical = !a.cur || a.pt || p.flinch || f || p.body || p.mode === 'fight' || a.fw > 0.01 || p.umbO > 0.02 || p.coverO > 0.02;
+      if (!critical && d2 > this.nearPose ** 2) {
+        // every 2nd frame to 34 m, every 4th beyond (staggered by person), nothing while out of view
+        const every = d2 < this.midPose ** 2 ? 2 : 4;
+        const due = p.poseTime >= (every - 0.5) / 60 && ((lod.tick + (a.slot ??= lod.slots++)) % every === 0 || p.poseTime > every / 60 + 0.05);
+        lod.s.set(p.x, p.y + 0.9 * p.s, p.z);
+        const seen = !camera || lod.frustum.intersectsSphere(lod.sphere.set(lod.s, 1.2 * p.s));
+        if (!due || !seen || performance.now() - t0 > budget) { freeze(a); continue; }
+      }
       const poseTime = p.poseTime; p.poseTime = 0;
+      thaw(a);
       a.move(f > 0 ? 0 : p.animSpeed || 0, poseTime, f > 0 ? 'idle' : p.act || 'idle', p.gait, p.head, {
         phase: p.phase ?? p.ph, groundAt: levelAware ? (x, z) => groundAt(x, z, p.y) : groundAt,
         lockFeet: d2 < 34 ** 2 && !down, fighting: p.mode === 'fight', flinch: p.flinch, down,
@@ -470,8 +526,28 @@ export class AvatarPool {
         reaction: f > 0 && d2 < 22 ** 2 ? {time:p.mode === 'getup' ? p.upT : p.downT, recovering:p.mode === 'getup',vx:p.kx,vz:p.kz} : null,
       });
       if (!down && !f && (p.umbO > 0.02 || p.coverO > 0.02)) weatherArms(a, p);
+      a.posed = true;
     }
+    lod.tick++;
   }
+}
+const skeletonUpdate = THREE.Skeleton.prototype.update, keep = () => {};
+// A person who was not re-posed this frame: if the body has not moved either, its bones keep last frame's
+// world matrices and bone texture. Otherwise the skeleton follows the moved body as usual.
+function freeze(a) {
+  const r = a.root, k = a.key ||= new Float64Array(6);
+  const still = !a.posed && k[0] === r.position.x && k[1] === r.position.y && k[2] === r.position.z && k[3] === r.rotation.x && k[4] === r.rotation.y && k[5] === r.scale.x;
+  k[0] = r.position.x; k[1] = r.position.y; k[2] = r.position.z; k[3] = r.rotation.x; k[4] = r.rotation.y; k[5] = r.scale.x;
+  a.posed = false;
+  if (still === a.frozen) return;
+  a.frozen = still; r.matrixWorldAutoUpdate = !still;
+  for (const sk of a.skeletons ||= [...new Set(a.meshes.map((m) => m.skeleton).filter(Boolean))]) sk.update = still ? keep : skeletonUpdate;
+}
+function thaw(a) {
+  a.key?.fill(NaN);
+  if (!a.frozen) return;
+  a.frozen = false; a.root.matrixWorldAutoUpdate = true;
+  for (const sk of a.skeletons) sk.update = skeletonUpdate;
 }
 
 const base = (n) => n.replace(/^mixamorig:?/, '').replace(/_\d+$/, '');
