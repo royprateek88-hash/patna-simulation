@@ -43,9 +43,11 @@ const LAYERS = {
          nwr[leisure~"^(park|pitch|stadium|garden|playground)$"](${B});
          nwr[landuse~"^(grass|recreation_ground|cemetery|farmland|meadow|forest|orchard|village_green)$"](${B});
          nwr[amenity~"^(university|college|school|hospital)$"](${B});`,
+  // nalas, drains and canals (lines): the open channels beside the Ganga Path and through the city
+  waterways: `way[waterway~"^(river|canal|drain|ditch|stream)$"](${B});`,
 };
 const SPLIT = { buildings: 12, streets: 1, poi: 2, land: 1 };
-const OUT = { river: 'geom', roads: 'geom', bridges: 'geom', streets: 'geom', buildings: 'geom', poi: 'center tags', land: `geom(${B})` };
+const OUT = { waterways: 'tags geom', river: 'geom', roads: 'geom', bridges: 'geom', streets: 'geom', buildings: 'geom', poi: 'center tags', land: `geom(${B})` };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function overpass(q) {

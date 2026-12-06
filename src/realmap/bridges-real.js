@@ -272,7 +272,45 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     }
     return y;
   };
-  const links=decodeLinks(osm.road.links||[],tAt,bridgeHeight,mainHeight,(x,z)=>overGP(x,z,0)?mainHeight(x,z):null);
+  // A slip road that leaves a deck (the Kacchi Dargah bridge ramps at Didarganj) runs beside it as an extra lane at
+  // deck level until it is clear of the deck's edge, and only then climbs or falls. OSM puts one vertex 50-100 m
+  // along it, so the straight fall from the deck started at the fork and the ramp sank up to 1.9 m under the
+  // deck's crash barrier while still beside it: add vertices along that stretch and pin them to the deck.
+  const besideDeck=(r)=>{
+    if(!r.br||r.streetKey||!r.joins?.length)return r;
+    let pts=[];for(let i=0;i<r.p.length;i+=2)pts.push({x:r.p[i],z:r.p[i+1],node:r.nodes?.[i/2],old:i/2});
+    const last=pts.length-1, linkHw=Math.max(1,r.lanes)*1.75+1.75, pins=[];
+    let changed=false;
+    for(const e of [0,last]){
+      if(!r.joins.some(([i,t])=>i===e&&t==='bridge'))continue;
+      const ds=byNode.get(r.nodes?.[e])||[];
+      if(!ds.length)continue;
+      const end=pts[e===0?0:pts.length-1], d=ds.reduce((a,b)=>deckNearest(a,end.x,end.z).d<=deckNearest(b,end.x,end.z).d?a:b);
+      if(e===last)pts.reverse();
+      const clear=(x,z)=>deckNearest(d,x,z).d-d.hwV-linkHw;
+      const out=[pts[0]];let done=false;
+      for(let i=0;i+1<pts.length;i++){
+        const a=pts[i],b=pts[i+1],L=Math.hypot(b.x-a.x,b.z-a.z);
+        if(!done)for(let t=6;t<L-3;t+=6){
+          const x=a.x+(b.x-a.x)*t/L,z=a.z+(b.z-a.z)*t/L;
+          out.push({x,z,node:`${r.id}:${e}:${out.length}`,old:-1,pin:true});
+          if(clear(x,z)>1){done=true;break;}
+        }
+        if(!done&&clear(b.x,b.z)>1)done=true;
+        out.push(done?b:{...b,pin:true});
+      }
+      if(out.some(q=>q.pin&&q.old<0))changed=true;
+      pts=out;
+      if(e===last)pts.reverse();
+      // the end itself is the join; the last pinned point before the fall keeps the deck height too
+      for(const q of pts)if(q.pin){const n=deckNearest(d,q.x,q.z);q.pinY=pointAt(d,n.s).y;}
+    }
+    if(!changed)return r;
+    const map=new Map();pts.forEach((q,k)=>{if(q.old>=0)map.set(q.old,k);});
+    pts.forEach((q,k)=>{if(q.pinY!==undefined)pins.push([k,q.pinY]);});
+    return {...r,p:pts.flatMap(q=>[q.x,q.z]),nodes:pts.map(q=>q.node),joins:r.joins.map(([i,t])=>[map.get(i),t]),pins};
+  };
+  const links=decodeLinks((osm.road.links||[]).map(besideDeck),tAt,bridgeHeight,mainHeight,(x,z)=>overGP(x,z,0)?mainHeight(x,z):null);
   const linkIndex=new LinkIndex([...links,...decks]);
   const embankmentEnds = new Set(links.filter(link => link.embankment)
     .flatMap(link => [link.nodeIds[0], link.nodeIds.at(-1)]));

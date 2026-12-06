@@ -43,6 +43,8 @@ export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight, overMa
       const y=type==='main'?mainHeight(x,z):type==='bridge'?bridgeHeight(x,z,r.nodes[i]):terrainAt(x,z);
       if(Number.isFinite(y)&&rank>n.rank) { n.fixed=y;n.rank=rank; }
     }
+    // vertices pinned to the deck a slip road runs beside (bridges-real.js besideDeck)
+    for(const [i,y] of r.pins||[]) if(nodes[i].rank<2){nodes[i].fixed=y;nodes[i].rank=2;}
     const laneWidth = Math.max(1, r.lanes) * 1.75 + 1.75;   // IRC ramps: 3.5 m lanes plus ~1.75 m paved shoulder each side
     const surfaceWidth = r.embankment ? 0 : (STREET_WIDTHS[r.streetClass] || 0) / 2;
     const hw = Math.max(laneWidth, surfaceWidth);

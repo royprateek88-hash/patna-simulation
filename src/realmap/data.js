@@ -28,11 +28,11 @@ async function packed(name) {
 }
 
 export async function loadOSM() {
-  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh] = await Promise.all([
+  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways] = await Promise.all([
     json('road.json'), json('buildings.json'), json('streets.json'), json('poi.json'), json('bridges.json'), json('land.json'), image('land.png'),
-    packed('streetmesh.bin.gz'),
+    packed('streetmesh.bin.gz'), json('waterways.json').catch(() => null),
   ]);
-  return { road, buildings: buildings.b, streets: streets.s, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg }, streetMesh };
+  return { road, buildings: buildings.b, streets: streets.s, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg }, streetMesh, waterways: waterways?.w || [] };
 }
 
 // The baked street export stores endpoints in decimetres. This gives a stable
