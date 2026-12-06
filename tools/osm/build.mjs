@@ -81,14 +81,26 @@ function buildRoad() {
     if (!prev.has(t)) throw new Error('road: no route');
     const out = []; let u = t, br = 0;
     while (u) { const p = nodes.get(u); out.push([...proj(p.lat, p.lon), br]); const pr = prev.get(u); if (!pr) break; br = pr[1]; u = pr[0]; }
+    // walking back from t, each vertex is pushed with the flag of the edge that leaves it, so after the
+    // reverse the flag of each vertex already belongs to the edge that leaves it (shifting it once more moved
+    // every short bridge onto the long embankment way after it, and left the real underpass on fill)
     out.reverse();
-    // the bridge flag of each vertex = the edge that leaves it
-    for (let i = 0; i + 1 < out.length; i++) out[i][2] = out[i + 1][2];
     return out;
   }
   const eb = dijkstra(nearest(25.65135, 85.08505), nearest(25.56834, 85.26404));
   const wb = dijkstra(nearest(25.56839, 85.26396), nearest(25.65126, 85.08491));
   return { eb: resample(eb), wb: resample(wb) };
+}
+// Deck flags per 4 m sample: fill gaps of fill shorter than 40 m between two decks, and give every short mapped
+// bridge (the 14-25 m spans over the underpasses at Collectorate and Rajapur) at least 40 m of deck centred on it,
+// so the street under it has a clear opening with abutments either side.
+export function deckRuns(b, MIN = 10) {
+  const n = b.length;
+  for (let i = 1; i < n; i++) if (!b[i] && b[i - 1]) { let k = i; while (k < n && !b[k]) k++; if (k < n && k - i < MIN) for (let m = i; m < k; m++) b[m] = 1; }
+  const runs = [];
+  for (let i = 0; i < n; i++) if (b[i] && !b[i - 1]) { let k = i; while (k < n && b[k]) k++; runs.push([i, k]); }
+  for (const [i, k] of runs) if (k - i < MIN) { const pad = Math.ceil((MIN - (k - i)) / 2); for (let m = Math.max(0, i - pad); m < Math.min(n, k + pad); m++) b[m] = 1; }
+  return b;
 }
 // Chaikin-smooth corners (keeps the shape within a metre or two), then resample every STEP metres.
 function resample(pts, STEP = 4) {
@@ -114,9 +126,7 @@ function resample(pts, STEP = 4) {
     const t = (s - cum[j]) / (cum[j + 1] - cum[j] || 1);
     x.push(r1(p[j][0] + (p[j + 1][0] - p[j][0]) * t)); z.push(r1(p[j][1] + (p[j + 1][1] - p[j][1]) * t)); b.push(p[j][2] || 0);
   }
-  // drop flag flicker shorter than 40 m
-  for (let i = 0; i < n; i++) if (b[i] !== b[i - 1]) { let k = i; while (k < n && b[k] === b[i]) k++; if (k - i < 10 && i > 0) for (let m = i; m < k; m++) b[m] = b[i - 1]; }
-  return { x, z, b, len: Math.round(total) };
+  return { x, z, b: deckRuns(b), len: Math.round(total) };
 }
 const road = buildRoad();
 
