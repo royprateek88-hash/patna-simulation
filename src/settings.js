@@ -11,6 +11,8 @@ function read() {
 }
 
 export const settings = read();
+// false in private modes and with site storage blocked: choices then last for the visit only
+export const canSave = () => { try { const s = store(); if (!s) return false; s.setItem(KEY + '.probe', '1'); s.removeItem(KEY + '.probe'); return true; } catch { return false; } };
 export function saveSettings() {
   try { store()?.setItem(KEY, JSON.stringify(settings)); } catch { /* private mode: settings last for the visit */ }
 }
@@ -21,7 +23,9 @@ export function saveSettings() {
 export function autoQuality() {
   const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
   const memory = navigator.deviceMemory || 8, cores = navigator.hardwareConcurrency || 8;
-  if (touch) return memory >= 6 && cores >= 6 ? 'balanced' : 'low';
+  // phones (short side under 600 CSS px) always start on low; strong tablets on balanced
+  const phone = Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
+  if (touch) return !phone && memory >= 6 && cores >= 6 ? 'balanced' : 'low';
   if (memory <= 4 || cores <= 4) return 'balanced';
   return 'high';
 }

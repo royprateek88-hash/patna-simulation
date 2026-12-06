@@ -109,6 +109,9 @@ const CSS = `
 #fmap .fm-keys{position:absolute;left:50%;top:22px;padding:8px 14px;background:rgba(9,12,17,.78);border:1px solid #252d39;transform:translateX(-50%);font:600 11px var(--body);letter-spacing:.12em;color:#9aa6b4;text-transform:uppercase;white-space:nowrap;text-shadow:0 1px 0 #000}
 #fmap .fm-keys b{color:#fff}
 #fmap .fm-load{position:absolute;inset:0;display:grid;place-items:center;font:700 13px var(--body);letter-spacing:.3em;color:#8f9aa8}
+@media (max-width:1180px){#fmap .fm-keys{left:26px;top:auto;bottom:74px;transform:none;white-space:normal;max-width:340px;line-height:1.6}}
+@media (max-width:900px),(max-height:560px){#fmap .fm-legend{display:none}#fmap .fm-note{display:none}#fmap .fm-title{font-size:20px}#fmap .fm-title span{font-size:12px}#fmap .fm-head{left:14px;top:12px;padding:8px 12px}#fmap .fm-close{right:14px;top:12px}#fmap .fm-compass{right:14px;top:60px;width:44px;height:44px}#fmap .fm-tools{left:14px;bottom:14px}#fmap .fm-keys{left:14px;bottom:62px}#fmap .fm-credit{right:14px;top:112px;bottom:auto;max-width:40vw;text-align:right}}
+body.touch #fmap .fm-keys{display:none}
 #wpDist{position:absolute;left:226px;bottom:30px;padding:7px 12px 8px;background:rgba(9,12,17,.82);border-left:3px solid ${PAL.wp};font:800 15px var(--body);letter-spacing:.06em;text-shadow:0 1px 0 #000}
 #wpDist small{display:block;font:700 9.5px var(--body);letter-spacing:.3em;color:${PAL.wp};margin-bottom:2px}
 `;

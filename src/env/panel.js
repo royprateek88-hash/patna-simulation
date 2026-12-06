@@ -85,7 +85,7 @@ export function createEnvPanel(core, hud) {
   const lapseBox = el('div', 'envBox');
   lapseBox.append(el('div', 'envSub', 'Time-lapse'));
   const rateRow = el('div', 'envModes small'), rateBtn = {};
-  for (const r of [60, 300, 900, 1800, 3600]) {
+  for (const r of [60, 300, 600, 1800, 3600]) {
     const b = el('button', null, '×' + r); b.addEventListener('click', () => { core.setRate(r); if (core.mode !== 'timelapse') core.lapseFrom(core.displayMs); refresh(true); });
     rateRow.append(b); rateBtn[r] = b;
   }
