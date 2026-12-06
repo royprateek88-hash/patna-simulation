@@ -26,6 +26,7 @@ import { rippleTexture } from '../river.js';
 import { naavMaterial } from '../patna.js';
 import { roadPatina } from '../scene-detail.js';
 import { buildLinks, roundaboutIslands } from './links.js';
+import { STREET_WIDTHS, clearOfRoads } from './network.js';
 import { realHouses } from './houses.js';                                         // real-city
 import { facadePatch } from '../house-pbr.js';                                    // rx-houses
 import { prepareCity, buildCitySide, cityLandmarks } from './cityside.js';   // real-city
@@ -146,6 +147,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   for (const c of cws) for (let i = 0; i + 4 < c.n; i += 4) streetGrid.addBox(Math.min(c.x[i], c.x[i + 4]), Math.min(c.z[i], c.z[i + 4]), Math.max(c.x[i], c.x[i + 4]), Math.max(c.z[i], c.z[i + 4]), [c.x[i], c.z[i], c.x[i + 4], c.z[i + 4]]);
   const { signs, extra } = placeSigns(osm.poi.pois, [...osmB, ...fill], streetGrid, R);
   const allB = [...osmB, ...fill, ...extra].filter(landSide);   // [int]
+  { const onRoad = clearOfRoads(allB, osm.road.links || [], streets); for (let i = allB.length - 1; i >= 0; i--) if (onRoad.has(allB[i])) allB.splice(i, 1); stats.buildingsOnRoads = onRoad.size; }
   // >>> real-city: building specs + landmarks, far LOD inset under the streamed near detail (houses.js)
   Object.assign(stats, prepareCity({ allB, index, citySide, streets, land, cws }));
   const tanks = buildBuildings(allB, cityT, R, (x, z) => terrain.at(x, z), 0.22);
@@ -156,7 +158,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     let best = -1, bd = 1e9; sClsSet.clear();
     for (const [ax, az, bx, bz, cls] of sClsGrid.around(x, z, r, sClsSet)) {
       const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      const d = Math.hypot(x - ax - dx * t, z - az - dz * t) - [13, 10, 8, 6, 4.5, 3][cls] / 2;
+      const d = Math.hypot(x - ax - dx * t, z - az - dz * t) - STREET_WIDTHS[cls] / 2;
       if (d < r && d < bd) { bd = d; best = cls; }
     }
     return best;
@@ -286,13 +288,26 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     }
     return terrain.at(x, z);
   };
+  const onMain = (x, z) => {
+    const r = index.query(x, z, 30, -1, q);
+    if (!r || pastEnd(r)) return false;
+    const gap = r.c.gap[r.i], lo = gap > MEDIAN_MAX ? CW_IN - 0.5 : -gap - 0.3;
+    return r.u >= lo && r.u <= CW_OUT;
+  };
   W.heightAt = (x, z, y) => {
     const ground = W.groundAt(x, z);
     if (y === undefined) return ground;
     const deck = W.deckAt(x, z);
     const base = deck !== null && Math.abs(y - deck) < 2.5 ? deck : ground;
     const link = linkIndex.query(x, z, y, lq);
-    if (link && link.d < link.hw + 0.4 && Math.abs(y - link.y) <= Math.abs(y - base) + 0.08) return link.y;
+    if (link && link.d < link.hw + 0.4 && Math.abs(y - link.y) <= Math.abs(y - base) + 0.08) {
+      // where a slip road's ribbon still lies under the carriageway it merges into, the carriageway is the
+      // surface that is seen: riding the buried ribbon sank the car up to 1.2 m into the Ganga Path
+      if (link.y < base - 0.3 && base - link.y < 2.2 && onMain(x, z)) return base;
+      return link.y;
+    }
+    // a slip lane or toll lane drawn across the raised median kerb: the asphalt is what is seen, not the kerb
+    if (link && link.d < link.hw - 0.3 && base - link.y > 0.05 && base - link.y < 0.3) return link.y;
     return base;
   };
   // env-life: height of a deck / flyover passing over (x, z) at least 3.2 m above the ground, or null (rain shelter)
@@ -382,7 +397,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     sq.clear();
     for (const [ax, az, bx, bz, cls] of sGridQ.around(x, z, 8, sq)) {
       const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < [13, 10, 8, 6, 4.5, 3][cls] / 2 + 1) return false;
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < STREET_WIDTHS[cls] / 2 + 1) return false;
     }
     return true;
   };

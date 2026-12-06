@@ -185,8 +185,11 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     for (const [x, z] of p) { if (overGP(x, z, 0)) onMain++; if (index.query(x, z, 34, -1, gpq)) beside++; }
     if (kind === 'fly' && ch.layer < 2 && onMain > p.length * 0.8) { for (const node of ch.nodes) carriagewayNodes.add(node); continue; }
     const slip = kind === 'fly' && ch.layer < 2 && beside === p.length && ch.grade[0] === 'main' && ch.grade[1] === 'main';
-    const d = { slip, p, kind, name: ch.name, layer: ch.layer, lanes: ch.lanes, oneway: ch.oneway, open, members: ch.members, ids:ch.ids, nodes:ch.nodes, ends:ch.ends, grade:ch.grade, br: 1, ow: ch.oneway ? 1 : 0, id: 'osm-bridge-' + ch.members.join('-') };
-    d.hwV = Math.max(1, ch.lanes) * 1.75 + (ch.oneway ? 1.75 : 2.25);
+    // OSM tags each one-way deck of the Kacchi Dargah–Bidupur bridge lanes=6: the six lanes are the pair (3 + 3).
+    // At 6 a deck was 24 m wide and swallowed the slip ramps that run beside it at Didarganj.
+    const lanes = /Kacchi|Bidupur/i.test(ch.name || '') && ch.oneway && ch.lanes > 3 ? Math.ceil(ch.lanes / 2) : ch.lanes;
+    const d = { slip, p, kind, name: ch.name, layer: ch.layer, lanes, oneway: ch.oneway, open, members: ch.members, ids:ch.ids, nodes:ch.nodes, ends:ch.ends, grade:ch.grade, br: 1, ow: ch.oneway ? 1 : 0, id: 'osm-bridge-' + ch.members.join('-') };
+    d.hwV = Math.max(1, lanes) * 1.75 + (ch.oneway ? 1.75 : 2.25);
     decks.push(d);
   }
   const jp = decks.find((d) => d.kind === 'jp');
@@ -206,14 +209,26 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     const q = index.query(x, z, 25, -1, {});
     return q ? q.c.elevation(q.i, q.along) : 0;
   };
+  const rampNodes = new Set((osm.road.links || []).filter(l => l.embankment).flatMap(l => l.nodes || []).filter(n => n != null));
   const endY = (d, e) => {
     if (d.open[e]) return null;
     const [x, z] = e ? d.p.at(-1) : d.p[0];
     if (d.grade[e]==='main') return mainHeight(x, z);
     const c = land.classAt(x, z);
     if (d.kind === 'jp' || d.kind === 'gs') { if (c === 1 || c === 2 || water(x, z)) return null; }
-    if(d.grade[e]==='ground')return tAt(x,z);
-    return (d.kind==='jp'||d.kind==='gs')&&d.p.length>250?tAt(x,z):null;
+    // a bridge that starts at a junction beside the Ganga Path (JP Setu at Digha) starts on the raised ground of
+    // that junction, not down on the floodplain: otherwise the ramps meeting it fall 10 m in 40 m
+    const raised=()=>{
+      const q=index.query(x,z,90,-1,{});
+      if(!q)return tAt(x,z);
+      const off=Math.max(0,Math.abs(q.u)-PARAPET-12);
+      return Math.max(tAt(x,z),q.c.elevation(q.i,q.along)-0.06*off);
+    };
+    // a deck that runs on into an earth-bank ramp (the Digha Flyover into its roundabout) keeps its flyover height
+    // there; the ramp takes the climb
+    if(rampNodes.has(d.ends?.[e]))return null;
+    if(d.grade[e]==='ground')return raised();
+    return (d.kind==='jp'||d.kind==='gs')&&d.p.length>250?raised():null;
   };
   for (const d of decks) {
     const n = d.p.length, y = new Float64Array(n), G = d.kind === 'jp' || d.kind === 'gs' ? 0.04 : 0.06;
