@@ -80,15 +80,21 @@ function pixelLimit() {
   return Math.min(devicePixelRatio, quality.ultra || quality.high ? 2 : quality.low ? 1 : 1.5,
     Math.sqrt(pixels / (innerWidth * innerHeight)));
 }
+// Ultra keeps the canvas (HUD, grade, FXAA, grain) at the full display resolution but draws the world into
+// a target of about ULTRA_PIXELS and sharpens it on the way up; the governor below moves that between
+// ULTRA_FLOOR and the full canvas, so a Retina laptop holds its refresh rate instead of shading 6 MP of
+// multisampled HDR every frame.
+const ULTRA_PIXELS = 3.9e6, ULTRA_FLOOR = 2.2e6;
+const scenePixelRatio = (pixels) => Math.min(pixelLimit(), Math.sqrt(pixels / (innerWidth * innerHeight)));
 // renderScale is the pixel ratio the world is drawn at. With post-processing the canvas stays at the
 // limit and only the scene target shrinks; without it the canvas itself is resized.
-let renderScale = pixelLimit();
+let renderScale = quality.ultra && usePost ? scenePixelRatio(ULTRA_PIXELS) : pixelLimit();
 function applyRenderScale(resized) {
   const cap = pixelLimit();
   if (!post) renderer.setPixelRatio(renderScale);
   else { if (resized) renderer.setPixelRatio(cap); post.setScale(renderScale / cap); }
 }
-renderer.setPixelRatio(renderScale);
+renderer.setPixelRatio(usePost ? pixelLimit() : renderScale);
 renderer.setSize(innerWidth, innerHeight, false);
 // rx-light: AgX keeps highlights neutral (no ACES orange/saturation push); exposure is set per time of day
 renderer.toneMapping = THREE.AgXToneMapping;
@@ -98,7 +104,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.38, 6200);
-addEventListener('resize', () => { renderScale = pixelLimit(); applyRenderScale(true); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+addEventListener('resize', () => { renderScale = quality.ultra && post ? scenePixelRatio(ULTRA_PIXELS) : pixelLimit(); applyRenderScale(true); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 
 // ---------- sky, env, lights ----------
 const mapSource = REAL ? import('./realmap/index.js').then(async module => ({
@@ -130,10 +136,12 @@ scene.fog = new THREE.FogExp2(0x0b1018, 0.002);
 loadProgress(FILES, 'Building the road');
 const world = REAL ? await realmap.build(scene, quality, { progress: (label, phase) => loadProgress(FILES + (1 - FILES) * .92 * phase / 6, label), osm: realmap.osm, infill: Q.get('fill') !== '0', forceInfill: Q.get('fill') === '1', sky: skyU }).catch(startupFailed) : buildWorld(scene, quality, skyU);
 const weather = createWeather(scene,quality);
-// rx-light: the grade runs on every preset except low; GTAO is half-res on high, full on ultra,
-// off on balanced/low. ?ao=0|1 overrides, P toggles it in game.
-const aoMode = Q.get('ao') === '0' ? false : Q.get('ao') === '1' ? 'half' : quality.ultra ? 'full' : quality.high ? 'half' : false;
-const post = usePost ? screenEffects(renderer,!REAL,quality.ultra || Q.get('fx') === '1',{ ao: aoMode, samples: quality.high ? 4 : 2 }) : null;
+// rx-light: the grade runs on every preset except low; GTAO runs at half the scene resolution on high and
+// ultra (ultra with 12 samples instead of 8), off on balanced/low. Full-resolution GTAO cost about as much
+// as the whole scene and the depth-aware upsample hides the difference. ?ao=0|1|full overrides.
+const aoMode = Q.get('ao') === '0' ? false : Q.get('ao') === '1' ? 'half' : Q.get('ao') === 'full' ? 'full' : quality.high ? 'half' : false;
+const post = usePost ? screenEffects(renderer,!REAL,quality.ultra || Q.get('fx') === '1',{ ao: aoMode, samples: quality.high ? 4 : 2, aoSamples: quality.ultra ? 12 : undefined }) : null;
+if (post && renderScale < pixelLimit()) post.setScale(renderScale / pixelLimit());
 if (!REAL) buildDiara(scene, world);
 // real lights borrowed from the nearest street lamps (fixed count, so no shader recompiles)
 const LAMP_N = quality.ultra ? 5 : quality.low ? 1 : quality.high ? 3 : 2, lampLights = [];
@@ -178,6 +186,15 @@ const crowd = REAL ? realLife.crowd : new Crowd(scene, world.stallSpots, world, 
 const life = REAL ? realLife.life : new LifeFX(scene, world, quality);
 const updateContacts = REAL ? null : streetContacts(scene,world,quality);
 traffic.cam = camera;
+// Programs are keyed by where they draw: with post-processing the world goes into a linear HDR target, so
+// compiling against the canvas (sRGB + tone mapping) would build variants that are never used and leave
+// the real ones to compile on first sight. Compile against a target of the same kind instead.
+const sceneTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+function compileForScene(object, into = scene) {
+  const previous = renderer.getRenderTarget();
+  renderer.setRenderTarget(post ? sceneTarget : null);
+  try { return renderer.compileAsync(object, camera, into); } finally { renderer.setRenderTarget(previous); }
+}
 // Upload streamed textures between presentation frames while the instanced car stays visible.
 traffic.warmModel = async (model) => {
   const maps = new Set();
@@ -188,7 +205,7 @@ traffic.warmModel = async (model) => {
       for (const texture of Object.values(material)) if (texture?.isTexture) maps.add(texture);
     }
   });
-  await renderer.compileAsync(model, camera, scene);
+  await compileForScene(model, scene);
   let start = performance.now();
   for (const texture of maps) {
     renderer.initTexture(texture);
@@ -940,7 +957,7 @@ function step(dt, draw = true) {
   if (inspector.enabled) inspector.update(performance.now()-cpuStart);
   if (draw) drawFrame(dt);
 }
-let presentedTime = 0;
+let presentedTime = 0, shadowDrawn = 0;
 // Headless checks step the camera with the simulation so they stay deterministic. In play the camera and
 // every moving thing are posed per drawn frame, blended between the last two ticks (src/interp.js).
 let cameraInStep = Q.has('capture');
@@ -969,7 +986,10 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   if (live) {
     blendSubjects(alpha);
     updateCamera(Math.max(.001, dt));
-    if (!quality.low && nightShadows) renderer.shadowMap.needsUpdate = true;
+    // the sun's shadow map is redrawn at most ~70 times a second: on a 120 Hz display every second frame
+    // reuses it (static shadows stay exact, the map and its matrix move together)
+    const ms = performance.now();
+    if (!quality.low && nightShadows && ms - shadowDrawn > 13.5) { renderer.shadowMap.needsUpdate = true; shadowDrawn = ms; }
   }
   traffic.writeMatrices(live ? alpha : 1);
   world.treeFocus(camera.position.x, camera.position.z);
@@ -1027,26 +1047,29 @@ function frame(now) {
   if (halfRate && (frameIndex++ & 1)) { last -= raw * 1000; requestAnimationFrame(frame); return; }
   const dt = Math.min(.055, raw);
   if (raw < .30 && !document.hidden) measureRefresh(halfRate ? raw / 2 : raw);
-  if (!quality.ultra && raw < .30 && !document.hidden) {
+  if (raw < .30 && !document.hidden) {
     if (!sampleStart) sampleStart = now;
     sampleCount++;
     if (raw > (halfRate ? refresh * 2 : refresh) * 1.5 + .001) lateFrames++;
-    if (now - sampleStart >= 2000 && sampleCount >= 12) {
+    // ultra reacts faster (1 s windows) and only trades resolution, never detail
+    const windowMs = quality.ultra ? 1000 : 2000;
+    if (now - sampleStart >= windowMs && sampleCount >= 12) {
       const missed = lateFrames / sampleCount;
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
       const cap = pixelLimit();
+      const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR)) : Math.min(cap, quality.low ? .8 : 1);
       let next = renderScale;
-      if (missed > .23 && now - lastChange > 2800) {
-        quality.budget = Math.min(2, quality.budget + 1);
-        next = Math.max(Math.min(cap, quality.low ? .8 : 1), renderScale * .88);
+      if (missed > (quality.ultra ? .12 : .23) && now - lastChange > (quality.ultra ? 1200 : 2800)) {
+        if (!quality.ultra) quality.budget = Math.min(2, quality.budget + 1);
+        next = Math.max(floor, renderScale * (quality.ultra ? .9 : .88));
         // already at the floor and still late on a fast display: settle for every second refresh instead
         if (Math.abs(next - renderScale) <= .035 && !halfRate && refresh < 1 / 85 && ++starved >= 2) { halfRate = true; starved = 0; next = Math.min(cap, renderScale + .25); quality.budget = Math.max(0, quality.budget - 1); }
-      } else if (healthyWindows >= 4 && now - lastChange > 8000) {
+      } else if (healthyWindows >= (quality.ultra ? 3 : 4) && now - lastChange > (quality.ultra ? 4000 : 8000)) {
         quality.budget = Math.max(0, quality.budget - 1);
-        next = Math.min(cap, renderScale + .125);
+        next = Math.min(cap, renderScale + (quality.ultra ? .06 : .125));
         healthyWindows = 0;
       }
-      if (Math.abs(next - renderScale) > .035) {
+      if (Math.abs(next - renderScale) > (quality.ultra ? .02 : .035)) {
         renderScale = next; applyRenderScale(false); lastChange = now;
       }
       sampleStart = now; sampleCount = lateFrames = 0;
@@ -1073,6 +1096,42 @@ addEventListener('keydown', (e) => { if (!started && (e.code === 'Enter' || e.co
 if (Q.has('autostart') || Q.has('capture')) begin();
 
 if (Q.get('cam')) camS.mode = Math.max(0, MODES.findIndex((m) => m.toLowerCase().startsWith(Q.get('cam'))));
+
+// Everything the drive can stream into view is compiled and uploaded while the loading screen is up:
+// hidden tiles, pooled people and parked props are switched on for one pass, their programs are built
+// for the target the world is really drawn into (the HDR scene target when post-processing runs), and one
+// draw of the whole scene into a tiny target uploads every buffer, texture and shadow program. Without it
+// those first appearances cost 100-1700 ms frames while driving.
+async function prewarm() {
+  const shown = [], unculled = [];
+  // the crowd's avatar templates (pooled clones share their materials) stand in front of the camera for
+  // this one pass, so their skinned colour and shadow programs exist before the first person spawns
+  const guests = new THREE.Group();
+  const homes = A.people.map((p) => p.root.position.clone());
+  A.people.forEach((p, i) => { p.root.position.set((i - A.people.length / 2) * 1.2, -1.5, -6); guests.add(p.root); });
+  camera.add(guests); scene.add(camera);
+  scene.traverse((o) => {
+    if (!o.visible) { o.visible = true; shown.push(o); }
+    if (o.frustumCulled && (o.isMesh || o.isPoints || o.isLine)) { o.frustumCulled = false; unculled.push(o); }
+  });
+  const previous = renderer.getRenderTarget();
+  try {
+    await compileForScene(scene);
+    renderer.setRenderTarget(sceneTarget);
+    renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, camera);
+  } finally {
+    renderer.setRenderTarget(previous);
+    for (const o of shown) o.visible = false;
+    for (const o of unculled) o.frustumCulled = true;
+    A.people.forEach((p, i) => { guests.remove(p.root); p.root.position.copy(homes[i]); });
+    camera.remove(guests); scene.remove(camera);
+  }
+}
+updateCamera(.016);
+world.treeFocus(camera.position.x, camera.position.z);
+world.updateScenery(camera, 0);
+if (Q.get('warm') !== '0') { loadProgress(.97, 'Preparing the city'); await prewarm().catch(startupFailed); }
 if (Q.has('capture')) {
   // deterministic stepping for headless checks
   window.__step = (dt, keysDown = [], draw = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); step(dt,draw); };
@@ -1086,10 +1145,6 @@ if (Q.has('capture')) {
 } else {
   loadProgress(.985, 'Starting the engine');
   // Resolve and upload the first visible frame while the loading screen is still up.
-  updateCamera(.016);
-  world.treeFocus(camera.position.x, camera.position.z);
-  world.updateScenery(camera, 0);
-  await renderer.compileAsync(scene, camera).catch(startupFailed);
   step(1 / 60);
   await new Promise(resolve => requestAnimationFrame(resolve));
   last = performance.now();
