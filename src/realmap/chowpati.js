@@ -13,12 +13,24 @@
 //   buildChowpati(scene, W, layout)  -> draws it (real and compact map)
 //   compactChowpati(scene, W, opts)  -> the compact map's market bays, filled in the same style
 import * as THREE from 'three';
-import { box, cyl, paint, merge, rng, tintPatch } from '../geo.js';
+import { box, cyl as cyl0, taper, paint, merge, rng, tintPatch } from '../geo.js';
+// [polish3] round things read round at eye level: more sides on pots, steamers, drums and wheels
+const cyl = (rt, rb, h, seg, ...a) => { const r = Math.max(rt, rb); return cyl0(rt, rb, h, r > 0.2 ? Math.max(seg, 20) : r > 0.09 ? Math.max(seg, 14) : seg, ...a); };
 import { lightPool } from '../tex.js';
 import { waveMaterial } from '../env/city-life.js';
+import { NOISE_GLSL } from '../ground-pbr.js';   // [polish3]
 
 // ---------------------------------------------------------------- stall kit
-const P = (g, col, t = 0) => paint(g, col, { tint: t });
+// [polish3] every part carries a surface id `mt` for chowMaterial(): 0 painted tin / sheet, 1 steel / iron,
+// 2 wood / bamboo, 3 tarp / umbrella fabric, 4 moulded plastic, 5 rubber, 6 food, 7 balloon latex
+const MT = { tin: 0, steel: 1, wood: 2, cloth: 3, plastic: 4, rubber: 5, food: 6, latex: 7 };
+const METAL = new Set([0xb9bdc0, 0x2a2a2c, 0xd5d8da, 0xc8cbcd, 0xb8bcc0, 0xa9adb0, 0x8a8a8a, 0x9a9a9a, 0x666666, 0x6a6a6a, 0xc0c0c0, 0x222222, 0x1a1a1a, 0x555555, 0xd0d3d5, 0x333333, 0x77736d]);
+const WOODS = new Set([0x7a5232, 0x5e3d24, 0x9c8458, 0x8a6a3a, 0x3a2a1a]);
+const FOODS = new Set([0x8a5a2a, 0x6a7a3a, 0xb08a3a, 0xd9b25a, 0x9c4a26, 0x3a7a2a, 0xf2ece0, 0xa0522d, 0xe9b24a, 0xd9852b, 0xf1e0a8, 0xd9a72a, 0x8ab04a, 0xe3c24a, 0xe8c070, 0x5a8a2a, 0x7a9a3a, 0x7a2e12, 0x8a3414, 0xe8e4da, 0x8a7a3a, 0x6a5a2a]);
+const mtOf = (col, t) => (t ? MT.cloth : col === 0x1c1c1c ? MT.rubber : METAL.has(col) ? MT.steel : WOODS.has(col) ? MT.wood : FOODS.has(col) ? MT.food : MT.tin);
+const asPlastic = (g) => { const t = g.attributes.tint.array, m = g.attributes.mt.array; for (let i = 0; i < t.length; i++) if (t[i] > 0.5) m[i] = MT.plastic; return g; };
+const P = (g, col, t = 0, mt = -1) => paint(g, col, { tint: t, mt: mt >= 0 ? mt : mtOf(col, t) });
+const F = (g, col) => P(g, col, 0, MT.food);
 const R0 = rng(7711);
 const pickR = (R, l) => l[(R() * l.length) | 0];
 const WOOD = 0x7a5232, WOOD2 = 0x5e3d24, STEEL = 0xb9bdc0, IRON = 0x2a2a2c, BAMBOO = 0x9c8458, RUBBER = 0x1c1c1c;
@@ -53,6 +65,7 @@ function umbrella(x, z, h, r, striped = false) {
     const g = c.toNonIndexed(), n = g.attributes.position.count, col = new Float32Array(n * 3), tint = new Float32Array(n);
     for (let i = 0; i < n; i++) { const panel = Math.floor(i / 6) % 2; col.set(panel ? [0.95, 0.94, 0.9] : [1, 1, 1], i * 3); tint[i] = panel ? 0 : 1; }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('tint', new THREE.BufferAttribute(tint, 1)); g.deleteAttribute('uv');
+    g.setAttribute('mt', new THREE.BufferAttribute(new Float32Array(n).fill(MT.cloth), 1));
     o.push(g);
   }
   return o;
@@ -173,39 +186,102 @@ const KIT = {
     return { geo: o, board: [-0.71, 0.6, 0, 1.1, 0.3], bulbs: [-0.75, 1.95, 0], labels: ['toys'], short: true };
   },
 };
+// [polish3] the clutter of a working stall: water jar and bucket on the keeper's side, steel jugs, sauce
+// bottles, plates of onion and lemon, vegetables and tins on the counters (all small, merged into the type)
+function clutter(type) {
+  const o = [], top = { litti: 0.9, golgappa: 0.89, chaat: 0.89, momos: 0.77, chai: 0.83, chowmein: 0.99, ganna: 0.86, coconut: 0.9, kulfi: 0.88, toys: 0.78 }[type];
+  if (top === undefined) return o;
+  const jar = (x, z) => o.push(P(cyl(0.14, 0.14, 0.42, 12, x, 0.23, z), 0x4a86c8, 0, MT.plastic), P(cyl(0.05, 0.06, 0.06, 8, x, 0.47, z), 0x2a5ab0, 0, MT.plastic));
+  const bucket = (x, z, c) => o.push(P(cyl(0.15, 0.12, 0.3, 12, x, 0.15, z), c, 0, MT.plastic), P(new THREE.TorusGeometry(0.15, 0.008, 3, 12, Math.PI).translate(x, 0.3, z), 0x666666));
+  const bottle = (x, z, c, h = 0.18) => o.push(P(cyl(0.032, 0.035, h, 8, x, top + h / 2, z), c, 0, MT.plastic), P(cyl(0.012, 0.02, 0.05, 6, x, top + h + 0.025, z), 0xe8e4da, 0, MT.plastic));
+  const plate = (x, z, item, n = 6, r = 0.035) => {
+    o.push(P(cyl(0.15, 0.12, 0.025, 14, x, top + 0.012, z), STEEL));
+    for (let k = 0; k < n; k++) o.push(F(new THREE.IcosahedronGeometry(r, 1).scale(1, 0.85, 1).translate(x + Math.cos(k * 2.4) * 0.07 * (k % 3) / 2, top + 0.03 + r * 0.7 + (k > 4 ? r : 0), z + Math.sin(k * 2.4) * 0.07 * (k % 3) / 2), item[k % item.length]));
+  };
+  const jug = (x, z) => o.push(P(cyl(0.07, 0.08, 0.2, 10, x, top + 0.1, z), STEEL), P(cyl(0.01, 0.01, 0.08, 4, x - 0.08, top + 0.15, z, 'x'), STEEL));
+  if (type !== 'kulfi') { jar(0.45, -0.95); bucket(0.5, 0.95, [0xc8201c, 0x2a8a3a, 0x2050c0][type.length % 3]); }
+  if (type === 'chaat') { plate(-0.55, -0.85, [0xc0301e, 0xd8c0c8, 0xb0301e]); plate(-0.2, -0.9, [0xb8c040, 0x9ab030], 7, 0.028); for (let k = 0; k < 8; k++) o.push(P(cyl(0.09, 0.08, 0.008, 12, 0.0, top + 0.01 + k * 0.009, 0.7), 0xf2f0e8, 0, MT.plastic)); bottle(-0.62, 0.55, 0xa02a1a); }
+  if (type === 'chai') { for (let k = 0; k < 2; k++) o.push(P(cyl(0.1, 0.1, 0.24, 12, -0.5 + k * 0.22, top + 0.12, -0.75), 0xe8e4d8, 0, MT.plastic), P(cyl(0.105, 0.105, 0.03, 12, -0.5 + k * 0.22, top + 0.25, -0.75), [0xd8a020, 0xc0201a][k], 0, MT.plastic)); jug(-0.1, -0.7); }
+  if (type === 'momos') { bottle(-0.62, 0.45, 0xb02a1a); bottle(-0.62, 0.55, 0x3a8a2a); bottle(-0.55, 0.62, 0xe8c040, 0.14); }
+  if (type === 'chowmein') {
+    plate(-0.55, 0.65, [0xa8c878, 0x9ab868], 4, 0.07); plate(-0.2, 0.85, [0xe07a20, 0xd06a18, 0xc8d8a0], 7, 0.03);
+    for (const [z, c] of [[-0.95, 0xa02a1a], [-0.88, 0x3a6a2a], [-0.81, 0x2a1a10]]) bottle(-0.62, z, c, 0.2);
+    o.push(F(new THREE.SphereGeometry(0.16, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.5, 1).translate(0.0, top + 0.03, 0.15), 0xe3c070));
+  }
+  if (type === 'litti') { o.push(P(cyl(0.08, 0.08, 0.16, 10, -0.65, top + 0.08, -0.8), 0xd8b440), P(cyl(0.081, 0.081, 0.02, 10, -0.65, top + 0.17, -0.8), 0xb8bcc0)); jug(0.0, -0.8); }
+  if (type === 'ganna') { plate(-0.55, 0.55, [0xb8c040, 0xc8d050], 7, 0.03); for (let k = 0; k < 4; k++) o.push(P(cyl(0.035, 0.03, 0.11, 8, -0.4 + k * 0.08, top + 0.055, 0.75), 0xdfe6e0, 0, MT.plastic)); }
+  if (type === 'coconut') o.push(P(cyl(0.05, 0.05, 0.16, 8, -0.6, top + 0.08, 0.7), 0xe8e4da, 0, MT.plastic));
+  if (type === 'golgappa') { plate(-0.6, 0.2, [0xd9b25a, 0xc9a24a], 7, 0.03); }
+  return o;
+}
+
 const FOOD = ['litti', 'golgappa', 'chaat', 'momos', 'chai', 'bhutta', 'chowmein', 'icecream', 'kulfi', 'ganna', 'coconut'];
 const MIX = ['litti', 'litti', 'golgappa', 'golgappa', 'chaat', 'momos', 'momos', 'chai', 'chai', 'chai', 'bhutta', 'chowmein', 'chowmein', 'icecream', 'kulfi', 'ganna', 'coconut', 'toys', 'thela', 'thela'];
 
 // props (local frame of each prop; +z = facing)
+// [polish3] moulded monobloc chair: rolled seat edge, splayed round legs, curved slotted back; square table with a
+// skirt and tapered legs (all one plastic, tinted per instance)
+const leg = (x0, y0, z0, x1, y1, z1, r0, r1) => {
+  const d = new THREE.Vector3(x1 - x0, y1 - y0, z1 - z0), L = d.length(), g = cyl0(r1, r0, L, 8);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  return g;
+};
 function chairGeo() {
-  const o = [P(box(0.44, 0.04, 0.42, 0, 0.44, 0), 0xffffff, 1), P(box(0.44, 0.42, 0.04, 0, 0.66, -0.21).rotateX(0), 0xffffff, 1)];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) o.push(P(box(0.035, 0.44, 0.035, sx * 0.19, 0.22, sz * 0.18), 0xffffff, 1));
-  return merge(o);
+  const W = 0xffffff, o = [P(box(0.44, 0.025, 0.42, 0, 0.44, 0.0), W, 1), P(cyl0(0.018, 0.018, 0.44, 8, 0, 0.432, 0.21, 'x'), W, 1)];
+  for (const sx of [-1, 1]) {
+    o.push(P(cyl0(0.016, 0.016, 0.42, 6, sx * 0.22, 0.432, 0, 'z'), W, 1));
+    o.push(P(leg(sx * 0.235, 0, 0.24, sx * 0.19, 0.43, 0.17, 0.024, 0.03), W, 1), P(leg(sx * 0.235, 0, -0.25, sx * 0.19, 0.43, -0.18, 0.024, 0.03), W, 1));
+    o.push(P(leg(sx * 0.19, 0.43, -0.19, sx * 0.21, 0.86, -0.29, 0.028, 0.024), W, 1));   // back posts, raked
+  }
+  for (let k = 0; k < 4; k++) {   // curved back: four slats between the posts
+    const y = 0.54 + k * 0.095, h = k === 3 ? 0.08 : 0.05;
+    const c = new THREE.CylinderGeometry(0.55, 0.55, h, 12, 1, true, Math.PI - 0.4, 0.8).translate(0, y, 0.55 - 0.2 - 0.022 * (k + 1) * 1.05 - 0.55);
+    o.push(P(c, W, 1));
+  }
+  return asPlastic(merge(o));
 }
-function tableGeo() { return merge([P(box(0.7, 0.03, 0.7, 0, 0.7, 0), 0xffffff, 1), ...legs(0.66, 0.66, 0.69, 0, 0, 0xffffff, 0.04).map((g) => (g.attributes.tint.array.fill(1), g))]); }
+function tableGeo() {
+  const W = 0xffffff, o = [P(box(0.72, 0.025, 0.72, 0, 0.71, 0), W, 1)];
+  for (const [w, d, x, z] of [[0.68, 0.012, 0, 0.34], [0.68, 0.012, 0, -0.34], [0.012, 0.68, 0.34, 0], [0.012, 0.68, -0.34, 0]]) o.push(P(box(w, 0.06, d, x, 0.67, z), W, 1));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) o.push(P(leg(sx * 0.33, 0, sz * 0.33, sx * 0.3, 0.68, sz * 0.3, 0.02, 0.03), W, 1));
+  return asPlastic(merge(o));
+}
 function binGeo() {
   return merge([P(cyl(0.2, 0.17, 0.6, 10, 0, 0.45, -0.24), 0x2a8a3a), P(cyl(0.2, 0.17, 0.6, 10, 0, 0.45, 0.24), 0x2a5ab0),
     P(box(0.04, 0.9, 0.04, 0, 0.45, -0.5), 0x555555), P(box(0.04, 0.9, 0.04, 0, 0.45, 0.5), 0x555555), P(box(0.03, 0.03, 1.0, 0, 0.72, 0), 0x555555)]);
 }
-function jeepGeo() {   // kids' battery jeep
-  const o = [P(box(0.62, 0.32, 1.05, 0, 0.33, 0), 0xffffff, 1), P(box(0.56, 0.18, 0.4, 0, 0.55, -0.25), 0xffffff, 1), P(box(0.5, 0.25, 0.03, 0, 0.62, 0.1), 0x9ab8c8)];
-  for (const sx of [-1, 1]) for (const sz of [-0.35, 0.35]) o.push(P(cyl(0.13, 0.13, 0.08, 10, sx * 0.31, 0.13, sz, 'x'), RUBBER));
-  o.push(P(box(0.4, 0.06, 0.3, 0, 0.5, -0.08), 0x1a1a1a), P(cyl(0.08, 0.08, 0.02, 8, 0, 0.62, 0.0), 0x1a1a1a));
-  return merge(o);
+function jeepGeo() {   // kids' battery jeep: rounded body, bonnet, windscreen frame, roll bar, seat, wheel, lamps
+  const W = 0xffffff, o = [P(taper(0.6, 0.3, 1.02, 0.94, 0.96, 0, 0, 0.32, 0), W, 1), P(taper(0.56, 0.12, 0.42, 0.9, 0.8, 0.02, 0, 0.53, 0.28), W, 1)];
+  o.push(P(box(0.58, 0.05, 1.06, 0, 0.19, 0), 0x2a2a2c, 0, MT.plastic));   // bumper / sill line
+  o.push(P(box(0.5, 0.2, 0.02, 0, 0.66, 0.06), 0xbcd0da, 0, MT.plastic), P(box(0.54, 0.025, 0.03, 0, 0.77, 0.06), 0x2a2a2c, 0, MT.plastic));
+  for (const sx of [-1, 1]) o.push(P(box(0.025, 0.24, 0.03, sx * 0.26, 0.65, 0.06), 0x2a2a2c, 0, MT.plastic));
+  o.push(P(new THREE.TorusGeometry(0.27, 0.018, 6, 14, Math.PI).translate(0, 0.47, -0.3), 0x2a2a2c, 0, MT.plastic));   // roll bar
+  o.push(P(box(0.42, 0.08, 0.3, 0, 0.5, -0.16), 0x1a1a1a, 0, MT.plastic), P(box(0.42, 0.22, 0.06, 0, 0.6, -0.3), 0x1a1a1a, 0, MT.plastic));
+  o.push(P(new THREE.TorusGeometry(0.07, 0.012, 5, 14).rotateX(-0.9).translate(0, 0.62, 0.0), 0x1a1a1a, 0, MT.plastic));
+  for (const sx of [-1, 1]) o.push(P(cyl0(0.035, 0.035, 0.02, 10, sx * 0.19, 0.4, 0.515, 'z'), 0xf2f2e8, 0, MT.plastic));
+  for (const sx of [-1, 1]) for (const sz of [-0.33, 0.33]) o.push(P(cyl0(0.13, 0.13, 0.08, 16, sx * 0.31, 0.13, sz, 'x'), RUBBER), P(cyl0(0.06, 0.06, 0.085, 10, sx * 0.31, 0.13, sz, 'x'), 0xd8d8d0, 0, MT.plastic));
+  return asPlastic(merge(o));
 }
-function balloonGeo() {   // balloon seller's staff
+function balloonGeo() {   // balloon seller's staff: smooth latex balloons on strings, tied round the top of the staff
   const C = [0xe0302a, 0x2a6ae0, 0xf2c21e, 0x2aa04a, 0xe06ab0, 0xf0f0f0, 0xf07a1a, 0x9a3ad0];
-  const o = [P(cyl(0.025, 0.03, 2.0, 5, 0, 1.0, 0), BAMBOO)];
+  const o = [P(cyl(0.025, 0.03, 2.0, 5, 0, 1.0, 0), BAMBOO)], R = rng(91);
+  const ball = new THREE.SphereGeometry(0.11, 12, 9), bp = ball.attributes.position;
+  for (let i = 0; i < bp.count; i++) { const y = bp.getY(i); bp.setY(i, y * (y > 0 ? 1.12 : 1.32)); const k = y < 0 ? 1 + y * 1.6 : 1; bp.setX(i, bp.getX(i) * Math.max(0.35, k)); bp.setZ(i, bp.getZ(i) * Math.max(0.35, k)); }
+  ball.computeVertexNormals();
   for (let k = 0; k < 22; k++) {
-    const a = k * 2.4, r = 0.16 + (k % 4) * 0.06, y = 2.25 + (k % 5) * 0.13;
-    o.push(P(new THREE.SphereGeometry(0.105, 9, 7).scale(1, 1.22, 1).translate(Math.cos(a) * r, y, Math.sin(a) * r), C[k % C.length]));
+    const a = k * 2.4, r = 0.16 + (k % 4) * 0.06, y = 2.3 + (k % 5) * 0.13, x = Math.cos(a) * r, z = Math.sin(a) * r, col = C[k % C.length];
+    const g = ball.clone().rotateX((R() - 0.5) * 0.5).rotateZ((x) * 0.6).translate(x, y, z);
+    o.push(P(g, col, 0, MT.latex), P(new THREE.ConeGeometry(0.014, 0.025, 5).rotateX(Math.PI).translate(x, y - 0.15, z), col, 0, MT.latex));
+    const d = new THREE.Vector3(x, y - 0.16 - 1.98, z), L = d.length(), st = cyl(0.003, 0.003, L, 3);
+    st.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate(x / 2, (y - 0.16 + 1.98) / 2, z / 2);
+    o.push(P(st, 0xdddddd, 0, MT.plastic));
   }
   return merge(o);
 }
 function shootGeo() {   // balloon-shooting stall: board of balloons, a table with air guns
   const C = [0xe0302a, 0x2a6ae0, 0xf2c21e, 0x2aa04a, 0xe06ab0, 0xf0f0f0];
   const o = [P(box(0.08, 1.6, 2.4, 0.7, 1.2, 0), 0x2a2a6a), P(box(0.7, 0.05, 2.2, -0.6, 0.85, 0), WOOD), ...legs(0.7, 2.2, 0.83, -0.6, 0, WOOD2)];
-  for (let i = 0; i < 6; i++) for (let j = 0; j < 9; j++) o.push(P(new THREE.SphereGeometry(0.075, 6, 4).translate(0.63, 0.6 + i * 0.22, -1.0 + j * 0.25), C[(i * 3 + j) % 6]));
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 9; j++) if ((i * 7 + j * 3) % 11) o.push(P(new THREE.SphereGeometry(0.075, 10, 7).scale(1, 1.15, 1).translate(0.63, 0.6 + i * 0.22, -1.0 + j * 0.25), C[(i * 3 + j) % 6], 0, MT.latex));
   for (let k = 0; k < 3; k++) o.push(P(box(0.6, 0.05, 0.05, -0.6, 0.9, -0.6 + k * 0.6), 0x3a2a1a));
   o.push(...tarp(-0.95, 0.75, -1.3, 1.3, 2.5, 2.2));
   return merge(o);
@@ -228,12 +304,25 @@ function swingGeo() {   // small kids' merry-go-round
 // the far LOD: a box and a tarp (tinted), and a stall-sized bulb strip
 function farGeo() { return merge([P(box(0.9, 0.9, 2.0, -0.3, 0.45, 0), 0x8a6a4a), P(box(1.6, 0.05, 2.4, -0.2, 2.3, 0), 0xffffff, 1), P(box(0.05, 2.3, 0.05, -0.95, 1.15, 0), BAMBOO)]); }
 
-// bulb string: 9 warm bulbs hanging on a catenary 2.4 m long, centred on the origin, along z
+// bulb string: 11 warm bulbs in holders on a dark flex sagging 2.4 m along z, centred on the origin, and one
+// bulb hanging on its wire under the canopy. `glow` = 1 on the glass, 0 on wire and holders ([polish3])
 function bulbString() {
-  const g = [];
-  for (let k = 0; k < 9; k++) { const t = k / 8 - 0.5; g.push(new THREE.SphereGeometry(0.017, 6, 4).translate(0, -0.12 * (1 - 4 * t * t), t * 2.4)); }
-  g.push(new THREE.SphereGeometry(0.035, 6, 4).scale(0.7, 1.3, 0.7).translate(0.45, -0.35, 0));   // the one bulb hanging under the canopy
-  return merge(g.map((x) => x.toNonIndexed()).map((x) => (x.deleteAttribute('uv'), x)));
+  const g = [], sag = (t) => -0.12 * (1 - 4 * t * t);
+  const mark = (x, v) => { x = x.toNonIndexed(); x.deleteAttribute('uv'); x.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(x.attributes.position.count).fill(v), 1)); return x; };
+  for (let k = 0; k < 11; k++) {
+    const t = k / 10 - 0.5, y = sag(t), z = t * 2.4;
+    g.push(mark(new THREE.IcosahedronGeometry(0.03, 1).scale(1, 1.2, 1).translate(0, y - 0.055, z), 1));
+    g.push(mark(new THREE.CylinderGeometry(0.014, 0.016, 0.035, 5, 1, true).translate(0, y - 0.02, z), 0));
+  }
+  for (let k = 0; k < 12; k++) {   // the flex between the bulbs
+    const t0 = k / 12 - 0.5, t1 = (k + 1) / 12 - 0.5, a = new THREE.Vector3(0, sag(t0), t0 * 2.4), b = new THREE.Vector3(0, sag(t1), t1 * 2.4), d = b.clone().sub(a);
+    const c = new THREE.CylinderGeometry(0.004, 0.004, d.length(), 3, 1, true);
+    c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    g.push(mark(c, 0));
+  }
+  g.push(mark(new THREE.CylinderGeometry(0.004, 0.004, 0.3, 3, 1, true).translate(0.45, -0.17, 0), 0));
+  g.push(mark(new THREE.IcosahedronGeometry(0.035, 1).scale(0.8, 1.3, 0.8).translate(0.45, -0.36, 0), 1));   // the one bulb hanging under the canopy
+  return merge(g);
 }
 
 // ---------------------------------------------------------------- boards (one atlas, one draw call)
@@ -284,6 +373,77 @@ function selfieTexture() {
   for (const [s, col, x] of parts) { g.lineWidth = 14; g.strokeStyle = '#1a1a1a'; g.strokeText(s, x, 150); g.fillStyle = col; g.fillText(s, x, 150); }
   g.font = 'bold 54px Arial, sans-serif'; g.fillStyle = '#ffd34a'; g.fillText('MARINE DRIVE • मरीन ड्राइव', 512, 285);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+
+// ---------------------------------------------------------------- [polish3] surface detail
+// One shader for every stall part, keyed by the `mt` attribute: chipped and rust-spotted paint with grime
+// creeping up from the ground on the tin, brushed and smudged steel, wood grain, tarps with folds, faded
+// tops and water stains, scuffed moulded plastic, glossy latex; roughness and metalness per surface.
+const C_NOISE = NOISE_GLSL.replace(/\bg(Hash|Noise|Fbm)/g, 'c$1');
+function chowSurface(mat) {
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey?.bind(mat);
+  mat.onBeforeCompile = (sh, r) => {
+    prev?.call(mat, sh, r);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float mt; varying float vMt; varying vec3 vLP; varying vec3 vLN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMt = mt; vLP = position; vLN = normal;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vMt; varying vec3 vLP; varying vec3 vLN;\n' + C_NOISE)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float cR = roughness, cM = metalness, cH = 0.;
+        int cid = int(vMt + .5);
+        vec3 cp = vLP, an = abs(normalize(vLN));
+        vec2 fp = an.x > .5 ? cp.zy : an.y > .5 ? cp.xz : cp.xy;
+        float lum = dot(diffuseColor.rgb, vec3(.3, .59, .11));
+        float grime = smoothstep(.9, 0., cp.y) * (.5 + .5 * cFbm(fp * 3.1 + 5.));
+        if (cid == 0) {          // painted tin / sheet metal / painted wood
+          float rust = smoothstep(.8, .95, cNoise(fp * 11.) * .55 + cNoise(fp * 37.) * .45) * (.35 + .65 * smoothstep(.6, .05, cp.y));
+          float fade = cFbm(fp * 1.4 + 3.);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * 1.05 + .02, fade * .22);
+          diffuseColor.rgb *= 1. - grime * vec3(.38, .42, .5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .25, .13), rust * .55);
+          cR = .48 + .28 * fade + rust * .4; cM = 0.; cH = -rust * .0015;
+        } else if (cid == 1) {   // steel and cast iron
+          float br = cNoise(vec2(fp.x * 2.3, fp.y * 160.)) * .6 + cNoise(vec2(fp.x * 9., fp.y * 410.)) * .4;
+          float smudge = smoothstep(.45, .8, cFbm(fp * 4.5 + 7.));
+          bool iron = lum < .1;
+          diffuseColor.rgb *= (.86 + .24 * br) * (1. - smudge * .22) * (1. - grime * .3);
+          cM = iron ? .35 : .85; cR = iron ? .62 + .2 * smudge : .26 + .3 * smudge + .08 * br;
+        } else if (cid == 2) {   // wood and bamboo
+          float gr = cNoise(vec2(cp.z * 1.3 + cp.x * .4, (cp.x + cp.y) * 38.)) * .6 + cNoise(vec2(cp.z * 7., (cp.x + cp.y) * 120.)) * .4;
+          diffuseColor.rgb *= (.72 + .45 * gr) * (1. - grime * .35);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.7, .66, .6), smoothstep(.5, .8, cFbm(fp * 2. + 9.)) * .6);
+          cR = .74 + .16 * gr; cM = 0.; cH = gr * .002;
+        } else if (cid == 3) {   // tarpaulin, umbrella and canopy cloth
+          float fold = sin(dot(cp.xz, vec2(.9, .45)) * 8. + cNoise(cp.xz * 1.6) * 5.) * .5 + cNoise(cp.xz * 5. + cp.y) * .5;
+          float stain = smoothstep(.55, .85, cFbm(cp.xz * 2.1 + cp.y * 3.));
+          float fadeT = .1 + .14 * cFbm(cp.xz * .9) + .08 * an.y;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * 1.08 + .04, fadeT);
+          diffuseColor.rgb *= (1. - stain * .28) * (.9 + .14 * fold) * (1. - grime * .25);
+          cR = .8 + .12 * stain; cM = 0.; cH = fold * .02 + cNoise(fp * 70.) * .0008;
+        } else if (cid == 4) {   // moulded plastic: chairs, tables, jars, bottles
+          float sc = smoothstep(.6, .9, cNoise(fp * 18. + 3.));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * .85 + .08, sc * .35) * (1. - grime * .3);
+          cR = .36 + .22 * cNoise(fp * 6.) + sc * .2; cM = 0.;
+        } else if (cid == 5) {   // rubber
+          cR = .9; cM = 0.;
+        } else if (cid == 6) {   // food: litti, corn, coconuts, vegetables, clay kulhads
+          diffuseColor.rgb *= .82 + .34 * cNoise(cp.xz * 31. + cp.y * 23.);
+          cR = .58 + .25 * cNoise(cp.xz * 9.); cM = 0.; cH = cNoise(cp.xz * 60. + cp.y * 40.) * .002;
+        } else {                 // latex balloons
+          cR = .24; cM = 0.;
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = cR;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = cM;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
+          float hx = dFdx(cH), hy = dFdy(cH);
+          vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
+          float det = dot(dpx, r1);
+          normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2)); }`);
+  };
+  mat.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|chowSurf1';
+  return mat;
 }
 
 // ---------------------------------------------------------------- streaming with a near / far band
@@ -346,6 +506,7 @@ export function buildChowpati(scene, W, layout, quality = {}) {
   { // at night the stalls are lit by their own bulbs: a faint warm fill in their own colours, only while open
     const tp = bodyMat.onBeforeCompile;
     bodyMat.onBeforeCompile = (sh, r) => { tp(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= vColor;'); };
+    chowSurface(bodyMat);   // [polish3]
     waveMaterial(bodyMat, { thela: true });
     W.nightSet.push((n) => { bodyMat.emissiveIntensity = n * 0.1; });
   }
@@ -359,7 +520,7 @@ export function buildChowpati(scene, W, layout, quality = {}) {
   // ---- bodies per type ----
   for (const type of Object.keys(KIT)) {
     const list = stalls.filter((s) => s.model === type); if (!list.length) continue;
-    const k = kit[type] ||= KIT[type](); if (!k.g) k.g = merge(k.geo);
+    const k = kit[type] ||= KIT[type](); if (!k.g) k.g = merge([...k.geo, ...clutter(type)]);
     const im = new THREE.InstancedMesh(k.g, bodyMat, list.length);
     list.forEach((st, i) => { im.setMatrixAt(i, st.M); im.setColorAt(i, col.set(st.canopy ?? pickR(R, CANOPY)).multiplyScalar(0.8 + R() * 0.2)); });
     im.castShadow = true; im.receiveShadow = true; im.name = 'chowpati ' + type; scene.add(im);
@@ -401,9 +562,12 @@ export function buildChowpati(scene, W, layout, quality = {}) {
   {
     const bulbMat = new THREE.MeshStandardMaterial({ color: 0xd9d2c4, emissive: 0xffd9a0, emissiveIntensity: 0.1, roughness: 0.4, vertexColors: false });
     bulbMat.onBeforeCompile = (sh) => {   // per-stall bulb colour: instanceColor tints the emission (mostly warm white, a few LED strings)
-      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_INSTANCING_COLOR\n totalEmissiveRadiance *= vColor;\n#endif');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float glow; varying float vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow;')
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(vec3(.05), vec3(1.), vGlow);')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_INSTANCING_COLOR\n totalEmissiveRadiance *= vColor;\n#endif\n totalEmissiveRadiance *= vGlow;');
     };
-    bulbMat.customProgramCacheKey = () => 'chowBulb';
+    bulbMat.customProgramCacheKey = () => 'chowBulb2';
     waveMaterial(bulbMat, { thela: true });
     W.nightSet.push((n) => { bulbMat.emissiveIntensity = 0.1 + n * 4; });
     const im = new THREE.InstancedMesh(bulbString(), bulbMat, stalls.length);
