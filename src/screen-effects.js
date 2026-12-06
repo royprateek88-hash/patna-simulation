@@ -209,9 +209,9 @@ export function screenEffects(renderer, compact, force, options = {}) {
     }`, uniforms);
 
   // ---------------------------------------------------------------- to the screen
-  const finish = { source: { value: display.texture }, pixel: { value: new THREE.Vector2() }, time: { value: 0 }, grade: { value: 1 } };
+  const finish = { source: { value: display.texture }, pixel: { value: new THREE.Vector2() }, time: { value: 0 }, grade: { value: 1 }, sharpen: { value: 0 } };
   const finishPass = pass(`
-    varying vec2 screenUV; uniform sampler2D source; uniform vec2 pixel; uniform float time, grade;
+    varying vec2 screenUV; uniform sampler2D source; uniform vec2 pixel; uniform float time, grade, sharpen;
     float hash(vec2 p){ p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
     void main(){
       // FXAA: find the local edge from the luminance kept in alpha and blend along it
@@ -227,6 +227,15 @@ export function screenEffects(renderer, compact, force, options = {}) {
         vec4 a = .5 * (texture2D(source, screenUV + dir * (1. / 3. - .5)) + texture2D(source, screenUV + dir * (2. / 3. - .5)));
         vec4 b = a * .5 + .25 * (texture2D(source, screenUV - dir * .5) + texture2D(source, screenUV + dir * .5));
         color = b.a < low || b.a > high ? a.rgb : b.rgb;
+      } else if (sharpen > 0.) {
+        // the world was drawn below the canvas resolution: contrast-adaptive sharpening restores the
+        // texture detail lost to the upscale (weaker where the neighbourhood is already contrasty)
+        vec3 n = texture2D(source, screenUV + vec2(0., -pixel.y)).rgb, s = texture2D(source, screenUV + vec2(0., pixel.y)).rgb;
+        vec3 w = texture2D(source, screenUV + vec2(-pixel.x, 0.)).rgb, e = texture2D(source, screenUV + vec2(pixel.x, 0.)).rgb;
+        vec3 mn = min(color, min(min(n, s), min(w, e))), mx = max(color, max(max(n, s), max(w, e)));
+        vec3 amp = sqrt(clamp(min(mn, 1. - mx) / max(mx, 1e-4), 0., 1.));
+        vec3 k = -amp * (.04 + .1 * sharpen);
+        color = clamp((color + (n + s + w + e) * k) / (1. + 4. * k), 0., 1.);
       }
       // faint lens falloff and sensor grain; the grain also hides banding in the sky
       vec2 q = screenUV - .5;
@@ -245,15 +254,15 @@ export function screenEffects(renderer, compact, force, options = {}) {
     if (!aoMode) return null;
     const div = aoMode === 'full' ? 1 : 2;
     const aw = Math.max(1, Math.round(w / div)), ah = Math.max(1, Math.round(h / div));
-    if (!gtao || gtaoCamera !== camera) {
+    if (!gtao || gtaoCamera !== camera || gtao.mode !== aoMode) {
       gtao?.dispose();
       gtaoCamera = camera;
       gtao = new GTAOPass(null, camera, aw, ah, { depthTexture: target.depthTexture });
-      gtao.output = GTAOPass.OUTPUT.Off;
+      gtao.output = GTAOPass.OUTPUT.Off; gtao.mode = aoMode;
       // metres: a car's skirt, a kerb, a person's feet, a barrier's foot
-      gtao.updateGtaoMaterial({ radius: .9, distanceExponent: 1.6, thickness: 1.4, distanceFallOff: 1, scale: 1.1,
-        samples: aoMode === 'full' ? 16 : 8 });
-      gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: aoMode === 'full' ? 6 : 4, rings: 2, samples: aoMode === 'full' ? 16 : 8 });
+      const n = options.aoSamples ?? (aoMode === 'full' ? 16 : 8);
+      gtao.updateGtaoMaterial({ radius: .9, distanceExponent: 1.6, thickness: 1.4, distanceFallOff: 1, scale: 1.1, samples: n });
+      gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: aoMode === 'full' ? 6 : n > 8 ? 5 : 4, rings: 2, samples: n });
     }
     if (gtao.width !== aw || gtao.height !== ah) gtao.setSize(aw, ah);
     return gtao;
@@ -302,7 +311,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
   };
   draw.setAO = (mode) => { aoMode = mode; return aoMode; };
   // fraction of the canvas resolution the world is drawn at (the last step scales it back up)
-  draw.setScale = (value) => { scale = Math.max(.3, Math.min(1, value)); };
+  draw.setScale = (value) => { scale = Math.max(.3, Math.min(1, value)); finish.sharpen.value = scale < .97 ? Math.min(1, (1 - scale) * 2.4) : 0; };
   draw.uniforms = uniforms; draw.bright = bright;
   Object.defineProperty(draw, 'ao', { get: () => aoMode });
   Object.defineProperty(draw, 'bloom', { get: () => uniforms.bloom.value, set: (value) => { uniforms.bloom.value = value; } });
