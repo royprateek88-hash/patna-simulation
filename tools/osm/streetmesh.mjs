@@ -18,7 +18,7 @@ import earcut from 'earcut';
 const OSM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/osm');
 const read = (name) => JSON.parse(fs.readFileSync(path.join(OSM, name), 'utf8'));
 const S = 100;                                  // clipper works in integer centimetres
-const WIDTH = [13, 10, 8, 6, 4.5, 3];           // metres by street class, as src/realmap/city.js STREET_W
+const WIDTH = [15, 12, 9, 6, 4.5, 3];           // metres by street class, as src/realmap/network.js STREET_WIDTHS
 const LAYER_OF = [0, 0, 1, 1, 2, 2];            // class -> asphalt grade (0 arterial, 1 street, 2 lane)
 const BAND = 0.35, PAINT = 0.07, TILE = 500;
 const LAYERS = { arterial: 0, street: 1, lane: 2, edge: 3, paint: 4 };
