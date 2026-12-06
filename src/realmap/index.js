@@ -26,7 +26,8 @@ import { rippleTexture } from '../river.js';
 import { naavMaterial } from '../patna.js';
 import { roadPatina } from '../scene-detail.js';
 import { buildLinks, roundaboutIslands } from './links.js';
-import { STREET_WIDTHS, clearOfRoads } from './network.js';
+import { buildWaterways, channelMaterial } from './waterways.js';
+import { STREET_WIDTHS, clearOfRoads, clearLanes } from './network.js';
 import { realHouses } from './houses.js';                                         // real-city
 import { facadePatch } from '../house-pbr.js';                                    // rx-houses
 import { prepareCity, buildCitySide, cityLandmarks } from './cityside.js';   // real-city
@@ -134,6 +135,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const osmB0 = decodeBuildings(osm.buildings).filter((b, k) => osm.buildings[k][2] < 2 || land.classAt(b.pts[0][0], b.pts[0][1]) !== 1);
   const osmB = osmB0.filter(landSide);
   stats.riverSideBuildingsDropped = osmB0.length - osmB.length;
+  { const r = clearLanes(osmB, streets); stats.lanesFootprintsMoved = r.moved; stats.lanesFootprintsDropped = r.dropped; stats.lanesFootprintsSplit = r.split; stats.lanesFootprintsTrimmed = r.trimmed; }
   const cityT = new Tiles(500);
   // one unioned street surface when the bake is present; the per-way ribbons are the fallback
   if (osm.streetMesh) stats.streetSurface = buildStreetSurface(osm.streetMesh, cityT, (x, z) => terrain.at(x, z), (x, z) => { const c = land.classAt(x, z); return c === 1 || c === 2 || c === 6 || river.skipCell(Math.floor((x - terrain.x0) / terrain.G), Math.floor((z - terrain.z0) / terrain.G)); });
@@ -317,6 +319,20 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     for (let y = g + 4; y < g + 26; y += 3) { const l = linkIndex.query(x, z, y, lq); if (l && l.d < l.hw - 0.5 && l.y - g > 3.2) return l.y; }
     return null;
   };
+  { // nalas, drains and canals (OSM waterways), with gaps where a street, ramp, embankment or the river crosses
+    const wq = {};
+    const clear = (x, z, r) => {
+      for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
+        const px = x + a, pz = z + b, g = terrain.at(px, pz);
+        if (W.groundAt(px, pz) - g > 0.1 || land.classAt(px, pz) === 1 || river.model?.inR(px, pz)) return false;
+      }
+      const l = linkIndex.query(x, z, undefined, wq);
+      return !(l && l.d < l.hw + r) && streetCls(x, z, r) < 0;
+    };
+    const ww = buildWaterways(osm.waterways, (x, z) => terrain.at(x, z), clear);
+    for (const m of ww.tiles.meshes({ water: channelMaterial(A.tex.roadside.waterNormal), conc: concMat, bank: medianMat })) { add(m); stream.add(m, 2000); }
+    stats.waterwaysM = Math.round(ww.length);
+  }
   // buildings are solid at street level
   const bColl = new SpatialGrid(40);
   for (const b of allB) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } bColl.addBox(x0, z0, x1, z1, b); }

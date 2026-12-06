@@ -34,10 +34,12 @@ export function rippleTexture(fallback) {
 // river side of the embankment (the part whose level follows the season), 0 on the city side.
 // Returns { tex, box: Vector4(x0, z0, 1/(NX*G), 1/(NZ*G)) }.
 export function riverDepthTexture(model, waterY) {
-  const { NX, NZ, H } = model, G = 10;
+  const { NX, NZ, H, R } = model, G = 10;
   const data = new Uint8Array(NX * NZ * 2);
   for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
-    const h = H[i * NZ + j], k = i * NZ + j, d = Number.isNaN(h) ? -1 : waterY - h;
+    // city-side nodes are not the river even where the floodplain mesh gave them an edge height (every other
+    // node along a 20 m terrain cell): read as river they made the city ponds a 10 m checkerboard
+    const k = i * NZ + j, h = R && !R[k] ? NaN : H[k], d = Number.isNaN(h) ? -1 : waterY - h;
     data[k * 2] = Math.max(0, Math.min(255, Math.round((d + 5) / 12 * 255)));
     data[k * 2 + 1] = Number.isNaN(h) ? 0 : 255;
   }

@@ -475,6 +475,9 @@ if (!landOnly) {
 }
 console.log('land      ', write('land.json', { meta, ...LAND, w: NZ, h: NX, rows: 'png row 0 = north edge (x1); column 0 = z0', classes: ['city', 'water', 'sand', 'wild', 'park', 'pitch', 'farm', 'campus', 'cemetery'] }), JSON.stringify(counts));
 
+// nalas, drains and canals near the road (tools/osm/waterways.mjs)
+if (!landOnly) (await import('./waterways.mjs')).buildWaterways();
+
 // Include raw node connectivity when the complete road, bridge and street layers are present.
 if (!landOnly && ['roads', 'bridges', 'streets'].every(name => fs.existsSync(path.join(CACHE, name + '.json')))) {
   await import('./topology.mjs');
