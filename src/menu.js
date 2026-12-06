@@ -72,6 +72,9 @@ export function createMenu({ settings, save, apply, quality, actions, onToggle }
     settings[input.dataset.key] = input.type === 'checkbox' ? input.checked : Number(input.value);
     apply(settings); save();
   });
+  // the backdrop closes the menu only for a click that also started on it
+  let downOnBackdrop = false;
+  root.addEventListener('pointerdown', (event) => { downOnBackdrop = event.target === root; });
   root.addEventListener('click', (event) => {
     const preset = event.target.closest('.seg button');
     if (preset) { settings.quality = preset.dataset.value; save(); sync(); return; }
@@ -81,7 +84,7 @@ export function createMenu({ settings, save, apply, quality, actions, onToggle }
     else if (act === 'restart') actions.restart();
     else if (act === 'reload') actions.reload();
     else if (act === 'controls') show(panes[1].classList.contains('hidden') ? 'controls' : 'settings');
-    else if (event.target === root) toggle(false);
+    else if (event.target === root && downOnBackdrop) toggle(false);
   });
   // keys typed in the menu stay in the menu; Escape resumes
   root.addEventListener('keydown', (event) => { event.stopPropagation(); if (event.code === 'Escape') { event.preventDefault(); toggle(false); } });
