@@ -86,8 +86,23 @@ export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight, overMa
       acc[0]+=anchor.fixed*w;acc[1]+=w;profile.set(n,acc);
     }
   }
+  // Inverse-distance weights leave each anchor flat and bend sharply where two anchors' pulls meet: at a fork two
+  // branches then leave one node at very different grades (the Digha loop bridge, 0.4-0.9 m kinks). Relax the free
+  // nodes to the distance-weighted mean of their neighbours (a harmonic profile: constant grade along a chain, the
+  // grade shared out evenly at a fork), starting from the IDW guess.
+  const free=[...points.values()].filter(n=>n.fixed===null&&n.edges.length);
+  for(const n of free) n.y=profile.has(n)?profile.get(n)[0]/profile.get(n)[1]:terrainAt(...n.p);
+  for(let pass=0;pass<400;pass++){
+    let moved=0;
+    for(const n of free){
+      let s=0,w=0;
+      for(const [m,d] of n.edges){const k=1/Math.max(d,.5);s+=(m.fixed??m.y)*k;w+=k;}
+      const y=s/w; moved=Math.max(moved,Math.abs(y-n.y)); n.y=y;
+    }
+    if(moved<.002)break;
+  }
   for(const l of links){
-    l.y=Float64Array.from(l.nodes,n=>n.fixed??(profile.has(n)?profile.get(n)[0]/profile.get(n)[1]:terrainAt(...n.p)));
+    l.y=Float64Array.from(l.nodes,n=>n.fixed??n.y??terrainAt(...n.p));
     l.endConnected=[l.nodes[0],l.nodes.at(-1)].map((n,i)=>n.edges.length>1||l.joins.some(([j])=>j===(i?l.p.length-1:0)));
     delete l.nodes;
   }
@@ -120,7 +135,7 @@ export class LinkIndex {
        (i===l.p.length-2&&excess>(l.endConnected?.[1]?1.6:.45)))return false;
     const px=ax+dx*t,pz=az+dz*t;
     out.l=l;out.i=i;out.t=t;out.px=px;out.pz=pz;out.d=Math.hypot(x-px,z-pz);
-    out.y=blend(l.y[i],l.y[i+1],t);out.hw=l.hw;
+    out.y=blend(l.y[i],l.y[i+1],t);out.hw=l.hw;out.ex=Math.abs(excess);
     return true;
   }
   query(x,z,y,out={}) {
@@ -132,7 +147,9 @@ export class LinkIndex {
       const dy=y===undefined?0:Math.abs(t.y-y);
       if(dy>2.5)continue;
       // An overlapping ribbon on another level cannot win merely by being wider.
-      const score=Math.max(0,t.d-t.hw)*5+dy*1.4+t.d/(t.hw||1)*.8;
+      // past a vertex the next segment of the same way carries the real height: a clamped segment end held
+      // flat would win on a steep ramp and the car would drop a step at every vertex
+      const score=Math.max(0,t.d-t.hw)*5+dy*1.4+t.d/(t.hw||1)*.8+t.ex*.6;
       if(score<best){best=score;Object.assign(out,t);}
     }
     return best===Infinity?null:out;
@@ -205,6 +222,21 @@ function hull(points) {
 export function buildLinks(links, tiles, terrainAt, network, islands, { streetSurface = false, streetAt = () => false } = {}) {
   const asphalt = new THREE.Color(0x5d5e61), wall = new THREE.Color(0xa9a59c), dark = new THREE.Color(0x85827c);
   const joins = new Map(), islandLinks = new Set(islands.map(island => island.link));
+  // Ways that end on a node another way runs through (the Flyover ramps on the Digha roundabout): the through way
+  // leaves its side open around that node, on the side the ramp leaves from, so the ramp is a junction, not a wall.
+  const endsAt = new Map();
+  for (const m of links) for (const i of [0, m.p.length - 1]) {
+    const id = m.nodeIds[i]; if (id == null) continue;
+    const j = i ? i - 1 : 1; if (!m.p[j]) continue;
+    const dx = m.p[j][0] - m.p[i][0], dz = m.p[j][1] - m.p[i][1], L = Math.hypot(dx, dz) || 1;
+    if (!endsAt.has(id)) endsAt.set(id, []);
+    endsAt.get(id).push({ m, dx: dx / L, dz: dz / L });
+  }
+  const sideJunctions = (l) => {
+    const out = [];
+    l.nodeIds.forEach((id, k) => { for (const e of endsAt.get(id) || []) if (e.m !== l && k > 0 && k < l.p.length - 1) out.push({ s: l.s[k], ...e, reach: e.m.hw * 2.5 + 6 }); });
+    return out;
+  };
   for (const island of islands) buildIsland(island, tiles, terrainAt);
   for (const l of links) {
     const frames = roadFrame(l.p), hw = l.hw, last = l.p.length - 1;
@@ -225,6 +257,7 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
       joins.get(id).push([p(i, -hw, y), p(i, hw, y)]);
     }
     const island = islandLinks.has(l) ? islands.find(candidate => candidate.link === l) : null;
+    const sideJoins = sideJunctions(l);
     for (let i = 0; i < last; i++) {
       const j = i + 1, length = l.s[j] - l.s[i];
       if (length < 0.08 || onStreet(i, j)) continue;
@@ -254,7 +287,7 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
           let ex = blend(frames[i][0], frames[j][0], mid) * side, ez = blend(frames[i][1], frames[j][1], mid) * side;
           const scale = Math.hypot(ex, ez) || 1; ex /= scale; ez /= scale;
           if (island && (island.x - x) * ex + (island.z - z) * ez > 0) continue;
-          const open = mouth || network.surfaceAt(x + ex * hw, z + ez * hw, y, l, 0.65);
+          const open = mouth || sideJoins.some(e => Math.abs(s - e.s) < e.reach && e.dx * ex + e.dz * ez > 0.15) || network.surfaceAt(x + ex * hw, z + ez * hw, y, l, 0.65);
           const top = open || !raised ? 0 : 0.86;
           if (top) {
             concrete.quad(at(edge, f0, h0), at(edge, f1, h1), at(edge, f1, h1 + top),

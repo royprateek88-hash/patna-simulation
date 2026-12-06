@@ -1,6 +1,47 @@
 import { CW_IN, CW_OUT } from './data.js';
 
-export const STREET_WIDTHS = [13, 10, 8, 6, 4.5, 3];
+// Carriageway width by street class (trunk/primary, secondary, tertiary, residential, service, pedestrian):
+// Ashok Rajpath and Bailey Road run four lanes (~15 m kerb to kerb), Boring Road and the other secondaries ~12 m,
+// tertiaries two lanes and parking ~9 m; mohalla lanes stay as they are, the footprints already crowd them.
+export const STREET_WIDTHS = [15, 12, 9, 6, 4.5, 3];
+
+// Footprints standing on a mapped ramp or on an arterial street (misaligned detections): the asphalt is drawn
+// through them and they are solid to the car, an invisible-looking wall in the middle of the road. Drop the
+// ones a ramp's or arterial's carriageway runs through. links: road.json records; streets: decoded {cls, pts}.
+export function clearOfRoads(buildings, links, streets) {
+  const C = 40, grid = new Map(), key = (a, b) => a * 100003 + b;
+  for (const b of buildings) {
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+    for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    b.box = [x0, z0, x1, z1];
+    for (let gx = Math.floor(x0 / C); gx <= Math.floor(x1 / C); gx++) for (let gz = Math.floor(z0 / C); gz <= Math.floor(z1 / C); gz++) {
+      const k = key(gx, gz); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b);
+    }
+  }
+  const inside = (pts, x, z) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, zi] = pts[i], [xj, zj] = pts[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+  const drop = new Set();
+  const sweep = (pts, reach) => {
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1], len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.05) continue;
+      const nx = -(bz - az) / len, nz = (bx - ax) / len;
+      for (let t = 0; t <= len; t += 1.5) for (const off of reach > 0.5 ? [0, -reach, reach] : [0]) {
+        const x = ax + (bx - ax) * t / len + nx * off, z = az + (bz - az) * t / len + nz * off;
+        for (const b of grid.get(key(Math.floor(x / C), Math.floor(z / C))) || []) {
+          const [x0, z0, x1, z1] = b.box;
+          if (x >= x0 && x <= x1 && z >= z0 && z <= z1 && !drop.has(b) && inside(b.pts, x, z)) drop.add(b);
+        }
+      }
+    }
+  };
+  for (const l of links) {
+    const pts = []; for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]);
+    sweep(pts, Math.max(1, l.lanes) * 1.75 + 0.5);
+  }
+  for (const s of streets) if (!s.br && s.cls <= 2) sweep(s.pts, STREET_WIDTHS[s.cls] / 2 - 1.5);
+  for (const b of buildings) delete b.box;
+  return drop;
+}
 
 export function sharesRoadNode(a, b) {
   const nodes = b.junctionNodes || b.nodes;
