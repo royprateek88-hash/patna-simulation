@@ -7,7 +7,8 @@ import { A, variantFor, lampGlowMat, occupants, seatedPerson, loadHi, hasHighMod
 import { PlayerVehicle } from './player.js';
 import { boxesOverlap, circleOBB, sameLevel, vehicleBox } from './collision.js';
 import { contactMaterial, vehicleCaster } from './vehicle-shadows.js';
-import { beamTexture, streakTexture } from './tex.js';
+import { streakTexture } from './tex.js';
+import { auxLampMat, lampLensMat, beamMaterial, beamGeometry } from './vehicle-lamps.js';
 
 const STEP = 0.5;
 const R = rng(77);
@@ -271,8 +272,10 @@ export class Traffic {
       (byVar[v.variant] ||= []).push(v);
     }
     this.groups = [];
-    this.headMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-    this.tailMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    // lights4: lamp lenses look like lenses by day and glow from their own surface (per-instance emissive)
+    this.headMat = lampLensMat(false, true);
+    this.tailMat = lampLensMat(true, true);
+    this.auxMat = auxLampMat(true);
     this.glow = lampGlowMat();
     const farGroups = new Map();
     for (const [variant, list] of Object.entries(byVar)) {
@@ -311,9 +314,10 @@ export class Traffic {
       }),
     } : null);
     // headlight beams on the road
-    this.beamMat = new THREE.MeshBasicMaterial({ map: beamTexture(), color: 0xfff0d0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
-    const bg = new THREE.PlaneGeometry(1, 1); bg.rotateX(-Math.PI / 2); bg.translate(0, 0, 0.5);
-    this.beams = new THREE.InstancedMesh(bg, this.beamMat, this.vehicles.length);
+    // lights4: low-beam pools that brighten the road under them (multiply), faded per car with distance
+    this.beamMat = beamMaterial();
+    this.beams = new THREE.InstancedMesh(beamGeometry(), this.beamMat, this.vehicles.length);
+    this.beams.setColorAt(0, new THREE.Color(0));
     const contactGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     const contactMat = contactMaterial();
     this.contacts = new THREE.InstancedMesh(contactGeo, contactMat, this.vehicles.length + this.parking.length);
@@ -338,16 +342,7 @@ export class Traffic {
     this.stats = { watchdog: 0, ghost: 0, dormant: 0, zones: 0 };
     this.byLane = this.paths.map(() => []);
     if (!mapped) this.buildZones();
-    // amber indicator blinks (front + rear corner on the signalling side)
-    this.blinks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.12, 0.1), new THREE.MeshBasicMaterial({ color: 0xffa020, toneMapped: false }), 192);
-    this.blinks.frustumCulled = false; this.blinks.count = 0;
-    this.blinks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    scene.add(this.blinks);
-    // env-life: fog lamps (dense fog only)
-    this.fogLamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.09, 0.05), new THREE.MeshBasicMaterial({ color: 0xffeeb0, toneMapped: false }), 128);
-    this.fogLamps.frustumCulled = false; this.fogLamps.count = 0; this.fogLamps.visible = false;
-    this.fogLamps.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    scene.add(this.fogLamps);
+    // indicators, fog and reverse lamps are lenses on each model (group.aux, src/vehicle-lamps.js)
     for (const v of this.vehicles) {
       v.active = false;
       if (!mapped) this.tryRespawn(v, null, []);
@@ -381,12 +376,16 @@ export class Traffic {
       if (tint) paint.push(mesh);
       if (geo.attributes.wspin) wheels.push(mesh);
     }
+    const black = new THREE.Color(0);
     const head = vd.head && add(vd.head, vd.synthLamp ? this.glow : this.headMat);
     const tail = vd.tail && add(vd.tail, vd.synthLamp ? this.glow : this.tailMat);
+    for (const lamp of [head, tail]) lamp?.setColorAt(0, black);   // lamp shaders read per-instance colour from the start
     const geometry = detailed && A.shadows.get(vd.node.name.replace(/^veh_/, ''));
     const caster = geometry ? vehicleCaster(geometry, capacity) : null;
     if (caster) scene.add(caster);
-    const group = { n: 0, parts, paint, wheels, head, tail, synth: vd.synthLamp, caster };
+    const aux = detailed && vd.aux?.attributes.position.count ? add(vd.aux, this.auxMat) : null;
+    aux?.setColorAt(0, black);
+    const group = { n: 0, parts, paint, wheels, head, tail, aux, synth: vd.synthLamp, caster };
     this.groups.push(group);
     return group;
   }
@@ -908,7 +907,7 @@ export class Traffic {
     const view = this._frustum ||= new THREE.Frustum();
     const bounds = this._visibilitySphere ||= new THREE.Sphere();
     view.setFromProjectionMatrix((this._viewMatrix ||= new THREE.Matrix4()).multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
-    let bi = 0, contacts = 0, tails = 0, blinks = 0, fogs = 0;
+    let bi = 0, contacts = 0, tails = 0;
     const blinkPhase = this.age * BLINK_HZ;
     for (const g of this.groups) { g.n = 0; g.nearShadow = false; if (g.caster) g.caster.count = 0; }
     for (const g of this.occupantGroups) if (g) g.n = 0;
@@ -941,7 +940,11 @@ export class Traffic {
       p.set(v.x, v.y + (far ? v.farLift : v.lift), v.z);
       if (far) sc.fromArray(v.farScale); else sc.set(1, 1, 1);
       carTransform.compose(p, q, sc);
-      if (detail) { detail.group.visible = true; detail.showTraffic(v, night); }
+      // signal lamps: indicators blink on the signalling side (both for hazards), fog lamps in dense fog
+      const sig = v.hazard ? 2 : v.sig, blinkOn = sig && !v.parked && (blinkPhase + (v.hazard ? 0 : v.id * 0.37)) % 1 < 0.5;
+      const ind = blinkOn ? 4 + night : 0, fogOn = fogLamp > 0.05 && !v.parked && v.type !== 'bike' ? 0.6 + 1.6 * fogLamp : 0;
+      const sigL = blinkOn && (sig === 2 || sig > 0) ? ind : 0, sigR = blinkOn && (sig === 2 || sig < 0) ? ind : 0;
+      if (detail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night); }
       else {
         const slot = group.n++;
         group.nearShadow ||= d < 52;
@@ -949,12 +952,19 @@ export class Traffic {
         for (const mesh of group.parts) mesh.setMatrixAt(slot, carTransform);
         for (const mesh of group.paint) mesh.setColorAt(slot, v.pcol);
         for (const mesh of group.wheels) mesh.geometry.attributes.wspin.setXY(slot, v.wrot || 0, v.steer || 0);
-        // lamps are brighter than white at night so they glow through the bloom
-        const tail = (group.synth ? night * 3 : 0.38 + night * 2.9) + (v.braking ? 1.15 + night * 3.5 : 0);
-        const head = group.synth ? night * 9 : 0.60 + night * 9;
-        const h = v.parked ? 0.08 : head, t = v.parked ? 0.11 : tail;
-        group.head?.setColorAt(slot, col.setRGB(h, h * 0.95, h * 0.86));
-        group.tail?.setColorAt(slot, col.setRGB(t, t * 0.07, t * 0.035));
+        // lamps glow from the lens surface: unlit by day, low beam + tail at dusk / night / rain / fog,
+        // brake lamps over the tail lamps (lens colour comes from the emissive: head warm white, tail red)
+        const tail = (group.synth ? night * 3 : night * 2.6) + (v.braking ? (group.synth ? 1.2 : 1.65) + night * 3.5 : 0);
+        const head = night * 9;
+        const h = v.parked ? 0 : head, t = v.parked ? 0 : tail;
+        if (group.synth) {
+          group.head?.setColorAt(slot, col.setRGB(h, h * 0.95, h * 0.86));
+          group.tail?.setColorAt(slot, col.setRGB(t, t * 0.07, t * 0.035));
+        } else {
+          group.head?.setColorAt(slot, col.setScalar(h));
+          group.tail?.setColorAt(slot, col.setScalar(t));
+        }
+        group.aux?.setColorAt(slot, col.setRGB(sigL, sigR, fogOn));
       }
       if (d < 155) {
         p.set(v.x, v.y + 0.043, v.z);
@@ -975,29 +985,13 @@ export class Traffic {
         sc.set(v.dims.W*.91,1,Math.min(5.3,v.speed*.22)); m.compose(p,q,sc);
         this.trails.setMatrixAt(tails++,m);
       }
-      // indicators: amber corner lamps on the signalling side, front and rear
-      const sig = v.hazard ? 2 : v.sig;
-      if (sig && !v.parked && d < 140 && blinks < 188 && (blinkPhase + (v.hazard ? 0 : v.id * 0.37)) % 1 < 0.5) {
-        const bike = v.type === 'bike';
-        const hx = bike ? 0.16 : v.dims.W * 0.47, hy = bike ? 0.95 : v.dims.H * 0.45, hz = v.dims.L * 0.5;
-        const lq = this._blinkQ ||= new THREE.Quaternion();
-        e.set(v.pitch || 0, v.yaw, 0, 'YXZ'); lq.setFromEuler(e);
-        const lp = this._blinkP ||= new THREE.Vector3(), one = this._one ||= new THREE.Vector3(1, 1, 1);
-        for (const side of sig === 2 ? [1, -1] : [sig > 0 ? 1 : -1]) for (const fz of [1, -1]) {
-          lp.set(side * hx, hy, fz * hz).applyQuaternion(lq).add(p.set(v.x, v.y, v.z));
-          this.blinks.setMatrixAt(blinks++, m.compose(lp, lq, one));
-        }
-      }
-      // fog lamps: two low white-yellow lamps in the bumper in dense fog
-      if (fogLamp > 0.05 && !v.parked && d < 120 && v.type !== 'bike' && fogs < 126) {
-        const lq = this._blinkQ ||= new THREE.Quaternion(), lp = this._blinkP ||= new THREE.Vector3(), one = this._one ||= new THREE.Vector3(1, 1, 1);
-        e.set(v.pitch || 0, v.yaw, 0, 'YXZ'); lq.setFromEuler(e);
-        for (const s of [1, -1]) { lp.set(s * v.dims.W * 0.36, 0.42, v.dims.L * 0.5 + 0.02).applyQuaternion(lq).add(p.set(v.x, v.y, v.z)); this.fogLamps.setMatrixAt(fogs++, m.compose(lp, lq, one)); }
-      }
-      if (!v.parked && night > 0.03 && d < 200) {
+      if (!v.parked && night > 0.03 && d < 130) {
         p.set(v.x + Math.sin(v.yaw) * v.dims.L / 2, 0.065 + v.y, v.z + Math.cos(v.yaw) * v.dims.L / 2);
-        sc.set(v.type === 'bike' ? 4 : 6, 1, v.type === 'bike' ? 9 : 15);
-        this.beams.setMatrixAt(bi++, m.compose(p, q, sc));
+        const big = v.type === 'bus' || v.type === 'truck';
+        sc.set(v.type === 'bike' ? 4.2 : big ? 8 : 7, 1, v.type === 'bike' ? 13 : big ? 24 : 21);
+        (this._beamQ ||= new THREE.Quaternion()).setFromAxisAngle(this._up ||= new THREE.Vector3(0, 1, 0), v.yaw);
+        this.beams.setMatrixAt(bi, m.compose(p, this._beamQ, sc));
+        this.beams.setColorAt(bi++, col.setScalar(Math.min(1, (130 - d) / 40)));
       }
       if (blend) { v.x = simX; v.y = simY; v.z = simZ; v.yaw = simYaw; v.pitch = simPitch; v.roll = simRoll; v.wrot = simRot; }
     }
@@ -1024,16 +1018,13 @@ export class Traffic {
       mesh.count = g.n; mesh.visible = g.n > 0;
       if (g.n) mesh.instanceMatrix.needsUpdate = true;
     }
-    this.blinks.count = blinks; if (blinks) this.blinks.instanceMatrix.needsUpdate = true;
-    this.fogLamps.count = fogs; this.fogLamps.visible = fogs > 0; if (fogs) this.fogLamps.instanceMatrix.needsUpdate = true;
-    this.fogLamps.material.color.setRGB(1, 0.93, 0.7).multiplyScalar(0.4 + 1.6 * fogLamp);
     this.trails.count = tails; if (tails) this.trails.instanceMatrix.needsUpdate = true;
     this.trails.material.opacity = night * .19;
     this.contacts.count = contacts;
     if (contacts) this.contacts.instanceMatrix.needsUpdate = true;
     this.beams.count = bi;
-    if (bi) this.beams.instanceMatrix.needsUpdate = true;
-    this.beamMat.opacity = night * 0.26;
+    if (bi) { this.beams.instanceMatrix.needsUpdate = true; this.beams.instanceColor.needsUpdate = true; }
+    this.beamMat.opacity = Math.min(1, night * 1.2);
     this.beams.visible = bi > 0;
   }
 }
