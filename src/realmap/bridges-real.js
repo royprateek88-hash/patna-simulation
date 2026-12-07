@@ -314,7 +314,8 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   // fall started at the gore and the ramp was up to 1.6 m under the carriageway it still overlapped (a step where the
   // car came off the asphalt). It stays at carriageway level until its centre is clear of the carriageway edge.
   const besideMain=(r)=>{
-    if(r.br||r.marked||!r.joins?.some(([,t])=>t==="main"))return r;
+    // (a bridge link too: the Gai Ghat flyover ramp 1393755915 met the carriageway 0.6 m low and the parapet stayed shut)
+    if(r.marked||!r.joins?.some(([,t])=>t==="main"))return r;
     let pts=[];for(let i=0;i<r.p.length;i+=2)pts.push({x:r.p[i],z:r.p[i+1],node:r.nodes?.[i/2],old:i/2});
     const last=pts.length-1,q={};
     const onMain=(x,z)=>{const m=index.query(x,z,40,-1,q);if(!m)return false;const g=m.c.gap[m.i];return m.u<=CW_OUT+0.6&&m.u>=(g>14?CW_IN-0.6:-g);};
@@ -344,7 +345,26 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     pts.forEach((p,k)=>{if(p.pin&&!(p.old>=0&&r.joins.some(([i])=>i===p.old)))pins.push([k,mainHeight(p.x,p.z)]);});
     return {...r,p:pts.flatMap(p=>[p.x,p.z]),nodes:pts.map(p=>p.node),joins:r.joins.map(([i,t])=>[map.get(i),t]),pins};
   };
-  const links=decodeLinks((osm.road.links||[]).map(besideMain).map(besideDeck),tAt,bridgeHeight,mainHeight,(x,z)=>overGP(x,z,0)?mainHeight(x,z):null);
+  const decode=(records)=>decodeLinks(records,tAt,bridgeHeight,mainHeight,(x,z)=>overGP(x,z,0)?mainHeight(x,z):null);
+  let records=(osm.road.links||[]).map(besideMain).map(besideDeck), links=decode(records);
+  // A short joinless way between the bends of two ramps (the Kangan Ghat down and up ramps, where they turn back on
+  // themselves beside each other): the three ribbons overlap there, and the fitted profiles left them up to 0.3 m
+  // apart, so a car on one sank under another. The connector and both bends within 14 m of it are held at one level.
+  {
+    const at=new Map();
+    links.forEach((l,li)=>l.nodeIds.forEach((id,k)=>{if(id!=null&&k>0&&k<l.p.length-1)at.set(id,[li,k]);}));
+    const extra=new Map();
+    links.forEach((c,ci)=>{
+      if(c.joins.length||c.br||c.s.at(-1)>30)return;
+      const ends=[c.nodeIds[0],c.nodeIds.at(-1)].map(id=>at.get(id));
+      if(ends.some(e=>!e||e[0]===ci)||ends[0][0]===ends[1][0])return;
+      const y=(links[ends[0][0]].y[ends[0][1]]+links[ends[1][0]].y[ends[1][1]])/2;
+      const pin=(li,k)=>{if(!extra.has(li))extra.set(li,[]);extra.get(li).push([k,y]);};
+      pin(ci,0);pin(ci,c.p.length-1);
+      for(const [li,k] of ends){const l=links[li];l.s.forEach((s,j)=>{if(Math.abs(s-l.s[k])<=14&&!l.joins.some(([i])=>i===j))pin(li,j);});}
+    });
+    if(extra.size){records=records.map((r,i)=>extra.has(i)?{...r,pins:[...(r.pins||[]),...extra.get(i)]}:r);links=decode(records);}
+  }
   const linkIndex=new LinkIndex([...links,...decks]);
   const embankmentEnds = new Set(links.filter(link => link.embankment)
     .flatMap(link => [link.nodeIds[0], link.nodeIds.at(-1)]));
