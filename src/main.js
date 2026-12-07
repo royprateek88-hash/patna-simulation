@@ -190,6 +190,8 @@ function updateLampLights(fx, fz, dt) {
   }
 }
 const traffic = new Traffic(scene, perLane, quality, world.parked, REAL);
+// abutment walls closing the Ganga Path embankment at each viaduct end (src/realmap/abutments.js)
+if (REAL) for (const m of (await import('./realmap/abutments.js')).buildAbutments(world.cws).meshes) scene.add(m);
 if (REAL) (await import('./realmap/traffic-bridge.js')).adoptTraffic(traffic, world);
 // the crowd and roadside life: real-map placement in src/realmap/life.js, compressed world as before
 const realLife = REAL ? (await import('./realmap/life.js')).realLife(scene, world, quality) : null;
