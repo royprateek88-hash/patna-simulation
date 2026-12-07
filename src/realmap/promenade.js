@@ -159,9 +159,21 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
     if (j > i) runs.push({ s0: eb.s[i], s1: eb.s[j], i0: i, i1: j });
     i = j;
   }
-  const runAt = (s) => runs.find((r) => s >= r.s0 && s <= r.s1);
   // at-grade ghats on the promenade (riverside.js): their steps start at the railing, which opens for them
   const ghatOpen = (W.ghatZones || []).filter((g) => g.kind === 'grade' && g.prom).map((g) => ({ s: eb.s[g.i], h: g.W / 2 + 0.7 }));
+  // An at-grade ghat built without the promenade (its centre is off the walk, LCT Ghat by the viaduct end) that a
+  // run still reaches: the run stops at the outer face of the ghat's side wall instead of paving over its flight.
+  for (const g of (W.ghatZones || []).filter((z) => z.kind === 'grade' && !z.prom)) {
+    const a = eb.s[g.i] - g.W / 2 - 0.6, b = eb.s[g.i] + g.W / 2 + 0.6;
+    for (let k = runs.length - 1; k >= 0; k--) {
+      const r = runs[k]; if (r.s1 <= a || r.s0 >= b) continue;
+      const parts = [];
+      if (r.s0 < a - 4) parts.push({ ...r, s1: a });
+      if (r.s1 > b + 4) parts.push({ ...r, s0: b });
+      runs.splice(k, 1, ...parts);
+    }
+  }
+  const runAt = (s) => runs.find((r) => s >= r.s0 && s <= r.s1);
   const inGhat = (s, pad = 0) => ghatOpen.find((g) => Math.abs(s - g.s) < g.h + pad);
   const stairs = STAIR_S.filter((s) => { const r = runAt(s); return r && s > r.s0 + 10 && s < r.s1 - 10 && !inGhat(s, 12); })
     .map((s) => { const a = F.at(s, 0); return { s, i: a.i, x: a.x, z: a.z, nx: a.nx, nz: a.nz }; });
@@ -342,16 +354,16 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
     W.nightSet.push((n) => { m.opacity = n; im.material.visible = n > 0.03; }); waveMaterial(m);
   }
 
-  installQueries(W, F, stairs);
+  installQueries(W, F, stairs, runAt);
   return { F, runs, runAt, stairs, inStair, inOpen, ghatOpen, lamps, benches, planters };
 }
 
 // ---------------------------------------------------------------- walk heights + walker bounds
-function installQueries(W, F, stairs) {
+function installQueries(W, F, stairs, runAt) {
   const eb = F.c, q = {};
   const promQ = (x, z) => {
     const r = W.index.query(x, z, 28, 0, q);
-    return r && promenadeAt(eb, r.i) ? r : null;
+    return r && promenadeAt(eb, r.i) && runAt(eb.s[r.i] + r.along) ? r : null;   // (not across a ghat that cut the run)
   };
   const stairAt = (r, pad = 0) => {
     const s = eb.s[r.i] + r.along;
