@@ -83,7 +83,10 @@ const jpRail = jpRailWays.map(ids => ids.map((id, index) => {
 const linkIds=new Set([...road.links.map(l=>l.id),
   // Missing links between shared OSM nodes at JP Setu, Patli Path and Didarganj.
   1541265343,1222478356,1013473994,1290835644,1289812386,1298969092,
-  863270511,863270512,863270513,1013473990,1013473993,1352814710,1537945137]);
+  863270511,863270512,863270513,1013473990,1013473993,1352814710,1537945137,
+  // Ways that meet the carriageway on the map but are not motorway links: the Digha loop connector and the
+  // Kangan Ghat slip roads down from the viaduct (with the short street between them).
+  1451604138,1450448072,1450448073,1450448075]);
 for (const w of ways.values()) {
   if (w.tags.embankment === 'yes' && /Atal Path Flyover/i.test(w.tags.name || '') && !isBridge(w)) linkIds.add(w.id);
 }
@@ -166,6 +169,20 @@ for (const [c, end, node] of [[road.eb, 0, 9350332013], [road.eb, -1, 1181737789
   const i = end === 0 ? 0 : c.x.length - 1;
   if (Math.hypot(c.x[i] - x, c.z[i] - z) > 4.1) continue;
   c.x[i] = x; c.z[i] = z;
+}
+// A street whose dead end touches the westbound kerb at the Digha roundabout: it starts on the carriageway and
+// is a ramp down the embankment until its sixth vertex, a street from there.
+for (const [id, ci] of [[1206596822, 'wb']]) {
+  const w = ways.get(id), l = w && road.links.find(r => r.id === id) ? null : w;
+  if (!l) continue;
+  const p = points(l), c = road[ci];
+  let bi = 0, bd = Infinity;
+  for (let i = 0; i < c.x.length; i++) { const d = Math.hypot(c.x[i] - p[0][0], c.z[i] - p[0][1]); if (d < bd) { bd = d; bi = i; } }
+  const k = 2.2 / (bd || 1), join = [round(c.x[bi] + (p[0][0] - c.x[bi]) * k), round(c.z[bi] + (p[0][1] - c.z[bi]) * k)];
+  const key = endpointKey(p[0].map(v => Math.round(v * 10)), p.at(-1).map(v => Math.round(v * 10)));
+  const streetClass = streetSources.get(key);
+  road.links.push({ id, n: l.tags.name || '', br: 0, layer: 0, ow: 0, lanes: 2, p: [join, ...p].flat(), nodes: [id + ':join', ...l.nodes],
+    joins: [[0, 'main'], [7, 'ground'], [p.length, 'ground']], ...(streetClass === undefined ? {} : { streetKey: key, streetClass }) });
 }
 road.topology=1;
 bridgeDoc.bridges=[...bridgeWays.values()];
