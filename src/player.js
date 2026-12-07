@@ -7,6 +7,7 @@ import { contactMaterial, vehicleCaster } from './vehicle-shadows.js';
 import { beamTexture, tharPlate } from './tex.js';
 import { VehicleDoor } from './door.js';
 import { SCORPIO_S11 } from './scorpio-s11.js';
+import { buildInterior } from './car-interior.js';
 
 let beamMap, plateMesh;
 // The modelled steering wheel (int_wheel_* meshes) goes under a pivot on its column axis so it can turn.
@@ -231,6 +232,8 @@ export class PlayerVehicle {
     this.wheelbase = Math.max(1.1, this.frontAxle - this.backAxle);
     this.ownedGeometry = new Set();
     this.model = src;
+    // the Fortuner shell is empty inside: the player's own one gets a modelled cabin (wheel included)
+    if (detailed && !this.trafficOnly) this.interior = buildInterior(variant, src);
     this.steerWheel = steeringPivot(src);
     this.hasCabinDoors = !this.trafficOnly && /^(hatch|sedan|suv|car|bus|truck)$/.test(type);
     this.doors = new Map();
@@ -309,6 +312,7 @@ export class PlayerVehicle {
   dispose() {
     this.group.removeFromParent();
     for (const geometry of this.ownedGeometry) geometry.dispose();
+    this.interior?.dispose();
     for (const material of this.tyreMaterials) material.dispose();
     this.headMat.dispose(); this.tailMat.dispose(); this.centerStopMat?.dispose(); this.beamMat.dispose();
     this.contact?.geometry.dispose(); this.beam.geometry.dispose();
@@ -473,6 +477,7 @@ export class PlayerVehicle {
     this.body.rotation.set(cl(this.pitch, 0.035), 0, this.type === 'bike' ? this.lean : cl(this.roll, 0.055));
     // about 14:1 steering ratio; the pivot z axis points away from the driver, so a left turn is a negative (anticlockwise) angle
     if (this.steerWheel) this.steerWheel.rotation.z = THREE.MathUtils.clamp(-this.steerAngle * 14, -8.8, 8.8);
+    this.interior?.update(this.speed, night);
     for (const w of this.wheels) {
       if (w.contactY) {
         const load=.018+cl(w.base.z*this.pitch*.25 - w.base.x*this.roll*.26,.014);

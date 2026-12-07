@@ -6,6 +6,7 @@ import { fallbackMotion, getBones, reach } from './rig.js';
 import * as SkeletonUtils from '../lib/addons/SkeletonUtils.js';
 import { waterNormal } from './tex.js';
 import { SCORPIO_S11, SCORPIO_S11_CABIN, Z_BLACK, finishScorpioS11 } from './scorpio-s11.js';
+import { FORTUNER_CABIN } from './car-interior.js';
 import { loadFacadePBR } from './house-pbr.js';   // rx-houses: PBR facade scans (texture arrays)
 
 // Real assets: Indian traffic pack (traffic.glb), scanned/modelled Indian people (skinned),
@@ -575,11 +576,11 @@ export function occupants(variant, type, dims, seed, player = false) {
     return seats.map((s) => fitSeat(s, cabin));
   }
   const classic = variant === SCORPIO_S11;
-  const cabin = classic ? SCORPIO_S11_CABIN : variant === 'Thar' ? THAR_CABIN : variant === 'Roxx' ? ROXX_CABIN : {
+  const cabin = classic ? SCORPIO_S11_CABIN : variant === 'Fortuner' ? FORTUNER_CABIN : variant === 'Thar' ? THAR_CABIN : variant === 'Roxx' ? ROXX_CABIN : {
     front: -l * 0.045, rear: -l * 0.25, roof: h * 0.91, fore: l * 0.14,
     aft: -l * 0.34, side: w * 0.35, hip: h * 0.46,
   };
-  const seatX = classic ? .40 : w * .21;
+  const seatX = classic ? .40 : cabin.seatX ?? w * .21;
   const seats = [seat(-seatX, cabin.hip, cabin.front, driver, 0.92, true)];
   if (seed % 5 < 3) seats.push(seat(seatX, cabin.hip, cabin.front, seed % 2 ? 4 : 2, 0.91));
   if (seed % 5 === 1 || seed % 5 === 2) {

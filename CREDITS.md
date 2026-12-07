@@ -23,6 +23,8 @@
 
   The auto-rickshaw (Auto) and e-rickshaw (Erick) are original models built in Blender for this project. The JP Setu, Atal Path, Gandhi Setu and train are built in code.
 
+  The player's Fortuner cabin (dashboard, instrument cluster, screen, steering wheel, seats, door trims, console, headliner and mirror) is built in code in `src/car-interior.js` and fitted inside David_Holiday's shell; no third-party interior asset is used.
+
   The vehicle shadow meshes are simplified silhouettes of the credited vehicle models. Tyre components on the Thar, Scorpio, Fortuner and truck have been regrouped around their authored wheel centres.
 
   These are real car designs and brands, which is a trademark question even when the model licence allows reuse.
