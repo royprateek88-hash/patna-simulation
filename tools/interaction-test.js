@@ -129,8 +129,13 @@ button.addEventListener('click',async()=>{
       assert(v.lean>.52,'Unsupported bike did not fall');
       use('car');
     } else if (name === 'sealed') {
-      for (let i = 0; i < 6; i++) { press(); advance(21); }
-      assert(g.mode === 'car' && !g.jack && !v.interaction, 'A sealed door started a transfer or left a reservation');
+      // no door parts: fade at the driver door, stand clear of the body, opacity restored afterwards
+      use('foot');
+      const c=Math.cos(v.yaw), s=Math.sin(v.yaw), dx=g.walker.x-v.x, dz=g.walker.z-v.z;
+      assert(Math.abs(dx*c-dz*s)-v.dims.W/2>=g.walker.r-.01,'Sealed-cabin exit left the walker overlapping the body');
+      assert(!g.walker.av.faded && !g.walker.av.fadeMats?.on,'Walker stayed faded after getting out');
+      use('car');
+      assert(!g.walker.av.fadeMats?.on,'Walker stayed faded after getting in');
     } else {
       const cycles = name==='stress' ? 50 : 3;
       for(let i=0;i<cycles;i++) {
