@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { A, pbrTop } from '../assets.js';
 import * as TX from '../tex.js';
 import { Tiles } from './batch.js';
-import { GROUND, WATER_Y, CW_IN, PARAPET } from './data.js';
+import { GROUND, WATER_Y, CW_IN, CW_OUT, PARAPET } from './data.js';
 import { OpenLane, polyPoints } from './lanes.js';
 import { decodeLinks, LinkIndex } from './links.js';
 import { roadFrame, roadNetwork, sharesRoadNode } from './network.js';
@@ -310,7 +310,41 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     pts.forEach((q,k)=>{if(q.pinY!==undefined)pins.push([k,q.pinY]);});
     return {...r,p:pts.flatMap(q=>[q.x,q.z]),nodes:pts.map(q=>q.node),joins:r.joins.map(([i,t])=>[map.get(i),t]),pins};
   };
-  const links=decodeLinks((osm.road.links||[]).map(besideDeck),tAt,bridgeHeight,mainHeight,(x,z)=>overGP(x,z,0)?mainHeight(x,z):null);
+  // The same for a ramp that leaves the Ganga Path itself: OSM's first vertex after the join can be 40-60 m on, so the
+  // fall started at the gore and the ramp was up to 1.6 m under the carriageway it still overlapped (a step where the
+  // car came off the asphalt). It stays at carriageway level until its centre is clear of the carriageway edge.
+  const besideMain=(r)=>{
+    if(r.br||r.marked||!r.joins?.some(([,t])=>t==="main"))return r;
+    let pts=[];for(let i=0;i<r.p.length;i+=2)pts.push({x:r.p[i],z:r.p[i+1],node:r.nodes?.[i/2],old:i/2});
+    const last=pts.length-1,q={};
+    const onMain=(x,z)=>{const m=index.query(x,z,40,-1,q);if(!m)return false;const g=m.c.gap[m.i];return m.u<=CW_OUT+0.6&&m.u>=(g>14?CW_IN-0.6:-g);};
+    let changed=false;
+    for(const e of [0,last]){
+      if(!r.joins.some(([i,t])=>i===e&&t==='main'))continue;
+      if(e===last)pts.reverse();
+      const out=[pts[0]];let done=false,run=0;
+      for(let i=0;i+1<pts.length;i++){
+        const a=pts[i],b=pts[i+1],L=Math.hypot(b.x-a.x,b.z-a.z);
+        if(!done)for(let t=5;t<L-2.5;t+=5){
+          const x=a.x+(b.x-a.x)*t/L,z=a.z+(b.z-a.z)*t/L;
+          if(!onMain(x,z)||run+t>120){done=true;break;}
+          out.push({x,z,node:`${r.id}:m${e}:${out.length}`,old:-1,pin:true});
+        }
+        run+=L;
+        if(!done&&(!onMain(b.x,b.z)||run>120))done=true;
+        out.push(done?b:{...b,pin:true});
+      }
+      if(out.some(p=>p.pin))changed=true;
+      pts=out;
+      if(e===last)pts.reverse();
+    }
+    if(!changed)return r;
+    const map=new Map();pts.forEach((p,k)=>{if(p.old>=0)map.set(p.old,k);});
+    const pins=[...(r.pins||[])];
+    pts.forEach((p,k)=>{if(p.pin&&!(p.old>=0&&r.joins.some(([i])=>i===p.old)))pins.push([k,mainHeight(p.x,p.z)]);});
+    return {...r,p:pts.flatMap(p=>[p.x,p.z]),nodes:pts.map(p=>p.node),joins:r.joins.map(([i,t])=>[map.get(i),t]),pins};
+  };
+  const links=decodeLinks((osm.road.links||[]).map(besideMain).map(besideDeck),tAt,bridgeHeight,mainHeight,(x,z)=>overGP(x,z,0)?mainHeight(x,z):null);
   const linkIndex=new LinkIndex([...links,...decks]);
   const embankmentEnds = new Set(links.filter(link => link.embankment)
     .flatMap(link => [link.nodeIds[0], link.nodeIds.at(-1)]));
