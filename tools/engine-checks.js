@@ -47,7 +47,7 @@ export function runEngineChecks(win, scenario) {
     assert(Math.hypot(walker.x - initial[0], walker.z - initial[1]) > 0.7, 'Walk moved too little');
     assert(walker.phase !== initial[2], 'Gait did not advance with distance');
     step(55, ['KeyW', 'ShiftLeft']);
-    assert(walker.speed > 2.6 && walker.av.cur === 'run', 'Sprint did not select the run cycle');
+    assert(walker.speed > 2.6 && ['run', 'sprint'].includes(walker.av.cur), 'Sprint did not select a running cycle');
     step(47, ['ControlLeft']);
     assert(walker.av.cur === 'crouch', 'Crouch did not select the crouch pose');
     press('Space');

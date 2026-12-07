@@ -59,7 +59,7 @@ export function measureGaits(template) {
   const mixer = new THREE.AnimationMixer(template.root);
   const gaits = {};
   const frames = 48, h = new THREE.Vector3(), t = new THREE.Vector3();
-  for (const name of ['walk', 'walk2', 'walkF', 'run']) {
+  for (const name of ['walk', 'walk2', 'walkF', 'run', 'sprint']) {
     const clip = template.clips[name];
     if (!clip || !bones.LeftFoot || !bones.RightFoot) continue;
     const action = mixer.clipAction(clip).play();
@@ -85,7 +85,7 @@ export function measureGaits(template) {
       });
     });
     backwards.sort((a, b) => a - b);
-    const stride = THREE.MathUtils.clamp(backwards[Math.floor(backwards.length * 0.48)] || (name === 'run' ? 3.7 : 1.5) * clip.duration, 0.72, 4.4);
+    const stride = THREE.MathUtils.clamp(backwards[Math.floor(backwards.length * 0.48)] || (name === 'run' || name === 'sprint' ? 3.7 : 1.5) * clip.duration, 0.72, 4.4);
     const phase = contacts[0].findIndex((value, i, row) => value && !row[(i + frames - 1) % frames]);
     gaits[name] = { stride, offset: Math.max(0, phase) / frames, contacts };
   }
