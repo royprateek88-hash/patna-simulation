@@ -39,10 +39,26 @@ AG.RISE = (AG.Y0 - AG.YB) / AG.N; AG.UB = AG.UL + AG.N * AG.RUN;
 const EV = { U0: -8, U1: 16, N: 12, RUN: 1.1, RISE: 0.34, Y: GROUND + 0.3 };
 
 // Snap the ghats onto the river side of the river-side carriageway.
-export function ghatSites(poiGhats, eb) {
+// blocked(x, z): a ramp or street passes there. A ghat whose steps would be built across one (LCT Ghat on the Bans
+// Ghat ramp's foot, Gai Ghat on its lane) slides along the bank to the nearest clear spot within 400 m.
+export function ghatSites(poiGhats, eb, blocked = () => false) {
   const out = [];
+  const clear = (i) => {
+    const W = (eb.b[i] === 1 ? 44 : 14) / 2 + 1.5;
+    for (let u = PARAPET + 1; u <= (eb.b[i] === 1 ? 80 : 38); u += 3) for (let w = -W; w <= W; w += 3) if (blocked(eb.x[i] + eb.nx[i] * u + eb.tx[i] * w, eb.z[i] + eb.nz[i] * u + eb.tz[i] * w)) return false;
+    return true;
+  };
   const add = (n, hi, i, extra = {}) => {
     i = Math.max(6, Math.min(eb.n - 7, i));
+    if (!clear(i)) {
+      let best = -1;
+      for (let k = 1; best < 0; k++) {
+        const ahead = i + k < eb.n - 7 && eb.s[i + k] - eb.s[i] <= 400, back = i - k > 6 && eb.s[i] - eb.s[i - k] <= 400;
+        if (!ahead && !back) break;
+        for (const j of [i + k, i - k]) if (best < 0 && (j > i ? ahead : back) && eb.b[j] === eb.b[i] && clear(j)) best = j;
+      }
+      if (best >= 0) i = best;
+    }
     if (i < 30 || i > eb.n - 30) return;                     // beyond the road ends (turnaround pads)
     if (out.some((o) => Math.abs(o.s - eb.s[i]) < 260)) return;
     const elevated = eb.b[i] === 1;
@@ -222,10 +238,14 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
   // ---------- stone-pitched embankment slope on the river side ----------
   const agSites = sites.filter((s) => !s.elevated);
   const inGhat = (x, z, pad) => agSites.some((g) => { const l = local(g, x, z); return Math.abs(l.w) < g.W / 2 + pad && Math.abs(l.u) < 40; });
-  const ST = new Tiles(500);
-  {
+  // Built once the junction ramps are known (index.js calls it with their surface): a ramp that runs down the river
+  // side of the embankment (Gandhi Maidan, Bans Ghat) is cut into the slope, and the pitching held at the slope's
+  // level stood up to 0.9 m above the ramp's lower end. lowerAt(x, z) is the height the pitching must stay under
+  // there (a ramp's asphalt less a little, rising 1:1 from its edge as a pitched cutting face), or Infinity.
+  const buildPitching = (lowerAt = () => Infinity) => {
+    const ST = new Tiles(500);
     const Q = (i, u, y) => [eb.x[i] + eb.nx[i] * u, y, eb.z[i] + eb.nz[i] * u];
-    const u0 = PARAPET + 0.15, u1 = u0 + 20, u2 = u1 + 2.6;
+    const u0 = PARAPET + 0.15, u1 = u0 + 20, u2 = u1 + 2.6, ROWS = 10;
     for (let i = 0; i + 1 < eb.n; i++) {
       if (eb.b[i] === 1 || eb.b[i + 1] === 1) continue;
       const j = i + 1, mx = (eb.x[i] + eb.x[j]) / 2, mz = (eb.z[i] + eb.z[j]) / 2;
@@ -233,13 +253,21 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       const v0 = eb.s[i] / 2.5, v1 = eb.s[j] / 2.5, up = [eb.nx[i], 2, eb.nz[i]];
       const B = ST.get(mx, mz, 'pitch');
       // real-life: where the promenade runs, the pitching starts under its outer edge (steeper, same toe)
-      const pr = promenadeAt(eb, i) && promenadeAt(eb, j), ua = pr ? PROM_U1 : u0, ya = pr ? BANK_TOP : -0.4;
-      B.quad(Q(i, ua, ya), Q(j, ua, ya), Q(j, u1, -10.3), Q(i, u1, -10.3), up, [[pr ? 3 : 0, v0], [pr ? 3 : 0, v1], [8.9, v1], [8.9, v0]]);
+      const pr = promenadeAt(eb, i) && promenadeAt(eb, j), ua = pr ? PROM_U1 : u0, ya = pr ? BANK_TOP : -0.4, ta = pr ? 3 : 0;
+      // the slope in rows across, each corner pushed under a ramp that cuts through it
+      const at = (k, f) => { const u = ua + (u1 - ua) * f, p = Q(k, u, ya + (-10.3 - ya) * f); p[1] = Math.min(p[1], lowerAt(p[0], p[2])); return p; };
+      const tex = (f) => ta + (8.9 - ta) * f;
+      let rows = 1;   // one quad across unless a ramp cuts this stretch
+      for (let r = 0; r <= ROWS && rows === 1; r++) for (const k of [i, j]) { const f = r / ROWS, p = Q(k, ua + (u1 - ua) * f, 0); if (lowerAt(p[0], p[2]) < ya + (-10.3 - ya) * f) rows = ROWS; }
+      for (let r = 0; r < rows; r++) {
+        const f0 = r / rows, f1 = (r + 1) / rows;
+        B.quad(at(i, f0), at(j, f0), at(j, f1), at(i, f1), up, [[tex(f0), v0], [tex(f0), v1], [tex(f1), v1], [tex(f1), v0]]);
+      }
       B.quad(Q(i, u1, -10.3), Q(j, u1, -10.3), Q(j, u2, -11.6), Q(i, u2, -11.6), up, [[8.9, v0], [8.9, v1], [10.1, v1], [10.1, v0]]);
     }
-  }
-  const pitchMat = stonePitching({ waterY: WATER_Y, level: WU.uWetLvl });   // [polish3] waterline follows the season   // [rx-ground] real stone pitching PBR, world-scaled
-  for (const m of ST.meshes({ pitch: pitchMat })) add(m, 2600);
+    const pitchMat = stonePitching({ waterY: WATER_Y, level: WU.uWetLvl });   // [polish3] waterline follows the season   // [rx-ground] real stone pitching PBR, world-scaled
+    for (const m of ST.meshes({ pitch: pitchMat })) add(m, 2600);
+  };
 
   // ---------- ghats ----------
   const GT = new Tiles(500), props = [], boards = [];
@@ -665,7 +693,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     const [sd, , gr] = gwAt(x, z, D[k], M.dRoad[k], M.main[k]);
     return gr / (sd + gr + 1e-3);
   };
-  return { model: M, zones, paintMinimap, skipCell: (i, j) => mine[i * TNZ + j] === 1, ghatAt, gateAt, update, stats, wet, grassAt };
+  return { model: M, zones, paintMinimap, buildPitching, skipCell: (i, j) => mine[i * TNZ + j] === 1, ghatAt, gateAt, update, stats, wet, grassAt };
 }
 
 // [polish3] Ghat steps and walls: old plastered concrete and brick, sun-bleached and stained, the nosings worn
