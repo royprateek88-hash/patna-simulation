@@ -51,11 +51,16 @@ export function ghatSites(poiGhats, eb, blocked = () => false) {
   const add = (n, hi, i, extra = {}) => {
     i = Math.max(6, Math.min(eb.n - 7, i));
     if (!clear(i)) {
+      // the smallest shift along the bank that clears it: first within 150 m (stays where the map says),
+      // only then further out
       let best = -1;
-      for (let k = 1; best < 0; k++) {
-        const ahead = i + k < eb.n - 7 && eb.s[i + k] - eb.s[i] <= 400, back = i - k > 6 && eb.s[i] - eb.s[i - k] <= 400;
-        if (!ahead && !back) break;
-        for (const j of [i + k, i - k]) if (best < 0 && (j > i ? ahead : back) && eb.b[j] === eb.b[i] && clear(j)) best = j;
+      for (const lim of [150, 400]) {
+        for (let k = 1; best < 0; k++) {
+          const ahead = i + k < eb.n - 7 && eb.s[i + k] - eb.s[i] <= lim, back = i - k > 6 && eb.s[i] - eb.s[i - k] <= lim;
+          if (!ahead && !back) break;
+          for (const j of [i + k, i - k]) if (best < 0 && (j > i ? ahead : back) && eb.b[j] === eb.b[i] && clear(j)) best = j;
+        }
+        if (best >= 0) break;
       }
       if (best >= 0) i = best;
     }
