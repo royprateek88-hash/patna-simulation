@@ -32,12 +32,12 @@ export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight, overMa
   const links=records.map(r=>{
     const p=pair(r.p), s=[0];
     const nodes=p.map((point,i)=>get(r.nodes?.[i]??point.join(','),point));
+    const joins=r.joins||[];
     for(let i=1;i<p.length;i++){
       const d=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);
       s.push(s[i-1]+d);
       nodes[i-1].edges.push([nodes[i],d]); nodes[i].edges.push([nodes[i-1],d]);
     }
-    const joins=r.joins||[];
     for(const [i,type] of joins){
       const n=nodes[i], [x,z]=p[i], rank=type==='main'?3:type==='bridge'?2:1;
       const y=type==='main'?mainHeight(x,z):type==='bridge'?bridgeHeight(x,z,r.nodes[i]):terrainAt(x,z);
@@ -46,7 +46,11 @@ export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight, overMa
     // vertices pinned to the deck a slip road runs beside (bridges-real.js besideDeck)
     for(const [i,y] of r.pins||[]) if(nodes[i].rank<2){nodes[i].fixed=y;nodes[i].rank=2;}
     const laneWidth = Math.max(1, r.lanes) * 1.75 + 1.75;   // IRC ramps: 3.5 m lanes plus ~1.75 m paved shoulder each side
-    const surfaceWidth = r.embankment ? 0 : (STREET_WIDTHS[r.streetClass] || 0) / 2;
+    // a one-lane way that never meets the street grid is a slip ramp even when OSM tags it a street (the Kangan
+    // Ghat ramps and the short link between them): at the street's 10 m width the parallel up and down ramps
+    // overlapped by a metre at different heights, and a car on one slid onto the other's kerb
+    const ramp = r.embankment || (r.lanes <= 1 && !joins.some(([, type]) => type === 'ground'));
+    const surfaceWidth = ramp ? 0 : (STREET_WIDTHS[r.streetClass] || 0) / 2;
     const hw = Math.max(laneWidth, surfaceWidth);
     return {...r,p,s,hw,nodes,nodeIds:r.nodes||[],junctionNodes:new Set(r.nodes),joins,mainConnection:joins.some(([,type])=>type==='main'),
       streetSpans:r.streetKey&&r.streetClass!=null&&!r.br?groundSpans(joins):[]};
@@ -223,6 +227,9 @@ function hull(points) {
 // junctions with streets are left to it. streetAt(x, z) tells whether a street passes within reach.
 export function buildLinks(links, tiles, terrainAt, network, islands, { streetSurface = false, streetAt = () => false } = {}) {
   const asphalt = new THREE.Color(0x5d5e61), wall = new THREE.Color(0xa9a59c), dark = new THREE.Color(0x85827c);
+  // outward faces (slab edges, retaining walls) in the same fair-faced concrete as the parapet: in the shade of a
+  // ramp the darker soffit tint read as a black wall (the Digha loop abutments); only soffits keep it
+  const face = new THREE.Color(0xb3afa5);
   const joins = new Map(), islandLinks = new Set(islands.map(island => island.link));
   // Ways that end on a node another way runs through (the Flyover ramps on the Digha roundabout): the through way
   // leaves its side open around that node, on the side the ramp leaves from, so the ramp is a junction, not a wall.
@@ -300,7 +307,7 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
           if (deck) {
             // slab edge of a span on piers
             concrete.quad(at(edge * 1.06, f0, h0 + top), at(edge * 1.06, f1, h1 + top),
-              at(edge * 1.06, f1, h1 - SLAB), at(edge * 1.06, f0, h0 - SLAB), [ex, 0, ez], null, dark);
+              at(edge * 1.06, f1, h1 - SLAB), at(edge * 1.06, f0, h0 - SLAB), [ex, 0, ez], null, face);
             continue;
           }
           if (open) continue;
@@ -323,10 +330,10 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
             // each cross-section has one normal, shared with the next step, so the bank is lit as a curved surface
             if (bank.count > first) [foot0, foot1, foot1, foot0].forEach((f, k) => { bank.nor[(first + k) * 3] = f[3]; bank.nor[(first + k) * 3 + 1] = f[4]; bank.nor[(first + k) * 3 + 2] = f[5]; });
             if (top) concrete.quad(at(edge * 1.06, f0, h0 + top), at(edge * 1.06, f1, h1 + top),
-              at(edge * 1.06, f1, h1 - 0.25), at(edge * 1.06, f0, h0 - 0.25), [ex, 0, ez], null, dark);
+              at(edge * 1.06, f1, h1 - 0.25), at(edge * 1.06, f0, h0 - 0.25), [ex, 0, ez], null, face);
           } else {
             concrete.quad(at(edge * 1.06, f0, h0 + top), at(edge * 1.06, f1, h1 + top),
-              at(edge * 1.06, f1, gb - 0.3), at(edge * 1.06, f0, ga - 0.3), [ex, 0, ez], null, dark);
+              at(edge * 1.06, f1, gb - 0.3), at(edge * 1.06, f0, ga - 0.3), [ex, 0, ez], null, face);
           }
         }
         if (deck) concrete.quad(at(-hw * 1.06, f0, h0 - SLAB), at(hw * 1.06, f0, h0 - SLAB),
