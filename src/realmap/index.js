@@ -26,6 +26,7 @@ import { rippleTexture } from '../river.js';
 import { naavMaterial } from '../patna.js';
 import { roadPatina } from '../scene-detail.js';
 import { buildLinks, roundaboutIslands } from './links.js';
+import { promenadeAt } from './promenade.js';
 import { buildWaterways, channelMaterial } from './waterways.js';
 import { STREET_WIDTHS, clearOfRoads, clearLanes } from './network.js';
 import { realHouses } from './houses.js';                                         // real-city
@@ -107,6 +108,23 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const land = new Land(osm.land);
   const terrain = new Terrain(land, 20);
   // [real-river] floodplain, diara, channel bed, embankment pitching, ghats, kans, boats (src/realmap/riverside.js)
+  { // a ramp leaving the river side (Gandhi Maidan, Rajapur) crosses where the promenade would run: the walk and its
+    // stone-pitched bank stop either side of it, so the ramp is not buried under paving held at the promenade's level
+    promenadeAt(eb, 0);
+    const q = {};
+    for (const l of osm.road.links || []) {
+      if (l.br || !l.joins?.some(([, t]) => t === 'main')) continue;
+      for (let k = 0; k + 2 < l.p.length; k += 2) {
+        const ax = l.p[k], az = l.p[k + 1], bx = l.p[k + 2], bz = l.p[k + 3], L = Math.hypot(bx - ax, bz - az);
+        for (let t = 0; t <= L; t += 2) {
+          const r = index.query(ax + (bx - ax) * t / L, az + (bz - az) * t / L, 40, 0, q);
+          if (!r || !eb._prom[r.i] || r.u < CW_OUT - 2 || r.u > CW_OUT + 16) continue;
+          for (let m = r.i; m >= 0 && eb.s[r.i] - eb.s[m] < 10; m--) eb._prom[m] = 0;
+          for (let m = r.i; m < eb.n && eb.s[m] - eb.s[r.i] < 10; m++) eb._prom[m] = 0;
+        }
+      }
+    }
+  }
   const river = W.river = buildRiverside(scene, { land, terrain, eb, sites: riverSites, stream, quality });
   const groundMat = terrainMaterial(land, riverSeam(terrain, river.skipCell));   // [polish3] seam blend   // [rx-ground] PBR splat ground on the land classes (terrain.js)
   const jpLanding = (x, z) => osm.jpRail?.length && x > 4200 && z > -6100 && z < 300;
@@ -305,6 +323,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const deck = W.deckAt(x, z);
     const base = deck !== null && Math.abs(y - deck) < 2.5 ? deck : ground;
     const link = linkIndex.query(x, z, y, lq);
+    // on a ramp's own asphalt, standing above the ground it climbs out of: a car starting up it at speed rises
+    // more per step than the tie-break below allows, and was left on the ground under the ramp
+    if (link && link.d < link.hw && link.y > base && Math.abs(y - link.y) < 0.6) return link.y;
     if (link && link.d < link.hw + 0.4 && Math.abs(y - link.y) <= Math.abs(y - base) + 0.08) {
       // where a slip road's ribbon still lies under the carriageway it merges into, the carriageway is the
       // surface that is seen: riding the buried ribbon sank the car up to 1.2 m into the Ganga Path
