@@ -90,7 +90,8 @@ export function asphaltLook(opts = {}) {
   mat.userData.junctions = junctions; mat.userData.drift = u.rxDrift.value;   // drift = (x, z, radius, strength)
   const M = mode === 'gp' ? 1 : mode === 'deck' ? 2 : 0;
   inject(mat, 'asphalt' + M + (low ? 'L' : ''), {
-    last: 'gl_FragColor.a = 2.0 + wPud;',   // [wet] reflective when wet (screen-effects.js WET_MASK), mirror in puddles
+    // [wet] reflective when wet (screen-effects.js WET_MASK), mirror in puddles; only the road top, never a face turned from the sky
+    last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 2.0 + wPud : 1.0;',
     uniforms: { ...u, ...WU },
     decl: `uniform sampler2D rxAD, rxAN, rxAR, rxMD, rxMN, rxSD; uniform float rxWet; uniform vec4 rxJ[24]; uniform vec4 rxDrift;
       ${WET_DECL}
@@ -373,7 +374,7 @@ export function paverLook(base = {}) {
   inject(mat, 'pavers', {
     uniforms: { rxCD: { value: t.concrete.map }, rxCN: { value: t.concrete.nor }, ...WU },
     decl: 'uniform sampler2D rxCD, rxCN;\n' + WET_DECL + WET_GLSL,
-    last: 'gl_FragColor.a = 1.75 + wPud * 1.25;',   // [wet] glossy when wet, a mirror in the puddles
+    last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 1.75 + wPud * 1.25 : 1.0;',   // [wet] glossy when wet, a mirror in the puddles
     color: /* glsl */`
       vec2 q = rxUV * 4.;                                   // slab units (60 cm)
       q.x += step(1., mod(floor(q.y), 2.)) * .5;           // stagger alternate rows
