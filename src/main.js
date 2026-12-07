@@ -512,7 +512,7 @@ function updateCamera(dt) {
   const m = mode === 'car' ? camS.mode : (camS.mode === 2 ? 0 : camS.mode);
   const first = m === 5;
   car.driver.visible = false;
-  walker.group.visible = !first;
+  walker.group.visible = !first && !walker.av.faded;
   const near = first ? .095 : .38;
   if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
   if (first) {
@@ -650,7 +650,7 @@ function updateCamera(dt) {
 function nearestEnterable() {
   let best = null, bd = 1.55;
   const check = (kind, v) => {
-    if (!supportsInteraction(v) || !sameLevel(walker.y, 1.6, v) || v.interaction || (kind === 'ai' && v.speed > 2.2)) return;
+    if (!supportsInteraction(v, kind === 'own') || !sameLevel(walker.y, 1.6, v) || v.interaction || (kind === 'ai' && v.speed > 2.2)) return;
     const o = vehicleBox(v), dx = walker.x - v.x, dz = walker.z - v.z;
     const d = Math.hypot(Math.max(0, Math.abs(dx * o.c - dz * o.s) - o.hw), Math.max(0, Math.abs(dx * o.s + dz * o.c) - o.hl));
     if (d < bd) { bd = d; best = { kind, v }; }
@@ -943,7 +943,7 @@ function step(dt, draw = true) {
   if (mode === 'car') {
     hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6,
       car.variant === SCORPIO_S11 ? 'Scorpio Classic S11' : car.variant === MY_CAR ? 'Toyota Fortuner' : carName(car.type));
-    hud.prompt(interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  get out' : '');
+    hud.prompt(interactions.active ? '' : car.speed < .9 && supportsInteraction(car, true) ? 'F  get out' : '');
     const ratios = car.type === 'auto' || car.type === 'bike' ? [3.5,7.5,12.5,20,30] : [5.2,10.8,17.8,26,37,51];
     const spd = Math.abs(car.vf), limit = ratios.find((v)=>spd<v) ?? ratios.at(-1);
     const rpm = THREE.MathUtils.clamp(.18 + (spd/limit) * .74 + (car.pedal || 0) * .09,.18,1.15);
