@@ -29,6 +29,7 @@ import { createInspector } from './inspection.js';
 import { Sound } from './audio.js';
 import { createFullMap } from './fullmap.js';
 import { loadAll, loadHi, A, VARIANTS, seatedPerson } from './assets.js';
+import { FORTUNER_CABIN } from './car-interior.js';
 import { createCityLife } from './env/city-life.js';
 import { remember, blendIn, blendOut } from './interp.js';
 
@@ -517,10 +518,11 @@ function updateCamera(dt) {
   if (first) {
     // The Thar and Roxx have a modelled cabin: sit the eye at the driver's seat behind the wheel.
     const cabin = mode === 'car' && (car.variant === 'Thar' || car.variant === 'Roxx');
-    const heading = tgt.yaw, ahead = mode === 'car' ? (car.type === 'bike' ? .08 : cabin ? -.5 : car.type === 'auto' ? -.15 : car.dims.L * .055) : .14;
-    const side = mode === 'car' && car.type !== 'bike' && car.type !== 'auto' ? (cabin ? -.4 : -.39) : 0;
+    const eye = mode === 'car' && car.interior && FORTUNER_CABIN.eye;   // the player's Fortuner: driver's eye behind its wheel
+    const heading = tgt.yaw, ahead = eye ? eye.ahead : mode === 'car' ? (car.type === 'bike' ? .08 : cabin ? -.5 : car.type === 'auto' ? -.15 : car.dims.L * .055) : .14;
+    const side = eye ? eye.side : mode === 'car' && car.type !== 'bike' && car.type !== 'auto' ? (cabin ? -.4 : -.39) : 0;
     // other cars have no modelled cabin: the eye sits close behind the windscreen, where the view is the bonnet and the road
-    const height = mode === 'car' ? (cabin ? 1.56 : car.type === 'bike' || car.type === 'auto' ? car.dims.H * .84 : car.dims.H * .775) : 1.59;
+    const height = eye ? eye.height : mode === 'car' ? (cabin ? 1.56 : car.type === 'bike' || car.type === 'auto' ? car.dims.H * .84 : car.dims.H * .775) : 1.59;
     const sway = motionAmount * Math.sin(t * (mode === 'car' ? 9 : 7.3)) * Math.min(.032,spd * .009);
     camera.position.set(px + Math.sin(heading)*ahead + Math.cos(heading)*side,
       py + height + sway, pz + Math.cos(heading)*ahead - Math.sin(heading)*side);
