@@ -14,6 +14,7 @@ import { addGolghar } from '../patna.js';
 import { signTexture } from '../tex.js';
 import { grillTexture } from '../city-atlas.js';
 import { EMB, GROUND, PARAPET } from './data.js';
+import { streetClear } from './network.js';
 import { specFor, centroid, areaOf } from './houses.js';
 
 // real landmark campuses: footprints within r take the institutional facade and paint
@@ -67,7 +68,7 @@ function mohallaInfill({ allB, index, streets, land, cws }) {
     if (r && r.u > 0) { const f = Math.floor(wb.s[r.i] / 40); front[f] = Math.min(front[f], r.d); }
   }
   for (const s of streets) for (let i = 0; i + 1 < s.pts.length; i++) {
-    const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1], L = Math.hypot(bx - ax, bz - az), w = [13, 10, 8, 6, 4.5, 3][s.cls] / 2 + 1;
+    const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1], L = Math.hypot(bx - ax, bz - az), w = streetClear(s.cls) + 0.7;
     for (let t = 0; t <= L; t += 2) { const x = ax + (bx - ax) * t / L, z = az + (bz - az) * t / L; for (let a = -w; a <= w; a += 2) for (let c = -w; c <= w; c += 2) occ.add(key(x + a, z + c)); }
   }
   const sg = new Map(), sk = (x, z) => Math.floor(x / 50) * 100003 + Math.floor(z / 50);
