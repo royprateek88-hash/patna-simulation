@@ -6,7 +6,8 @@ import { fallbackMotion, getBones, reach } from './rig.js';
 import * as SkeletonUtils from '../lib/addons/SkeletonUtils.js';
 import { waterNormal } from './tex.js';
 import { SCORPIO_S11, SCORPIO_S11_CABIN, Z_BLACK, finishScorpioS11 } from './scorpio-s11.js';
-import { loadFacadePBR } from './house-pbr.js';   // rx-houses: PBR facade scans (texture arrays)
+import { loadFacadePBR } from './house-pbr.js';
+import { lampKind, movingPart, buildAux, paintedLamps } from './vehicle-lamps.js';   // lights4   // rx-houses: PBR facade scans (texture arrays)
 
 // Real assets: Indian traffic pack (traffic.glb), scanned/modelled Indian people (skinned),
 // Mixamo clips (Xbot) retargeted onto them, Poly Haven PBR textures + HDRIs.
@@ -147,10 +148,11 @@ export function vehiclePartName(mesh, root) {
   return mesh.name.split('_')[0];
 }
 
+const RAY_MAT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 function prepVehicle(node, fix = {}) {
   node.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(node.matrixWorld).invert();
-  const byMat = new Map(), head = [], tail = [], wheels = [];
+  const byMat = new Map(), head = [], tail = [], wheels = [], auxIn = [];
   const bike = /Motorbike|Activa|Bullet/.test(node.name);
   const box = new THREE.Box3();
   // traffic draws every material as its own instanced mesh: keep only the biggest textured ones,
@@ -169,8 +171,11 @@ function prepVehicle(node, fix = {}) {
     if (!g.attributes.normal) g.computeVertexNormals();
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     const nm = vehiclePartName(o, node);
-    if (nm === 'head') { head.push(g); return; }
-    if (nm === 'tail') { tail.push(g); return; }
+    // lights4: indicator / fog / reverse lenses keep their own material and light up as signal lamps;
+    // the rest of a head / tail cluster is the lamp itself
+    const lk = movingPart(o, node) ? -1 : lampKind(o.material.name);
+    if (lk >= 0) auxIn.push({ g, kind: lk });
+    else if (nm === 'head' || nm === 'tail') { (nm === 'head' ? head : tail).push(g); auxIn.push({ g, kind: nm }); return; }
     g.computeBoundingBox(); box.union(g.boundingBox);
     // only wheel<N> nodes are wheels (some exports name their whole body node 'wheel_rf_...')
     const isWheel = /^wheel\d/.test(nm);
@@ -224,14 +229,18 @@ function prepVehicle(node, fix = {}) {
     pt.geo = mergeGeometries(pt.gs.map(({ g }) => g));
     delete pt.gs;
   }
-  // Cars whose lamps are only painted in the texture get soft glow quads in front of the lamps:
-  // additive, so they are invisible by day and glow at night / when braking (no boxes sticking out).
+  // Cars whose lamps are only painted in the texture get soft glow lenses laid on the body over the painted
+  // lamps: additive, so they are invisible by day and glow at night / when braking (lights4: on the surface,
+  // not floating in front of the bounding box).
   const synthLamp = !head.length;
-  if (!head.length) for (const sx of [-1, 1]) head.push(new THREE.PlaneGeometry(0.55, 0.4).translate(c0.x + sx * s.x * 0.34, s.y * 0.47, box.max.z + 0.07).toNonIndexed());
-  if (!tail.length) for (const sx of [-1, 1]) tail.push(new THREE.PlaneGeometry(0.42, 0.32).rotateY(Math.PI).translate(c0.x + sx * s.x * 0.37, s.y * 0.56, box.min.z - 0.07).toNonIndexed());
+  const targets = parts.filter((pt) => !pt.wheel).map((pt) => new THREE.Mesh(pt.geo, RAY_MAT));
+  if (!head.length) head.push(...paintedLamps(targets, box, true));
+  if (!tail.length) tail.push(...paintedLamps(targets, box, false));
   for (const g of [...head, ...tail]) for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(synthLamp && k === 'uv')) g.deleteAttribute(k);
+  for (const g of [...head, ...tail]) if (!g.attributes.normal) g.computeVertexNormals();
+  const aux = buildAux(auxIn.map((e) => typeof e.kind === 'number' ? e : { g: e.g, kind: e.kind }), targets, box);
   const tireBase = real.length ? Math.min(...real.map((w) => w.bb.min.y)) : box.min.y;
-  return { parts, head: mergeOr(head), tail: mergeOr(tail), synthLamp, wheels: real, lift: 0.027 - tireBase, L: s.z, W: s.x, H: s.y, node };
+  return { parts, head: mergeOr(head), tail: mergeOr(tail), aux, synthLamp, wheels: real, lift: 0.027 - tireBase, L: s.z, W: s.x, H: s.y, node };
 }
 
 // Real Indian cars (Sketchfab CC-BY, re-exported with assets/models/cars/<Name>.glb)

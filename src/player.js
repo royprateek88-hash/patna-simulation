@@ -4,7 +4,8 @@ import { TYPES } from './vehicles.js';
 import { A, lampGlowMat, vehiclePartName } from './assets.js';
 import { Avatar, advanceGait, bakePose } from './people.js';
 import { contactMaterial, vehicleCaster } from './vehicle-shadows.js';
-import { beamTexture, tharPlate } from './tex.js';
+import { tharPlate } from './tex.js';
+import { lampKind, movingPart, collectLamps, buildAux, auxLampMat, beamMaterial, beamGeometry } from './vehicle-lamps.js';
 import { VehicleDoor } from './door.js';
 import { SCORPIO_S11 } from './scorpio-s11.js';
 
@@ -162,6 +163,7 @@ export class PlayerVehicle {
       : { color: 0x9ea5a8, roughness: .1, metalness: .72, emissive: 0xffe7c8 });
     this.tailMat = new THREE.MeshStandardMaterial({ color: 0x801014, roughness: .21, metalness: .22, emissive: 0xff2a13 });
     const wheelObjs = [], silhouette = A.shadows.get(variant);
+    let hasTail = false;
     src.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = !silhouette && !o.material.transparent;
@@ -179,7 +181,10 @@ export class PlayerVehicle {
         o.material = this.centerStopMat;
       }
       const k = vehiclePartName(o, src);
-      if (k === 'head' || k === 'tail') {
+      // lights4: authored indicator / fog / reverse lenses keep their material (lit by this.aux)
+      const signalLens = lampKind(o.material.name) >= 0 && !movingPart(o, src);
+      if (k === 'tail') hasTail = true;
+      if ((k === 'head' || k === 'tail') && !signalLens) {
         if (k === 'tail') o.material = this.tailMat;
         else if (!classic || o.material.name === 'led_white') o.material = this.headMat;
         o.castShadow = false;
@@ -289,13 +294,29 @@ export class PlayerVehicle {
     let hasLamp = false; src.traverse((o) => { if (o.isMesh && vehiclePartName(o, src) === 'head') hasLamp = true; });
     this.synth = !hasLamp;
     if (!hasLamp) { this.headMat.dispose(); this.tailMat.dispose(); this.headMat = lampGlowMat(); this.tailMat = lampGlowMat(); this.body.add(new THREE.Mesh(vd.head, this.headMat), new THREE.Mesh(vd.tail, this.tailMat)); }
+    else if (!hasTail && vd.tail) this.body.add(new THREE.Mesh(vd.tail, this.tailMat));   // tail lamps painted on (truck): lenses on the body
+    // lights4: indicator / fog / reverse lenses on this model's own lamp surfaces (src is at the origin here)
+    {
+      const targets = [], box = new THREE.Box3(), mb = new THREE.Box3();
+      src.traverse((o) => {
+        if (!o.isMesh || movingPart(o, src)) return;
+        const k = vehiclePartName(o, src);
+        if (k === 'head' || k === 'tail' || k === 'rider' || /^int_|interior/i.test(o.name)) return;
+        targets.push(o); o.geometry.boundingBox || o.geometry.computeBoundingBox(); box.union(mb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
+      });
+      const auxGeo = this.synth || box.isEmpty() ? vd.aux : buildAux(collectLamps(src, (o) => { const k = vehiclePartName(o, src); return k === 'head' || k === 'tail' ? k : null; }), targets, box);
+      if (auxGeo !== vd.aux) this.ownedGeometry.add(auxGeo);
+      this.auxMat = auxLampMat(false);
+      if (auxGeo?.attributes.position.count) { this.aux = new THREE.Mesh(auxGeo, this.auxMat); this.aux.frustumCulled = false; this.body.add(this.aux); }
+    }
     // headlights
     // One headlight SpotLight is shared by every player vehicle and is never hidden: the number of
     // visible lights is baked into every lit shader, so toggling one recompiles them all.
     if (!this.trafficOnly) this.headlight = sharedHeadlight(scene);
-    const bg = new THREE.PlaneGeometry(1, 1); bg.rotateX(-Math.PI / 2); bg.translate(0, 0, 0.5);
-    this.beamMat = new THREE.MeshBasicMaterial({ map: beamMap ||= beamTexture(), color: 0xfff0d0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0 });
-    this.beam = new THREE.Mesh(bg, this.beamMat); this.beam.scale.set(type === 'bike' ? 5 : 8, 1, type === 'bike' ? 12 : 20); this.beam.position.set(0, 0.07, vd.L / 2); this.beam.renderOrder = 4;
+    // low-beam pool on the road (brightens what is under it); the shared SpotLight lights the scene
+    const bg = beamGeometry();
+    this.beamMat = beamMaterial();
+    this.beam = new THREE.Mesh(bg, this.beamMat); this.beam.scale.set(type === 'bike' ? 4.6 : 7.5, 1, type === 'bike' ? 14 : 23); this.beam.position.set(0, 0.07, vd.L / 2); this.beam.renderOrder = 4;
     if (!this.trafficOnly) this.group.add(this.beam);
     scene.add(this.group);
     this.x = 0; this.z = 0; this.y = 0; this.yaw = 0; this.vx = 0; this.vz = 0; this.spin = 0;
@@ -310,7 +331,7 @@ export class PlayerVehicle {
     this.group.removeFromParent();
     for (const geometry of this.ownedGeometry) geometry.dispose();
     for (const material of this.tyreMaterials) material.dispose();
-    this.headMat.dispose(); this.tailMat.dispose(); this.centerStopMat?.dispose(); this.beamMat.dispose();
+    this.headMat.dispose(); this.tailMat.dispose(); this.centerStopMat?.dispose(); this.beamMat.dispose(); this.auxMat?.dispose();
     this.contact?.geometry.dispose(); this.beam.geometry.dispose();
     if (this.headlight?.owner === this) { this.headlight.spot.intensity = 0; this.headlight.owner = null; }
     for (const mat of this.paint.values()) mat.dispose();
@@ -336,6 +357,7 @@ export class PlayerVehicle {
     this.steer = THREE.MathUtils.lerp(this.steer, steer, 1 - Math.exp(-dt * steerRate));
     this.reverseTime = brake && forward < 0.25 ? this.reverseTime + dt : 0;
     const reversing = brake && this.reverseTime > 0.23 && forward < 0.25;
+    this.reversing = reversing; this.fogLamp = traffic?.env?.fogLamp || 0;
     // env-life: weather grip. envGrip = ENV.traction (wet ~0.7, standing water lower). Deep puddles above
     // ~70 km/h can aquaplane: a brief loss of grip and braking, then the tyres bite again.
     const wet = this.envWet ?? (world.wetness ?? 0), tr = this.envGrip ?? 1 - wet * 0.17;
@@ -416,7 +438,7 @@ export class PlayerVehicle {
   showTraffic(v, night) {
     this.x = v.x; this.y = v.y; this.z = v.z; this.yaw = v.yaw;
     this.slope = v.pitch || 0; this.steerAngle = v.steer || 0; this.pitch = -(v.accel || 0) * 0.0024;
-    this.roll = v.roll || 0; this.braking = v.braking; this.driven = !v.parked;
+    this.roll = v.roll || 0; this.braking = v.braking; this.driven = !v.parked; this.lampSig = v.lampSig;
     for (const mat of this.paint.values()) mat.color.copy(v.pcol);
     for (const wheel of this.wheels) wheel.mesh.rotation.x = (v.distance || 0) / wheel.r % (Math.PI * 2);
     this.render(0, night);
@@ -510,7 +532,18 @@ export class PlayerVehicle {
       lamp.spot.target.position.set(0, this.lift - 0.4, this.dims.L / 2 + 22);
       lamp.spot.intensity = night * 70;
     }
-    this.beamMat.opacity = night * on * 0.22;
+    this.beamMat.opacity = Math.min(1, night * on * 1.2);
+    // signal lamps: traffic copies its own state (lampSig); a driven car indicates through its turns,
+    // reverse lamps when backing up, fog lamps in dense fog
+    if (this.aux) {
+      const st = this.auxMat.userData.state.value, now = performance.now() / 1000;
+      if (this.trafficOnly) st.set(this.lampSig?.[0] || 0, this.lampSig?.[1] || 0, this.lampSig?.[2] || 0, 0);
+      else {
+        if (this.driven && Math.abs(this.steerAngle) > 0.2 && this.speed < 11) { this.indUntil = now + 0.9; this.indSide = Math.sign(this.steerAngle); }
+        const blink = this.driven && now < (this.indUntil || 0) && now * 1.5 % 1 < 0.5 ? 4 + night : 0;
+        st.set(this.indSide > 0 ? blink : 0, this.indSide < 0 ? blink : 0, this.driven ? (this.fogLamp || 0) * 2 : 0, this.driven && this.reversing ? 2.2 + night : 0);
+      }
+    }
   }
 }
 
