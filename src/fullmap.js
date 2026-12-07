@@ -41,7 +41,7 @@ const LAND_RGB = [PAL.land, PAL.water, PAL.sand, PAL.wild, PAL.park, PAL.pitch, 
   .map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
 const LEVELS = [{ mpp: 6 }, { mpp: 1.6 }, { mpp: 0.45 }];   // 0 = whole-map overview, 1-2 = 512 px tiles
 const TILE = 512, MAX_TILES = 72;
-const SW = [14, 11, 9, 6, 4, 3];                                // street widths in metres by class
+const SW = [17, 13, 10, 7, 5, 4];                                // street widths in metres by class
 const SMIN = [[1.6, 1.2, 1, .55, 0, 0], [3, 2.4, 2, 1.3, .8, .6], [4.5, 3.6, 3, 2.2, 1.5, 1.1]];
 
 function decodeDm(flat) {   // decimetre deltas -> Float32Array [x, z, x, z ...] in metres

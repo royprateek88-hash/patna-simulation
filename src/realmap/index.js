@@ -110,7 +110,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const river = W.river = buildRiverside(scene, { land, terrain, eb, sites: riverSites, stream, quality });
   const groundMat = terrainMaterial(land, riverSeam(terrain, river.skipCell));   // [polish3] seam blend   // [rx-ground] PBR splat ground on the land classes (terrain.js)
   const jpLanding = (x, z) => osm.jpRail?.length && x > 4200 && z > -6100 && z < 300;
-  const keepTile = (x, z) => jpLanding(x, z) || index.about(x, z) < 3200;
+  // ground under every mapped street too, so a street the map shows never hangs over the void
+  const streetTiles = new Set(), tileKey = (x, z) => Math.floor((x - terrain.x0) / 1000) + ':' + Math.floor((z - terrain.z0) / 1000);
+  for (const [, , flat] of osm.streets) { let x = 0, z = 0; for (let i = 0; i < flat.length; i += 2) { x += flat[i]; z += flat[i + 1]; streetTiles.add(tileKey(x / 10, z / 10)); } }
+  const keepTile = (x, z) => jpLanding(x, z) || index.about(x, z) < 3200 || streetTiles.has(tileKey(x, z));
   const groundMeshes = terrain.meshes(groundMat, 1000, keepTile, river.skipCell);
   for (const m of groundMeshes) {
     const { x, z } = m.geometry.boundingSphere.center;
@@ -167,7 +170,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   };
   const houses = realHouses(scene, { buildings: allB, groundAt: (x, z) => terrain.at(x, z), streets, streetCls, onNight, quality });
   W.cityUpdate = (camera) => houses.update(camera.position);
-  W.allB = allB; W.houses = houses;
+  W.allB = allB; W.houses = houses; W.streets = streets; W.streetWidths = STREET_WIDTHS; W.streetCls = streetCls; W.terrainAt = (x, z) => terrain.at(x, z); W.landClassAt = (x, z) => land.classAt(x, z);
   const citySideBits = buildCitySide(scene, W, { cws, index, land, terrain, allB, streets, streetCls, quality, stream, citySide });
   Object.assign(stats, { houseTiles: houses.tiles.length }, citySideBits.stats);
   // <<< real-city
@@ -178,7 +181,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const shopMat = new THREE.MeshStandardMaterial({ map: shopTex.map, roughness: 0.8, emissive: 0xffffff, emissiveMap: shopTex.emissive, emissiveIntensity: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   onNight((n) => { shopMat.emissiveIntensity = n * 1.1; }); waveMaterial(shopMat);
   const cityMeshes = [...cityT.meshes({ bld: bldMat, street: streetMat, shop: shopMat }, { shadow: { bld: true } }), ...ghatT.meshes({ ghat: ghatMat })];
-  for (const m of cityMeshes) { add(m); stream.add(m, m.material === streetMat ? 1400 : 2400, m.material === streetMat); }
+  for (const m of cityMeshes) { add(m); stream.add(m, 2400, m.material === streetMat); }
   const tankMesh = add(buildTanks(tanks));
   const signMeshes = buildSignMeshes(signs);
   for (const m of signMeshes) { add(m); onNight((n) => { m.material.emissiveIntensity = n * 0.55; }); }
@@ -516,7 +519,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     for (const seg of sGrid.around(px, pz, reach, mapSeen)) mapByClass[seg[4]].push(seg);
     mapByClass.forEach((list, cls) => {
       if (!list.length) return;
-      g.lineWidth = [12, 10, 8, 6, 4, 3][cls]; g.beginPath();
+      g.lineWidth = STREET_WIDTHS[cls]; g.beginPath();
       for (const [ax, az, bx, bz] of list) { g.moveTo(ax, az); g.lineTo(bx, bz); }
       g.stroke();
     });
