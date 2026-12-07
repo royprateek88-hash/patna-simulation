@@ -322,12 +322,15 @@ export class RealCrowdLayout {
     this.cool = 0.25;
     const f = this.F.near(focus.x, focus.z, this.fi, this._f); this.fi = f.i;
     const far = f.i < 0 || Math.abs(f.u) > 700;
+    // env-life: at the evening peak the people budget is spent close by (a packed chowpati), not spread thin
+    const peak = crowd.env ? Math.max(0, Math.min(1, (crowd.env.crowd - 0.55) / 0.4)) : 0;
+    const reach = this.reach * (1 - 0.3 * peak);
     for (const k of [...this.active.keys()]) if (far || Math.abs((k + 0.5) * CH - f.s) > this.reach + 170) this.drop(k);
     // dragged-out drivers and other strays far behind: gone
     crowd.people = crowd.people.filter((p) => p.chunk !== undefined || Math.hypot(p.x - focus.x, p.z - focus.z) < 420);
     if (!far) {
       const want = [];
-      for (let k = Math.floor((f.s - this.reach) / CH); k <= Math.floor((f.s + this.reach) / CH); k++) if (!this.active.has(k)) want.push(k);
+      for (let k = Math.floor((f.s - reach) / CH); k <= Math.floor((f.s + reach) / CH); k++) if (!this.active.has(k)) want.push(k);
       want.sort((a, b) => Math.abs((a + 0.5) * CH - f.s) - Math.abs((b + 0.5) * CH - f.s));
       for (const k of want.slice(0, this.active.size ? 2 : want.length)) this.spawn(k);
     }
@@ -351,7 +354,7 @@ export class RealCrowdLayout {
     const s0 = k * CH, s1 = s0 + CH, list = [], groups = [];
     this.active.set(k, { s0, s1 });
     const budget = () => c.people.length + list.length < this.capacity - 8;
-    const D = this.density, cnt = (x) => { const v = x * D; return Math.floor(v) + (R() < v - Math.floor(v) ? 1 : 0); };
+    const D = this.density, cnt = (x) => { const v = x * D; return Math.floor(v) + (R() < v - Math.floor(v) ? 1 : 0); }, cnt0 = cnt;
     const at = (s, u) => F.at(s, u, {});
     const add = (zone, s, u, o = {}) => {
       const p0 = at(s, u);
@@ -384,6 +387,8 @@ export class RealCrowdLayout {
     const hasProm = prom.runs.some((r) => r.s1 > s0 && r.s0 < s1);
     if (hasProm) {
       const b = busyAt((s0 + s1) / 2), P = { ar: 'prom' };
+      // env-life: spawned for the evening peak (packed chowpati); crowd.envTick keeps home whoever is not out at this hour
+      const cnt = (x) => cnt0(x * (1 + 0.8 * b));
       const lane = () => rr(LANE0, LANE1);
       let s;
       for (let n = cnt(3 + 10 * b); n-- > 0 && budget();) if ((s = promS()) !== null) add('prom', s, lane(), { mode: R() < 0.7 ? 'walk' : 'stand', ...P });
@@ -427,7 +432,7 @@ export class RealCrowdLayout {
       const nc = st.chow ? 0.3 + 1.1 * (st.kind === 'prom' ? busyAt(st.s) : 0.6) : 1 + 2.5 * (st.kind === 'prom' ? busyAt(st.s) : 0.8);
       for (let j = 0, n = cnt(nc); j < n && budget(); j++) {
         const q = local(st, -rr(st.chow ? 1.2 : 1.4, st.chow ? 2.2 : 2.5), rr(-1.1, 1.1));
-        list.push({ zone: 'stall', x: q.x, z: q.z, yaw: st.face + rr(-0.5, 0.5), face: st.face, timer: rr(2, 20), mode: 'stand', spd: 0, v: rr(1.1, 1.5), path: [], hp: 3, chunk: k, fi: keeper.fi, ...P });
+        list.push({ zone: 'stall', x: q.x, z: q.z, yaw: st.face + rr(-0.5, 0.5), face: st.face, timer: rr(2, 20), mode: 'stand', spd: 0, v: rr(1.1, 1.5), path: [], hp: 3, chunk: k, fi: keeper.fi, keeper, ...P });
       }
     }
     // ---- digha2: people on the plastic chairs of the seating bays, balloon sellers ----
@@ -513,6 +518,7 @@ export class RealCrowdLayout {
       placed.push(p);
     }
     c.people.push(...list); c.groups.push(...groups);
+    c.envFresh = true;   // env-life: crowd.envTick decides who of them is out at this hour before they are drawn
   }
 
   // ---------- zones ----------

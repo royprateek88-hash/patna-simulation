@@ -634,6 +634,13 @@ export class Traffic {
     v.lane = nl; v.s = ns;
   }
 
+  // env-life: the share of each kind that is out at this hour: late at night mostly bikes and the trucks let in
+  // after 22:00, few cars and hardly any buses or autos
+  densFor(v) {
+    const m = this.env?.nightMix || 0; if (!m) return this.dens;
+    const k = v.type === 'bike' ? 1 + 1.4 * m : v.type === 'truck' ? 1 + 1.2 * m : v.type === 'bus' || v.type === 'auto' ? 1 - 0.75 * m : 1 - 0.35 * m;
+    return this.dens * k;
+  }
   // Obstacles expose vehicle dimensions or a pedestrian collision radius.
   update(dt, obstacles, focus) {
     this.age += dt;
@@ -661,7 +668,7 @@ export class Traffic {
     for (let i = 0; i < n; i++) {
       const v = V[i];
       if (!v.active) {
-        if (v.rank > this.dens) continue;   // parked for the night
+        if (v.rank > this.densFor(v)) continue;   // parked for the night
         if (pulse && Math.sin(this.age * 0.16 + v.lane * 2.1) < -0.25 * pulse) continue;   // between platoons
         v.respawn -= dt;
         if (v.respawn <= 0) this.tryRespawn(v, focus, obstacles);
@@ -670,7 +677,7 @@ export class Traffic {
       const fromFocus = focus ? Math.hypot(v.x - focus.x, v.z - focus.z) : 1e9, far = fromFocus > 60;
       // left the busy stretch around the player: come back in at its other end
       if (bubble && v.lane < bubble.lanes && fromFocus > bubble.reach && !this.inView(v)) { this.hide(v); v.respawn = R() * .5; continue; }
-      if (v.rank > this.dens + 0.02 && R() < dt && far && !this.inView(v)) { this.hide(v); this.stats.dormant++; continue; }
+      if (v.rank > this.densFor(v) + 0.02 && R() < dt && far && !this.inView(v)) { this.hide(v); this.stats.dormant++; continue; }
       const oldS = v.s, oldLane = v.lane, oldLat = v.lat, oldOff = v.latOff;
       const oldX = v.x, oldZ = v.z, oldYaw = v.yaw, oldPitch = v.pitch, oldSpeed = v.speed;
       const path = this.paths[v.lane];
@@ -695,6 +702,11 @@ export class Traffic {
       v.hazard = !!E && E.hazard > 0.05 && v.rank < 0.15 * E.hazard && !v.parked;
       // autos stop at the roadside for passengers
       if (v.type === 'auto' && !onRing && v.lane === 1 && !path.open && !(v.stopT > 0) && !v.plan && R() < dt * 0.012) { v.stopT = 6 + R() * 10; v.sig = 1; }
+      // monsoon: some bikers pull over under a flyover / bridge deck and wait for the rain to ease
+      if (E && v.type === 'bike' && !onRing && v.lane % 2 === 1 && (path.mainline || !path.open) && !v.plan) {
+        if (E.rainPark > 0.05 && !(v.stopT > 0) && v.rank < 0.45 * E.rainPark && R() < dt * 1.5 && E.overhead?.(v.x, v.z, v.y)) { v.stopT = 40 + R() * 90; v.sig = 1; v.rainStop = true; }
+        else if (v.rainStop && E.rainPark < 0.05) { v.rainStop = false; v.stopT = Math.min(v.stopT || 0, 1 + R() * 6); }
+      }
       if (v.stopT > 0) {
         v.pull = Math.min(2.1, (v.pull || 0) + dt * Math.min(1, v.speed * 0.22));
         target = v.pull > 2 || v.speed < 0.14 ? 0 : Math.min(target, 4.2);
