@@ -295,7 +295,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     props.push(paint(box(3, 0.4, 3, x, y + 0.2, z), 0xb59a78), paint(box(2.2, 2.2, 2.2, x, y + 1.5, z), 0xefe2c8));
     const sh = new THREE.ConeGeometry(1.45, 3.2, 8, 1); sh.translate(x, y + 4.2, z); props.push(paint(sh, 0xe9d3b0));
     props.push(paint(cyl(0.18, 0.28, 0.3, 8, x, y + 5.95, z), 0xc0943e));
-    props.push(paint(box(0.06, 1.3, 0.8, x + g.nx * 1.12, y + 1.1, z + g.nz * 1.12, yawOf(g)), 0x3a2a20));
+    props.push(paint(box(0.8, 1.3, 0.06, x + g.nx * 1.12, y + 1.1, z + g.nz * 1.12, yawOf(g)), 0x3a2a20));
     flag(g, u, w + 1.6, y + 2.6, 3.5);
   };
   const board = (g, u, w, y, wide, faceRoad) => {
@@ -336,8 +336,10 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
         const pY = pr ? PROM_Y + 0.9 : gY;
         props.push(paint(box(1.0, 5.2, 1.0, x, pY + 2.6, z, yawOf(g)), 0xe6d8c0), paint(box(1.3, 0.5, 1.3, x, pY + 5.45, z, yawOf(g)), 0xd07a2a));
       }
-      const L = ob(g, gU, 0), lY = (pr ? PROM_Y + 0.9 : gY) + 5.18;
-      props.push(paint(box(W + (pr ? 2.4 : 3.4), 0.9, 0.8, L.x, lY, L.z, yawOf(g) + Math.PI / 2), 0xe6d8c0));
+      // lintel spans the gap along the ghat's tangent (box local X -> tangent under yawOf), outer faces flush with
+      // the pillars' outer faces, top flush with the pillar tops under the caps
+      const L = ob(g, gU, 0), lY = (pr ? PROM_Y + 0.9 : gY) + 4.75;
+      props.push(paint(box(W + (pr ? 2.4 : 3.4), 0.9, 0.8, L.x, lY, L.z, yawOf(g)), 0xe6d8c0));
       board(g, gU - 0.45, 0, lY, Math.min(9, W * 0.6), true);
       board(g, gU + 0.45, 0, lY, Math.min(9, W * 0.6), false);
       const yb = AG.YB;
@@ -361,9 +363,9 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
         props.push(paint(box(1.0, 5.2, 1.0, x, EV.Y + 2.6, z, yawOf(g)), 0xe6d8c0), paint(box(1.3, 0.5, 1.3, x, EV.Y + 5.45, z, yawOf(g)), 0xd07a2a));
       }
       const L = ob(g, g.U0 + 2, 0);
-      props.push(paint(box(15.4, 0.9, 0.8, L.x, EV.Y + 5.7, L.z, yawOf(g) + Math.PI / 2), 0xe6d8c0));
-      board(g, g.U0 + 1.55, 0, EV.Y + 5.7, 8, true);
-      board(g, g.U0 + 2.45, 0, EV.Y + 5.7, 8, false);
+      props.push(paint(box(15, 0.9, 0.8, L.x, EV.Y + 4.75, L.z, yawOf(g)), 0xe6d8c0));
+      board(g, g.U0 + 1.55, 0, EV.Y + 4.75, 8, true);
+      board(g, g.U0 + 2.45, 0, EV.Y + 4.75, 8, false);
       chhatri(g, g.U1 - 4, -W / 2 + 3, EV.Y);
       chhatri(g, g.U1 - 4, W / 2 - 3, EV.Y, 0.8);
       flag(g, g.U1 - 1, W / 2 - 7, EV.Y, 8);
@@ -385,9 +387,9 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
         }
         // the aarti stage backdrop (white arched screen) at the landward edge
         const S = ob(g, g.U0 + 6, 0);
-        props.push(paint(box(30, 0.5, 4, S.x, EV.Y + 0.25, S.z, yawOf(g) + Math.PI / 2), 0xd9c9a8));
+        props.push(paint(box(30, 0.5, 4, S.x, EV.Y + 0.25, S.z, yawOf(g)), 0xd9c9a8));
         for (let k = -3; k <= 3; k++) { const p = ob(g, g.U0 + 5, k * 4.6); props.push(paint(box(0.5, 4.2, 0.5, p.x, EV.Y + 2.6, p.z), 0xf1e8d8)); }
-        props.push(paint(box(29, 0.7, 0.7, S.x - g.nx, EV.Y + 5, S.z - g.nz, yawOf(g) + Math.PI / 2), 0xf1e8d8));
+        props.push(paint(box(29, 0.7, 0.7, S.x - g.nx, EV.Y + 5, S.z - g.nz, yawOf(g)), 0xf1e8d8));
       }
       zones.push({ ...g, reach: (g.U1 + g.N * EV.RUN + g.W) ** 2, kind: 'elevated', ex: ob(g, g.U1, 0).x, ez: ob(g, g.U1, 0).z,
         top: g.U1, run: EV.RUN, rise: EV.RISE, steps: g.N, y0: EV.Y, land: [g.U0, g.U1], landY: EV.Y });   // real-life: step frame for the crowd
