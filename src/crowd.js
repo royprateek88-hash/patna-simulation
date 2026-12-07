@@ -476,7 +476,7 @@ export class Crowd {
       if (Math.abs(p.z - focus.z) > 230 || Math.abs(p.x - focus.x) > 210) continue;
       const beforeX = p.x, beforeZ = p.z;
       const personality = this.personality(p);
-      if (p.umb || p.umbO) { p.umbO = Math.max(0, Math.min(1, (p.umbO || 0) + (p.umb && this.raining && p.mode !== 'fight' && p.mode !== 'down' && p.mode !== 'getup' && p.mode !== 'dodge' ? dt : -dt) * 1.6)); }
+      if (p.umb || p.umbO) { p.umbO = Math.max(0, Math.min(1, (p.umbO || 0) + (p.umb && (this.raining || this.hot) && p.mode !== 'fight' && p.mode !== 'down' && p.mode !== 'getup' && p.mode !== 'dodge' ? dt : -dt) * 1.6)); }
       { const L = p.zone === 'follow' && p.lead ? p.lead : p, cov = this.raining && L.rs === 'cover' && !p.inShelter && !L.inShelter && (L.shelter || L.leaving) && (p.mode === 'walk' || p.mode === 'follow' || p.mode === 'stand');
         if (cov || p.coverO) p.coverO = Math.max(0, Math.min(1, (p.coverO || 0) + (cov ? dt * 3 : -dt * 2))); }
       let want = 0, dir = null; p.flinch = Math.max(0, (p.flinch || 0) - dt * 3.8);
@@ -769,7 +769,7 @@ export class Crowd {
     if (q.zone === 'stall' || q.zone === 'chair') return 'stall';
     if (q.zone === 'jog') return 'jog';
     if (q.zone === 'kid') return 'kid';
-    if (q.G) return 'group';
+    if (q.G) return q.G.sit ? 'circle' : 'group';
     if (q.mate) return q.fam ? 'family' : 'couple';
     if (q.zone === 'ghat') return 'ghat';
     return 'walker';
@@ -787,6 +787,11 @@ export class Crowd {
       kid: b(7, 9, 19, 20.5),
       ghat: (0.5 + 0.5 * Math.max(b(4.5, 5.5, 8, 9.5), b(16, 17, 19, 20.5))) * (1 - 0.8 * deep),
     };
+    // seated circles: yoga / laughter-club groups at dawn, chatting circles in the evening
+    m.circle = Math.max(b(5, 5.6, 7.6, 8.6), m.group);
+    // the hot middle of the day: only a few on the open walk
+    const noon = b(10.5, 12, 15, 16.5);
+    m.walker *= 1 - 0.35 * noon; m.family *= 1 - 0.5 * noon; m.kid *= 1 - 0.6 * noon; m.jog *= 1 - 0.8 * noon;
     let max = 0.05; for (const k in m) max = Math.max(max, m[k]);
     for (const k in m) m[k] /= max;
     return m;
@@ -849,6 +854,7 @@ export class Crowd {
   envTick(dt, focus, camera) {
     const E = this.env; if (!E) return;
     this.envT = (this.envT || 0) - dt;
+    if (this.envFresh) { this.envFresh = false; this.envT = 0; }   // a chunk was just spawned: decide its people now
     if (this.envT > 0) return;
     this.envT = 0.4;
     const cx = camera.position.x, cz = camera.position.z; this._cx = cx; this._cz = cz;
@@ -857,10 +863,14 @@ export class Crowd {
     this.raining = this.raining ? E.rain > 0.1 : E.rain > 0.22;
     this.hot = this.hot ? E.heat > 0.3 : E.heat > 0.55;
     const mix = this.hourMix(E.hour), crowd = Math.max(0, Math.min(1, E.crowd));
+    // a few chai / sattu thelas open at dawn for the walkers (the rest open from 16:00)
+    const hb = (a0, a1, b1, b0) => { const h = E.hour; return h < a0 || h > b0 ? 0 : h < a1 ? THREE.MathUtils.smoothstep(h, a0, a1) : h <= b1 ? 1 : 1 - THREE.MathUtils.smoothstep(h, b1, b0); };
+    const openOf = (k) => Math.max(E.open, 0.2 * hb(5, 5.6, 9, 10), 0.08 * hb(10, 10.5, 15.5, 16));
     const thrOf = (p) => {
       const k = this.kindOf(p);
-      if (k === 'keeper') return E.open;
-      if (k === 'stall') return E.open * Math.min(1, crowd * 1.3);
+      if (k === 'keeper') return openOf();
+      // customers only at an open thela, more of them the busier it is
+      if (k === 'stall') return p.keeper && p.keeper.away ? 0 : Math.min(1, crowd * 1.3) * (p.keeper ? 1 : E.open);
       return crowd * (mix[k] ?? 1);
     };
     const keepOf = (p) => { const q = p.zone === 'follow' && p.lead ? p.lead : p; if (q.G) return q.G.keep ??= this.hashOf(q.G.mem[0], 1); return q.keep ??= this.hashOf(q, 1); };
@@ -876,6 +886,8 @@ export class Crowd {
       }
       if (p.exDriver || p.zone === 'road') continue;
       const want = keepOf(p) < thrOf(p);
+      // first look at a person (just spawned, out of view or at load): unwanted ones never appear at all
+      if (!p.envSeen) { p.envSeen = true; if (!want && !p.away) { this.hide(p); changed = true; continue; } }
       if (p.away) {
         if (want && !this.visibleTo(p, cx, cz, dir, flat)) { p.away = false; p.mode = p.G ? (p.G.sit ? 'sit' : 'stand') : 'stand'; p.timer = rr(1, 6); changed = true; }
         continue;
@@ -915,10 +927,11 @@ export class Crowd {
         }
         continue;
       }
-      p.umb = false;
+      // the midday sun: the umbrella people open them as sunshades
+      p.umb = this.hot && p.rs === 'umb' && kind !== 'keeper' && kind !== 'stall' && kind !== 'jog' && !p.shelter;
       if ((kind === 'keeper' || kind === 'stall') && !p.shelter) p.inShelter = false;
-      // ---- heat: some people move into the shade ----
-      if (this.hot && !p.shelter && kind !== 'keeper' && kind !== 'stall' && kind !== 'jog' && this.hashOf(p, 13) < 0.4 && this.canAct(p) && p.mode !== 'sit') {
+      // ---- heat: many move into the shade (thela canopies, under the flyovers) ----
+      if (this.hot && !p.shelter && !p.umb && kind !== 'keeper' && kind !== 'stall' && kind !== 'jog' && this.hashOf(p, 13) < 0.65 && this.canAct(p) && p.mode !== 'sit') {
         const s = this.findShelter(p);
         if (s) { s.used++; p.shelter = s; p.shade = true; p.mode = 'walk'; p.path = []; this.decide(p); }
         continue;
