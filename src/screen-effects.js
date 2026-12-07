@@ -187,6 +187,9 @@ export function screenEffects(renderer, compact, force, options = {}) {
           vec3 px = dFdx(p), py = dFdy(p);
           vec3 n = normalize(cross(px, py) + vec3(0., 0., 1e-10));
           if (dot(n, p) > 0.) n = -n;
+          // only ground that faces the sky holds a film of water: a soffit, a wall or a kerb face that carries
+          // the mark (a decal, an edge pixel) must not mirror the street below it upside down
+          float facing = smoothstep(.62, .85, (inverseView * vec4(n, 0.)).y);
           float stable = 1. - smoothstep(.12, .7, (length(px) + length(py)) / max(1., dist * .06));
           // the film of water is not flat: wobble the mirror with the same pattern every frame
           vec3 world = (inverseView * vec4(p, 1.)).xyz;
@@ -200,7 +203,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
           float f = pow(1. - max(0., dot(n, normalize(-p))), 3.);
           float film = mix(.55 + .45 * noise(world.xz * .23), 1., pud);
           float strength = mix(.05 + .62 * f, .3 + .62 * f, pud);
-          color = mix(color, glossy, confidence * mask * strength * film * stable * (1. - smoothstep(70., 110., dist)));
+          color = mix(color, glossy, facing * confidence * mask * strength * film * stable * (1. - smoothstep(70., 110., dist)));
         }
       }
       color += texture2D(glow, uv).rgb * (bloom / ${BLOOM_LEVELS}.) / exposure;
