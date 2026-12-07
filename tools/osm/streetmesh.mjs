@@ -3,7 +3,8 @@
 // The game used to draw every OSM way as its own ribbon, so streets overlapped at each junction with
 // corner spikes and stacked shades. Here every way is buffered to its class width and all of them are
 // unioned, so a junction is simply where the shapes merge. The result is split into disjoint layers
-// (three asphalt grades, a dusty edge band, centre-line paint) that share exact boundaries, cut into
+// (three asphalt grades, a dusty edge band, centre-line paint, paved footpaths along the main roads) that
+// share exact boundaries, cut into
 // 500 m tiles and triangulated. Heights are not baked: the game drapes the mesh on its own terrain.
 //
 // Reads assets/osm/streets.json and road.json, writes assets/osm/streetmesh.bin.gz. Needs `npm install`
@@ -18,10 +19,11 @@ import earcut from 'earcut';
 const OSM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/osm');
 const read = (name) => JSON.parse(fs.readFileSync(path.join(OSM, name), 'utf8'));
 const S = 100;                                  // clipper works in integer centimetres
-const WIDTH = [15, 12, 9, 6, 4.5, 3];           // metres by street class, as src/realmap/network.js STREET_WIDTHS
+const WIDTH = [17, 13, 10, 7, 5, 4];            // metres by street class, as src/realmap/network.js STREET_WIDTHS
+const FOOTPATH = [2.2, 2, 1.5, 0, 0, 0];         // paved footpath each side, as network.js FOOTPATH
 const LAYER_OF = [0, 0, 1, 1, 2, 2];            // class -> asphalt grade (0 arterial, 1 street, 2 lane)
 const BAND = 0.35, PAINT = 0.07, TILE = 500;
-const LAYERS = { arterial: 0, street: 1, lane: 2, edge: 3, paint: 4 };
+const LAYERS = { arterial: 0, street: 1, lane: 2, edge: 3, paint: 4, footpath: 5 };
 const { ClipType, PolyType, PolyFillType, JoinType, EndType } = ClipperLib;
 
 const ring = (flat) => { const out = []; let x = 0, z = 0; for (let i = 0; i < flat.length; i += 2) { x += flat[i]; z += flat[i + 1]; out.push([x / 10, z / 10]); } return out; };
@@ -99,6 +101,16 @@ for (let cls = 0; cls < WIDTH.length; cls++) {
 }
 const grade = raw.map((paths) => union(paths));
 const whole = union([...grade[0], ...grade[1], ...grade[2]]);
+// footpaths: the main roads buffered by their footpath, less every carriageway and the at-grade junction links
+const walk = [];
+for (let cls = 0; cls < WIDTH.length; cls++) {
+  if (!FOOTPATH[cls]) continue;
+  const paths = ways.filter((w) => w.cls === cls).map((w) => toPath(w.pts));
+  if (paths.length) walk.push(...offset(paths, WIDTH[cls] / 2 + FOOTPATH[cls], EndType.etOpenButt));
+}
+const linkPaths = links.filter((l) => !l.br).map((l) => { const pts = []; for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]); return { pts, hw: Math.max(1, l.lanes || 1) * 1.75 + 1 }; }).filter((l) => l.pts.length > 1);
+const linkBand = union(linkPaths.flatMap((l) => offset([toPath(l.pts)], l.hw, EndType.etOpenRound)));
+const footpath = minus(minus(union(walk), whole), linkBand);
 const inner = offset(whole, -BAND, EndType.etClosedPolygon);
 const centre = ways.filter((w) => w.cls <= 2).map((w) => trimmed(w.pts, cutBack(w.pts[0]), cutBack(w.pts.at(-1)))).filter(Boolean).map(toPath);
 const paint = within(offset(centre, PAINT, EndType.etOpenButt), offset(grade[0].concat(grade[1]), -1.2, EndType.etClosedPolygon));
@@ -108,14 +120,15 @@ layers[LAYERS.edge] = minus(whole, inner);
 layers[LAYERS.arterial] = minus(within(grade[0], inner), paint);
 layers[LAYERS.street] = minus(minus(within(grade[1], inner), grade[0]), paint);
 layers[LAYERS.lane] = minus(within(grade[2], inner), union(grade[0], grade[1]));
+layers[LAYERS.footpath] = footpath;
 console.timeEnd('union');
 const summed = layers.reduce((sum, l) => sum + area(l), 0);
 console.log('street surface', (area(whole) / 1e6).toFixed(3), 'km2 in', layers.map((l) => l.length).join('/'), 'rings; layers sum to', (summed / 1e6).toFixed(3), 'km2');
-if (Math.abs(summed - area(whole)) > area(whole) * 1e-3) throw new Error('Layers overlap or leave gaps: their areas do not sum to the union');
+if (Math.abs(summed - area(whole) - area(footpath)) > area(whole) * 1e-3) throw new Error('Layers overlap or leave gaps: their areas do not sum to the union');
 
 // ---------------------------------------------------------------- tiles
 console.time('tiles');
-const bounds = ClipperLib.JS.BoundsOfPaths(whole, 1);
+const bounds = ClipperLib.JS.BoundsOfPaths(union(whole, footpath), 1);
 const tiles = new Map();
 const T = TILE * S, STRIP = 4 * T;
 for (let layer = 0; layer < layers.length; layer++) {

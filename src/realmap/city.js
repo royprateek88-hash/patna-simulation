@@ -1,6 +1,6 @@
 // Real OSM building footprints (extruded), procedural infill along the real street grid where OSM has
 // no footprints yet, real shop signboards on facades, the street network and rooftop water tanks.
-import { roadFrame } from './network.js';
+import { roadFrame, STREET_WIDTHS } from './network.js';
 import { streetKey } from './data.js';
 import * as THREE from 'three';
 import { Tiles } from './batch.js';
@@ -41,7 +41,7 @@ const inside = (pts, x, z) => {
 };
 
 // ---------------------------------------------------------------- streets
-export const STREET_W = [13, 10, 8, 6, 4.5, 3];
+export const STREET_W = STREET_WIDTHS;
 export function decodeStreets(list, junctionStreets) {
   return list.filter(([, , flat]) => !junctionStreets?.has(streetKey(flat)))
     .map(([cls, br, flat, name]) => ({ cls, br, pts: ring(flat), name }));
@@ -68,14 +68,16 @@ export function buildStreets(streets, T, groundAt) {
 // The baked street surface (tools/osm/streetmesh.mjs): every way buffered to its width and unioned, so
 // junctions are merged shapes instead of overlapping ribbons. Layers are disjoint and lie in one plane
 // just above the ground; triangles that span a fold in the terrain are split until they follow it.
-const STREET_LAYERS = [0x4a4b4e, 0x5c5b58, 0x6d6a63, 0x8b8272, 0xbbb7a8];   // arterial, street, lane, dusty edge, paint
+const STREET_LAYERS = [0x4a4b4e, 0x5c5b58, 0x6d6a63, 0x8b8272, 0xbbb7a8, 0x9a958b];   // arterial, street, lane, dusty edge, paint, footpath
+const FOOTPATH_LAYER = 5, KERB = 0.1;   // footpaths stand a kerb's height above the carriageway
 // soft(x, z): the ground there is sand, scrub or farmland, where a mapped way is an earth track, not asphalt
 export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift = 0.05) {
   const view = new DataView(buffer);
   if (String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3)) !== 'STM1') throw new Error('Unreadable street mesh');
   const size = view.getUint16(4, true), count = view.getUint32(8, true), colors = STREET_LAYERS.map(hex => new THREE.Color(hex));
-  const track = new THREE.Color(0xa08f70), shade = (i, x, z) => (i > 0 && soft(x, z) ? track : colors[i]);
-  let o = 12, triangles = 0;
+  const track = new THREE.Color(0xa08f70), shade = (i, x, z) => (i > 0 && i !== FOOTPATH_LAYER && soft(x, z) ? track : colors[i]);
+  const kerbFace = new THREE.Color(0x77736b);
+  let o = 12, triangles = 0, kerbs = 0;
   for (let t = 0; t < count; t++) {
     const x0 = view.getInt16(o, true) * size, z0 = view.getInt16(o + 2, true) * size, n = view.getUint32(o + 4, true), ni = view.getUint32(o + 8, true); o += 12;
     const batch = T.get(x0 + size / 2, z0 + size / 2, 'street');
@@ -84,35 +86,50 @@ export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift
       X[i] = x0 + (view.getUint16(o, true) - 2) / 10; Z[i] = z0 + (view.getUint16(o + 2, true) - 2) / 10; layer[i] = view.getUint8(o + 4);
       Y[i] = groundAt(X[i], Z[i]);
     }
-    const wide = n > 65535, corner = (i) => (slot[i] >= 0 ? slot[i] : (slot[i] = batch.vert(X[i], Y[i] + lift, Z[i], 0, 1, 0, 0, 0, shade(layer[i], X[i], Z[i]))));
+    const up = (i) => lift + (layer[i] === FOOTPATH_LAYER ? KERB : 0);
+    const wide = n > 65535, corner = (i) => (slot[i] >= 0 ? slot[i] : (slot[i] = batch.vert(X[i], Y[i] + up(i), Z[i], 0, 1, 0, 0, 0, shade(layer[i], X[i], Z[i]))));
     const emit = (a, b, c) => { batch.idx.push(a, b, c); triangles++; };
     // split while the ground under an edge midpoint leaves the triangle's plane
-    const drape = (ax, ay, az, ia, bx, by, bz, ib, cx, cy, cz, ic, color, depth) => {
+    const drape = (ax, ay, az, ia, bx, by, bz, ib, cx, cy, cz, ic, color, depth, lf) => {
       const abx = (ax + bx) / 2, abz = (az + bz) / 2, bcx = (bx + cx) / 2, bcz = (bz + cz) / 2, cax = (cx + ax) / 2, caz = (cz + az) / 2;
       const ab = groundAt(abx, abz), bc = groundAt(bcx, bcz), ca = groundAt(cax, caz);
       if (depth === 0 || (Math.abs(ab - (ay + by) / 2) < 0.03 && Math.abs(bc - (by + cy) / 2) < 0.03 && Math.abs(ca - (cy + ay) / 2) < 0.03)) {
-        emit(ia < 0 ? batch.vert(ax, ay + lift, az, 0, 1, 0, 0, 0, color) : ia, ib < 0 ? batch.vert(bx, by + lift, bz, 0, 1, 0, 0, 0, color) : ib, ic < 0 ? batch.vert(cx, cy + lift, cz, 0, 1, 0, 0, 0, color) : ic);
+        emit(ia < 0 ? batch.vert(ax, ay + lf, az, 0, 1, 0, 0, 0, color) : ia, ib < 0 ? batch.vert(bx, by + lf, bz, 0, 1, 0, 0, 0, color) : ib, ic < 0 ? batch.vert(cx, cy + lf, cz, 0, 1, 0, 0, 0, color) : ic);
         return;
       }
-      const iab = batch.vert(abx, ab + lift, abz, 0, 1, 0, 0, 0, color), ibc = batch.vert(bcx, bc + lift, bcz, 0, 1, 0, 0, 0, color), ica = batch.vert(cax, ca + lift, caz, 0, 1, 0, 0, 0, color);
-      drape(ax, ay, az, ia, abx, ab, abz, iab, cax, ca, caz, ica, color, depth - 1);
-      drape(abx, ab, abz, iab, bx, by, bz, ib, bcx, bc, bcz, ibc, color, depth - 1);
-      drape(cax, ca, caz, ica, bcx, bc, bcz, ibc, cx, cy, cz, ic, color, depth - 1);
-      drape(abx, ab, abz, iab, bcx, bc, bcz, ibc, cax, ca, caz, ica, color, depth - 1);
+      const iab = batch.vert(abx, ab + lf, abz, 0, 1, 0, 0, 0, color), ibc = batch.vert(bcx, bc + lf, bcz, 0, 1, 0, 0, 0, color), ica = batch.vert(cax, ca + lf, caz, 0, 1, 0, 0, 0, color);
+      drape(ax, ay, az, ia, abx, ab, abz, iab, cax, ca, caz, ica, color, depth - 1, lf);
+      drape(abx, ab, abz, iab, bx, by, bz, ib, bcx, bc, bcz, ibc, color, depth - 1, lf);
+      drape(cax, ca, caz, ica, bcx, bc, bcz, ibc, cx, cy, cz, ic, color, depth - 1, lf);
+      drape(abx, ab, abz, iab, bcx, bc, bcz, ibc, cax, ca, caz, ica, color, depth - 1, lf);
     };
+    const walkEdges = new Map();   // footpath triangle edges: the ones used once are the kerb line (or a tile cut)
     for (let k = 0; k < ni; k += 3) {
       let a = wide ? view.getUint32(o + k * 4, true) : view.getUint16(o + k * 2, true);
       let b = wide ? view.getUint32(o + k * 4 + 4, true) : view.getUint16(o + k * 2 + 2, true);
       const c = wide ? view.getUint32(o + k * 4 + 8, true) : view.getUint16(o + k * 2 + 4, true);
       // wind to face up: ((b - a) x (c - a)).y > 0
       if ((Z[b] - Z[a]) * (X[c] - X[a]) - (X[b] - X[a]) * (Z[c] - Z[a]) < 0) { const swap = a; a = b; b = swap; }
+      if (layer[a] === FOOTPATH_LAYER) for (const [p, q] of [[a, b], [b, c], [c, a]]) { const key = p < q ? p * n + q : q * n + p; walkEdges.set(key, walkEdges.has(key) ? -1 : p * n + q); }
       const flat = Y[a] === Y[b] && Y[b] === Y[c] && Math.max(Math.abs(X[a] - X[b]), Math.abs(X[b] - X[c]), Math.abs(Z[a] - Z[b]), Math.abs(Z[b] - Z[c])) < 20;
       if (flat) emit(corner(a), corner(b), corner(c));
-      else drape(X[a], Y[a], Z[a], corner(a), X[b], Y[b], Z[b], corner(b), X[c], Y[c], Z[c], corner(c), shade(layer[a], X[a], Z[a]), 5);
+      else drape(X[a], Y[a], Z[a], corner(a), X[b], Y[b], Z[b], corner(b), X[c], Y[c], Z[c], corner(c), shade(layer[a], X[a], Z[a]), 5, up(a));
+    }
+    // kerb faces down from the footpath to the carriageway, skipping the straight tile cuts
+    const onCut = (i) => Math.abs(X[i] - x0) < 0.25 || Math.abs(X[i] - x0 - size) < 0.25 || Math.abs(Z[i] - z0) < 0.25 || Math.abs(Z[i] - z0 - size) < 0.25;
+    for (const e of walkEdges.values()) {
+      if (e < 0) continue;
+      const p = Math.floor(e / n), q = e % n;
+      if (onCut(p) && onCut(q) && (Math.abs(X[p] - X[q]) < 0.05 || Math.abs(Z[p] - Z[q]) < 0.05)) continue;
+      const dx = X[q] - X[p], dz = Z[q] - Z[p], L = Math.hypot(dx, dz) || 1, nx = dz / L, nz = -dx / L;   // outward of a CCW-from-above ring
+      const top = lift + KERB, bot = lift - 0.04;
+      const i0 = batch.vert(X[p], Y[p] + top, Z[p], nx, 0, nz, 0, 0, kerbFace), i1 = batch.vert(X[q], Y[q] + top, Z[q], nx, 0, nz, 0, 0, kerbFace);
+      const i2 = batch.vert(X[q], Y[q] + bot, Z[q], nx, 0, nz, 0, 0, kerbFace), i3 = batch.vert(X[p], Y[p] + bot, Z[p], nx, 0, nz, 0, 0, kerbFace);
+      emit(i0, i2, i1); emit(i0, i3, i2); emit(i0, i1, i2); emit(i0, i2, i3); kerbs++;
     }
     o += ni * (wide ? 4 : 2); if (o % 4) o += 4 - o % 4;
   }
-  return { tiles: count, triangles };
+  return { tiles: count, triangles, kerbs };
 }
 
 // ---------------------------------------------------------------- buildings

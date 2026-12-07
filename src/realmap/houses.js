@@ -9,6 +9,7 @@
 //    soft contact shadow on the ground.
 import * as THREE from 'three';
 import { rng } from '../geo.js';
+import { STREET_WIDTHS, FOOTPATH } from './network.js';
 import { HouseKit, FH, PLINTH, houseMaterials, paintFor } from '../city-houses.js';
 import { CELL, cellUV } from '../city-atlas.js';
 import { GROUND } from './data.js';
@@ -496,7 +497,7 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
     const { D } = K.tile();
     for (const [ax, az, bx, bz, cls] of segs.get(k) || []) {
       const L = Math.hypot(bx - ax, bz - az); if (L < 20) continue;
-      const ux = (bx - ax) / L, uz = (bz - az) / L, off = [13, 10, 8, 6, 4.5][cls] / 2 + 0.7, nx = -uz * off, nz = ux * off;
+      const ux = (bx - ax) / L, uz = (bz - az) / L, off = STREET_WIDTHS[cls] / 2 + FOOTPATH[cls] * 0.7 + 0.7, nx = -uz * off, nz = ux * off;
       let prev = null;
       for (let t = 6; t < L - 4; t += 30) {
         const x = ax + ux * t + nx, z = az + uz * t + nz, g = groundAt(x, z) - GROUND;
