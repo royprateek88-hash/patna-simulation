@@ -326,6 +326,44 @@ export class PlayerVehicle {
     this.steer = 0; this.speed = 0; this.vf = 0; this.slip = 0; this.pitch = 0; this.roll = 0;
     this.driven = false; this.braking = false; this.impact = 0; this.lean = 0;
     this.steerAngle = 0; this.pedal = 0; this.reverseTime = 0; this.travel = 0; this.yawTravel = 0;
+    // turn indicators: nothing lit by default. side +1 = left, -1 = right; manual (Q / E) or auto (a held turn)
+    this.indicator = { side: 0, manual: false, since: 0, held: 0, heldSide: 0, hyaw: 0, yaw: 0, straight: 0, onFor: 0 };
+    this.hazard = false;
+  }
+  // Q / E: indicate left / right (pressing the same side again cancels), X: hazards
+  signal(side) {
+    const ind = this.indicator;
+    if (ind.side === side && ind.manual) { ind.side = 0; ind.manual = false; return 'Indicator off'; }
+    Object.assign(ind, { side, manual: true, since: performance.now() / 1000, yaw: 0, straight: 0, onFor: 0 });
+    return side > 0 ? 'Indicating left' : 'Indicating right';
+  }
+  toggleHazard() { this.hazard = !this.hazard; return this.hazard ? 'Hazard lights on' : 'Hazard lights off'; }
+  // A driver's indicators: on for a deliberate, sustained turn or lane change while rolling (> ~8 km/h), never
+  // for small corrections or while standing; cancelled when the wheel comes back straight (self-cancel), and a
+  // stalk set by hand also cancels itself once the turn it was set for is done.
+  updateIndicator(dt, steerIn, forward, yawRate) {
+    const ind = this.indicator, now = performance.now() / 1000, v = Math.abs(forward);
+    if (!this.driven) { ind.side = 0; ind.manual = false; ind.held = 0; return; }
+    const s = Math.sign(steerIn), wheel = this.steer;   // input and the (smoothed) wheel, +1 = left
+    // how long the wheel has been held one way, and how far the car has turned while held
+    if (s && Math.abs(wheel) > 0.35 && s === ind.heldSide) { ind.held += dt; ind.hyaw += yawRate * dt; }
+    else if (s && Math.abs(wheel) > 0.35) { ind.heldSide = s; ind.held = dt; ind.hyaw = yawRate * dt; }
+    else { ind.held = 0; ind.heldSide = 0; ind.hyaw = 0; }
+    if (ind.side) {
+      ind.onFor += dt;
+      ind.yaw += yawRate * dt;
+      ind.straight = Math.abs(wheel) < 0.12 ? ind.straight + dt : 0;
+      const turned = Math.abs(ind.yaw) > 0.5;   // a real turn (~30 deg) was made in the signalled direction
+      if (!ind.manual) {
+        // auto: off once the wheel is straight again (after at least three flashes), or when the car stops
+        if ((ind.straight > 0.25 && ind.onFor > 2) || v < 0.8 || (s && s !== ind.side && Math.abs(wheel) > 0.35)) ind.side = 0;
+      } else if (turned && ind.straight > 0.25) { ind.side = 0; ind.manual = false; }
+      return;
+    }
+    // a held turn (or a lane-change swerve) while rolling: ~0.35 s of the wheel held over, or 5 deg turned
+    if (v > 2.2 && ind.heldSide && ind.held > 0.35 && (Math.abs(wheel) > 0.55 || Math.abs(ind.hyaw) > 0.09)) {
+      Object.assign(ind, { side: ind.heldSide, manual: false, since: now, yaw: ind.hyaw, straight: 0, onFor: 0 });
+    }
   }
   get r() { return this.dims.W / 2 + 0.3; }
   getDoor(side) { return this.doors.get(side); }
@@ -395,6 +433,7 @@ export class PlayerVehicle {
       -latLimit / Math.max(2, Math.abs(speed)), latLimit / Math.max(2, Math.abs(speed)));
     const midYaw = this.yaw + (yawRate + this.spin) * dt * 0.5;
     this.yaw += (yawRate + this.spin) * dt;
+    this.updateIndicator(dt, steer, speed, yawRate);
     this.spin *= Math.exp(-dt * 5.5);
     const slip = lateral * Math.exp(-dt * P.grip * (hand ? 0.38 : grip));
     this.slip = Math.abs(slip);
@@ -544,9 +583,10 @@ export class PlayerVehicle {
       const st = this.auxMat.userData.state.value, now = performance.now() / 1000;
       if (this.trafficOnly) st.set(this.lampSig?.[0] || 0, this.lampSig?.[1] || 0, this.lampSig?.[2] || 0, 0);
       else {
-        if (this.driven && Math.abs(this.steerAngle) > 0.2 && this.speed < 11) { this.indUntil = now + 0.9; this.indSide = Math.sign(this.steerAngle); }
-        const blink = this.driven && now < (this.indUntil || 0) && now * 1.5 % 1 < 0.5 ? 4 + night : 0;
-        st.set(this.indSide > 0 ? blink : 0, this.indSide < 0 ? blink : 0, this.driven ? (this.fogLamp || 0) * 2 : 0, this.driven && this.reversing ? 2.2 + night : 0);
+        const ind = this.indicator, side = this.hazard ? 2 : this.driven ? ind.side : 0;
+        // blink phase from the moment the lamp came on, so a fresh signal starts lit (not mid-cycle dark)
+        const blink = side && (now - ind.since) * 1.5 % 1 < 0.5 ? 4 + night : 0;
+        st.set(side === 2 || side > 0 ? blink : 0, side === 2 || side < 0 ? blink : 0, this.driven ? (this.fogLamp || 0) * 2 : 0, this.driven && this.reversing ? 2.2 + night : 0);
       }
     }
   }

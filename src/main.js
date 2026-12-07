@@ -784,6 +784,11 @@ function step(dt, draw = true) {
   if (once.has('F3')) inspector.toggle();
   if (once.has('KeyN')) { settings.sound = sound.toggle(); saveSettings(); hud.toast(settings.sound ? 'Sound on' : 'Sound off'); }
   if (once.has('KeyR')) resetCar();
+  if (mode === 'car' && started) {   // turn indicators / hazards on the car being driven
+    if (once.has('KeyQ')) car.signal && hud.toast(car.signal(1));
+    if (once.has('KeyE')) car.signal && hud.toast(car.signal(-1));
+    if (once.has('KeyX')) car.toggleHazard && hud.toast(car.toggleHazard());
+  }
   if (once.has('KeyH') && hornCd <= 0) { sound.horn(); crowd.hearHorn(car.x,car.y,car.z,t); hornCd = .45; }
   hornCd -= dt;
   envCore.updateEnv(dt);

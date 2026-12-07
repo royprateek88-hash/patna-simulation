@@ -618,6 +618,43 @@ export class Traffic {
     a.gap = gap; a.lead = lead; a.leadV = leadV; a.leadKind = kind;
   }
 
+  // Kinematic bicycle on the lane: e = offset right of the lane line, heading = yaw. The car steers (pure
+  // pursuit) toward a point Ld ahead at its wanted offset (v.latOff); the front wheel angle is limited by lock,
+  // by lateral grip at speed and by how fast a driver winds the wheel. Offset and heading change only with the
+  // distance rolled (ds), so a stopped car cannot slide sideways and a lane change is an S-shaped arc.
+  steerAlongPath(v, dt, ds, prevOff, prevYaw, prevPathYaw) {
+    const wb = Math.max(1.1, v.dims.L * 0.6), sp = Math.max(0.5, v.speed);
+    // path curvature feed-forward (smoothed: polyline vertices make the raw value spiky)
+    if (ds > 1e-4) v.kp = THREE.MathUtils.lerp(v.kp || 0, THREE.MathUtils.clamp(angleDelta(v.pyaw, prevPathYaw) / ds, -0.25, 0.25), 1 - Math.exp(-dt * 6));
+    let yaw = prevYaw, e = prevOff;
+    const want = v.latOff, psi = angleDelta(yaw, v.pyaw);
+    const Ld = THREE.MathUtils.clamp(3.2 + v.speed * 1.15, 4.5, 30);
+    // angle to the aim point, relative to the car's heading (offset to the right = positive heading error)
+    // (the heading term is weighted a little over 1 so the car settles onto the new line without weaving past it)
+    const alpha = Math.atan2(want - e, Ld) - 1.3 * psi;
+    const kappa = (v.kp || 0) + 2 * Math.sin(alpha) / Ld;
+    const lock = v.type === 'bike' ? 0.7 : v.type === 'bus' || v.type === 'truck' ? 0.6 : 0.62;
+    const grip = Math.atan(wb * 4.2 / (sp * sp));   // ~0.43 g lateral at most
+    const dMax = Math.min(lock, grip);
+    const want_d = THREE.MathUtils.clamp(Math.atan(kappa * wb), -dMax, dMax);
+    const rate = 1.6 * dt;   // rad/s at the road wheels: a calm wind of the steering wheel
+    const d = THREE.MathUtils.clamp((v.steer || 0) + THREE.MathUtils.clamp(want_d - (v.steer || 0), -rate, rate), -dMax, dMax);
+    v.steer = d;
+    if (ds > 0) {
+      const k = Math.tan(d) / wb, mid = yaw + k * ds * 0.5;
+      yaw += k * ds;
+      e += Math.sin(angleDelta(mid, v.pyaw)) * ds;
+    }
+    // never wander more than a lane off its line, never point across the road
+    e = THREE.MathUtils.clamp(e, want - 4.5, want + 4.5);
+    const rel = THREE.MathUtils.clamp(angleDelta(yaw, v.pyaw), -0.75, 0.75);
+    v.yaw = v.pyaw + rel;
+    v.lat = e - v.latOff;
+    const yawNow = v.yaw;
+    this.place(v);   // the lane line plus the integrated offset
+    v.yaw = yawNow;
+  }
+
   changeLane(v, nl, ds) {
     const path = this.paths[v.lane], np = this.paths[nl];
     const aheadX = v.x + Math.sin(v.pyaw) * ds, aheadZ = v.z + Math.cos(v.pyaw) * ds;
@@ -678,7 +715,7 @@ export class Traffic {
       if (bubble && v.lane < bubble.lanes && fromFocus > bubble.reach && !this.inView(v)) { this.hide(v); v.respawn = R() * .5; continue; }
       if (v.rank > this.densFor(v) + 0.02 && R() < dt && far && !this.inView(v)) { this.hide(v); this.stats.dormant++; continue; }
       const oldS = v.s, oldLane = v.lane, oldLat = v.lat, oldOff = v.latOff;
-      const oldX = v.x, oldZ = v.z, oldYaw = v.yaw, oldPitch = v.pitch, oldSpeed = v.speed;
+      const oldX = v.x, oldZ = v.z, oldYaw = v.yaw, oldPitch = v.pitch, oldSpeed = v.speed, oldSteer = v.steer || 0;
       const path = this.paths[v.lane];
       const onRing = !path.straight(v.s);
       v.ghost = Math.max(0, v.ghost - dt);
@@ -712,9 +749,18 @@ export class Traffic {
         if (target === 0) { v.stopT -= dt; if (v.stopT <= 0) v.sig = v.indic ? -1 : 0; }
       } else if (v.pull) { v.pull = Math.max(0, v.pull - dt * Math.min(0.76, v.speed * 0.14)); if (v.pull < 0.1 && v.sig === -1 && !v.plan) v.sig = 0; }
       const leadV = v.leadV || 0;
-      const cushion = 2.6 + Math.max(0, v.speed - leadV) * 0.58 + v.speed * 0.42 * eHead;
+      // behind something standing still that is not part of the queue (a parked or stopped car) a driver leaves
+      // room to steer out round it
+      const room = v.leadKind === 'obs' && leadV < 0.5 && v.lead?.dims ? 3 : 0;
+      const cushion = 2.6 + room + Math.max(0, v.speed - leadV) * 0.58 + v.speed * 0.42 * eHead;
       const safe = Math.sqrt(Math.max(0, leadV * leadV + 2 * eDecel * (v.gap - cushion)));
-      target = Math.min(target, safe);
+      // pulling out round the stopped car it was stuck behind: creep on while the nose swings clear of it
+      // (the footprint check below still stops it short of touching), instead of waiting for it to move
+      const round = v.pullOut && v.lead && v.lead === v.pullFrom;
+      target = Math.min(target, round ? (v.gap > 0.9 ? 2.4 : 0) : safe);
+      // still well off the new lane's line (pulling out round something): roll out slowly, the wheel on lock
+      if (v.pullOut && Math.abs(v.lat) < 0.6) v.pullOut = false;
+      if (v.pullOut) target = Math.min(target, 2.4 + 5 * (1 - Math.min(1, Math.abs(v.lat) / 3)));
       if (v.jacked) target = 0;   // being dragged out of it
       const wantedAccel = THREE.MathUtils.clamp((target - v.speed) * 1.25, -6.3, TYPES[v.type].accel * 0.52);
       const jerk = v.gap < Math.max(5, v.speed * 0.49) ? 20 : 5.5;
@@ -731,7 +777,7 @@ export class Traffic {
       if (v.plan) {   // indicate first, then go when the gap is there
         v.plan.t -= dt;
         if (v.plan.t <= 0) {
-          if (Math.abs(v.lat) < 0.5 && (!onRing || v.plan.sq) && this.laneClear(v, v.plan.nl, obstacles, v.plan.sq)) { this.changeLane(v, v.plan.nl, ds); v.plan = null; }
+          if (Math.abs(v.lat) < 0.5 && (!onRing || v.plan.sq) && this.laneClear(v, v.plan.nl, obstacles, v.plan.sq)) { this.changeLane(v, v.plan.nl, ds); v.pullOut = v.plan.sq; v.pullFrom = v.plan.sq ? v.lead : null; v.plan = null; }
           else if (v.plan.t < -2.5) { v.plan = null; v.sig = 0; }
         }
       } else if (v.cool < 0 && Math.abs(v.lat) < 0.32 && (!path.open || path.mainline) && !(v.stopT > 0)) {
@@ -749,7 +795,7 @@ export class Traffic {
             if (path.mainline ? nl !== path.adjacent : nl < 0 || nl >= C.LANE_X.length) continue;
             if (v.type === 'auto' && (path.mainline ? nl % 2 === 0 : nl === 0) && !blocked) continue;   // autos keep left unless something blocks them
             if (this.laneClear(v, nl, obstacles, blocked)) {
-              v.plan = { nl, t: blocked ? 0.3 : 0.45 + R() * 0.9, sq: blocked };
+              v.plan = { nl, t: blocked ? 1.1 + R() * 0.9 : 0.45 + R() * 0.9, sq: blocked };   // a blocked driver indicates, looks, then goes
               v.sig = v.indic || blocked ? d : 0;
               break;
             }
@@ -757,19 +803,19 @@ export class Traffic {
         }
       }
       v.change = Math.min(1, (v.change ?? 1) + dt * 1.3);
-      if (!v.plan && v.change > 0.9 && Math.abs(v.sig) === 1 && !(v.stopT > 0) && !(v.pull > 0.1)) v.sig = 0;
-      // a car pulling out from behind a stopped one creeps sideways even before it gets going
-      v.lat *= Math.exp(-dt * 0.88 * THREE.MathUtils.smoothstep(v.change, 0, 1) * Math.max(v.change < 1 || Math.abs(v.lat) > 0.3 ? 0.35 : 0, Math.min(1, v.speed / 3)));
+      // the indicator goes off once the car is settled in its new lane (wheel straight), as a stalk self-cancels
+      if (!v.plan && v.change > 0.9 && Math.abs(v.lat) < 0.35 && Math.abs(v.steer || 0) < 0.05 && Math.abs(v.sig) === 1 && !(v.stopT > 0) && !(v.pull > 0.1)) v.sig = 0;
+      // Lateral motion is driven, not slid: the offset from the lane line only changes as the car rolls forward
+      // along its heading, and the heading only turns as fast as the front wheels allow (kinematic bicycle).
+      const prevOff = v.lane !== oldLane ? v.lat + v.latOff : oldLat + oldOff;
+      const prevPathYaw = v.pyaw;
       this.place(v);
-      const moved = Math.hypot(v.x - oldX, v.z - oldZ);
-      const heading = moved > 0.002 ? Math.atan2(v.x - oldX, v.z - oldZ) : oldYaw;
-      const targetYaw = v.pyaw + THREE.MathUtils.clamp(angleDelta(heading, v.pyaw), -0.23, 0.23);
-      v.yaw += angleDelta(targetYaw, v.yaw) * (1 - Math.exp(-dt * 9)) * Math.min(1, v.speed / 2);
+      this.steerAlongPath(v, dt, ds, prevOff, oldYaw, prevPathYaw);
       // A lane change and a junction share the same footprint check.
       if (!this.roomAt(v, obstacles, 0.12, true)) {
         v.s = oldS; v.lane = oldLane; v.lat = oldLat; v.latOff = oldOff;
         this.place(v);
-        v.x = oldX; v.z = oldZ; v.pitch = oldPitch; v.yaw = oldYaw;
+        v.x = oldX; v.z = oldZ; v.pitch = oldPitch; v.yaw = oldYaw; v.steer = oldSteer;
         v.speed = 0; v.accel = -Math.min(5.5, oldSpeed / dt); v.braking = true;
         v.leadKind ||= 'room';
       } else this.reindex(v);
@@ -781,8 +827,6 @@ export class Traffic {
       if (v.stuck > STUCK_GHOST && !(v.ghost > 0) && v.leadKind !== 'lane' && v.leadKind !== 'obs' && !(v.lead && v.lead.speed > 1)) { v.ghost = 3; v.stuck = STUCK_GHOST - 4; this.stats.ghost++; }
       const travelled = Math.hypot(v.x - oldX, v.z - oldZ);
       const turnRate = angleDelta(v.yaw, oldYaw) / Math.max(dt, 0.001);
-      const steer = THREE.MathUtils.clamp(Math.atan(turnRate * v.dims.L * 0.60 / Math.max(v.speed, 1.1)), -0.48, 0.48);
-      v.steer = THREE.MathUtils.lerp(v.steer || 0, steer, 1 - Math.exp(-dt * 8));
       v.roll = THREE.MathUtils.lerp(v.roll || 0, -turnRate * v.speed * 0.0034, 1 - Math.exp(-dt * 7));
       v.distance = (v.distance || 0) + travelled;
       v.wrot = (v.wrot + travelled / v.wr) % (Math.PI * 2);
@@ -824,7 +868,7 @@ export class Traffic {
       // never where it can be seen arriving, unless the whole stretch is being dressed at once
       if (focus && !(bubble && bubble.dress) && (bubble || tries < 28) && this.inView(v)) continue;
       if (!this.roomAt(v, obstacles, 2.5)) continue;
-      v.speed = v.des * 0.7; v.active = true; v.stuck = 0; v.ghost = 0; v.plan = null; v.sig = 0;
+      v.speed = v.des * 0.7; v.active = true; v.stuck = 0; v.ghost = 0; v.plan = null; v.sig = 0; v.steer = 0; v.kp = 0; v.pullOut = false;
       this.reindex(v);
       return;
     }
