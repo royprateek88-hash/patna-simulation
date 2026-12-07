@@ -747,6 +747,8 @@ export function buildWorld(scene, quality, sky) {
       }
       m.castShadow=true;m.receiveShadow=p.key!=='leaves';m.frustumCulled=false;m.count=0;scene.add(m);
       m.userData.leaves=p.key==='leaves';
+      // tint buffer from the start (see the near trees in realmap/trees.js: one created mid-run can stay unbound and read black)
+      if(m.userData.leaves) m.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(K*3).fill(1),3);
       return m;
     });
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);

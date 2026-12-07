@@ -282,6 +282,11 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       const w = new THREE.InstancedMesh(geo.wood, barkMaterial(), K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; group.add(w); kd.near.push(w);
     }
     kd.leaf.geometry.setAttribute('fade', kd.fade);
+    // The per-instance tint must exist before the first frame. If setColorAt() first creates it between a
+    // shadow pass and the next render, three r170 skips that frame's upload (the shadow pass already marked
+    // the mesh as updated for the frame number), binds the vertex array without the colour buffer and caches
+    // it: the instanceColor attribute then reads its default (0,0,0) forever and the canopies draw black.
+    kd.leaf.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(K * 3).fill(1), 3);
     kd.leaf.count = 0; kd.leaf.castShadow = true; kd.leaf.receiveShadow = false; kd.leaf.frustumCulled = false;
     group.add(kd.leaf);
   }

@@ -116,7 +116,7 @@ export function realLife(scene, world, quality = {}) {
       dMax: grade ? z.land[1] - z.top - 0.6 : foot - 0.4,
       go: grade ? [z.land[0] - z.top + 0.5, z.land[1] - z.top - 1] : [foot - 3 * z.run, foot - 0.5],
       // thelas: on the sand landing below an at-grade ghat, on the platform of a ghat by the viaduct
-      stallD: grade ? z.land[0] - z.top + 3 : z.land[1] - z.top - 9, stallW: grade ? [z.W / 2 - 1.6] : [z.W / 2 - 9, z.W / 2 - 14] };
+      stallD: grade ? z.land[0] - z.top + 3 : z.land[1] - z.top - 9, stallW: grade ? (z.land[1] - z.land[0] > 1 ? [z.W / 2 - 1.6] : []) : [z.W / 2 - 9, z.W / 2 - 14] };   // no landing (a road at the foot): no thelas
     const f = F.near(g.ex, g.ez, z.i ?? -1, {}); return { g, s: f.s, u: f.u, i: f.i };
   }).filter((q) => q.i >= 0 && Math.abs(q.u) < 700 && q.g.STEPS >= 2);
 

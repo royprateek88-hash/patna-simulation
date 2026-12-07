@@ -39,22 +39,39 @@ AG.RISE = (AG.Y0 - AG.YB) / AG.N; AG.UB = AG.UL + AG.N * AG.RUN;
 const EV = { U0: -8, U1: 16, N: 12, RUN: 1.1, RISE: 0.34, Y: GROUND + 0.3 };
 
 // Snap the ghats onto the river side of the river-side carriageway.
-// blocked(x, z): a ramp or street passes there. A ghat whose steps would be built across one (LCT Ghat on the Bans
-// Ghat ramp's foot, Gai Ghat on its lane) slides along the bank to the nearest clear spot within 400 m.
+// blocked(x, z): a ramp or street passes there. A ghat stays at its mapped place and is shaped round a road that
+// runs along the foot of the bank (LCT Ghat at the Bans Ghat ramp's foot, Gai Ghat by its lane): `uMax` is where
+// the road starts, out from the road edge; the flight ends there (steeper, without the sand landing) and a
+// platform by the viaduct stops short of it. Only a ghat whose steps cannot fit at all moves, at most 60 m, and
+// as a last resort to the nearest fully clear spot.
+const MIN_RUN = 0.26;   // steepest at-grade flight (40 treads of 26 cm)
 export function ghatSites(poiGhats, eb, blocked = () => false) {
   const out = [];
+  const reach = (i) => (eb.b[i] === 1 ? 80 : 38);
+  // first distance out from the road where a ramp / street crosses the ghat's width (Infinity = clear)
+  const firstBlock = (i) => {
+    const W = (eb.b[i] === 1 ? 44 : 14) / 2 + 1.5;
+    for (let u = PARAPET + 1; u <= reach(i); u += 0.5) for (let w = -W; w <= W; w += 1.5) if (blocked(eb.x[i] + eb.nx[i] * u + eb.tx[i] * w, eb.z[i] + eb.nz[i] * u + eb.tz[i] * w)) return u;
+    return Infinity;
+  };
   const clear = (i) => {
     const W = (eb.b[i] === 1 ? 44 : 14) / 2 + 1.5;
-    for (let u = PARAPET + 1; u <= (eb.b[i] === 1 ? 80 : 38); u += 3) for (let w = -W; w <= W; w += 3) if (blocked(eb.x[i] + eb.nx[i] * u + eb.tx[i] * w, eb.z[i] + eb.nz[i] * u + eb.tz[i] * w)) return false;
+    for (let u = PARAPET + 1; u <= reach(i); u += 3) for (let w = -W; w <= W; w += 3) if (blocked(eb.x[i] + eb.nx[i] * u + eb.tx[i] * w, eb.z[i] + eb.nz[i] * u + eb.tz[i] * w)) return false;
     return true;
   };
+  // the shortest ghat that still works there: an at-grade flight at its steepest, a platform with two steps
+  const fits = (i) => firstBlock(i) >= (eb.b[i] === 1 ? 20 : (promenadeAt(eb, i) ? PROM_U1 : AG.UL) + AG.N * MIN_RUN - 0.5);
   const add = (n, hi, i, extra = {}) => {
     i = Math.max(6, Math.min(eb.n - 7, i));
-    if (!clear(i)) {
-      // the smallest shift along the bank that clears it: first within 150 m (stays where the map says),
-      // only then further out
+    if (!fits(i)) {
       let best = -1;
+      for (let k = 1; best < 0; k++) {   // within 60 m of the mapped place
+        const ahead = i + k < eb.n - 7 && eb.s[i + k] - eb.s[i] <= 60, back = i - k > 6 && eb.s[i] - eb.s[i - k] <= 60;
+        if (!ahead && !back) break;
+        for (const j of [i + k, i - k]) if (best < 0 && (j > i ? ahead : back) && eb.b[j] === eb.b[i] && fits(j)) best = j;
+      }
       for (const lim of [150, 400]) {
+        if (best >= 0) break;
         for (let k = 1; best < 0; k++) {
           const ahead = i + k < eb.n - 7 && eb.s[i + k] - eb.s[i] <= lim, back = i - k > 6 && eb.s[i] - eb.s[i - k] <= lim;
           if (!ahead && !back) break;
@@ -64,11 +81,12 @@ export function ghatSites(poiGhats, eb, blocked = () => false) {
       }
       if (best >= 0) i = best;
     }
+    const uMax = firstBlock(i);
     if (i < 30 || i > eb.n - 30) return;                     // beyond the road ends (turnaround pads)
     if (out.some((o) => Math.abs(o.s - eb.s[i]) < 260)) return;
     const elevated = eb.b[i] === 1;
     const W = extra.aarti ? 70 : elevated ? 44 : 14;
-    out.push({ n, hi, i, s: eb.s[i], ox: eb.x[i], oz: eb.z[i], nx: eb.nx[i], nz: eb.nz[i], tx: eb.tx[i], tz: eb.tz[i], elevated, W, ...extra,
+    out.push({ n, hi, i, s: eb.s[i], ox: eb.x[i], oz: eb.z[i], nx: eb.nx[i], nz: eb.nz[i], tx: eb.tx[i], tz: eb.tz[i], elevated, W, uMax, ...extra,
       x: eb.x[i] + eb.nx[i] * 20, z: eb.z[i] + eb.nz[i] * 20 });
   };
   for (const g of poiGhats) {
@@ -119,6 +137,9 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     for (let u = 8; u < 400; u += 4) { const x = g.ox + g.nx * u, z = g.oz + g.nz * u; if (M.sample(D, x, z) > -6) { uw = u; break; } }
     // (sand in front, as at Collectorate Ghat in the dry season: a short flight down onto the sand)
     g.U0 = EV.U0; g.U1 = uw > 120 ? EV.U1 : Math.max(EV.U1, uw - 4); g.N = uw > 120 ? 2 : EV.N;
+    // a road along the foot of the bank (ghatSites uMax): the platform stops short of it, two steps down onto
+    // the sand, and the river is not carved up to the steps across the road
+    if (g.U1 + g.N * EV.RUN > g.uMax - 0.5) { g.N = 2; g.U1 = Math.max(8, Math.min(g.U1, g.uMax - 0.5 - 2 * EV.RUN)); g.short = true; }
     // where the viaduct stands out in the river bed, the ghat is on the city bank behind it, stepping down towards the deck
     let ub = 0;
     for (let u = 0; u > -400; u -= 4) { const x = g.ox + g.nx * u, z = g.oz + g.nz * u; if (M.sample(D, x, z) < -4) { ub = u; break; } }
@@ -131,6 +152,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       const { u, w } = local(g, M.x0 + i * G2, M.z0 + j * G2), aw = Math.abs(w);
       if (g.bank) continue;
       if (u > g.U0 - 2 && u < g.U1 + 1 && aw < g.W / 2 + 2) { H[k] = Math.min(H[k], EV.Y - 0.15); continue; }
+      if (g.short) continue;
       if (u < g.U1 - 2 || u > g.U1 + 170) continue;
       const wt = smooth(g.W / 2 + 40, g.W / 2 + 4, aw) * smooth(g.U1 + 170, g.U1 + 90, u) * smooth(-45, -12, D[k]);
       const target = WATER_Y - 0.6 - (u - g.U1) * 0.05;
@@ -304,9 +326,24 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     B.quad(P(g, ub, wa, yb), P(g, ub, wb, yb), P(g, ub, wb, bottom), P(g, ub, wa, bottom), [g.nx, 0, g.nz], side, cWall);
   };
   const ob = (g, u, w) => ({ x: g.ox + g.nx * u + g.tx * w, z: g.oz + g.nz * u + g.tz * w });
+  // Footing: the lowest ground (sand, silt or the channel bed under the water) under a ghat-frame box, less a
+  // margin, so slabs, walls and plinths always reach down into the ground at every river level, never hover.
+  const footY = (g, ua, ub, wa, wb, yb) => {
+    let m = Infinity;
+    const nu = Math.max(1, Math.ceil(Math.abs(ub - ua) / 2)), nw = Math.max(1, Math.ceil(Math.abs(wb - wa) / 2));
+    for (let a = 0; a <= nu; a++) for (let b = 0; b <= nw; b++) { const o = ob(g, ua + (ub - ua) * a / nu, wa + (wb - wa) * b / nw); m = Math.min(m, groundY(o.x, o.z)); }
+    return Math.min(yb, m - 0.4);
+  };
+  // a square plinth from the ground up to y (props standing on the sand beside the landing)
+  const plinth = (x, z, half, y, col) => {
+    let m = Infinity;
+    for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) m = Math.min(m, groundY(x + a * half, z + b * half));
+    if (m < y - 0.02) props.push(paint(box(half * 2, y - m + 0.4, half * 2, x, (y + m - 0.4) / 2, z), col));
+  };
   const yawOf = (g) => Math.atan2(g.nx, g.nz);
   const chhatri = (g, u, w, y, s = 1) => {
     const { x, z } = ob(g, u, w), parts = [];
+    plinth(x, z, 1.7 * s, y, 0xc9b08a);
     parts.push(paint(box(3.4 * s, 0.5, 3.4 * s, x, y + 0.25, z), 0xc9b08a));
     for (const a of [-1, 1]) for (const b of [-1, 1]) parts.push(paint(cyl(0.13 * s, 0.16 * s, 2.5 * s, 8, x + a * 1.3 * s, y + 0.5 + 1.25 * s, z + b * 1.3 * s), 0xeee4d0));
     parts.push(paint(box(3.3 * s, 0.28 * s, 3.3 * s, x, y + 0.5 + 2.5 * s + 0.14 * s, z), 0xe2d4ba));
@@ -316,8 +353,8 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     props.push(...parts);
   };
   const flag = (g, u, w, y, h = 7) => {
-    const { x, z } = ob(g, u, w);
-    props.push(paint(cyl(0.05, 0.07, h, 6, x, y + h / 2, z), 0x8a7a64));
+    const { x, z } = ob(g, u, w), gy = Math.min(y, groundY(x, z) - 0.3);
+    props.push(paint(cyl(0.05, 0.07, h + y - gy, 6, x, (gy + y + h) / 2, z), 0x8a7a64));
     const f = new THREE.BufferGeometry();
     f.setAttribute('position', new THREE.Float32BufferAttribute([0, h, 0, 0, h - 0.9, 0, 1.4, h - 0.3, 0.15], 3)); f.computeVertexNormals();
     f.rotateY(yawOf(g) + 1.2); f.translate(x, y, z);
@@ -325,6 +362,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
   };
   const temple = (g, u, w, y) => {   // small shikhara shrine
     const { x, z } = ob(g, u, w);
+    plinth(x, z, 1.5, y, 0xb59a78);
     props.push(paint(box(3, 0.4, 3, x, y + 0.2, z), 0xb59a78), paint(box(2.2, 2.2, 2.2, x, y + 1.5, z), 0xefe2c8));
     const sh = new THREE.ConeGeometry(1.45, 3.2, 8, 1); sh.translate(x, y + 4.2, z); props.push(paint(sh, 0xe9d3b0));
     props.push(paint(cyl(0.18, 0.28, 0.3, 8, x, y + 5.95, z), 0xc0943e));
@@ -345,24 +383,36 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       // real-life: on the promenade the landing is the paving itself and the steps start at its railing
       const pr = g.prom = promenadeAt(eb, g.i);
       const UL = g.UL = pr ? PROM_U1 : AG.UL, Y0 = g.Y0 = pr ? PROM_Y : AG.Y0;
-      g.RUN = (AG.UB - UL) / AG.N; g.RISE = (Y0 - AG.YB) / AG.N;
+      // a road along the foot of the bank (ghatSites uMax): the flight ends at its edge, steeper, onto the
+      // road's level, and the road is the landing (no slab, chhatri or shrine on it)
+      g.UB = AG.UB; g.YB = AG.YB; g.LAND = AG.LAND;
+      if (g.uMax + 0.5 < AG.UB + AG.LAND + 1) {
+        g.UB = Math.min(AG.UB, g.uMax + 0.5); g.LAND = 0;
+        let lo = Infinity; for (let w = -W / 2; w <= W / 2; w += 1) for (const du of [0, 0.6]) { const o = ob(g, g.UB + du, w); lo = Math.min(lo, groundY(o.x, o.z)); }
+        g.YB = Math.min(AG.YB + 3, lo + 0.05);
+      }
+      g.RUN = (g.UB - UL) / AG.N; g.RISE = (Y0 - g.YB) / AG.N;
       const gU = pr ? PROM_U1 - 0.3 : PARAPET - 0.1, gY = pr ? PROM_Y : 1.12;
       // landing through the parapet gap, steps down the embankment, landing on the sand
       if (!pr) slab(B, g, CW_OUT, UL, -W / 2, W / 2, Y0, -0.6, cPlat);   // real-life: else the promenade paving is the landing
       stepsAt(B, g, UL, Y0, AG.N, g.RUN, g.RISE, W);
-      slab(B, g, AG.UB, AG.UB + AG.LAND, -W / 2 - 0.6, W / 2 + 0.6, AG.YB, -10.7, cPlat);
+      if (g.LAND) slab(B, g, g.UB, g.UB + g.LAND, -W / 2 - 0.6, W / 2 + 0.6, g.YB, footY(g, g.UB, g.UB + g.LAND, -W / 2 - 0.6, W / 2 + 0.6, -10.7), cPlat);
+      else {   // the foot of the flight: a riser down to the road
+        const yToe = footY(g, g.UB - 0.5, g.UB + 0.5, -W / 2, W / 2, g.YB - 0.3);
+        B.quad(P(g, g.UB, -W / 2, g.YB), P(g, g.UB, W / 2, g.YB), P(g, g.UB, W / 2, yToe), P(g, g.UB, -W / 2, yToe), [g.nx, 0, g.nz], [[1, 1.6], [1, 1.6], [0, 1.6], [0, 1.6]], cStoneD);
+      }
       for (const sd of [-1, 1]) {
         const wa = sd * W / 2, wb = sd * (W / 2 + 0.6);
         const lo = Math.min(wa, wb), hi = Math.max(wa, wb);
         // piers continuing the parapet (wide enough to cover the parapet's 4 m cut), then the cheek wall
         if (pr) {   // real-life: piers end the promenade railing on both sides of the opening
           const pa = sd > 0 ? W / 2 : -W / 2 - 1.4, pb = sd > 0 ? W / 2 + 1.4 : -W / 2;
-          slab(B, g, PROM_U1 - PROM_LEDGE - 0.15, PROM_U1 + 0.02, pa, pb, PROM_Y + 0.9, BANK_TOP - 0.3, cWall);
-          cheek(B, g, PROM_U1 + 0.02, PROM_Y + 0.9, AG.UB, AG.YB + 0.9, lo, hi, -10.6);
+          slab(B, g, PROM_U1 - PROM_LEDGE - 0.15, PROM_U1 + 0.02, pa, pb, PROM_Y + 0.9, footY(g, PROM_U1 - PROM_LEDGE - 0.15, PROM_U1 + 0.02, pa, pb, BANK_TOP - 0.3), cWall);
+          cheek(B, g, PROM_U1 + 0.02, PROM_Y + 0.9, g.UB, g.YB + 0.9, lo, hi, footY(g, PROM_U1, g.UB, lo, hi, -10.6));
         } else {
           const pa = sd > 0 ? W / 2 : -W / 2 - 4.6, pb = sd > 0 ? W / 2 + 4.6 : -W / 2;
-          slab(B, g, CW_OUT - 0.05, PARAPET + 0.3, pa, pb, 1.12, -0.5, cWall);
-          cheek(B, g, PARAPET + 0.3, 1.12, AG.UB, AG.YB + 0.9, lo, hi, -10.6);
+          slab(B, g, CW_OUT - 0.05, PARAPET + 0.3, pa, pb, 1.12, footY(g, CW_OUT, PARAPET + 0.3, pa, pb, -0.5), cWall);
+          cheek(B, g, PARAPET + 0.3, 1.12, g.UB, g.YB + 0.9, lo, hi, footY(g, PARAPET + 0.3, g.UB, lo, hi, -10.6));
         }
         // gate pillars on the piers + lintel with the name board
         const { x, z } = ob(g, gU, sd * (W / 2 + (pr ? 0.7 : 1.2)));
@@ -375,20 +425,25 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       props.push(paint(box(W + (pr ? 2.4 : 3.4), 0.9, 0.8, L.x, lY, L.z, yawOf(g)), 0xe6d8c0));
       board(g, gU - 0.45, 0, lY, Math.min(9, W * 0.6), true);
       board(g, gU + 0.45, 0, lY, Math.min(9, W * 0.6), false);
-      const yb = AG.YB;
-      chhatri(g, AG.UB + 3, W / 2 + 4.5, yb - 0.1);
-      if (/Digha/.test(g.n)) temple(g, AG.UB + 4, -W / 2 - 5, yb - 0.1); else flag(g, AG.UB + 2, -W / 2 - 2, yb);
-      zones.push({ ...g, reach: (AG.UB + AG.LAND + g.W) ** 2, kind: 'grade', ex: ob(g, AG.UB, 0).x, ez: ob(g, AG.UB, 0).z,
-        top: UL, run: g.RUN, rise: g.RISE, steps: AG.N, y0: Y0, land: [AG.UB, AG.UB + AG.LAND], landY: AG.YB });   // real-life: step frame for the crowd
+      const yb = g.YB;
+      if (g.LAND) {
+        chhatri(g, g.UB + 3, W / 2 + 4.5, yb - 0.1);
+        if (/Digha/.test(g.n)) temple(g, g.UB + 4, -W / 2 - 5, yb - 0.1); else flag(g, g.UB + 2, -W / 2 - 2, yb);
+      }
+      zones.push({ ...g, reach: (g.UB + g.LAND + g.W) ** 2, kind: 'grade', ex: ob(g, g.UB, 0).x, ez: ob(g, g.UB, 0).z,
+        top: UL, run: g.RUN, rise: g.RISE, steps: AG.N, y0: Y0, land: [g.UB, g.UB + g.LAND], landY: g.YB });   // real-life: step frame for the crowd
     } else {
       // ground-level ghat beside / under the viaduct: platform, broad steps into the Ganga, retaining walls
-      slab(B, g, g.U0, g.U1, -W / 2, W / 2, EV.Y, EV.Y - 0.9, cPlat);
+      slab(B, g, g.U0, g.U1, -W / 2, W / 2, EV.Y, footY(g, g.U0, g.U1, -W / 2, W / 2, EV.Y - 0.9), cPlat);
       stepsAt(B, g, g.U1, EV.Y, g.N, EV.RUN, EV.RISE, W);
       const uEnd = g.U1 + g.N * EV.RUN, yEnd = EV.Y - g.N * EV.RISE;
+      // the foot of the flight: a wall from the last tread down into the sand / bed in front of it
+      const yToe = footY(g, uEnd - 1, uEnd + 1, -W / 2, W / 2, yEnd - 0.5);
+      B.quad(P(g, uEnd, -W / 2, yEnd), P(g, uEnd, W / 2, yEnd), P(g, uEnd, W / 2, yToe), P(g, uEnd, -W / 2, yToe), [g.nx, 0, g.nz], [[1, 1.6], [1, 1.6], [0, 1.6], [0, 1.6]], cStoneD);
       for (const sd of [-1, 1]) {
         const lo = sd > 0 ? W / 2 : -W / 2 - 0.9, hi = sd > 0 ? W / 2 + 0.9 : -W / 2;
-        slab(B, g, g.U0, g.U1, lo, hi, EV.Y + 0.75, EV.Y - 1.5, cWall);
-        cheek(B, g, g.U1, EV.Y + 0.75, uEnd, yEnd + 1.2, lo, hi, yEnd - 1.5);
+        slab(B, g, g.U0, g.U1, lo, hi, EV.Y + 0.75, footY(g, g.U0, g.U1, lo, hi, EV.Y - 1.5), cWall);
+        cheek(B, g, g.U1, EV.Y + 0.75, uEnd, yEnd + 1.2, lo, hi, footY(g, g.U1, uEnd, lo, hi, yEnd - 1.5));
       }
       // gate at the landward end, name board, shrines and a flag
       for (const sd of [-1, 1]) {
@@ -445,7 +500,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       const tread = (u) => (u < top ? y0 : u >= end ? y0 - n * rise : y0 - (Math.floor((u - top) / run) + 1) * rise);
       const cnt = Math.max(1, Math.round(z.W / 16) - 1);
       for (let r = 0; r < cnt; r++) {
-        const w = (r + 1) * z.W / (cnt + 1) - z.W / 2, u0 = top + 0.5, u1 = end + (z.kind === 'grade' ? 2.5 : -0.3);
+        const w = (r + 1) * z.W / (cnt + 1) - z.W / 2, u0 = top + 0.5, u1 = end + (z.kind === 'grade' && z.LAND ? 2.5 : -0.3);
         const posts = []; for (let u = u0; u <= u1 + 1e-3; u += Math.min(2.4, (u1 - u0) / Math.max(1, Math.round((u1 - u0) / 2.4)))) posts.push(u);
         const pt = (u, dy) => { const p = ob(z, u, w); return [p.x, Math.max(nose(u), tread(u)) + dy, p.z]; };
         for (const u of posts) { const p = ob(z, u, w), yb = tread(u); pipe([p.x, yb, p.z], [p.x, Math.max(nose(u), yb) + 0.98, p.z], 0.03); }
@@ -474,7 +529,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       for (let q = R() * 1.2; q < p; q += 1) { const o = ob(t.g, rr(t.a + 0.08, t.b - 0.12), rr(-t.W / 2 + 0.3, t.W / 2 - 0.3)); item(o.x, t.y, o.z); }
     }
     for (const z of zones) {   // the landing on the sand / the platform at the head of the flight
-      const [la, lb] = z.land, n = Math.round(z.W * 0.7);
+      const [la, lb] = z.land, n = lb - la > 1 ? Math.round(z.W * 0.7) : 0;
       for (let k = 0; k < n; k++) { const o = ob(z, rr(la + 0.3, lb - 0.3), rr(-z.W / 2 + 0.5, z.W / 2 - 0.5)); item(o.x, z.landY, o.z); }
     }
     if (lit.length) {
@@ -496,9 +551,9 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       const dx = x - g.ox, dz = z - g.oz; if (dx * dx + dz * dz > g.reach) continue;
       const u = dx * g.nx + dz * g.nz, w = Math.abs(dx * g.tx + dz * g.tz);
       if (g.kind === 'grade') {
-        if (w > g.W / 2 || u < PARAPET + 0.15 || u > AG.UB + AG.LAND) continue;
+        if (w > g.W / 2 || u < PARAPET + 0.15 || u > g.UB + g.LAND) continue;
         if (u < g.UL) return g.Y0;
-        if (u >= AG.UB) return AG.YB;
+        if (u >= g.UB) return g.LAND ? g.YB : null;
         return g.Y0 - (Math.floor((u - g.UL) / g.RUN) + 1) * g.RISE;
       }
       if (w > g.W / 2 + 0.9 || u < g.U0 || u > g.U1 + g.N * EV.RUN) continue;
@@ -514,7 +569,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       if (g.kind !== 'grade') continue;
       const dx = x - g.ox, dz = z - g.oz; if (dx * dx + dz * dz > 6400) continue;
       const u = dx * g.nx + dz * g.nz, w = Math.abs(dx * g.tx + dz * g.tz);
-      if (w < g.W / 2 - 0.4 && u > CW_OUT - 2 && u < AG.UB + AG.LAND) return true;
+      if (w < g.W / 2 - 0.4 && u > CW_OUT - 2 && u < g.UB + g.LAND) return true;
     }
     return false;
   };
