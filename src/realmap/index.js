@@ -101,7 +101,17 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   onNight((n) => { headMat.emissiveIntensity = 0.2 + n * 15; }); waveMaterial(headMat);   // env-life: lamp-by-lamp switch-on
 
   // ---------- road ----------
-  const riverSites = ghatSites(osm.poi.ghats, eb);   // [real-river] ghats on the river side
+  const riverSites = (() => {   // [real-river] ghats on the river side, clear of the ramps and streets down the bank
+    const segs = new SpatialGrid(40);
+    const put = (pts, hw) => { for (let i = 0; i + 1 < pts.length; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1]; segs.addBox(Math.min(ax, bx) - hw, Math.min(az, bz) - hw, Math.max(ax, bx) + hw, Math.max(az, bz) + hw, [ax, az, bx, bz, hw]); } };
+    for (const l of osm.road.links || []) if (!l.br) { const pts = []; for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]); put(pts, Math.max(1, l.lanes) * 1.75 + 2.5); }
+    for (const [cls, br, flat] of osm.streets) if (!br) put(ring(flat), STREET_WIDTHS[cls] / 2 + 1);
+    const blocked = (x, z) => [...segs.around(x, z, 1)].some(([ax, az, bx, bz, hw]) => {
+      const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      return Math.hypot(ax + dx * t - x, az + dz * t - z) < hw;
+    });
+    return ghatSites(osm.poi.ghats, eb, blocked);
+  })();
   const riverOpt = riverRoadOptions(riverSites);
   await stage('Shaping the riverbank');
   // ---------- terrain + water ----------
@@ -210,6 +220,14 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // Compile bridges and road links together before placing supports.
   const RB = buildRealBridges({ osm, index, cws, terrain, land, quality, concMat, onNight, streets, wet });
   const { links, linkIndex, network } = RB;
+  { // the river-side stone pitching, pushed under the ramps cut into it (riverside.js buildPitching)
+    const pq = {};
+    river.buildPitching((x, z) => {
+      const l = linkIndex.query(x, z, undefined, pq);
+      if (!l || l.l.br || l.d > l.hw + 12) return Infinity;
+      return l.y - 0.3 + Math.max(0, l.d - l.hw - 0.4);
+    });
+  }
   const islands = roundaboutIslands(links);
   for (const m of RB.meshes) {
     add(m);

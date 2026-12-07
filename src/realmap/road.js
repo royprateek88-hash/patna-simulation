@@ -23,7 +23,9 @@ export function mainRoadOpenings(cws, links) {
         links.levelAt(x + nx * offset, z + nz * offset, y, clearance, null, 0.55, connects);
       outer[i] = reaches(CW_OUT + 0.15, 0.55);
       inner[i] = reaches(CW_IN - 0.15, 0.45);
-      if (inner[i] && c.gap[i] <= MEDIAN_MAX && reaches(-c.gap[i], 0.45)) median[i] = 1;
+      // a ramp whose asphalt runs over this half of the median (the Digha loop connector) paves it too: the raised
+      // kerb drawn through the ramp's ribbon stood 0.22 m above the car driving on it
+      if (c.gap[i] <= MEDIAN_MAX && ((inner[i] && reaches(-c.gap[i], 0.45)) || reaches((CW_IN - c.gap[i]) / 2, -0.6))) median[i] = 1;
     }
     return [c, { outer, inner, median }];
   }));
