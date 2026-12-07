@@ -309,6 +309,10 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       B.quad(P(g, a, -W / 2, y + rise), P(g, a, W / 2, y + rise), P(g, a, W / 2, y), P(g, a, -W / 2, y), [g.nx, 0, g.nz], [[1, -1], [1, 1], [0, 1], [0, -1]], cStoneD);
       treads.push({ g, a, b, y, W, k, N });
     }
+    // the body of the flight is solid: a soffit just under the inner corners of the treads (seen from under the
+    // bank or the deck), so the steps never read as slats with daylight between them
+    const e = u0 + N * run, ya = y0 - rise - 0.25, yb = y0 - (N + 1) * rise - 0.25, dn = rise / Math.hypot(rise, run);
+    B.quad(P(g, u0, -W / 2, ya), P(g, u0, W / 2, ya), P(g, e, W / 2, yb), P(g, e, -W / 2, yb), [-g.nx * dn, -run / Math.hypot(rise, run), -g.nz * dn], [[0, 1.6], [0, 1.6], [0, 1.6], [0, 1.6]], cStoneD);
   };
   const slab = (B, g, ua, ub, wa, wb, y, yb, c) => {   // box in the ghat frame (top + 4 sides)
     const h = Math.max(1, g.W / 2), top = [[0, wa / h], [0, wb / h], [0, wb / h], [0, wa / h]], side = [[1, 1.6], [1, 1.6], [0, 1.6], [0, 1.6]];
