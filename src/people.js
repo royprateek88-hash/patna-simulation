@@ -21,6 +21,7 @@ export const PUNCH_CONTACT = 0.195;
 export const PUNCH_LENGTH = 0.49;
 
 export function gaitFor(tpl, speed, gait = 'walk') {
+  if (speed > 3.6 && tpl.gaits.sprint) return 'sprint';
   return speed > 2.55 && tpl.clips.run ? 'run' : tpl.gaits[gait] ? gait : 'walk';
 }
 
