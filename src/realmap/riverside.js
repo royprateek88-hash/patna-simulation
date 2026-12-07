@@ -783,12 +783,27 @@ function floodplainMaterial() {
       gApplyPath(gPaths(p * 1.3, .35 * (1. - gsWet)) * (1. - damp * .6) * (1. - smoothstep(.2, .6, sand)), w0, w1);
       if (vFld.x > .01) gFields(p, normalize(vFld.yz + vec2(1e-4)), vFld.x, w0, w1);`,
     post: `
-      // wind ripples on the dry sand (close up), slightly darker trampled sand on the paths
+      // wind ripples on the dry sand, close up only. Crests run across one prevailing wind and are bent, thinned
+      // and broken by smooth warps whose slope stays well below 1, so the spacing (~11 cm) and the direction drift
+      // gently but never fold. (Multiplying the world position by a direction that itself varied, as before,
+      // packed thousands of metres of phase into every turn of that direction: whirls of concentric rings.)
       float px = length(fwidth(vGW.xz));
-      vec2 rd = normalize(vec2(.8, .6) + (vec2(gNoise(vGW.xz * .05), gNoise(vGW.xz * .05 + 4.)) - .5));
-      float ph = dot(vGW.xz, rd) * 52. + gNoise(vGW.xz * .9) * 6.;
-      float rip = fSand * (1. - smoothstep(.015, .05, px)) * (1. - gsWet);
-      gsN = normalize(gsN + vec3(rd.x, 0., rd.y) * cos(ph) * .22 * rip);
+      const float RK = 57.;                                          // radians per metre: 11 cm crests
+      float rFade = 1. - smoothstep(.45, 1.2, RK * px * 1.3);        // gone well before a crest is two pixels wide
+      float rip = 0.;
+      vec2 rd = normalize(vec2(.8, .6));
+      float ph = 0.;
+      if (rFade > 0.) {
+        vec2 wp = vGW.xz + (vec2(gFbm(vGW.xz * .025 + 5.), gFbm(vGW.xz * .025 + 17.)) - .5) * 6.;   // slow bends, a few degrees
+        float sd = dot(wp, rd) + gNoise(vGW.xz * .7 + 3.) * .05;                                  // crest wobble
+        ph = mod(sd, 6.2832 / RK * 4096.) * RK + gNoise(vGW.xz * 1.6) * 1.2;                     // exact period multiple: no seam
+        // ripple fields: patches of crisp ripples, smoother sand between them, dying out on damp ground
+        float field = smoothstep(.3, .65, gFbm(vGW.xz * .09 + 23.));
+        rip = fSand * rFade * (1. - gsWet) * (.35 + .65 * field);
+      }
+      // asymmetric profile: gentle windward face, steeper lee face
+      float slope = cos(ph) + .35 * cos(2. * ph + 1.2);
+      gsN = normalize(gsN + vec3(rd.x, 0., rd.y) * slope * .2 * rip);
       diffuseColor.rgb *= 1. - gsPath * fSand * .1;`,
   });
 }
