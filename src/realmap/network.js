@@ -1,9 +1,14 @@
 import { CW_IN, CW_OUT } from './data.js';
 
-// Carriageway width by street class (trunk/primary, secondary, tertiary, residential, service, pedestrian):
-// Ashok Rajpath and Bailey Road run four lanes (~15 m kerb to kerb), Boring Road and the other secondaries ~12 m,
-// tertiaries two lanes and parking ~9 m; mohalla lanes stay as they are, the footprints already crowd them.
-export const STREET_WIDTHS = [15, 12, 9, 6, 4.5, 3];
+// Carriageway width by street class (trunk/primary, secondary, tertiary, residential, service, pedestrian),
+// kerb to kerb, on the generous side of the real Patna roads so two cars pass anywhere: Ashok Rajpath and Bailey
+// Road four lanes plus parking (~17 m), Boring Road and the other secondaries ~13 m, tertiaries ~10 m, mohalla
+// streets 7 m, service lanes and galis 5 m, pedestrian streets 4 m.
+export const STREET_WIDTHS = [17, 13, 10, 7, 5, 4];
+// Paved footpath beyond the kerb on each side (main roads only; the lanes run house to house).
+export const FOOTPATH = [2.2, 2, 1.5, 0, 0, 0];
+// Clear width either side of a street centreline that footprints give way to: carriageway, footpath, a margin.
+export const streetClear = (cls) => STREET_WIDTHS[cls] / 2 + FOOTPATH[cls] + 0.3;
 
 // Footprints standing on a mapped ramp or on an arterial street (misaligned detections): the asphalt is drawn
 // through them and they are solid to the car, an invisible-looking wall in the middle of the road. Drop the
@@ -38,7 +43,7 @@ export function clearOfRoads(buildings, links, streets) {
     const pts = []; for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]);
     sweep(pts, Math.max(1, l.lanes) * 1.75 + 0.5);
   }
-  for (const s of streets) if (!s.br && s.cls <= 2) sweep(s.pts, STREET_WIDTHS[s.cls] / 2 - 1.5);
+  for (const s of streets) if (!s.br) sweep(s.pts, STREET_WIDTHS[s.cls] / 2 - (s.cls <= 2 ? 1 : 0.6));
   for (const b of buildings) delete b.box;
   return drop;
 }
@@ -134,14 +139,15 @@ export function roadNetwork(index, links, streets, terrainAt) {
   };
 }
 
-// Footprints standing on a residential lane or service road (cls 3, 4). The Microsoft detections in the old city
-// are often a few metres off, so a lane mapped from the imagery runs through a row of houses and the car meets
-// a solid wall in the middle of the street. Clear carriageway kept: 3.6 m on a residential lane, 3.2 m on a
-// service road (the old-city galis are no wider). A footprint the lane runs through is cut in two along the lane
+// Footprints standing on a street. The Microsoft detections in the old city are often a few metres off, so a
+// street mapped from the imagery runs through a row of houses and the car meets a solid wall in the middle of
+// the street. Every class keeps its full carriageway plus footpath clear (streetClear). A footprint the lane runs through is cut in two along the lane
 // (the houses either side of a gali), one that reaches into it from one side is moved straight back off it
 // (the row of houses keeps its shape and the block stays as dense); slivers and footprints squeezed between two
 // lanes are dropped. Returns { moved, split, dropped }.
-export function clearLanes(buildings, streets, { maxShift = 3 } = {}) {
+export function clearLanes(buildings, streets, { maxShift: baseShift = 3 } = {}) {
+  // wide roads may push a misaligned row further back than a gali can
+  const shiftFor = (clear) => Math.max(baseShift, clear * 0.45);
   const C = 30, key = (a, b) => a * 100003 + b;
   let grid, boxes;
   const boxOf = (pts) => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return [x0, z0, x1, z1]; };
@@ -173,10 +179,10 @@ export function clearLanes(buildings, streets, { maxShift = 3 } = {}) {
     let lo = 1e9, hi = -1e9; for (const [, v] of poly) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
     return [lo, hi];
   };
-  const lanes = streets.filter((s) => !s.br && (s.cls === 3 || s.cls === 4));
+  const lanes = streets.filter((s) => !s.br);
   const scan = (fn) => {
     for (const s of lanes) {
-      const clear = s.cls === 3 ? 1.8 : 1.6;
+      const clear = streetClear(s.cls);
       for (let i = 0; i + 1 < s.pts.length; i++) {
         const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1], L = Math.hypot(bx - ax, bz - az);
         if (L < 0.3) continue;
@@ -197,7 +203,7 @@ export function clearLanes(buildings, streets, { maxShift = 3 } = {}) {
   // pass 1: a lane through the middle of a footprint cuts it in two along the lane
   reindex();
   const cuts = new Map();
-  scan((b, [lo, hi], clear, f) => { if (!cuts.has(b) && Math.min(clear - lo, hi + clear) > maxShift) cuts.set(b, { f, clear }); });
+  scan((b, [lo, hi], clear, f) => { if (!cuts.has(b) && Math.min(clear - lo, hi + clear) > shiftFor(clear)) cuts.set(b, { f, clear }); });
   for (const [b, { f, clear }] of cuts) {
     const across = (p) => (p[0] - f.ax) * f.nx + (p[1] - f.az) * f.nz;
     const parts = [clip(b.pts, (p) => across(p) - clear - 0.15), clip(b.pts, (p) => -across(p) - clear - 0.15)].filter(keep);
@@ -215,9 +221,11 @@ export function clearLanes(buildings, streets, { maxShift = 3 } = {}) {
     const up = clear - lo, down = hi + clear;          // move to the + side by `up`, or to the - side by `down`
     const side = Math.abs(up - down) < 0.5 ? Math.sign(lo + hi) || 1 : up < down ? 1 : -1;
     const m = side > 0 ? up : down;
-    if (m > maxShift + 0.5) { fixed.add(b); return; }
+    const lim = shiftFor(clear);
+    if (m > lim + 0.5) { fixed.add(b); return; }
     const dx = nx * side * (m + 0.15), dz = nz * side * (m + 0.15), v = need.get(b);
-    if (!v) { need.set(b, [dx, dz]); return; }
+    if (!v) { need.set(b, [dx, dz, lim]); return; }
+    v[2] = Math.max(v[2], lim);
     // a second lane: pushed back the way the first one pushed is a footprint squeezed between two lanes (drop);
     // along the same line the larger push wins, across it the pushes add (a corner house at a junction)
     const vv = v[0] * v[0] + v[1] * v[1], a = (dx * v[0] + dz * v[1]) / vv;
@@ -226,9 +234,9 @@ export function clearLanes(buildings, streets, { maxShift = 3 } = {}) {
     v[0] = v[0] * k + px; v[1] = v[1] * k + pz;
   });
   let moved = 0;
-  for (const [b, [dx, dz]] of need) {
+  for (const [b, [dx, dz, lim]] of need) {
     if (drop.has(b) || fixed.has(b)) continue;
-    if (Math.hypot(dx, dz) > maxShift + 1) { fixed.add(b); continue; }
+    if (Math.hypot(dx, dz) > lim + 1) { fixed.add(b); continue; }
     b.pts = b.pts.map(([x, z]) => [x + dx, z + dz]); moved++;
   }
   // pass 3: whatever still reaches into a lane (squeezed between two lanes, pushed onto another one) is trimmed
