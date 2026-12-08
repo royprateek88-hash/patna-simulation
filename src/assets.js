@@ -245,7 +245,9 @@ function prepVehicle(node, fix = {}) {
 }
 
 // Real Indian cars (Sketchfab CC-BY, re-exported with assets/models/cars/<Name>.glb)
-export const CARS = ['Scorpio', 'ScorpioS11', 'Bolero', 'Thar', 'Roxx', 'Fortuner', 'Creta', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Auto', 'Erick', 'Truck', 'Bus'];
+// Motorbike_02 is the 110 cc automatic scooter (Activa / Jupiter class) built by tools/blender/build_scooter.py,
+// carrying the woman rider of the original traffic pack (see bikeRider).
+export const CARS = ['Scorpio', 'ScorpioS11', 'Bolero', 'Thar', 'Roxx', 'Fortuner', 'Creta', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Auto', 'Erick', 'Truck', 'Bus', 'Motorbike_02'];
 const CAR_FIX = {
   // 'plastic' carries a baked seat-AO atlas whose UVs land on the roof and pillars as zebra stripes:
   // the real Creta has a gloss-black roof and pillars.
@@ -260,7 +262,7 @@ const CAR_FIX = {
 };
 
 // Cars that have a separate full-detail model in assets/models/cars/hi/
-const HI = [SCORPIO_S11, 'Thar', 'Roxx', 'Fortuner', 'Creta', 'Scorpio', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Truck', 'Bus'];
+const HI = [SCORPIO_S11, 'Thar', 'Roxx', 'Fortuner', 'Creta', 'Scorpio', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Truck', 'Bus', 'Motorbike_02'];
 // Real car materials: clear-coated paint on the biggest painted surface, proper tinted glass, env reflections.
 const HI_GLASS = new THREE.MeshPhysicalMaterial({ ...glassOptions, clearcoat: 0.46, clearcoatRoughness: 0.16 });
 HI_GLASS.onBeforeCompile = glassPatch; HI_GLASS.customProgramCacheKey = () => 'car-glass-hi';
@@ -562,7 +564,8 @@ function fitSeat(seat, cabin) {
 // A traffic bike's rider is modelled into the bike (near batch and close-up model both draw that mesh), so
 // the bike's variant fixes who rides it. This is the one identity record for that person: whoever gets off,
 // is pulled off or stands up from the bike is this template, wearing this helmet, never a stand-in.
-// Motorbike_02 is the red scooter ridden by a woman in a peach saree and red helmet; Motorbike_03 the
+// Motorbike_02 is the scooter (red as authored, any scooter colour in traffic) ridden by a woman in a peach saree
+// and red helmet; Motorbike_03 the
 // motorcycle ridden by a man in a white kurta and a sand-coloured helmet.
 const BIKE_RIDERS = { Motorbike_02: { who: 2, helmet: 0xb4302a }, Motorbike_03: { who: 1, helmet: 0xc8ad6e } };
 export const bikeRider = (variant) => BIKE_RIDERS[variant] || { who: 1, helmet: 0x2a2a2a };
