@@ -646,7 +646,7 @@ export function buildWorld(scene, quality, sky) {
         const [variant, type] = names[Math.floor(rand() * names.length)], vd = A.veh[variant];
         const v = { variant, type, parked: true, x: 11.20 + rand() * 0.19, y: 0, z: z + (rand() - 0.5) * 0.7, yaw: (rand() - 0.5) * 0.06, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L } };
         W.parked.push(v);
-        W.addOBB(v.x, v.z, vd.W / 2, vd.L / 2, v.yaw);
+        v.obb = W.addOBB(v.x, v.z, vd.W / 2, vd.L / 2, v.yaw);
       }
     }
     add(new THREE.Mesh(merge(marks), lineMat));
