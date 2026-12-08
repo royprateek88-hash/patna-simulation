@@ -163,7 +163,7 @@ export class VehicleInteractions {
     // out through the opening as far as the road allows (the driver's side is often the median kerb),
     // then behind the player along the body
     for (const dx of [1.0,.8,.62,.48]) for (const dz of [0,-.15]) spots.push({ x:j.stand.x + j.side*dx, z:j.stand.z + dz });
-    for (const dz of [-1.35,-1.1,-1.65]) for (const dx of [.2,0,.45]) spots.push({ x:j.stand.x + j.side*dx, z:j.stand.z + dz });
+    for (const dz of [-1.9,-1.6,-2.2,-1.35]) for (const dx of [.25,0,.5]) spots.push({ x:j.stand.x + j.side*dx, z:j.stand.z + dz });
     const free = (p, crowds, r = .34) => { const w = toWorld(v,p.x,p.z); return this.pointClear(v,w.x,w.z,r,.18,crowds); };
     return spots.find(p => free(p,true)) || spots.find(p => free(p,false)) || spots.find(p => free(p,false,.22)) || null;
   }
@@ -174,14 +174,16 @@ export class VehicleInteractions {
   // person) and gets up and runs. Then the player steps back to the door and gets in.
   pullOut(j, v, dt, y) {
     const T = j.elapsed, npc = v.npc, w = this.walker, av = w.av;
-    const REACH = .42, HAUL = .95, SETTLE = .30;
+    const REACH = .50, HAUL = 1.30, SETTLE = .35;
     const heading = v.yaw - j.side * Math.PI * .49;
     if (!j.startled) { j.startled = true; this.sound('startle', w.x, y + 1, w.z); }
     // the driver: seated and flinching while the hands come in, then hauled out along the cabin path
     if (npc && !j.released) {
       if (T < REACH) this.seated(v, dt);
       else {
-        const u = 1 - ease(clamp((T - REACH) / HAUL, 0, 1));
+        // out over the sill in the first 55% of the haul, then the readable part: dragged clear and thrown
+        const t = clamp((T - REACH) / HAUL, 0, 1);
+        const u = t < .55 ? 1 - .7 * ease(t / .55) : .3 * (1 - ease((t - .55) / .45));
         this.transfer(j, npc.avatar, u, dt, npc);
         // stumbling as he comes: the body pitches toward the player and twists
         const s = smoothstep(1 - u, .55, 1);
@@ -194,7 +196,9 @@ export class VehicleInteractions {
     const haul = smoothstep(T, REACH, REACH + HAUL * .7) * (1 - smoothstep(T, REACH + HAUL, REACH + HAUL + SETTLE));
     // he steps back along the body (out of the driver's way) and swings him out past the door
     const behind = j.npcStand && j.npcStand.z < j.stand.z - .5;   // no room out from the body: he goes behind
-    const back = toWorld(v, j.stand.x + j.side * (behind ? 0 : .10) * haul, j.stand.z + (behind ? .28 : -.62) * haul);
+    // (tight against the median he steps forward into the door's mouth and drags the driver out past
+    // his back toward the rear of the car instead)
+    const back = toWorld(v, j.stand.x + j.side * (behind ? -.05 : .10) * haul, j.stand.z + (behind ? .48 : -.62) * haul);
     this.prepareWalker(target.set(back.x, this.world.heightAt(back.x, back.z, v.y), back.z), heading + j.side * (behind ? -.55 : .55) * haul, dt, 1);
     const lean = smoothstep(T, 0, REACH * .8) * (1 - smoothstep(T, REACH + .15, REACH + HAUL * .6));
     av.bones.Spine?.rotateX(.5 * lean);
@@ -216,8 +220,62 @@ export class VehicleInteractions {
       const pos = npc.avatar.root.position;
       this.release(v, pos, j.side, null, true);
       this.sound('land', pos.x, y, pos.z);
+      this.startFlee(j);
     }
-    if (T >= REACH + HAUL + SETTLE) this.beginTransfer(j);
+    // passengers leaving by this same door (the far one is blocked) go before the player gets in
+    if (T >= REACH + HAUL + SETTLE && !(j.flee && !j.flee.done && j.flee.door === j.door)) this.beginTransfer(j);
+  }
+
+  // The passengers get out and run once the driver has been thrown out: by the far front door (opened,
+  // then pushed shut behind the last of them), or by the player's door when the far side is blocked.
+  // Rear-seat passengers come forward through the front door; every one is the seated person as a full rig.
+  startFlee(j) {
+    const v = j.pv, groups = (v.passengers || []).slice();
+    if (!groups.length || j.flee) return;
+    const a = j.aperture ||= cabinAperture(v);
+    const spotFor = (side) => {
+      for (const dz of [-.1,-.7,.4,-1.2]) for (const dx of [.55,.35,.8]) {
+        const p = { x:side * (v.dims.W / 2 + dx), z:clamp((a.rear + a.front) / 2, a.rear, a.front) + dz }, w = toWorld(v,p.x,p.z);
+        if (this.pointClear(v,w.x,w.z,.32,.18,false)) return p;
+      }
+      return null;
+    };
+    let side = -j.side, door = v.getDoor?.(side), spot = spotFor(side);
+    if (!door || door.owner || !spot || !this.sweepClear(v,door,1.01)) { side = j.side; door = j.door; spot = j.npcStand && { x:j.npcStand.x, z:j.npcStand.z - .3 }; }
+    if (!door || !spot) return;
+    j.flee = { side, door, spot, queue:groups, cur:null, t:0, done:false, own:door !== j.door };
+    if (j.flee.own) door.request(j.flee,true);
+  }
+
+  stepFlee(j, dt) {
+    const f = j.flee, v = j.pv;
+    if (!f || f.done) return;
+    if (f.own && f.door.state === 'opening') { f.door.step(dt); return; }
+    if (!f.cur && f.queue.length) {
+      const group = f.queue.shift();
+      f.cur = { group, ...this.unseat(v, group), position:group.position.clone() };
+      group.visible = false; f.t = 0;
+    }
+    if (f.cur) {
+      const r = f.cur, fj = { pv:v, side:f.side, npcStand:f.spot, aperture:j.aperture ||= cabinAperture(v) };
+      f.t += dt;
+      const u = 1 - ease(clamp(f.t / 1.15, 0, 1));
+      this.cabinTransfer(fj, r.avatar, u, dt, r);
+      if (u <= 0) {
+        v.body.remove(r.group);
+        v.passengers = v.passengers.filter(p => p !== r.group);
+        this.release(v, r.avatar.root.position, f.side, r);
+        f.cur = null;
+      }
+      return;
+    }
+    if (f.own) {
+      if (f.door.state === 'open') f.door.request(f,false);
+      f.door.step(dt);
+      if (f.door.state !== 'closed') return;
+      f.door.release(f);
+    }
+    f.done = true;
   }
 
   sweepClear(v, door, opening) {
@@ -282,6 +340,13 @@ export class VehicleInteractions {
   }
 
   finish(j, completed) {
+    const f = j.flee;
+    if (f && !f.done) {
+      // cut short: whoever is half out is let go where he is; the far door is left to the next user
+      if (f.cur) { j.pv.body.remove(f.cur.group); j.pv.passengers = j.pv.passengers.filter(p => p !== f.cur.group); this.release(j.pv, f.cur.avatar.root.position, f.side, f.cur); }
+      if (f.own) f.door.release(f);
+      f.done = true;
+    }
     j.door?.release(j);
     if (j.rider) { j.rider.group.visible = true; this.reseat(j.rider); j.rider = null; }
     if (j.pv?.npc?.avatar.fadeMats?.on) setOpacity(j.pv.npc.avatar, 1);
@@ -593,6 +658,7 @@ export class VehicleInteractions {
     }
     const v = j.pv;
     if (!v.group.parent) { this.finish(j,false); return false; }
+    if (j.flee) this.stepFlee(j, dt);
     w.av.doorContact=null;
     const drift = Math.hypot(v.x-j.origin.x,v.z-j.origin.z);
     if (drift > .35 && ['stop','approach','align','reach','open'].includes(j.phase) && this.cancel()) {
@@ -746,8 +812,11 @@ export class VehicleInteractions {
         : door.state!=='closing' && door.state!=='closed' ? 1 : smoothstep(door.angle,.06,.5);
       const contact=ease(j.elapsed / .24) * release;
       const error=this.handle(j,w.av,contact,seated,true);
-      if (door.state==='closed') {
-        this.sound('close',at.x,y+.65,at.z);
+      if (door.state==='closed' && j.flee && !j.flee.done) {
+        // shut: wait in the seat until the passengers are out and the far door is closed
+        if (!j.closeSound) { j.closeSound = true; this.sound('close',at.x,y+.65,at.z); }
+      } else if (door.state==='closed') {
+        if (!j.closeSound) this.sound('close',at.x,y+.65,at.z);
         this.finish(j,j.completed);
       } else if (door.state==='closing') {
         if (!door.step(dt,amount=>this.sweepClear(v,door,amount))) {
