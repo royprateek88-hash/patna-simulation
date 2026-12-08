@@ -93,6 +93,7 @@ export function ensureSceneryRows(W) {
   if (W.sceneryRow) return;
   const rows = [], frustum = new THREE.Frustum(), proj = new THREE.Matrix4(), sphere = new THREE.Sphere();
   const last = new THREE.Vector3(Infinity, 0, Infinity), lastQ = new THREE.Quaternion();
+  W.refreshScenery = () => last.set(Infinity, 0, Infinity);
   W.sceneryRow = (meshes, locations, distance) => {
     if (!meshes.length) return;
     const batches = meshes.map((mesh) => {

@@ -25,7 +25,7 @@ import { HUD } from './hud.js';
 import { Police } from './police.js';
 import { SCORPIO_S11, Z_BLACK, addPlates } from './scorpio-s11.js';
 const MY_CAR = 'Fortuner', MY_PLATE = 'BR 01 AA 0001';   // the player's own black Fortuner
-import { supportsInteraction, VehicleInteractions } from './interactions.js';
+import { supportsInteraction, VehicleInteractions, AI_TAKE_SPEED } from './interactions.js';
 import { createInspector } from './inspection.js';
 import { Sound } from './audio.js';
 import { createFullMap } from './fullmap.js';
@@ -664,17 +664,61 @@ function updateCamera(dt) {
 }
 
 // ---------- enter / exit ----------
+// The vehicle F acts on: anything within 1.55 m of its body (your own cars, traffic, parked cars).
+// Ranked by the gap to the body, then by how squarely the player faces it, with a small pull toward
+// the driver's door, so a bike filtering past a car or two cars side by side resolve the same way
+// every frame instead of flipping between near-equal candidates.
+function enterScore(v) {
+  const o = vehicleBox(v), dx = walker.x - v.x, dz = walker.z - v.z;
+  const lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c;
+  const gap = Math.hypot(Math.max(0, Math.abs(lx) - o.hw), Math.max(0, Math.abs(lz) - o.hl));
+  if (gap >= 1.55) return Infinity;
+  // facing: 0 looking straight at the nearest point of the body, 1 with it behind you
+  const px = v.x + (THREE.MathUtils.clamp(lx, -o.hw, o.hw) * o.c + THREE.MathUtils.clamp(lz, -o.hl, o.hl) * o.s);
+  const pz = v.z + (-THREE.MathUtils.clamp(lx, -o.hw, o.hw) * o.s + THREE.MathUtils.clamp(lz, -o.hl, o.hl) * o.c);
+  const ax = px - walker.x, az = pz - walker.z, len = Math.hypot(ax, az);
+  const facing = len < .05 ? 0 : (1 - (Math.sin(walker.yaw) * ax + Math.cos(walker.yaw) * az) / len) * .5;
+  // the driver's door (right-hand side, seat row) is where you go in; bikes are mounted from either side
+  const seatZ = v.driver?.position.z ?? v.seats?.[0]?.z ?? 0;
+  const door = v.type === 'bike' ? 0 : Math.min(1, Math.abs(lz - seatZ) / Math.max(1, o.hl)) * .5 + (lx < 0 ? 0 : .5);
+  return gap + facing * .45 + door * .12;
+}
 function nearestEnterable() {
-  let best = null, bd = 1.55;
+  let best = null, bs = Infinity;
   const check = (kind, v) => {
-    if (!supportsInteraction(v, kind === 'own') || !sameLevel(walker.y, 1.6, v) || v.interaction || (kind === 'ai' && v.speed > 2.2)) return;
-    const o = vehicleBox(v), dx = walker.x - v.x, dz = walker.z - v.z;
-    const d = Math.hypot(Math.max(0, Math.abs(dx * o.c - dz * o.s) - o.hw), Math.max(0, Math.abs(dx * o.s + dz * o.c) - o.hl));
-    if (d < bd) { bd = d; best = { kind, v }; }
+    if (!supportsInteraction(v) || !sameLevel(walker.y, 1.6, v) || v.interaction || v.gone || (kind === 'ai' && v.speed > AI_TAKE_SPEED)) return;
+    const score = enterScore(v);
+    if (score < bs) { bs = score; best = { kind, v }; }
   };
   for (const v of parked) check('own', v);
   for (const v of traffic.near(walker.x, walker.z, 9)) check('ai', v);
+  for (const v of world.parked) if (v.parked && A.veh[v.variant] && TYPES[v.type]) check('parked', v);
   return best;
+}
+// What the F prompt calls the vehicle: the model for cars, the kind for two- and three-wheelers.
+const MODEL_NAMES = { ScorpioS11: 'Scorpio S11', Roxx: 'Thar Roxx', Motorbike_02: 'scooter', Motorbike_03: 'motorbike', Auto: 'auto', Erick: 'e-rickshaw' };
+const takeLabel = (n) => {
+  const name = MODEL_NAMES[n.v.variant] || (n.v.type === 'bike' ? 'bike' : n.v.type === 'auto' ? 'auto' : n.v.variant);
+  if (n.kind === 'own') return n.v.type === 'bike' ? 'F  Get on the ' + name : 'F  Get in the ' + name;
+  return 'F  Take the ' + name;
+};
+// An empty parked car becomes a vehicle you can drive: the static copy (traffic batch on the compact
+// map, a scenery row slot on the real map) and its collision box go, a PlayerVehicle takes its place.
+function adoptParked(v) {
+  v.gone = true;
+  for (const list of [world.parked, traffic.parking]) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); }
+  if (v.obb) {
+    const k = world.obbs.indexOf(v.obb); if (k >= 0) world.obbs.splice(k, 1);
+    for (const cell of world.grid.values()) { const i = cell.indexOf(v.obb); if (i >= 0) cell.splice(i, 1); }
+  }
+  if (v.loc) { v.loc.set(0, -1e6, 0); world.refreshScenery?.(); }
+  const pv = new PlayerVehicle(scene, v.type, v.variant, { paint: v.pcol, detailed: !quality.low });
+  Object.assign(pv, { x: v.x, z: v.z, y: v.y, yaw: v.yaw });
+  pv.taken = true;   // somebody else's car: stealing it is reported like a carjacking
+  parked.push(pv);
+  pv.render(0, traffic.night);
+  trimParked(pv);
+  return pv;
 }
 function trimParked(keep) {
   while (parked.length > 6) {
@@ -703,7 +747,7 @@ function promoteTraffic(v) {
   for (const mesh of pv.riderMeshes || []) mesh.visible = false;
   pv.passengers = (v.seats || []).slice(1).map(st => {
     const g = new THREE.Group();
-    g.position.set(st.x,st.y,st.z); g.scale.setScalar(st.scale);
+    g.position.set(st.x,st.y,st.z); g.scale.setScalar(st.scale); g.userData.who = st.who;
     for (const mesh of seatedPerson(st.who,'sitC')) g.add(mesh.clone());
     pv.body.add(g); return g;
   });
@@ -739,13 +783,23 @@ const interactions = new VehicleInteractions({
   obstacles: (v,x,z) => [...parked, ...world.parked, ...(police?.active ?? []), ...traffic.near(x,z,8)]
     .filter(q => q !== v && sameLevel(v.y,1.6,q)),
   promote: promoteTraffic,
+  adopt: adoptParked,
+  seated: (v, dt) => poseOccupant(v, dt),
   complete: completeInteraction,
-  release(v,pos,side) {
-    const npc = v.npc;
+  release(v,pos,side,rider = null) {
+    const npc = rider || v.npc;
     const heading = v.yaw - side * Math.PI * .5;
     crowd.leaveVehicle(npc, pos, heading, v.y, v.type === 'bike');
+    if (rider) return;
     v.npc = null; v.taken = true;
   },
+  // a front passenger put out with the driver: the seated figure's own person as a full rig
+  unseat(v, group) {
+    const who = group.userData.who ?? 2, avatar = new Avatar(A.people[who]);
+    avatar.shadow(true); scene.add(avatar.root);
+    return { avatar, who, scale: group.scale.x };
+  },
+  reseat(rider) { rider.avatar.root.removeFromParent(); rider.avatar.dispose(); },
   sound: (event,x,y,z) => sound.contact(event,{x,y,z},walker,camS.yaw + camS.uYaw),
 });
 const inspector = createInspector(scene,renderer,walker,crowd,interactions,()=>car);
@@ -868,7 +922,7 @@ function step(dt, draw = true) {
     } else {
       const nearby = nearestEnterable();
       if (nearby) {
-        if (!quality.low && nearby.kind === 'ai') loadHi(nearby.v.variant);
+        if (!quality.low && nearby.kind !== 'own') loadHi(nearby.v.variant);
         interactions.start(nearby);
       }
     }
@@ -969,7 +1023,7 @@ function step(dt, draw = true) {
   if (mode === 'car') {
     hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6,
       car.variant === SCORPIO_S11 ? 'Scorpio Classic S11' : car.variant === MY_CAR ? 'Toyota Fortuner' : carName(car.type));
-    hud.prompt(interactions.active ? '' : car.speed < .9 && supportsInteraction(car, true) ? 'F  get out' : '');
+    hud.prompt(interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
     const ratios = car.type === 'auto' || car.type === 'bike' ? [3.5,7.5,12.5,20,30] : [5.2,10.8,17.8,26,37,51];
     const spd = Math.abs(car.vf), limit = ratios.find((v)=>spd<v) ?? ratios.at(-1);
     const rpm = THREE.MathUtils.clamp(.18 + (spd/limit) * .74 + (car.pedal || 0) * .09,.18,1.15);
@@ -977,7 +1031,7 @@ function step(dt, draw = true) {
   } else {
     hud.speed(walker.speed * 3.6, 25, 'On foot');
     const n = nearestEnterable();
-    hud.prompt(n && !interactions.active ? `F  ${n.kind === 'own' ? 'get in' : n.v.type === 'bike' ? 'take the bike' : 'hijack ' + carName(n.v.type).toLowerCase()}` : '');
+    hud.prompt(n && !interactions.active ? takeLabel(n) : '');
     sound.engine(0, 0, 0, false);
   }
   mapClock -= dt;
