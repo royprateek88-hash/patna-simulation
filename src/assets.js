@@ -24,6 +24,8 @@ export const VARIANTS = {
   truck: ['Truck'],
   bike: ['Motorbike_02', 'Motorbike_03'],
 };
+// The player's model (tools/assets/make-hero.mjs): built on the man_pattern body and rig.
+export const HERO = { name: 'hero', body: 'man_pattern' };
 export const AVATARS = ['man_tshirt', 'man_kurta', 'woman_saree', 'man_pattern', 'woman_office', 'man_plain', 'man_kurta2', 'teen'];
 
 const ROOT = new URL('../', import.meta.url).href;
@@ -410,14 +412,14 @@ async function loadMotion() {
 async function loadPeople() {
   const [motion, list, tex] = await Promise.all([
     loadMotion().catch(() => loadMotion()).catch(() => ({})),
-    Promise.all(AVATARS.map(name => {
+    Promise.all([...AVATARS, HERO.name].map(name => {
       const url=ROOT+`assets/models/crowd/${name}.glb`;
       return loader.loadAsync(url).catch(() => loader.loadAsync(url));
     })),
     loadImpostor('people'),
   ]);
   A.people = list.map(({scene: root}, i) => {
-    const name = AVATARS[i];
+    const name = AVATARS[i] || HERO.name, own = motion[AVATARS[i] ? name : HERO.body];
     root.traverse(mesh => {
       if (!mesh.isMesh) return;
       mesh.castShadow = true; mesh.frustumCulled = false;
@@ -425,8 +427,10 @@ async function loadPeople() {
       if (mesh.material.alphaTest > 0) mesh.material.alphaToCoverage = true;
       mesh.material.envMapIntensity = .7;
     });
-    return { name, root, ...(motion[name]?.clips?.idle && motion[name]?.clips?.walk ? motion[name] : fallbackMotion(root)) };
+    return { name, root, ...(own?.clips?.idle && own?.clips?.walk ? own : fallbackMotion(root)) };
   });
+  // the player: his own model on man_pattern's body and rig, so he moves with that template's baked clips
+  A.hero = A.people.pop();
   A.peopleAtlas = { tex, n: A.people.length, rows: 9, walkFrames: 8 };
 }
 
@@ -535,9 +539,9 @@ function bakePose(tpl, clip, t) {
 }
 // Shared baked poses keep seated drivers and families inexpensive to instance.
 export function seatedPerson(who, pose = 'sitC') {
-  const tpl = A.people[who];
+  const tpl = who === HERO.name ? A.hero : A.people[who];
   const poses = tpl.seated ||= new Map();
-  if (!poses.has(pose)) poses.set(pose, bakePose(tpl, pose, 0.65 + who * 0.16));
+  if (!poses.has(pose)) poses.set(pose, bakePose(tpl, pose, 0.65 + (who === HERO.name ? 7 : who) * 0.16));
   return poses.get(pose);
 }
 
@@ -609,7 +613,7 @@ export function wearHelmet(avatar, color) {
 export function occupants(variant, type, dims, seed, player = false) {
   if (type === 'bike') return [];
   const men = [0, 1, 3, 5, 6];
-  const driver = player ? 7 : men[seed % men.length];
+  const driver = player ? HERO.name : men[seed % men.length];
   const w = dims.W, h = dims.H, l = dims.L;
   const seat = (x, y, z, who, scale = 1, driver = false) => ({ x, y, z, who, scale, driver });
   if (type === 'auto') {
