@@ -18,6 +18,13 @@ const SAND_X0 = C.SLOPE_R + 2, SAND_X1 = C.WATER_X - 1.2;
 const GHAT_FOOT = 22 + C.GHAT_N * C.GHAT_RUN;   // last step
 const SEAT = 0.46;                                // hip-to-seat height of the sitting clip
 const MEN = [0, 1, 3, 5, 6], WOMEN = [2, 4], TEEN = 7;   // AVATARS order in assets.js
+// The UAL male walk (and its tired walkF) is a 0.9 m/s stroll: played at a 1.2-1.6 m/s cruise its step rate
+// nearly doubled and the crowd shuffled. Anyone cruising faster than 1.2x their clip's own pace takes the mocap
+// walk2 (~1.4 m/s) instead; slow strollers (couples, families) keep the stroll at its natural cadence.
+function pacedGait(p) {
+  const tpl = A.people[p.tpl], base = p.gait0 ??= p.gait, own = tpl.gaits[base], clip = tpl.clips[base];
+  p.gait = own && clip && tpl.gaits.walk2 && base !== 'walk2' && (p.v || 0) > own.stride * p.s / clip.duration * 1.2 ? 'walk2' : base;
+}
 const PERSONALITIES = [
   ['calm', .91, .72, 3.2], ['impatient', 1.13, .63, 2.1], ['curious', .98, .43, 4.2],
   ['nervous', 1.10, .87, 3.5], ['confident', 1.04, .48, 2.7], ['distracted', .89, .28, 4.5],
@@ -175,7 +182,7 @@ export class Crowd {
 
   // per-person defaults (template, size, gait, idle tempo); the same random draws in the same order as before
   initPerson(p, world = this.world) {
-    this.clamp?.(p); p.tpl = p.tpl ?? ((R() * A.people.length) | 0); p.ph = R(); p.s = p.s || rr(0.94, 1.04); p.y = p.y ?? world.heightAt(p.x, p.z); p.look = p.look ?? p.yaw; p.act = p.act || 'idle'; p.gait = WOMEN.includes(p.tpl) || R() < 0.45 ? 'walk' : R() < 0.7 ? 'walk2' : 'walkF'; p.head = 0;
+    this.clamp?.(p); p.tpl = p.tpl ?? ((R() * A.people.length) | 0); p.ph = R(); p.s = p.s || rr(0.94, 1.04); p.y = p.y ?? world.heightAt(p.x, p.z); p.look = p.look ?? p.yaw; p.act = p.act || 'idle'; p.gait = WOMEN.includes(p.tpl) || R() < 0.45 ? 'walk' : R() < 0.7 ? 'walk2' : 'walkF'; p.gait0 = undefined; p.head = 0;
     // nobody idles in lockstep: two idle loops, each person at their own tempo
     p.idle = R() < 0.4 ? 'idle2' : 'idle'; p.tempo = rr(0.86, 1.14);
   }
@@ -749,7 +756,7 @@ export class Crowd {
       const forward = Math.sin(p.yaw) * (p.x - beforeX) + Math.cos(p.yaw) * (p.z - beforeZ);
       const distance = normalMove ? Math.min(Math.max(0, forward), Math.hypot(stepX, stepZ)) : 0;
       p.animSpeed = distance / Math.max(dt, 0.001);
-      if (distance > 0) advanceGait(p, A.people[p.tpl], distance, p.animSpeed, p.gait, p.s);
+      if (distance > 0) { pacedGait(p); advanceGait(p, A.people[p.tpl], distance, p.animSpeed, p.gait, p.s); }
     }
     const load = this.quality.budget || 0;
     this.pool.limit = Math.max(20,this.pool.capacity - load*9);

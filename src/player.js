@@ -608,7 +608,7 @@ export class Walker {
     let mx = inp.mx, mz = inp.mz;
     const len = Math.hypot(mx, mz);
     const back = !inp.goal && mz < -.1 && Math.abs(mx) < .5;
-    const limit = inp.guarding ? 1.05 : inp.crouch ? .83 : back ? 1.04 : inp.run ? 4.5 : inp.jog ? 2.67 : 1.45;
+    const limit = inp.guarding ? 1.05 : inp.crouch ? .83 : back ? 1.04 : inp.run ? 5.15 : inp.jog ? 2.75 : 1.45;
     let target = 0, dx = 0, dz = 0, facing = this.yaw;
     if (inp.goal) {
       dx = inp.goal.x - this.x; dz = inp.goal.z - this.z;
@@ -688,7 +688,8 @@ export class Walker {
     const distance = Math.min(intended, Math.hypot(this.x - beforeX, this.z - beforeZ));
     if (this.ground && priorSpeed > 2.4 && intended > .02 && distance < intended * .27 && !this.stumble) this.stumble = .46;
     const actualSpeed = distance / Math.max(dt, 0.001);
-    const turnStride = this.ground && actualSpeed < .45 ? Math.abs(turn) * .24 : 0;
+    // turning on the spot is done by the standing feet stepping round (Avatar.settleFeet), not by playing the walk
+    const turnStride = this.ground && actualSpeed > .12 && actualSpeed < .45 ? Math.abs(turn) * .24 : 0;
     const gait = inp.crouch ? 'walkF' : 'walk2';
     if (this.ground && (distance > .0001 || turnStride > .0001)) advanceGait(this, this.av.tpl, (distance + turnStride) * (back ? -1 : 1), actualSpeed, gait);
     this.group.position.set(this.x, this.y, this.z); this.group.rotation.y = this.yaw;
