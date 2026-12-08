@@ -26,7 +26,7 @@ export class HUD {
   zone(name, dt) {
     if (name !== this.lastZone) {
       this.lastZone = name; this.zoneT = 4.5;
-      this.zoneEl.textContent = name; this.zoneSub.textContent = 'J.P. Ganga Path · Patna';
+      this.zoneEl.textContent = name; this.zoneSub.textContent = this.place || 'J.P. Ganga Path · Patna';
     }
     this.zoneT -= dt;
     this.fade(this.zoneEl.parentElement, this.zoneT > 0 ? Math.min(1, this.zoneT) : 0);

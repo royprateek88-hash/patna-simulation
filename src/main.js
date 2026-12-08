@@ -201,6 +201,8 @@ async function attachLocation() {
   const own = location.attach ? await location.attach({ scene, world, traffic, quality }) : null;
   if (own?.crowd) return own;
   if (!location.attach) (await import('./realmap/traffic-bridge.js')).adoptTraffic(traffic, world);
+  // the shared roadside crowd walks a dual carriageway's verges; a place without one brings its own crowd
+  if (!(world.cws?.length >= 2)) throw new Error(`location ${location.id}: attach() must return { crowd, life } when the world has no carriageways`);
   return (await import('./realmap/life.js')).realLife(scene, world, quality);
 }
 const realLife = REAL ? await attachLocation().catch(startupFailed) : null;
@@ -238,6 +240,7 @@ traffic.warmModel = async (model) => {
   }
 };
 const hud = new HUD();
+hud.place = REAL ? LOC.hudLine || `${LOC.subtitle} · Patna` : 'J.P. Ganga Path · Patna';
 const police = REAL ? null : new Police(scene,traffic);
 if (REAL) hud.minimap = (px, pz, heading, tr, pk) => world.drawMinimap(hud.mg, hud.mapSize, px, pz, heading, tr, pk);
 const sound = new Sound();
