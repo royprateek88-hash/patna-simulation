@@ -9,9 +9,10 @@ import { createEnvPanel } from './env/panel.js';
 import { streetContacts } from './scene-detail.js';
 import { createWeather } from './weather.js';
 import { screenEffects } from './screen-effects.js';
-import { settings, saveSettings, autoQuality, canSave } from './settings.js';
+import { settings, saveSettings, autoQuality, canSave, hasCoarsePointer } from './settings.js';
 import { createMenu } from './menu.js';
 import { createTouch } from './touch.js';
+import { viewportPoint, viewportSize } from './game-viewport.js';
 import { Traffic } from './traffic.js';
 import { Crowd } from './crowd.js';
 import { LifeFX } from './fx.js';
@@ -86,17 +87,18 @@ let contextLost = false;
 canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); contextLost = true; window.__gpNotice?.('lost'); });
 canvas.addEventListener('webglcontextrestored', () => { contextLost = false; window.__gpNotice?.(null); renderer.shadowMap.needsUpdate = true; });
 // A pixel budget keeps the same preset usable across laptop and external displays.
+let { width: viewWidth, height: viewHeight } = viewportSize();
 function pixelLimit() {
   const pixels = quality.ultra ? 11000000 : quality.low ? 1800000 : quality.high ? 4500000 : 2900000;
   return Math.min(devicePixelRatio, quality.ultra || quality.high ? 2 : quality.low ? 1 : 1.5,
-    Math.sqrt(pixels / (innerWidth * innerHeight)));
+    Math.sqrt(pixels / (viewWidth * viewHeight)));
 }
 // Ultra keeps the canvas (HUD, grade, FXAA, grain) at the full display resolution but draws the world into
 // a target of about ULTRA_PIXELS and sharpens it on the way up; the governor below moves that between
 // ULTRA_FLOOR and the full canvas, so a Retina laptop holds its refresh rate instead of shading 6 MP of
 // multisampled HDR every frame.
 const ULTRA_PIXELS = 3.9e6, ULTRA_FLOOR = 2.2e6;
-const scenePixelRatio = (pixels) => Math.min(pixelLimit(), Math.sqrt(pixels / (innerWidth * innerHeight)));
+const scenePixelRatio = (pixels) => Math.min(pixelLimit(), Math.sqrt(pixels / (viewWidth * viewHeight)));
 // renderScale is the pixel ratio the world is drawn at. With post-processing the canvas stays at the
 // limit and only the scene target shrinks; without it the canvas itself is resized.
 let renderScale = quality.ultra && usePost ? scenePixelRatio(ULTRA_PIXELS) : pixelLimit();
@@ -106,7 +108,7 @@ function applyRenderScale(resized) {
   else { if (resized) renderer.setPixelRatio(cap); post.setScale(renderScale / cap); }
 }
 renderer.setPixelRatio(usePost ? pixelLimit() : renderScale);
-renderer.setSize(innerWidth, innerHeight, false);
+renderer.setSize(viewWidth, viewHeight, false);
 // rx-light: AgX keeps highlights neutral (no ACES orange/saturation push); exposure is set per time of day
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.shadowMap.enabled = true;
@@ -114,8 +116,7 @@ renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.38, 6200);
-addEventListener('resize', () => { renderScale = quality.ultra && post ? scenePixelRatio(ULTRA_PIXELS) : pixelLimit(); applyRenderScale(true); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+const camera = new THREE.PerspectiveCamera(56, viewWidth / viewHeight, 0.38, 6200);
 
 // ---------- sky, env, lights ----------
 const mapSource = REAL ? import('./realmap/index.js').then(async module => ({
@@ -123,7 +124,7 @@ const mapSource = REAL ? import('./realmap/index.js').then(async module => ({
   osm: await module.loadRealMap(),
 })) : null;
 const [{ sky, uniforms: skyU }, lighting, realmap] = await Promise.all([
-  makeSky(), loadSkyLighting(), mapSource, loadAll(renderer, quality, Q.get('car')),
+  makeSky(), loadSkyLighting(), mapSource, loadAll(renderer, quality, Q.get('car'), REAL),
 ]).catch(startupFailed);
 scene.add(sky);
 // rx-light: the day IBL is baked from the visible sky and a sunlit dusty ground
@@ -386,7 +387,7 @@ parked.push(car);
 const walker = new Walker(scene);
 let mode = 'car';
 const fullmap = createFullMap({ real: REAL, world, scene, hud, getFocus: () => mode === 'car' ? car : walker, getPolice: () => police?.active ?? [],
-  onPause: (p) => sound.pause(p) });
+  onPause: (p) => { sound.pause(p); clearInput(); touch.show(started && !p && !menu.open); } });
 for (const v of traffic.vehicles) if (Math.hypot(v.x - car.x, v.z - car.z) < 30) traffic.hide(v);
 
 // ---------- settings, pause menu, touch ----------
@@ -403,10 +404,11 @@ const menu = createMenu({ settings, save: saveSettings, apply: applySettings, qu
     // the saved choice applies after the reload; without storage (private mode, blocked cookies) the URL carries it
     reload: () => { const next = new URL(location.href); if (canSave()) next.searchParams.delete('q'); else next.searchParams.set('q', settings.quality === 'auto' ? autoQuality() : settings.quality); location.href = next.href; },
   },
-  onToggle: (open) => { sound.pause(open); clearInput(); touch.show(!open); if (!open && !touch.state.active) lockPointer(); } });
+  onToggle: (open) => { sound.pause(open); clearInput(); touch.show(started && !open && !fullmap.open); if (!open && !touch.state.active) lockPointer(); } });
 const touch = createTouch({
+  enabled: hasCoarsePointer(),
   press: (code) => { if (code === 'Pause') menu.toggle(); else if (started) once.add(code); },
-  onFirstTouch: () => { const go = document.querySelector('#start .go'); if (go) go.textContent = 'Tap to drive'; },
+  onFirstTouch: () => { document.querySelector('#start .go').textContent = 'Tap to drive'; },
 });
 // leaving the game (Esc out of mouse look, another window) pauses it
 document.addEventListener('pointerlockchange', () => {
@@ -426,7 +428,7 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-const clearInput = () => { keys.clear(); once.clear(); dragging = false; };
+const clearInput = () => { keys.clear(); once.clear(); dragging = false; touch.reset(); };
 addEventListener('blur',clearInput);
 document.addEventListener('visibilitychange',() => { if (document.hidden) clearInput(); });
 const k = (...c) => c.some((x) => keys.has(x)) ? 1 : 0;
@@ -437,14 +439,21 @@ let motionAmount = reducedMotion ? 0 : THREE.MathUtils.clamp(Number(Q.get('shake
 const MODES = ['Chase cam', 'Far chase', 'Hood cam', 'Drone (aerial)', 'Cinematic', 'First person'];
 let dragging = false, dragId = -1, lx = 0, ly = 0;
 const lockPointer = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* the browser asks for a fresh click */ } };
-canvas.addEventListener('pointerdown', (e) => { dragging = true; dragId = e.pointerId; lx = e.clientX; ly = e.clientY; if (e.pointerType === 'mouse' && started && !document.pointerLockElement && !Q.has('capture')) lockPointer(); });
+canvas.addEventListener('pointerdown', (e) => {
+  const p = viewportPoint(e);
+  dragging = true; dragId = e.pointerId; lx = p.x; ly = p.y;
+  if (e.pointerType === 'mouse' && started && !document.pointerLockElement && !Q.has('capture')) lockPointer();
+});
 addEventListener('pointerup', (e) => { if (e.pointerId === dragId) dragging = false; });
 addEventListener('pointercancel', (e) => { if (e.pointerId === dragId) dragging = false; });
 canvas.addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === canvas) once.add('Mouse0'); });
 addEventListener('pointermove', (e) => {
   let dx = 0, dy = 0;
   if (document.pointerLockElement === canvas) { dx = e.movementX; dy = e.movementY; }
-  else if (dragging && e.pointerId === dragId) { dx = e.clientX - lx; dy = e.clientY - ly; lx = e.clientX; ly = e.clientY; }
+  else if (dragging && e.pointerId === dragId) {
+    const p = viewportPoint(e);
+    dx = p.x - lx; dy = p.y - ly; lx = p.x; ly = p.y;
+  }
   else return;
   camS.uYaw -= dx * 0.0042 * lookGain; camS.uPitch = Math.max(-0.35, Math.min(0.9, camS.uPitch + dy * 0.003 * lookGain)); camS.idle = 0;
 });
@@ -1114,9 +1123,20 @@ function playFrame(now) {
 
 // ---------- start screen ----------
 const startEl = document.getElementById('start');
+new ResizeObserver(() => {
+  const { width, height } = viewportSize();
+  if (width === 0 || height === 0 || (width === viewWidth && height === viewHeight)) return;
+  if (touch.state.active) clearInput();
+  viewWidth = width; viewHeight = height;
+  renderScale = Math.min(renderScale, pixelLimit());
+  applyRenderScale(true);
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height; camera.updateProjectionMatrix();
+}).observe(document.body);
 function begin() {
   if (started && startEl.classList.contains('hidden')) return;
   started = true; startEl.classList.add('hidden');
+  touch.show(true);
   document.getElementById('hud').classList.remove('hidden');
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
   if (settings.sound && !sound.on && !Q.has('capture')) sound.toggle();

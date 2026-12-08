@@ -7,6 +7,7 @@
 // across the road (+ = river side). With ?map=real the world is already real and the map is 1:1.
 import * as THREE from 'three';
 import * as C from './config.js';
+import { viewportPoint, viewportSize } from './game-viewport.js';
 import { streetKey, loadOSM } from './realmap/data.js';
 
 // compressed z -> a real point on the JP Ganga Path (projected onto the OSM centreline at load)
@@ -108,18 +109,31 @@ const CSS = `
 #fmap .fm-credit a{color:#9fb0c2;text-decoration:none}
 #fmap .fm-keys{position:absolute;left:50%;top:22px;padding:8px 14px;background:rgba(9,12,17,.78);border:1px solid #252d39;transform:translateX(-50%);font:600 11px var(--body);letter-spacing:.12em;color:#9aa6b4;text-transform:uppercase;white-space:nowrap;text-shadow:0 1px 0 #000}
 #fmap .fm-keys b{color:#fff}
+#fmap .fm-touch{display:none}
 #fmap .fm-load{position:absolute;inset:0;display:grid;place-items:center;font:700 13px var(--body);letter-spacing:.3em;color:#8f9aa8}
-@media (max-width:1180px){#fmap .fm-keys{left:26px;top:auto;bottom:74px;transform:none;white-space:normal;max-width:340px;line-height:1.6}}
-@media (max-width:900px),(max-height:560px){#fmap .fm-legend{display:none}#fmap .fm-note{display:none}#fmap .fm-title{font-size:20px}#fmap .fm-title span{font-size:12px}#fmap .fm-head{left:14px;top:12px;padding:8px 12px}#fmap .fm-close{right:14px;top:12px}#fmap .fm-compass{right:14px;top:60px;width:44px;height:44px}#fmap .fm-tools{left:14px;bottom:14px}#fmap .fm-keys{left:14px;bottom:62px}#fmap .fm-credit{right:14px;top:112px;bottom:auto;max-width:40vw;text-align:right}}
-body.touch #fmap .fm-keys{display:none}
 #wpDist{position:absolute;left:226px;bottom:30px;padding:7px 12px 8px;background:rgba(9,12,17,.82);border-left:3px solid ${PAL.wp};font:800 15px var(--body);letter-spacing:.06em;text-shadow:0 1px 0 #000}
 #wpDist small{display:block;font:700 9.5px var(--body);letter-spacing:.3em;color:${PAL.wp};margin-bottom:2px}
+@media (max-width:740px), (max-height:520px){
+  #fmap{--ml:calc(10px + var(--safe-left));--mr:calc(10px + var(--safe-right));--mt:calc(10px + var(--safe-top));--mb:calc(10px + var(--safe-bottom))}
+  #fmap .fm-head{left:var(--ml);right:calc(82px + var(--mr));top:var(--mt);padding:7px 10px}
+  #fmap .fm-kick{font-size:9px}
+  #fmap .fm-title{font-size:17px}
+  #fmap .fm-title span,#fmap .fm-note,#fmap .fm-keys,#fmap .fm-legend,#fmap button b{display:none}
+  #fmap .fm-close{right:var(--mr);top:var(--mt);min-height:44px}
+  #fmap .fm-compass{right:var(--mr);top:calc(52px + var(--mt));width:40px;height:40px}
+  #fmap .fm-tools{left:var(--ml);right:var(--mr);bottom:calc(25px + var(--mb));gap:4px}
+  #fmap .fm-tools button{min-height:44px;padding:6px 8px;font-size:10px;letter-spacing:.04em}
+  #fmap .fm-tools .z{width:42px;font-size:16px}
+  #fmap .fm-credit{left:var(--ml);right:var(--mr);bottom:var(--mb);padding:0;font-size:9px;background:transparent}
+  body.touch #fmap .fm-touch{display:block;margin-top:5px;color:#bbc6d5;font-size:10px}
+}
 `;
 const HTML = `
 <canvas></canvas>
 <div class="fm-load hidden">LOADING MAP…</div>
 <div class="fm-panel fm-head"><div class="fm-kick">Paused · Map</div><div class="fm-title">PATNA <span>J.P. Ganga Path · Marine Drive</span></div>
-  <div class="fm-sub">Near <b class="fm-zone"></b><span class="fm-wp"></span></div><div class="fm-note"></div></div>
+  <div class="fm-sub">Near <b class="fm-zone"></b><span class="fm-wp"></span></div><div class="fm-note"></div>
+  <div class="fm-touch">Drag to pan · Pinch to zoom · Tap to pin</div></div>
 <button class="fm-close" data-a="close">Close<b>M</b></button>
 <div class="fm-panel fm-compass" title="North"><svg width="40" height="40" viewBox="-20 -20 40 40"><path d="M0-15 6 4 0 0-6 4Z" fill="#ffb04a"/><path d="M0 15 6 4 0 0-6 4Z" fill="#3a4350"/><text y="-4" x="0" font-size="0">N</text></svg></div>
 <div class="fm-tools"><button data-a="me">Centre on me<b>C</b></button><button class="z" data-a="in">+</button><button class="z" data-a="out">−</button><button data-a="clear" class="fm-clear">Clear waypoint<b>⌫</b></button></div>
@@ -463,10 +477,14 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
   function player() { const f = getFocus(); return toReal(f.x, f.z, f.yaw || 0); }
   function centreOnMe() { const p = player(); view.cx = p.x; view.cz = p.z; clampView(); dirty = true; }
   function resize() {
-    dpr = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+    const { width, height } = viewportSize();
+    const scale = Math.min(matchMedia('(pointer: coarse)').matches ? 1.5 : 2, devicePixelRatio || 1);
+    if (width === W && height === H && scale === dpr) return;
+    dpr = scale; W = width; H = height;
+    resetPointers();
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); dirty = true; clampView();
   }
-  addEventListener('resize', () => { if (M.open) resize(); });
+  new ResizeObserver(() => { if (M.open) resize(); }).observe(document.body);
 
   let pending = [];
   function render() {
@@ -622,14 +640,18 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
 
   // ------------------------------------------------------------ input
   const ptrs = new Map(); let downAt = null, moved = 0, pinch = 0;
+  function resetPointers() {
+    for (const id of ptrs.keys()) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    ptrs.clear(); downAt = null; pinch = moved = 0; canvas.classList.remove('drag');
+  }
   canvas.addEventListener('pointerdown', (e) => {
-    canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (ptrs.size === 1) { downAt = { x: e.clientX, y: e.clientY, b: e.button }; moved = 0; }
+    canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, viewportPoint(e));
+    if (ptrs.size === 1) { downAt = { b: e.button }; moved = 0; }
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); moved = 99; }
   });
   canvas.addEventListener('pointermove', (e) => {
     const p = ptrs.get(e.pointerId); if (!p) return;
-    const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    const next = viewportPoint(e), dx = next.x - p.x, dy = next.y - p.y; p.x = next.x; p.y = next.y;
     if (ptrs.size === 2) {
       const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
       if (pinch) zoomAt(d / pinch, (a.x + b.x) / 2, (a.y + b.y) / 2); pinch = d;
@@ -642,17 +664,22 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
   const up = (e) => {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.delete(e.pointerId); canvas.classList.remove('drag');
-    if (ptrs.size === 0 && downAt && moved < 6 && downAt.b === 0) {
-      const x = unX(e.clientY), z = unZ(e.clientX);
-      if (M.waypoint && Math.hypot(sx(M.waypoint.z) - e.clientX, sy(M.waypoint.x) - 17 - e.clientY) < 16) clearWaypoint();
+    if (e.type === 'pointerup' && ptrs.size === 0 && downAt && moved < 6 && downAt.b === 0) {
+      const p = viewportPoint(e), x = unX(p.y), z = unZ(p.x);
+      if (M.waypoint && Math.hypot(sx(M.waypoint.z) - p.x, sy(M.waypoint.x) - 17 - p.y) < 16) clearWaypoint();
       else setWaypoint(x, z);
     }
     if (ptrs.size < 2) pinch = 0;
     if (ptrs.size === 0) downAt = null;
   };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('lostpointercapture', up);
   canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); clearWaypoint(); });
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0016)), e.clientX, e.clientY); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const p = viewportPoint(e);
+    zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0016)), p.x, p.y);
+  }, { passive: false });
   root.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
   root.addEventListener('click', (e) => {
     const a = e.target.closest('button')?.dataset.a; if (!a) return;
@@ -672,6 +699,7 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
   }
   function close() {
     if (!M.open) return;
+    resetPointers();
     M.open = false; root.classList.add('hidden'); onPause(false);
   }
   M.toggle = () => (M.open ? close() : open());
