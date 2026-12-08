@@ -260,6 +260,15 @@ export class Crowd {
       if (!p.mate && !p.phone && SOLO[p.zone]) { const l = SOLO[p.zone]; p.act = l[(R() * l.length) | 0]; if (p.act === 'rail' || p.act === 'railC') { if (this.layout) this.layout.toRail(p); else { p.look = RIVER; p.x = 21.62; } } }
     };
     p.chat = false; if (p.mate && p.mate.mode !== 'sit') p.mate.act = 'idle';
+    if (p.exDriver && p.from) {
+      // a carjacked driver: keeps walking off along the road away from where it happened, stopping now
+      // and then to look back, shake his head and wave his arms; he never sits down or joins the strollers
+      const ax = Math.sin(p.from.yaw), az = Math.cos(p.from.yaw);
+      const sg = (p.x - p.from.x) * ax + (p.z - p.from.z) * az >= 0 ? 1 : -1;
+      if (p.mode === 'walk' || R() < .35) { p.mode = 'stand'; p.timer = rr(2, 5); p.look = Math.atan2(p.from.x - p.x, p.from.z - p.z); p.act = ['no', 'headShake', 'idle', 'talk'][(R() * 4) | 0]; return; }
+      const d = rr(8, 16);
+      return go([{ x: p.x + ax * sg * d, z: p.z + az * sg * d }], rr(1.2, 1.5));
+    }
     if (this.envDecide(p, go, stand)) return;
     const sitBack = () => { p.mode = 'sit'; p.timer = 1e9; };
     if (p.phone && R() < 0.75) return stand(15, 50, p.look);
@@ -355,13 +364,15 @@ export class Crowd {
     this.panic(p.x, p.z, power >= 3 ? 13 : 7, p);
     return true;
   }
-  leaveVehicle(occupant, position, heading, y, falls = false) {
+  leaveVehicle(occupant, position, heading, y, falls = false, from = null) {
     const {x,z} = position;
     const p = { x, z, y:this.world.heightAt(x,z,y), yaw:occupant.avatar.root.rotation.y, look:heading,
       zone:'road', tpl:occupant.who, s:occupant.scale, hp:3, path:[], mode:'stagger', timer:.42,
       v:1.65, spd:0, act:'idle', kx:-Math.sin(heading)*1.4, kz:-Math.cos(heading)*1.4,
       flinch:.78, heavy:true, exDriver:true, tempo:1, phase:0, helmet:occupant.helmet };
-    if (falls) Object.assign(p,{mode:'down',timer:.74,fallClip:'knock',downT:0,fall:0,scram:true});
+    if (falls) Object.assign(p,{mode:'down',timer:from ? 1.5 : .74,fallClip:'knock',downT:0,fall:0,scram:true});
+    // the car he was dragged out of: he runs off along the road away from it, and now and then squares up first
+    if (from) { p.from = from; p.fightBack = R() < .3; }
     this.people.push(p);
     this.pool.adopt(p,occupant.avatar);
     if (p.helmet !== undefined) (this.helmeted ||= new Set()).add(p);
@@ -621,6 +632,13 @@ export class Crowd {
           if (p.fall <= 0) {
             p.downT = 0; p.hp = 3; p.kx = p.kz = 0; p.mode = 'flee'; p.timer = rr(3, 6); p.fx = Math.sin(p.yaw + Math.PI); p.fz = Math.cos(p.yaw + Math.PI);
             if (p.scram) { p.scram = false; p.angry = 0; p.timer = rr(4, 6.5); }   // dragged out of his car: he legs it, like on the street
+            if (p.from) {
+              // run away along the road from the car (not across it); some square up to the thief first
+              const ax = Math.sin(p.from.yaw), az = Math.cos(p.from.yaw), dot = (p.x - p.from.x) * ax + (p.z - p.from.z) * az;
+              const sg = dot >= 0 ? 1 : -1; p.fx = ax * sg; p.fz = az * sg;
+              if (p.fightBack && player && Math.hypot(player.x - p.x, player.z - p.z) < 6) { p.mode = 'fight'; p.timer = rr(5, 8); p.cd = .6; p.angry = 2; }
+              p.fightBack = false;
+            }
           }
           break;
         case 'fight': {
@@ -765,6 +783,9 @@ export class Crowd {
     const dir = camera.getWorldDirection(this._dir ||= new THREE.Vector3());
     const flat = Math.hypot(dir.x, dir.z);
     const cx = camera.position.x, cz = camera.position.z;
+    // a carjacked driver keeps his own rig (never swapped for the instanced crowd or dropped from the
+    // pool) while he is within 60 m of the camera, seen or not
+    for (const p of this.people) if (p.exDriver) p.pin = Math.hypot(p.x - cx, p.z - cz) < 60;
     this.pool.update(this.people, cx, cz, dt, activeRange, (p) => {
       const dx = p.x - cx, dz = p.z - cz;
       return Math.abs(p.x - focus.x) < 220 && Math.abs(p.z - focus.z) < 230

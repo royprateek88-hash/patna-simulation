@@ -514,6 +514,13 @@ function updateCamera(dt) {
     if (camS.idle > 1.6) { camS.uYaw *= Math.exp(-dt * 2.2); camS.uPitch += (0 - camS.uPitch) * Math.min(1, dt * 1.5); }
   } else {
     if (camS.idle > 1.6 && walker.speed > 0.5 && inputCache.mz > 0) camS.yaw += ad(walker.yaw, camS.yaw + camS.uYaw) * Math.min(1, dt * 1.4);
+    // a carjack: swing round to a three-quarter view from behind and outside the door, so the door
+    // opening, the driver being dragged out and where he lands are not hidden behind the player
+    if (interaction?.occupied && interaction.pv && interaction.door && ['align','reach','open','vacate'].includes(interaction.phase)) {
+      const v = interaction.pv, lx = -interaction.side * 2.6, lz = 1.7, c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+      const want = Math.atan2(lx * c + lz * sn, -lx * sn + lz * c);
+      camS.yaw += ad(want, camS.yaw + camS.uYaw) * Math.min(1, dt * 2.6);
+    }
   }
   let yaw = camS.yaw + camS.uYaw;
   if (mode === 'car' && camS.mode === 0 && camS.idle > 1.6) {
@@ -786,10 +793,10 @@ const interactions = new VehicleInteractions({
   adopt: adoptParked,
   seated: (v, dt) => poseOccupant(v, dt),
   complete: completeInteraction,
-  release(v,pos,side,rider = null) {
+  release(v,pos,side,rider = null,thrown = false) {
     const npc = rider || v.npc;
     const heading = v.yaw - side * Math.PI * .5;
-    crowd.leaveVehicle(npc, pos, heading, v.y, v.type === 'bike');
+    crowd.leaveVehicle(npc, pos, heading, v.y, v.type === 'bike' || thrown, { x:v.x, z:v.z, yaw:v.yaw });
     if (rider) return;
     v.npc = null; v.taken = true;
   },
