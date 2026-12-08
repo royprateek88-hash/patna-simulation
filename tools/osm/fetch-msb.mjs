@@ -10,10 +10,12 @@ import readline from 'readline';
 import { Readable } from 'stream';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const CACHE = path.join(HERE, 'cache');
+// node tools/osm/fetch-msb.mjs <location-id>: only that location's bbox, into cache/<id>/msbuildings.json
+const LOC = process.argv[2];
+const CACHE = LOC ? path.join(HERE, 'cache', LOC) : path.join(HERE, 'cache');
 fs.mkdirSync(CACHE, { recursive: true });
 const UA = 'ganga-sim-dev/1.0';
-const BBOX = [25.555, 85.06, 25.668, 85.28];
+const BBOX = LOC ? (await import('./locations.mjs')).LOCATIONS[LOC].bbox : [25.555, 85.06, 25.668, 85.28];
 const LINKS = 'https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv';
 
 function quadkey(lat, lon, z) {
