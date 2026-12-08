@@ -36,7 +36,9 @@ import { remember, blendIn, blendOut } from './interp.js';
 
 const Q = new URLSearchParams(location.search);
 // real-roads: the real-scale OSM corridor (src/realmap/) is the default; ?map=compact = the compressed 3 km world
-const REAL = Q.has('map') ? Q.get('map') !== 'compact' : !isIOS;
+// ?loc=<id>: a playable place from src/locations/<id>/ instead of the Ganga Path corridor
+const LOC = /^[a-z0-9-]+$/.test(Q.get('loc') || '') ? Q.get('loc') : null;
+const REAL = LOC ? true : Q.has('map') ? Q.get('map') !== 'compact' : !isIOS;
 const mapSwitch = document.getElementById('mapSwitch');
 if (!REAL) {
   mapSwitch.href = '?map=real';
@@ -125,7 +127,10 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(56, viewWidth / viewHeight, 0.38, 6200);
 
 // ---------- sky, env, lights ----------
-const mapSource = REAL ? import('./realmap/index.js').then(async module => ({
+const mapSource = LOC ? import(`./locations/${LOC}/index.js`).then(async module => ({
+  build: (scene, quality, opts) => module.build(scene, { quality, progress: opts.progress, data: opts.osm, sky: opts.sky }),
+  osm: await module.loadData(),
+})) : REAL ? import('./realmap/index.js').then(async module => ({
   build: module.buildRealWorld,
   osm: await module.loadRealMap(),
 })) : null;
@@ -198,10 +203,10 @@ function updateLampLights(fx, fz, dt) {
 }
 const traffic = new Traffic(scene, perLane, quality, world.parked, REAL);
 // abutment walls closing the Ganga Path embankment at each viaduct end (src/realmap/abutments.js)
-if (REAL) for (const m of (await import('./realmap/abutments.js')).buildAbutments(world.cws).meshes) scene.add(m);
-if (REAL) (await import('./realmap/traffic-bridge.js')).adoptTraffic(traffic, world);
+if (REAL && !LOC) for (const m of (await import('./realmap/abutments.js')).buildAbutments(world.cws).meshes) scene.add(m);
+if (REAL) (world.adoptTraffic || (await import('./realmap/traffic-bridge.js')).adoptTraffic)(traffic, world);
 // the crowd and roadside life: real-map placement in src/realmap/life.js, compressed world as before
-const realLife = REAL ? (await import('./realmap/life.js')).realLife(scene, world, quality) : null;
+const realLife = world.life ? await world.life(scene, world, quality) : REAL ? (await import('./realmap/life.js')).realLife(scene, world, quality) : null;
 const crowd = REAL ? realLife.crowd : new Crowd(scene, world.stallSpots, world, quality);
 const life = REAL ? realLife.life : new LifeFX(scene, world, quality);
 const updateContacts = REAL ? null : streetContacts(scene,world,quality);
@@ -236,6 +241,7 @@ traffic.warmModel = async (model) => {
   }
 };
 const hud = new HUD();
+if (world.placeName) hud.place = world.placeName;
 const police = REAL ? null : new Police(scene,traffic);
 if (REAL) hud.minimap = (px, pz, heading, tr, pk) => world.drawMinimap(hud.mg, hud.mapSize, px, pz, heading, tr, pk);
 const sound = new Sound();
