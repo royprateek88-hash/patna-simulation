@@ -78,6 +78,7 @@ export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift
   const track = new THREE.Color(0xa08f70), shade = (i, x, z) => (i > 0 && i !== FOOTPATH_LAYER && soft(x, z) ? track : colors[i]);
   const kerbFace = new THREE.Color(0x77736b);
   let o = 12, triangles = 0, kerbs = 0;
+  const walk = new Map();   // tile key -> the source triangles, for liftAt (what a foot stands on)
   for (let t = 0; t < count; t++) {
     const x0 = view.getInt16(o, true) * size, z0 = view.getInt16(o + 2, true) * size, n = view.getUint32(o + 4, true), ni = view.getUint32(o + 8, true); o += 12;
     const batch = T.get(x0 + size / 2, z0 + size / 2, 'street');
@@ -103,6 +104,8 @@ export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift
       drape(cax, ca, caz, ica, bcx, bc, bcz, ibc, cx, cy, cz, ic, color, depth - 1, lf);
       drape(abx, ab, abz, iab, bcx, bc, bcz, ibc, cax, ca, caz, ica, color, depth - 1, lf);
     };
+    const tris = [];
+    walk.set(Math.floor(x0 / size) + ':' + Math.floor(z0 / size), { x0, z0, X, Z, layer, tris, cells: null });
     const walkEdges = new Map();   // footpath triangle edges: the ones used once are the kerb line (or a tile cut)
     for (let k = 0; k < ni; k += 3) {
       let a = wide ? view.getUint32(o + k * 4, true) : view.getUint16(o + k * 2, true);
@@ -110,6 +113,7 @@ export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift
       const c = wide ? view.getUint32(o + k * 4 + 8, true) : view.getUint16(o + k * 2 + 4, true);
       // wind to face up: ((b - a) x (c - a)).y > 0
       if ((Z[b] - Z[a]) * (X[c] - X[a]) - (X[b] - X[a]) * (Z[c] - Z[a]) < 0) { const swap = a; a = b; b = swap; }
+      tris.push(a, b, c);
       if (layer[a] === FOOTPATH_LAYER) for (const [p, q] of [[a, b], [b, c], [c, a]]) { const key = p < q ? p * n + q : q * n + p; walkEdges.set(key, walkEdges.has(key) ? -1 : p * n + q); }
       const flat = Y[a] === Y[b] && Y[b] === Y[c] && Math.max(Math.abs(X[a] - X[b]), Math.abs(X[b] - X[c]), Math.abs(Z[a] - Z[b]), Math.abs(Z[b] - Z[c])) < 20;
       if (flat) emit(corner(a), corner(b), corner(c));
@@ -129,7 +133,35 @@ export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift
     }
     o += ni * (wide ? 4 : 2); if (o % 4) o += 4 - o % 4;
   }
-  return { tiles: count, triangles, kerbs };
+  // Height of the drawn street surface above the ground at (x, z) (lift, plus the kerb on a footpath), or null
+  // off the streets. Physics stands bodies on the bare ground; feet use this so they land on the visible paving.
+  const CELL = 4;
+  const liftAt = (x, z) => {
+    const t = walk.get(Math.floor(x / size) + ':' + Math.floor(z / size));
+    if (!t) return null;
+    const { X, Z, tris } = t, n = Math.ceil(size / CELL);
+    if (!t.cells) {
+      t.cells = new Map();
+      for (let k = 0; k < tris.length; k += 3) {
+        const a = tris[k], b = tris[k + 1], c = tris[k + 2];
+        const i0 = Math.max(0, Math.floor((Math.min(X[a], X[b], X[c]) - t.x0) / CELL)), i1 = Math.min(n - 1, Math.floor((Math.max(X[a], X[b], X[c]) - t.x0) / CELL));
+        const j0 = Math.max(0, Math.floor((Math.min(Z[a], Z[b], Z[c]) - t.z0) / CELL)), j1 = Math.min(n - 1, Math.floor((Math.max(Z[a], Z[b], Z[c]) - t.z0) / CELL));
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const key = i * n + j; let l = t.cells.get(key); if (!l) t.cells.set(key, l = []); l.push(k); }
+      }
+    }
+    const list = t.cells.get(Math.floor((x - t.x0) / CELL) * n + Math.floor((z - t.z0) / CELL));
+    if (!list) return null;
+    for (const k of list) {
+      const a = tris[k], b = tris[k + 1], c = tris[k + 2];
+      const d1 = (x - X[b]) * (Z[a] - Z[b]) - (X[a] - X[b]) * (z - Z[b]);
+      const d2 = (x - X[c]) * (Z[b] - Z[c]) - (X[b] - X[c]) * (z - Z[c]);
+      const d3 = (x - X[a]) * (Z[c] - Z[a]) - (X[c] - X[a]) * (z - Z[a]);
+      if ((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)) continue;
+      return lift + (t.layer[a] === FOOTPATH_LAYER ? KERB : 0);
+    }
+    return null;
+  };
+  return { tiles: count, triangles, kerbs, liftAt };
 }
 
 // ---------------------------------------------------------------- buildings
