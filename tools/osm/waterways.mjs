@@ -5,11 +5,12 @@
 // Data (c) OpenStreetMap contributors, ODbL 1.0. See CREDITS.md.
 import fs from 'fs';
 import path from 'path';
+import { locationFromArgs } from './locations.mjs';
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
-const CACHE = process.env.PATNA_OSM_CACHE || path.join(HERE, 'cache');
-const OUT = path.resolve(HERE, '../../assets/osm');
-const LAT0 = 25.62, LON0 = 85.14, RE = 6371008.8, D2R = Math.PI / 180;
+const LOC = locationFromArgs();   // --loc <id>, default marine-drive
+const CACHE = LOC.cacheDir;
+const OUT = LOC.outDir;
+const LAT0 = LOC.centre[0], LON0 = LOC.centre[1], RE = 6371008.8, D2R = Math.PI / 180;
 const KX = RE * D2R, KZ = RE * D2R * Math.cos(LAT0 * D2R);
 const proj = (lat, lon) => [(lat - LAT0) * KX, (lon - LON0) * KZ];
 const dm = (v) => Math.round(v * 10);

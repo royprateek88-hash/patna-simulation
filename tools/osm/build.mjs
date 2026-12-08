@@ -14,11 +14,14 @@
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
+import { locationFromArgs } from './locations.mjs';
 
+// --loc <id> picks the extent, origin and output folder (tools/osm/locations.mjs); default marine-drive
+const LOC = locationFromArgs();
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const CACHE = process.env.PATNA_OSM_CACHE || path.join(HERE, 'cache');
+const CACHE = LOC.cacheDir;
 const landOnly = process.argv.includes('--land-only');
-const OUT = path.resolve(HERE, '../../assets/osm');
+const OUT = LOC.outDir;
 fs.mkdirSync(OUT, { recursive: true });
 const load = (n) => {
   const f = path.join(CACHE, n + '.json');
@@ -36,7 +39,7 @@ const load = (n) => {
   return JSON.parse(fs.readFileSync(f, 'utf8')).elements;
 };
 
-export const LAT0 = 25.62, LON0 = 85.14, RE = 6371008.8, D2R = Math.PI / 180;
+export const LAT0 = LOC.centre[0], LON0 = LOC.centre[1], RE = 6371008.8, D2R = Math.PI / 180;
 const KX = RE * D2R, KZ = RE * D2R * Math.cos(LAT0 * D2R);
 const proj = (lat, lon) => [(lat - LAT0) * KX, (lon - LON0) * KZ];
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -45,13 +48,15 @@ const hash = (n) => { let h = (n * 2654435761) >>> 0; h ^= h >>> 15; h = Math.im
 
 // ---------------------------------------------------------------- road
 const roads = load('roads');
+const CORRIDOR = LOC.corridor;
 function buildRoad() {
+  if (!CORRIDOR) return { eb: { x: [], z: [], b: [] }, wb: { x: [], z: [], b: [] } };   // no main road traced here
   const key = (p) => p.lat.toFixed(7) + ',' + p.lon.toFixed(7);
   const nodes = new Map(), adj = new Map();
   for (const w of roads) {
     const t = w.tags || {};
-    if (!(t.highway === 'motorway' || (t.highway === 'tertiary' && /Ganga Path/.test(t.name || '')))) continue;
-    if (/AIIMS|Kacchi|Bidupur/i.test(t.name || '')) continue;
+    if (!(t.highway === 'motorway' || (t.highway === 'tertiary' && CORRIDOR.name.test(t.name || '')))) continue;
+    if (CORRIDOR.exclude?.test(t.name || '')) continue;
     const g = w.geometry, closed = g.length > 3 && key(g[0]) === key(g[g.length - 1]);
     const oneway = t.oneway === 'yes' || closed || t.junction === 'roundabout';
     const br = t.bridge ? 1 : 0;
@@ -87,8 +92,8 @@ function buildRoad() {
     out.reverse();
     return out;
   }
-  const eb = dijkstra(nearest(25.65135, 85.08505), nearest(25.56834, 85.26404));
-  const wb = dijkstra(nearest(25.56839, 85.26396), nearest(25.65126, 85.08491));
+  const eb = dijkstra(nearest(...CORRIDOR.eb[0]), nearest(...CORRIDOR.eb[1]));
+  const wb = dijkstra(nearest(...CORRIDOR.wb[0]), nearest(...CORRIDOR.wb[1]));
   return { eb: resample(eb), wb: resample(wb) };
 }
 // Deck flags per 4 m sample: fill gaps of fill shorter than 40 m between two decks, and give every short mapped
