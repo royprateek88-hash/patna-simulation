@@ -177,10 +177,10 @@ function bridgeRoutes() {
   return out;
 }
 
-const MIX = [ // weights per lane (0 = fast lane)
-  { hatch: 4, sedan: 3.5, suv: 3, bike: 2.5, auto: 0.3, bus: 0.3, truck: 0.2 },
-  { hatch: 3, sedan: 1.5, suv: 1.5, bike: 4.5, auto: 3.5, bus: 0.8, truck: 0.9 },
-  { hatch: 2.5, sedan: 2, suv: 2.5, bike: 2.5, auto: 0.4, bus: 1.2, truck: 3.2 },   // bridges: heavy goods to North Bihar
+const MIX = [ // weights per lane (0 = fast lane); buses and trucks are left out of the traffic
+  { hatch: 4, sedan: 3.5, suv: 3, bike: 2.5, auto: 0.3, bus: 0, truck: 0 },
+  { hatch: 3, sedan: 1.5, suv: 1.5, bike: 4.5, auto: 3.5, bus: 0, truck: 0 },
+  { hatch: 2.5, sedan: 2, suv: 2.5, bike: 2.5, auto: 0.4, bus: 0, truck: 0 },   // no buses or trucks (user's call)
 ];
 function pickType(lane) {
   const m = MIX[lane]; let tot = 0; for (const k in m) tot += m[k];
