@@ -10,9 +10,9 @@ export const CW_IN = -3.9, CW_OUT = 7.1;   // matches the 11 m road texture (u =
 export const LANES = [-1.85, 1.85];         // fast lane by the median, slow lane outside
 export const PARAPET = CW_OUT + 0.35;
 
-async function json(name) { const r = await fetch(BASE + name); if (!r.ok) throw new Error('missing ' + name); return r.json(); }
-async function image(name) {
-  const img = new Image(); img.src = BASE + name; await img.decode();
+async function json(name, base = BASE) { const r = await fetch(base + name); if (!r.ok) throw new Error('missing ' + name); return r.json(); }
+async function image(name, base = BASE) {
+  const img = new Image(); img.src = base + name; await img.decode();
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
   const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
   const d = g.getImageData(0, 0, img.width, img.height).data, out = new Uint8Array(img.width * img.height);
@@ -21,16 +21,17 @@ async function image(name) {
 }
 
 // A gzipped binary bake (tools/osm/), or null when the file has not been built.
-async function packed(name) {
-  const r = await fetch(BASE + name);
+async function packed(name, base = BASE) {
+  const r = await fetch(base + name);
   if (!r.ok) return null;
   return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
-export async function loadOSM() {
+// `base` is a location's baked data folder (src/locations/<id>/index.js osm.dir); Marine Drive's by default
+export async function loadOSM(base = BASE) {
   const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways] = await Promise.all([
-    json('road.json'), json('buildings.json'), json('streets.json'), json('poi.json'), json('bridges.json'), json('land.json'), image('land.png'),
-    packed('streetmesh.bin.gz'), json('waterways.json').catch(() => null),
+    json('road.json', base), json('buildings.json', base), json('streets.json', base), json('poi.json', base), json('bridges.json', base), json('land.json', base), image('land.png', base),
+    packed('streetmesh.bin.gz', base), json('waterways.json', base).catch(() => null),
   ]);
   return { road, buildings: buildings.b, streets: streets.s, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg }, streetMesh, waterways: waterways?.w || [] };
 }

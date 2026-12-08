@@ -1,47 +1,47 @@
-// Real-scale JP Ganga Path world (?map=real). Built from OpenStreetMap (assets/osm/, see tools/osm/).
+// Real-scale JP Ganga Path world (location "marine-drive", src/locations/marine-drive/index.js). Built from OpenStreetMap (assets/osm/, see tools/osm/).
 // Returns the same interface as world.js buildWorld so player.js / main.js work unchanged:
 //   addOBB, near, grid, obbs, circles, parked, lampPos, stallSpots, deckAt, heightAt, groundAt,
 //   setNight, setLight, update, treeFocus, updateScenery
 // plus real-map extras: bounds, offRoad, zoneAt, spawn, resetPose, drawMinimap, lanePaths, osm.
-import { WET_MASK } from '../screen-effects.js';
+import { WET_MASK } from '../../screen-effects.js';
 import * as THREE from 'three';
-import { A, pbrTop } from '../assets.js';
-import { Avatar } from '../people.js';
-import * as TX from '../tex.js';
-import { rng } from '../geo.js';
-import { waveMaterial } from '../env/city-life.js';
-import { loadOSM, Carriageway, RoadIndex, Land, EMB, GROUND, CW_IN, CW_OUT, PARAPET, LANES, ring } from './data.js';
-import { Tiles, Streamer } from './batch.js';
-import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets, buildMedianShrubs, roadStudPoints } from './road.js';
-import * as RX from './road-look.js';   // [rx-road]
-import { buildRealBridges } from './bridges-real.js';   // real-roads
-import { decodeBuildings, decodeStreets, buildStreets, buildStreetSurface, infill, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid, shopTextures } from './city.js';
-import { Terrain, landTexture, buildWater, buildGhats, ghatHeight, terrainMaterial, riverSeam, terrainGrass } from './terrain.js';
-import { groundSet, soilMaterial, soilGrass, stoneTextures } from '../ground-pbr.js';   // [rx-ground]
-import { buildGroundDetail } from './ground-detail.js';   // [rx-ground]
-import { WATER_Y } from './data.js';   // [rx-ground]
-import { buildLanePaths } from './lanes.js';
-import { buildTrees, preloadTrees } from './trees.js';
-import { rippleTexture } from '../river.js';
-import { naavMaterial } from '../patna.js';
-import { roadPatina } from '../scene-detail.js';
-import { buildLinks, roundaboutIslands } from './links.js';
-import { promenadeAt } from './promenade.js';
-import { buildWaterways, channelMaterial } from './waterways.js';
-import { STREET_WIDTHS, clearOfRoads, clearLanes } from './network.js';
-import { realHouses } from './houses.js';                                         // real-city
-import { facadePatch } from '../house-pbr.js';                                    // rx-houses
-import { prepareCity, buildCitySide, cityLandmarks } from './cityside.js';   // real-city
-import { ghatSites, riverRoadOptions, buildRiverside } from './riverside.js';   // [real-river]
+import { A, pbrTop } from '../../assets.js';
+import { Avatar } from '../../people.js';
+import * as TX from '../../tex.js';
+import { rng } from '../../geo.js';
+import { waveMaterial } from '../../env/city-life.js';
+import { loadOSM, Carriageway, RoadIndex, Land, EMB, GROUND, CW_IN, CW_OUT, PARAPET, LANES, ring } from '../../realmap/data.js';
+import { Tiles, Streamer } from '../../realmap/batch.js';
+import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets, buildMedianShrubs, roadStudPoints } from '../../realmap/road.js';
+import * as RX from '../../realmap/road-look.js';   // [rx-road]
+import { buildRealBridges } from '../../realmap/bridges-real.js';   // real-roads
+import { decodeBuildings, decodeStreets, buildStreets, buildStreetSurface, infill, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid, shopTextures } from '../../realmap/city.js';
+import { Terrain, landTexture, buildWater, buildGhats, ghatHeight, terrainMaterial, riverSeam, terrainGrass } from '../../realmap/terrain.js';
+import { groundSet, soilMaterial, soilGrass, stoneTextures } from '../../ground-pbr.js';   // [rx-ground]
+import { buildGroundDetail } from '../../realmap/ground-detail.js';   // [rx-ground]
+import { WATER_Y } from '../../realmap/data.js';   // [rx-ground]
+import { buildLanePaths } from '../../realmap/lanes.js';
+import { buildTrees, preloadTrees } from '../../realmap/trees.js';
+import { rippleTexture } from '../../river.js';
+import { naavMaterial } from '../../patna.js';
+import { roadPatina } from '../../scene-detail.js';
+import { buildLinks, roundaboutIslands } from '../../realmap/links.js';
+import { promenadeAt } from '../../realmap/promenade.js';
+import { buildWaterways, channelMaterial } from '../../realmap/waterways.js';
+import { STREET_WIDTHS, clearOfRoads, clearLanes } from '../../realmap/network.js';
+import { realHouses } from '../../realmap/houses.js';                                         // real-city
+import { facadePatch } from '../../house-pbr.js';                                    // rx-houses
+import { prepareCity, buildCitySide, cityLandmarks } from '../../realmap/cityside.js';   // real-city
+import { ghatSites, riverRoadOptions, buildRiverside } from '../../realmap/riverside.js';   // [real-river]
 
 const MEDIAN_MAX = 14;
 
-export function loadRealMap() {
+export function loadRealMap(base) {
   preloadTrees();
   stoneTextures();
   rippleTexture();
   naavMaterial();
-  return loadOSM();
+  return loadOSM(base);
 }
 
 export async function buildRealWorld(scene, quality = {}, opts = {}) {
