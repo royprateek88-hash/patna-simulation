@@ -52,7 +52,7 @@ function rearPlate() {
 }
 
 import { circleOBB, vehicleBox, boxesOverlap, sameLevel, separatePedestrian } from './collision.js';
-import { occupants, seatedPerson } from './assets.js';
+import { occupants, seatedPerson, HERO } from './assets.js';
 
 // World bounds for anything on the ground. Returns push or null.
 export function bounds(x, z, r, world, foot, prevX, y) {
@@ -273,7 +273,7 @@ export class PlayerVehicle {
       if (seat) {
         this.driver.position.set(seat.x, seat.y, seat.z);
         this.driver.scale.setScalar(seat.scale);
-        for (const mesh of seatedPerson(7, 'drive')) this.driver.add(mesh.clone());
+        for (const mesh of seatedPerson(HERO.name, 'drive')) this.driver.add(mesh.clone());
       }
     }
     if (!this.trafficOnly && type === 'bike' && this.riderMeshes?.length) {
@@ -281,7 +281,7 @@ export class PlayerVehicle {
       // player's avatar in the riding pose and fit it where the original rider sat.
       const box = new THREE.Box3(), mb = new THREE.Box3();
       for (const o of this.riderMeshes) { o.geometry.computeBoundingBox(); box.union(mb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); }
-      const tpl = A.people[7], parts = tpl && (tpl.ride ||= bakePose(tpl, 'ride'));
+      const tpl = A.hero, parts = tpl && (tpl.ride ||= bakePose(tpl, 'ride'));
       if (parts) {
         const pb = new THREE.Box3();
         for (const { geo } of parts) { geo.computeBoundingBox(); pb.union(geo.boundingBox); }
@@ -595,7 +595,7 @@ export class PlayerVehicle {
 // ---------- on foot ----------
 export class Walker {
   constructor(scene) {
-    const tpl = A.people.find((p) => p.name === 'teen') || A.people[0];
+    const tpl = A.hero || A.people[0];
     this.av = new Avatar(tpl); this.av.shadow(true);
     this.group = this.av.root;
     scene.add(this.group);
@@ -608,7 +608,7 @@ export class Walker {
     let mx = inp.mx, mz = inp.mz;
     const len = Math.hypot(mx, mz);
     const back = !inp.goal && mz < -.1 && Math.abs(mx) < .5;
-    const limit = inp.guarding ? 1.05 : inp.crouch ? .83 : back ? 1.04 : inp.run ? 4.5 : inp.jog ? 2.67 : 1.62;
+    const limit = inp.guarding ? 1.05 : inp.crouch ? .83 : back ? 1.04 : inp.run ? 4.5 : inp.jog ? 2.67 : 1.45;
     let target = 0, dx = 0, dz = 0, facing = this.yaw;
     if (inp.goal) {
       dx = inp.goal.x - this.x; dz = inp.goal.z - this.z;
@@ -624,7 +624,13 @@ export class Walker {
       target = limit;
     }
     const deltaYaw = Math.atan2(Math.sin(facing - this.yaw), Math.cos(facing - this.yaw));
-    const turn = THREE.MathUtils.clamp(deltaYaw, -dt * (this.speed > 2.6 ? 4.4 : 5.6), dt * (this.speed > 2.6 ? 4.4 : 5.6));
+    // heading: an eased turn rate (no instant snaps from a twitch of the mouse or a tapped key), which still
+    // lands exactly on the wanted facing instead of overshooting it
+    const maxRate = this.speed > 2.6 ? 4.4 : 5.6;
+    this.yawRate = THREE.MathUtils.damp(this.yawRate || 0, THREE.MathUtils.clamp(deltaYaw * 10, -maxRate, maxRate), 16, dt);
+    let turn = this.yawRate * dt;
+    if (turn * deltaYaw <= 0) turn = 0;
+    else if (Math.abs(turn) > Math.abs(deltaYaw)) { turn = deltaYaw; this.yawRate = deltaYaw / Math.max(dt, 1e-3); }
     this.yaw += turn;
     const priorSpeed = this.speed;
     this.stumble = Math.max(0, (this.stumble || 0) - dt);
@@ -683,7 +689,7 @@ export class Walker {
     if (this.ground && priorSpeed > 2.4 && intended > .02 && distance < intended * .27 && !this.stumble) this.stumble = .46;
     const actualSpeed = distance / Math.max(dt, 0.001);
     const turnStride = this.ground && actualSpeed < .45 ? Math.abs(turn) * .24 : 0;
-    const gait = inp.crouch ? 'walkF' : 'walk';
+    const gait = inp.crouch ? 'walkF' : 'walk2';
     if (this.ground && (distance > .0001 || turnStride > .0001)) advanceGait(this, this.av.tpl, (distance + turnStride) * (back ? -1 : 1), actualSpeed, gait);
     this.group.position.set(this.x, this.y, this.z); this.group.rotation.y = this.yaw;
     // a blow snaps the guard up and keeps it there for a few seconds, like a real person would
@@ -698,7 +704,7 @@ export class Walker {
     const leap = this.av.tpl.clips[this.vy > .25 ? 'hop' : 'land'];
     this.av.move(this.ground ? Math.max(actualSpeed, turnStride / dt) : 0, dt, inp.crouch ? 'crouch' : 'idle', gait, -this.balance.turn * .35, {
       phase: this.phase, groundAt: this.ground ? surface : null, fighting: inp.guarding || this.alert > 0,
-      flinch: Math.max(this.flinch, this.stumble * .85), heavy: this.heavyHit, standing: !inp.crouch, balance: this.balance,
+      flinch: Math.max(this.flinch, this.stumble * .85), heavy: this.heavyHit, standing: !inp.crouch, balance: this.balance, steady: 0.75,
       onStep: this.onStep, alignFeet:true, down: !this.ground && leap ? [leap.name, Math.min(this.airTime, leap.duration * .95)] : null,
     });
   }

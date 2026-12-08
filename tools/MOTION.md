@@ -1,6 +1,6 @@
 # Character and vehicle motion
 
-The simulator renders separately from a 60 Hz simulation tick. A rendered frame runs at most three physics ticks, and hidden tabs clear held input and discard accumulated time. Character gait phase advances by collision-resolved travel or turn distance. Standing and moving foot contacts use the sampled clip markers, terrain queries, and distance-limited two-joint IK. Reverse movement samples the gait backwards. The on-foot controller adds acceleration, turn-dependent posture, low steps, stumbling, and crouch transitions to the existing clips.
+The simulator renders separately from a 60 Hz simulation tick. A rendered frame runs at most three physics ticks, and hidden tabs clear held input and discard accumulated time. Character gait phase advances by collision-resolved travel or turn distance. Standing and moving foot contacts use the sampled clip markers, terrain queries, and distance-limited two-joint IK. Reverse movement samples the gait backwards. The on-foot controller adds acceleration, turn-dependent posture, low steps, stumbling, and crouch transitions to the existing clips. The player walks on the mocap walk (`walk2`, natural pace about 1.4 m/s) at 1.45 m/s, so cadence matches the clip; the UAL male walk is a 0.9 m/s stroll and nearly doubled its step rate at walking speed. A steadying layer (`Avatar.steady`) removes part of the chest and head sway and twist while the pelvis keeps its own motion, and the heading eases through an eased turn rate.
 
 ## Interactions
 
