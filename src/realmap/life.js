@@ -219,7 +219,8 @@ export function realLife(scene, world, quality = {}) {
       for (let s = s0; s < s1; s += 6.8) {
         if (R() > prob || nearCp(s)) continue;
         const variant = carNames[(R() * carNames.length) | 0], vd = A.veh[variant], p = F.at(s + rr(-0.4, 0.4), 5.45 + rr(-0.1, 0.12));
-        parked.push({ variant, type: 'car', parked: true, x: p.x, y: 0, z: p.z, yaw: Math.atan2(p.tx, p.tz) + rr(-0.03, 0.03), speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, rl: true });
+        const type = Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(variant)) || 'hatch';
+        parked.push({ variant, type, parked: true, x: p.x, y: 0, z: p.z, yaw: Math.atan2(p.tx, p.tz) + rr(-0.03, 0.03), speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, rl: true });
       }
     };
     if (carNames.length) { cars(300, 1640, 0.34); cars(3060, 3300, 0.25); cars(5150, 5500, 0.25); }
@@ -245,14 +246,15 @@ export function realLife(scene, world, quality = {}) {
           const tint = /body/i.test(part.mat.name) && !part.wheel;
           l.forEach((v, k) => {
             const r = v.seed ?? ((k * 0.618) % 1);
-            if (tint) im.setColorAt(k, new THREE.Color([0x3a3a3c, 0x2a2a2e, 0xb02020, 0x2a50b0, 0x7a1a2a, 0x9a9ea2, 0xffffff, 0xffffff][(r * 8) | 0]));
+            if (tint) im.setColorAt(k, v.pcol ||= new THREE.Color([0x3a3a3c, 0x2a2a2e, 0xb02020, 0x2a50b0, 0x7a1a2a, 0x9a9ea2, 0xffffff, 0xffffff][(r * 8) | 0]));
             o.position.set(v.x, v.y + (bike ? 0 : 0.02), v.z); o.rotation.set(0, v.yaw, bike ? -0.08 : 0); o.updateMatrix(); im.setMatrixAt(k, o.matrix);
           });
           // rx-light: parked rows cast sun shadows from their bulk parts only (badges/lenses add calls, not shade)
           const tris = (part.geo.index ? part.geo.index.count : part.geo.attributes.position.count) / 3;
           im.castShadow = !part.mat.transparent && tris > 400; im.receiveShadow = true; scene.add(im); meshes.push(im);
         }
-        W.sceneryRow(meshes, l.map((v) => new THREE.Vector3(v.x, v.y + 1, v.z)), bike ? 170 : 240);
+        // v.loc: the row slot, moved out of reach when the parked car is taken (see W.takeParked)
+        W.sceneryRow(meshes, l.map((v) => (v.loc = new THREE.Vector3(v.x, v.y + 1, v.z))), bike ? 170 : 240);
       }
     };
     rows(parked, false); rows(bikes, true);
@@ -336,7 +338,7 @@ export class RealCrowdLayout {
     }
     // parked cars count as obstacles only near the player
     const W = this.W, keep = W.parked.filter((v) => !v.rl);
-    for (const v of this.P.parked) if (Math.abs(v.x - focus.x) < 260 && Math.abs(v.z - focus.z) < 260) keep.push(v);
+    for (const v of this.P.parked) if (!v.gone && Math.abs(v.x - focus.x) < 260 && Math.abs(v.z - focus.z) < 260) keep.push(v);
     W.parked.length = 0; W.parked.push(...keep);
   }
   drop(k) {
