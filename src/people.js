@@ -15,6 +15,7 @@ const current = new THREE.Vector3(), target = new THREE.Vector3(), pole = new TH
 const q = new THREE.Quaternion(), pq = new THREE.Quaternion();
 const wristGoal = new THREE.Vector3(), fingers = new THREE.Vector3(), palm = new THREE.Vector3();
 const upper = new THREE.Vector3(), lower = new THREE.Vector3();
+const soleV = new THREE.Vector3(), want3 = new THREE.Vector3();
 const want = new THREE.Vector3(), fwdV = new THREE.Vector3(), leftV = new THREE.Vector3();
 const EASE = (v) => THREE.MathUtils.smoothstep(v, 0, 1);
 export const PUNCH_CONTACT = 0.195;
@@ -29,6 +30,40 @@ export function advanceGait(p, tpl, distance, speed, gait, scale = 1) {
   const name = gaitFor(tpl, speed, gait);
   const stride = (tpl.gaits[name]?.stride || 1.25) * scale;
   p.phase = ((p.phase ?? p.ph ?? 0) + distance / stride + 1) % 1;
+}
+
+// The soles of a template's shoes: the lowest rest-pose vertices skinned to each foot and toe bone, kept in
+// that bone's own frame (so they follow the foot as it rolls heel to toe). Measured once per template.
+const soleCache = new WeakMap();
+function soleOf(tpl) {
+  if (soleCache.has(tpl)) return soleCache.get(tpl);
+  let result = null;
+  const mesh = []; tpl.root.traverse((o) => { if (o.isSkinnedMesh) mesh.push(o); });
+  const body = mesh.sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count)[0];
+  if (body) {
+    const name = (b) => b.name.replace(/^mixamorig\d*:?/, '').replace(/_\d+$/, '');
+    const bones = body.skeleton.bones, pos = body.geometry.attributes.position;
+    const si = body.geometry.attributes.skinIndex, sw = body.geometry.attributes.skinWeight;
+    const side = bones.map((b) => /^Left(Foot|ToeBase)$/.test(name(b)) ? 0 : /^Right(Foot|ToeBase)$/.test(name(b)) ? 1 : -1);
+    const found = [[], []], v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      let best = -1, bw = 0;
+      for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; best = si.getComponent(i, k); } }
+      if (bw < 0.5 || side[best] < 0) continue;
+      v.fromBufferAttribute(pos, i).applyMatrix4(body.bindMatrix);
+      found[side[best]].push([best, v.clone()]);
+    }
+    if (found.every((f) => f.length > 8)) {
+      result = found.map((points) => {
+        const lo = Math.min(...points.map(([, p]) => p.y));
+        const sole = points.filter(([, p]) => p.y < lo + 0.02).sort((a, b) => a[1].z - b[1].z);
+        const keep = sole.filter((_, k) => k % Math.max(1, Math.ceil(sole.length / 14)) === 0 || k === sole.length - 1);
+        return keep.map(([b, p]) => [name(bones[b]), p.clone().applyMatrix4(body.skeleton.boneInverses[b])]);
+      });
+    }
+  }
+  soleCache.set(tpl, result);
+  return result;
 }
 
 // SkeletonUtils.clone gives every skinned mesh of a person its own copy of the same skeleton: body and
@@ -63,6 +98,9 @@ export class Avatar {
       toe: this.bones[side + 'ToeBase'],
       lock: new THREE.Vector3(), planted: false, weight: 0,
     }));
+    const soles = soleOf(tpl);
+    this.sole = soles && soles.map((points) => points.map(([name, p]) => [this.bones[name], p]).filter(([b]) => b));
+    if (this.sole && this.sole.some((points) => !points.length)) this.sole = null;
     this.pt = 0; this.pside = 1; this.phase = 0; this.fw = 0; this.lunge = 0; this.tempo = 1; this.seed = Math.random() * 6.28;
   }
   dispose() {
@@ -207,6 +245,7 @@ export class Avatar {
     }
     // the UAL one-shots snap back to their first pose on the very last key
     a.time = Math.min(t, c.duration * 0.97);
+    if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(0);
     this.pt = 0; this.fw = 0;
     for (const f of this.feet) { f.weight = 0; f.planted = false; f.ok = false; }
@@ -236,10 +275,53 @@ export class Avatar {
     reach(arm,hinge,hand,target,pole);
   }
 
+  // Bottom of a shoe now: the lowest of the sole points (rest-pose soles, in their foot/toe bone frames).
+  soleY(i) {
+    let lo = Infinity;
+    for (const [bone, p] of this.sole[i]) { const y = soleV.copy(p).applyMatrix4(bone.matrixWorld).y; if (y < lo) lo = y; }
+    return lo;
+  }
+
+  // Ground under a foot: the higher of heel (ankle) and toe ball, so a foot over a step edge rests on the step.
+  footGround(f, x, z, groundAt) {
+    const y = this.root.position.y;
+    let g = groundAt(x, z, y);
+    if (f.toe) {
+      f.toe.getWorldPosition(soleV);
+      g = Math.max(g, groundAt(x + (soleV.x - current.x) * 1.15, z + (soleV.z - current.z) * 1.15, y));
+    }
+    return g;
+  }
+
+  // A foot about to land across a step edge (heel and toe over different treads) slides along itself, by the
+  // least it takes, onto one tread, as a person on stairs places each foot on a step instead of over the nosing.
+  fitTread(f, groundAt) {
+    f.toe.getWorldPosition(soleV);
+    let dx = soleV.x - f.lock.x, dz = soleV.z - f.lock.z;
+    const len = Math.hypot(dx, dz); if (len < 1e-3) return;
+    dx /= len; dz /= len;
+    const s = this.root.scale.x, y = this.root.position.y, back = 0.07 * s, front = len + 0.07 * s;
+    const step = (d) => Math.abs(groundAt(f.lock.x + dx * (d - back), f.lock.z + dz * (d - back), y) - groundAt(f.lock.x + dx * (d + front), f.lock.z + dz * (d + front), y));
+    if (step(0) < 0.05) return;
+    for (let k = 1; k <= 8; k++) for (const d of [k * 0.025, -k * 0.025]) {
+      if (step(d) < 0.02) { f.lock.x += dx * d; f.lock.z += dz * d; return; }
+    }
+  }
+
+  // Foot contact. Each foot keeps the clip's own height above the root plane, but laid on the ground under it
+  // (and never below it: the retargeted UAL clips carry their soles a few cm under the root), so a sole sits
+  // exactly on pavers, kerbs, steps and slopes. A planted foot is also locked in place against sliding; the
+  // pelvis drops when the ground under a foot is lower than the body's own ground (a step down, a kerb edge).
   plantFeet(name, phase, dt, groundAt, motion) {
     const gait = this.tpl.gaits[name];
-    if (!gait && !motion.standing && !this.feet.some(f => f.planted || f.weight >= 0.03)) return;
+    const hips = this.bones.Hips;
+    if (!groundAt || !this.sole || (!gait && !motion.standing)) {
+      this.hipDrop = 0;
+      if (!gait && !motion.standing && !this.feet.some(f => f.planted || f.weight >= 0.03)) return;
+    }
     const curvePhase = gait ? (phase + gait.offset) % 1 : 0;
+    const ry = this.root.position.y, s = this.root.scale.x;
+    let drop = 0, lift = Infinity;
     this.feet.forEach((f, i) => {
       if (!f.ankle || !f.shin || !f.thigh) return;
       const curve = gait?.contacts[i];
@@ -250,29 +332,70 @@ export class Avatar {
       f.ankle.getWorldPosition(current);
       if (contact > 0.60 && !f.planted) {
         f.lock.copy(current);
-        const ground = groundAt(current.x, current.z, this.root.position.y);
-        f.lock.y += THREE.MathUtils.clamp(ground - this.root.position.y, -0.25, 0.24);
         f.planted = true;
-        if (curve) motion.onStep?.(f.lock, i);
+        if (groundAt && f.toe) this.fitTread(f, groundAt);
+        if (curve && groundAt) { const y = f.lock.y; f.lock.y = this.footGround(f, current.x, current.z, groundAt); motion.onStep?.(f.lock, i); f.lock.y = y; }
       }
-      if (contact < 0.28 || f.lock.distanceTo(current) > 0.32) f.planted = false;
+      if (contact < 0.28 || Math.hypot(f.lock.x - current.x, f.lock.z - current.z) > 0.32) f.planted = false;
       f.weight = THREE.MathUtils.lerp(f.weight, f.planted ? contact : 0, 1 - Math.exp(-dt * 30));
-      if (f.weight < 0.03) return;
-      target.copy(f.lock).sub(current).clampLength(0, 0.30).multiplyScalar(f.weight).add(current);
+      f.contact = contact;
+      if (!groundAt || !this.sole) return;
+      // the clip's sole height above its own root plane, and the ground under where this foot will stand
+      const at = f.weight >= 0.03 ? target.copy(f.lock).sub(current).clampLength(0, 0.30).multiplyScalar(f.weight).add(current) : target.copy(current);
+      const sole = this.soleY(i);
+      f.rise = Math.max(0, sole - ry);
+      f.ground = this.footGround(f, at.x, at.z, groundAt);
+      drop = Math.min(drop, f.ground - ry);
+      if (contact > 0.5) lift = Math.min(lift, f.ground + f.rise - sole);
+    });
+    // pelvis: up by what the standing feet need (the clip's own sole depth, so the legs keep their authored
+    // length instead of bending at the knee), down to the lower foot's ground (legs cannot stretch to reach it),
+    // eased so a step reads as a step
+    const want = THREE.MathUtils.clamp(Math.min(lift === Infinity ? 0 : lift, drop + 0.06 * s), -0.42 * s, 0.06 * s);
+    this.hipDrop = THREE.MathUtils.damp(this.hipDrop || 0, want, want < (this.hipDrop || 0) ? 16 : 9, dt);
+    if (Math.abs(this.hipDrop) < 1e-4) this.hipDrop = 0;
+    if (hips && this.hipDrop) {
+      hips.getWorldPosition(want3).y += this.hipDrop;
+      (this.hipFrom ||= new THREE.Vector3()).copy(hips.position); this.hipSet = true;
+      hips.position.copy(hips.parent.worldToLocal(want3));
+      hips.updateMatrixWorld(true);
+    }
+    this.feet.forEach((f, i) => {
+      if (!f.ankle || !f.shin || !f.thigh) return;
+      const vertical = groundAt && this.sole && f.ground !== undefined;
+      if (!vertical && f.weight < 0.03) return;
+      f.ankle.getWorldPosition(current);
+      if (f.weight >= 0.03) target.copy(f.lock).sub(current).clampLength(0, 0.30).multiplyScalar(f.weight).add(current);
+      else target.copy(current);
+      if (vertical) target.y += f.ground + f.rise - this.soleY(i);
+      else target.y = current.y + (f.lock.y - current.y) * f.weight;
       pole.set(0, 0.18, 1).applyAxisAngle(Y, this.root.rotation.y);
       f.ankle.getWorldQuaternion(f.rotation ||= new THREE.Quaternion());
       reach(f.thigh, f.shin, f.ankle, target, pole);
-      if (groundAt && motion.alignFeet && f.planted) {
+      if (groundAt && motion.alignFeet && (f.planted || f.weight > 0.03)) {
         const yaw=this.root.rotation.y, sx=Math.sin(yaw)*.16, sz=Math.cos(yaw)*.16;
-        const forward=groundAt(f.lock.x+sx,f.lock.z+sz,this.root.position.y);
-        const rear=groundAt(f.lock.x-sx,f.lock.z-sz,this.root.position.y);
+        const forward=groundAt(target.x+sx,target.z+sz,this.root.position.y);
+        const rear=groundAt(target.x-sx,target.z-sz,this.root.position.y);
+        // a step edge is not a slope: only tilt the foot on ground that really slopes under it
+        const pitch = Math.abs(forward - rear) < 0.12 ? -Math.atan2(forward-rear,.32) : 0;
         pole.set(Math.cos(yaw),0,-Math.sin(yaw));
-        q.setFromAxisAngle(pole,THREE.MathUtils.clamp(-Math.atan2(forward-rear,.32),-.28,.28)*f.weight);
+        q.setFromAxisAngle(pole,THREE.MathUtils.clamp(pitch,-.28,.28)*f.weight);
         f.rotation.premultiply(q);
       }
       f.ankle.parent.getWorldQuaternion(pq);
       f.ankle.quaternion.copy(pq.invert().multiply(f.rotation));
       f.ankle.updateMatrixWorld(true);
+      if (vertical) {
+        // the foot's tilt moved the sole: one more pass puts it back on the ground
+        const err = f.ground + f.rise - this.soleY(i);
+        if (Math.abs(err) > 0.004) {
+          f.ankle.getWorldPosition(current); target.copy(current); target.y += err;
+          reach(f.thigh, f.shin, f.ankle, target, pole.set(0, 0.18, 1).applyAxisAngle(Y, this.root.rotation.y));
+          f.ankle.parent.getWorldQuaternion(pq);
+          f.ankle.quaternion.copy(pq.invert().multiply(f.rotation));
+          f.ankle.updateMatrixWorld(true);
+        }
+      }
     });
   }
 
@@ -360,6 +483,7 @@ export class Avatar {
         action.timeScale = tempo;
       }
     }
+    if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(dt);
     if (motion.balance) {
       const { lean = 0, turn = 0 } = motion.balance;
