@@ -617,7 +617,8 @@ export class AvatarPool {
     const candidates = [];
     if (rIn > 0) for (const p of people) {
       const d2 = (p.x - fx) ** 2 + (p.z - fz) ** 2;
-      if (d2 < (rIn + (p.av ? 5 : 0)) ** 2 && visible(p)) candidates.push([Math.sqrt(d2) - (p.av ? 4 : 0), p]);
+      if (p.pin) candidates.push([-1e3, p]);
+      else if (d2 < (rIn + (p.av ? 5 : 0)) ** 2 && visible(p)) candidates.push([Math.sqrt(d2) - (p.av ? 4 : 0), p]);
     }
     candidates.sort((a, b) => a[0] - b[0]);
     const selected = new Set(candidates.slice(0, this.limit || this.capacity).map(([, p]) => p));
@@ -628,7 +629,7 @@ export class AvatarPool {
       if (far.queue.length) far.bake(1.5);
       far.begin();
       for (const p of selected) {
-        if (!far.ready(p.tpl) || p.flinch || p.fall || p.body || p.doPunch || p.mode === 'fight' || p.umbO > 0.02 || p.coverO > 0.02 || (p.av && (p.av.pt || p.av.fw > 0.01))) continue;
+        if (p.pin || !far.ready(p.tpl) || p.flinch || p.fall || p.body || p.doPunch || p.mode === 'fight' || p.umbO > 0.02 || p.coverO > 0.02 || (p.av && (p.av.pt || p.av.fw > 0.01))) continue;
         const r = p.vat ? this.farPose - 3 : this.farPose;
         if ((p.x - fx) ** 2 + (p.z - fz) ** 2 > r * r && far.add(p, dt)) farSet.add(p);
       }

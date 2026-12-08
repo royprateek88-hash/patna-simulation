@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { bounds } from './player.js';
 import { circleOBB, sameLevel, vehicleBox } from './collision.js';
 import { cabinAperture } from './cabin-entry.js';
+import { A } from './assets.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const angle = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -13,8 +14,15 @@ const profiles = {
   bike: { transfer: 1.03, pause: .26 },
   scooter: { transfer: .88, pause: .24 },
 };
-const riggedCabins = new Set(['ScorpioS11','Fortuner']);
-export const hasRiggedDoors = (vehicle) => riggedCabins.has(vehicle.variant);
+// a model has working front doors when its GLB carries the hinge empties (tools/blender/rig_*_doors.py)
+const riggedCabins = new Map();
+export const hasRiggedDoors = (vehicle) => {
+  if (!riggedCabins.has(vehicle.variant)) {
+    const node = A.veh[vehicle.variant]?.node;
+    riggedCabins.set(vehicle.variant, Boolean(node?.getObjectByName('front_door_driver') || node?.getObjectByName('s11_door_driver')));
+  }
+  return riggedCabins.get(vehicle.variant);
+};
 // Every vehicle can be taken: bikes and autos are mounted in the open, rigged doors swing, and closed
 // cabins without door parts use a short dithered fade at the driver door (the evicted driver fades out
 // of the seat and in again standing clear of the body) so no body is seen passing through the shell.
@@ -146,6 +154,70 @@ export class VehicleInteractions {
       return this.pointClear(v,spot.x,spot.z,.38,.18,crowds);
     };
     return spots.find(p => free(p,true)) || spots.find(p => free(p,false)) || null;
+  }
+
+  // Where a driver dragged out by the collar ends up: straight out from the opening, in front of the
+  // player (who has stepped back along the body) and past the free edge of the open door.
+  throwSpot(v, j) {
+    const spots = [];
+    // out through the opening as far as the road allows (the driver's side is often the median kerb),
+    // then behind the player along the body
+    for (const dx of [1.0,.8,.62,.48]) for (const dz of [0,-.15]) spots.push({ x:j.stand.x + j.side*dx, z:j.stand.z + dz });
+    for (const dz of [-1.35,-1.1,-1.65]) for (const dx of [.2,0,.45]) spots.push({ x:j.stand.x + j.side*dx, z:j.stand.z + dz });
+    const free = (p, crowds, r = .34) => { const w = toWorld(v,p.x,p.z); return this.pointClear(v,w.x,w.z,r,.18,crowds); };
+    return spots.find(p => free(p,true)) || spots.find(p => free(p,false)) || spots.find(p => free(p,false,.22)) || null;
+  }
+
+  // The carjack itself, once the door stands open: the player leans in and takes the driver by the
+  // collar (both hands on his chest and neck), steps back hauling him out over the sill, and throws him
+  // down behind him on the road; the driver is handed to the crowd still falling (same rig, same
+  // person) and gets up and runs. Then the player steps back to the door and gets in.
+  pullOut(j, v, dt, y) {
+    const T = j.elapsed, npc = v.npc, w = this.walker, av = w.av;
+    const REACH = .42, HAUL = .95, SETTLE = .30;
+    const heading = v.yaw - j.side * Math.PI * .49;
+    if (!j.startled) { j.startled = true; this.sound('startle', w.x, y + 1, w.z); }
+    // the driver: seated and flinching while the hands come in, then hauled out along the cabin path
+    if (npc && !j.released) {
+      if (T < REACH) this.seated(v, dt);
+      else {
+        const u = 1 - ease(clamp((T - REACH) / HAUL, 0, 1));
+        this.transfer(j, npc.avatar, u, dt, npc);
+        // stumbling as he comes: the body pitches toward the player and twists
+        const s = smoothstep(1 - u, .55, 1);
+        npc.avatar.bones.Spine?.rotateX(-.35 * s);
+        npc.avatar.bones.Spine?.rotateZ(j.side * .25 * Math.sin(Math.PI * (1 - u)));
+        npc.avatar.root.updateMatrixWorld(true);
+      }
+    }
+    // the player: lean in and grab, then step back along the body as he hauls, then back to the door
+    const haul = smoothstep(T, REACH, REACH + HAUL * .7) * (1 - smoothstep(T, REACH + HAUL, REACH + HAUL + SETTLE));
+    // he steps back along the body (out of the driver's way) and swings him out past the door
+    const behind = j.npcStand && j.npcStand.z < j.stand.z - .5;   // no room out from the body: he goes behind
+    const back = toWorld(v, j.stand.x + j.side * (behind ? 0 : .10) * haul, j.stand.z + (behind ? .28 : -.62) * haul);
+    this.prepareWalker(target.set(back.x, this.world.heightAt(back.x, back.z, v.y), back.z), heading + j.side * (behind ? -.55 : .55) * haul, dt, 1);
+    const lean = smoothstep(T, 0, REACH * .8) * (1 - smoothstep(T, REACH + .15, REACH + HAUL * .6));
+    av.bones.Spine?.rotateX(.5 * lean);
+    av.root.position.x += Math.sin(heading) * .24 * lean; av.root.position.z += Math.cos(heading) * .24 * lean;
+    av.root.updateMatrixWorld(true);
+    if (npc && !j.released) {
+      const grabW = smoothstep(T, .05, REACH) * (1 - smoothstep(T, REACH + HAUL * .8, REACH + HAUL));
+      const chest = npc.avatar.bones.Spine2 || npc.avatar.bones.Spine1 || npc.avatar.bones.Spine;
+      const neck = npc.avatar.bones.Neck || chest;
+      if (chest && grabW > 0) {
+        npc.avatar.root.updateMatrixWorld(true);
+        av.handTo('Right', chest.getWorldPosition(grip), grabW);
+        av.handTo('Left', neck.getWorldPosition(wrist), grabW);
+      }
+    }
+    w.x = back.x; w.z = back.z; w.y = this.world.heightAt(back.x, back.z, v.y);
+    if (npc && !j.released && T >= REACH + HAUL) {
+      j.released = true;
+      const pos = npc.avatar.root.position;
+      this.release(v, pos, j.side, null, true);
+      this.sound('land', pos.x, y, pos.z);
+    }
+    if (T >= REACH + HAUL + SETTLE) this.beginTransfer(j);
   }
 
   sweepClear(v, door, opening) {
@@ -556,6 +628,8 @@ export class VehicleInteractions {
         // from the seat the hand finds the inner pull by feel; the body stays seated rather than sliding to it
         if (amount>.97 && (error<.034 || j.exiting && j.elapsed>j.profile.pause+.12)) {
           this.sound('handle',at.x,y+.9,at.z);
+          // yanked open for a carjack: swung wide so the driver can be thrown out past its edge
+          j.door.openAngle = j.occupied && j.target.kind === 'ai' && this.sweepClear(v,j.door,1.30) ? 1.30 : 1.01;
           j.door.request(j,true);
           this.next(j,'open');
         } else if (j.elapsed>1.15) {
@@ -583,7 +657,8 @@ export class VehicleInteractions {
       }
     } else if (j.phase === 'vacate') {
       if (!j.npcStand) {
-        j.npcStand = v.npc ? this.exitSpot(v, j) : null;
+        // pulled out through a real door: he lands behind the player, clear of the door's swing
+        j.npcStand = v.npc ? (j.door && this.throwSpot(v, j)) || this.exitSpot(v, j) : null;
         if (!j.npcStand || !v.npc) {
           if (!v.npc) this.beginTransfer(j);
           else { this.message('No room for the driver to get out'); this.finish(j,false); }
@@ -595,6 +670,7 @@ export class VehicleInteractions {
         if (spot) j.rider = { group:rider, stand:spot, ...this.unseat(v, rider) };
         this.sound('startle',at.x,y+.9,at.z);
       }
+      if (j.door) { this.pullOut(j, v, dt, y); return true; }
       // without door parts the evicted driver fades out of the seat and fades in again standing clear
       // of the body by the door (the same person, same rig), then is handed to the crowd
       const amount = clamp(j.elapsed / (j.fade ? .86 : j.profile.transfer + .24), 0, 1);
