@@ -22,6 +22,9 @@ export function saveSettings() {
 // then lowers the resolution further if frames still run late.
 export const hasCoarsePointer = () => matchMedia('(pointer: coarse)').matches;
 
+export const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
 export function autoQuality() {
   const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
   const memory = navigator.deviceMemory || 8, cores = navigator.hardwareConcurrency || 8;

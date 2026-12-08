@@ -69,7 +69,7 @@
     else document.getElementById('gpMsg')?.remove();
   };
   // can this browser run it at all?
-  const gl2 = (() => { try { const c = document.createElement('canvas'); return !!(window.WebGL2RenderingContext && c.getContext('webgl2')); } catch { return false; } })();
+  const gl2 = (() => { try { const c = document.createElement('canvas'); const gl = window.WebGL2RenderingContext && c.getContext('webgl2'); gl?.getExtension('WEBGL_lose_context')?.loseContext(); return !!gl; } catch { return false; } })();
   if (!HTMLScriptElement.supports?.('importmap')) { addEventListener('DOMContentLoaded', () => window.__gpFatal(null, 'old')); window.__gpBlocked = true; }
   else if (!gl2) { addEventListener('DOMContentLoaded', () => window.__gpFatal(null, 'webgl')); window.__gpBlocked = true; }
   // errors while loading: a script that fails to download is fatal at once; any other uncaught error is
@@ -292,9 +292,7 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
   <p>Drive Patna’s J.P. Ganga Path from Digha toward Didarganj. Pull over by the chai stalls at LCT Ghat or switch to the drone for a view over the Ganga.</p>
   <div class="go">Click to drive</div>
   <a id="mapSwitch" class="mapSwitch" href="?map=compact">Compact 3 km drive →</a>
-  <script>{ const a = document.getElementById('mapSwitch'), real = new URLSearchParams(location.search).get('map') !== 'compact';
-    if (!real) { a.href = location.pathname; a.textContent = '← Back to the real-scale map: the full 21 km from OpenStreetMap'; }
-    a.addEventListener('click', (e) => e.stopPropagation()); }</script>
+
   <div class="keys">
     <div><b>W</b><b>S</b>accelerate / brake</div>
     <div><b>A</b><b>D</b>steer</div>
