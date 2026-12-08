@@ -42,7 +42,7 @@ function setOpacity(av, alpha) {
   for (const c of av.fadeMats.list) c.opacity = alpha;
   av.root.visible = alpha > .01; av.faded = alpha <= .01;
 }
-const profileFor = (v) => v.type === 'bike' ? (v.variant.includes('03') || /Activa/i.test(v.variant) ? profiles.scooter : profiles.bike)
+const profileFor = (v) => v.type === 'bike' ? (v.variant === 'Motorbike_02' || /Activa/i.test(v.variant) ? profiles.scooter : profiles.bike)
   : v.type === 'auto' ? profiles.auto : /^(bus|truck)$/.test(v.type) ? profiles.tall : profiles.car;
 
 const toLocal = (v, x, z) => {

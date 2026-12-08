@@ -28,7 +28,7 @@ import { supportsInteraction, VehicleInteractions } from './interactions.js';
 import { createInspector } from './inspection.js';
 import { Sound } from './audio.js';
 import { createFullMap } from './fullmap.js';
-import { loadAll, loadHi, A, VARIANTS, seatedPerson } from './assets.js';
+import { loadAll, loadHi, A, VARIANTS, seatedPerson, bikeRider, wearHelmet } from './assets.js';
 import { FORTUNER_CABIN } from './car-interior.js';
 import { createCityLife } from './env/city-life.js';
 import { remember, blendIn, blendOut } from './interp.js';
@@ -675,11 +675,15 @@ function promoteTraffic(v) {
   Object.assign(pv,{x:v.x,z:v.z,y:v.y,yaw:v.yaw});
   parked.push(pv);
   pv.render(0,traffic.night);
-  const driver = v.seats?.[0] || { ...pv.driver.position, scale:pv.driver.scale.x, who:0 };
+  // the person who gets off is the one who was riding / driving: the bike's own rider (its modelled
+  // rider, see bikeRider) or the car's seated driver, never a default stand-in
+  const rider = v.type === 'bike' ? v.rider || bikeRider(v.variant) : null;
+  const driver = v.seats?.[0] || { ...pv.driver.position, scale:pv.driver.scale.x, who:rider?.who ?? 1 };
   const avatar = new Avatar(A.people[driver.who]);
   avatar.shadow(true);
   scene.add(avatar.root);
-  pv.npc = { avatar, who:driver.who, scale:driver.scale, position:new THREE.Vector3(driver.x,driver.y,driver.z) };
+  if (rider?.helmet !== undefined) wearHelmet(avatar, rider.helmet);
+  pv.npc = { avatar, who:driver.who, helmet:rider?.helmet, scale:driver.scale, position:new THREE.Vector3(driver.x,driver.y,driver.z) };
   poseOccupant(pv, 1/60);
   for (const mesh of pv.riderMeshes || []) mesh.visible = false;
   pv.passengers = (v.seats || []).slice(1).map(st => {

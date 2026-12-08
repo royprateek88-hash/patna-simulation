@@ -559,6 +559,49 @@ function fitSeat(seat, cabin) {
   return seat;
 }
 
+// A traffic bike's rider is modelled into the bike (near batch and close-up model both draw that mesh), so
+// the bike's variant fixes who rides it. This is the one identity record for that person: whoever gets off,
+// is pulled off or stands up from the bike is this template, wearing this helmet, never a stand-in.
+// Motorbike_02 is the red scooter ridden by a woman in a peach saree and red helmet; Motorbike_03 the
+// motorcycle ridden by a man in a white kurta and a sand-coloured helmet.
+const BIKE_RIDERS = { Motorbike_02: { who: 2, helmet: 0xb4302a }, Motorbike_03: { who: 1, helmet: 0xc8ad6e } };
+export const bikeRider = (variant) => BIKE_RIDERS[variant] || { who: 1, helmet: 0x2a2a2a };
+
+// An open-face helmet on an avatar's head bone, placed from the template's rest pose (so it sits right
+// whatever pose the avatar is in when it is put on) and sized in metres whatever the rig's bone scale.
+let helmetGeo = null;
+const helmetMats = new Map(), helmetFits = new WeakMap();
+const headBone = (root) => { let head = null; root.traverse((o) => { if (!head && o.isBone && /head/i.test(o.name) && !/top|end/i.test(o.name)) head = o; }); return head; };
+function helmetFit(tpl) {
+  if (helmetFits.has(tpl)) return helmetFits.get(tpl);
+  const head = headBone(tpl.root);
+  let fit = null;
+  if (head) {
+    tpl.root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(tpl.root), at = head.getWorldPosition(new THREE.Vector3());
+    // centred between the head bone and the crown, a touch forward
+    const world = new THREE.Matrix4().compose(new THREE.Vector3(at.x, (at.y + box.max.y) / 2 - 0.005, at.z + 0.012), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
+    const local = head.matrixWorld.clone().invert().multiply(world);
+    fit = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() };
+    local.decompose(fit.position, fit.quaternion, fit.scale);
+    fit.r = Math.min(0.135, Math.max(0.11, (box.max.y - at.y) * 0.72));
+  }
+  helmetFits.set(tpl, fit);
+  return fit;
+}
+export function wearHelmet(avatar, color) {
+  const head = headBone(avatar.root), fit = helmetFit(avatar.tpl);
+  if (!head || !fit) return null;
+  helmetGeo ||= new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.6).scale(0.94, 1, 1.08);
+  if (!helmetMats.has(color)) helmetMats.set(color, new THREE.MeshStandardMaterial({ color, roughness: 0.32, metalness: 0.05 }));
+  const mesh = new THREE.Mesh(helmetGeo, helmetMats.get(color));
+  mesh.name = 'helmet'; mesh.castShadow = true;
+  mesh.position.copy(fit.position); mesh.quaternion.copy(fit.quaternion); mesh.scale.copy(fit.scale).multiplyScalar(fit.r);
+  head.add(mesh);
+  mesh.userData.avatar = avatar;
+  return mesh;
+}
+
 export function occupants(variant, type, dims, seed, player = false) {
   if (type === 'bike') return [];
   const men = [0, 1, 3, 5, 6];

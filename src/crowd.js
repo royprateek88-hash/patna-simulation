@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as C from './config.js';
 import { rng } from './geo.js';
-import { A } from './assets.js';
+import { A, wearHelmet } from './assets.js';
 import { AvatarPool, PUNCH_CONTACT, PUNCH_LENGTH, advanceGait } from './people.js';
 import { circleOBB, sameLevel, vehicleBox, separatePedestrian } from './collision.js';
 
@@ -353,11 +353,26 @@ export class Crowd {
     const p = { x, z, y:this.world.heightAt(x,z,y), yaw:occupant.avatar.root.rotation.y, look:heading,
       zone:'road', tpl:occupant.who, s:occupant.scale, hp:3, path:[], mode:'stagger', timer:.42,
       v:1.65, spd:0, act:'idle', kx:-Math.sin(heading)*1.4, kz:-Math.cos(heading)*1.4,
-      flinch:.78, heavy:true, exDriver:true, tempo:1, phase:0 };
+      flinch:.78, heavy:true, exDriver:true, tempo:1, phase:0, helmet:occupant.helmet };
     if (falls) Object.assign(p,{mode:'down',timer:.74,fallClip:'knock',downT:0,fall:0,scram:true});
     this.people.push(p);
     this.pool.adopt(p,occupant.avatar);
+    if (p.helmet !== undefined) (this.helmeted ||= new Set()).add(p);
     this.panic(x,z,6,p);
+  }
+
+  // A rider who got off keeps their helmet on whichever pooled avatar draws them; the avatar a rider
+  // hands back to the pool goes back bare-headed.
+  syncHelmets() {
+    for (const p of this.helmeted) {
+      const gone = !this.people.includes(p);
+      if (p.hm && (gone || p.hm.userData.avatar !== p.av)) { p.hm.removeFromParent(); p.hm = null; }
+      if (gone) { this.helmeted.delete(p); continue; }
+      if (p.av && !p.hm) {
+        p.av.root.traverse((o) => { if (o.name === 'helmet' && o.userData.avatar === p.av) p.hm = o; });
+        p.hm ||= wearHelmet(p.av, p.helmet);
+      }
+    }
   }
 
   hearHorn(x, y, z, time) {
@@ -748,6 +763,7 @@ export class Crowd {
       return Math.abs(p.x - focus.x) < 220 && Math.abs(p.z - focus.z) < 230
         && (Math.abs(dx) + Math.abs(dz) < 9 || dx * dir.x + dz * dir.z > Math.hypot(dx, dz) * flat * 0.20);
     }, W.heightAt, !!this.layout, camera);
+    if (this.helmeted?.size) this.syncHelmets();
     for (const p of contacts) {
       const hand = p.av?.hand()?.getWorldPosition(this._fist ||= new THREE.Vector3());
       if (!hand || Math.hypot(hand.x - player.x, hand.y - player.y - 1.20, hand.z - player.z) < 0.68) {
