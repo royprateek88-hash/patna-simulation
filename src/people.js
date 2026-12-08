@@ -22,8 +22,10 @@ const EASE = (v) => THREE.MathUtils.smoothstep(v, 0, 1);
 export const PUNCH_CONTACT = 0.195;
 export const PUNCH_LENGTH = 0.49;
 
+// Clip choice by speed. The sprint clip's own pace is ~5.2 m/s and the run's ~2.8 m/s: the switch sits between
+// the two (geometric mean), so neither plays at a cadence far from its own (a sprint at 3.6 m/s hung in the air).
 export function gaitFor(tpl, speed, gait = 'walk') {
-  if (speed > 3.6 && tpl.gaits.sprint) return 'sprint';
+  if (speed > 3.85 && tpl.gaits.sprint) return 'sprint';
   return speed > 2.55 && tpl.clips.run ? 'run' : tpl.gaits[gait] ? gait : 'walk';
 }
 
@@ -359,6 +361,8 @@ export class Avatar {
     }
     const curvePhase = gait ? (phase + gait.offset) % 1 : 0;
     const ry = this.root.position.y, s = this.root.scale.x;
+    if (!gait && motion.standing && groundAt && this.sole) this.settleFeet(dt);
+    else for (const f of this.feet) { f.sx = -1; f.lift = 0; }
     let drop = 0, lift = Infinity;
     this.feet.forEach((f, i) => {
       if (!f.ankle || !f.shin || !f.thigh) return;
@@ -370,7 +374,7 @@ export class Avatar {
       f.ankle.getWorldPosition(current);
       if (contact > 0.60 && !f.planted) {
         f.lock.copy(current);
-        f.planted = true;
+        f.planted = true; f.lockYaw = this.root.rotation.y;
         if (groundAt && f.toe) this.fitTread(f, groundAt);
         if (curve && groundAt) { const y = f.lock.y; f.lock.y = this.footGround(f, current.x, current.z, groundAt); motion.onStep?.(f.lock, i); f.lock.y = y; }
       }
@@ -405,7 +409,7 @@ export class Avatar {
       f.ankle.getWorldPosition(current);
       if (f.weight >= 0.03) target.copy(f.lock).sub(current).clampLength(0, 0.30).multiplyScalar(f.weight).add(current);
       else target.copy(current);
-      if (vertical) target.y += f.ground + f.rise - this.soleY(i);
+      if (vertical) target.y += f.ground + f.rise + (f.lift || 0) - this.soleY(i);
       else target.y = current.y + (f.lock.y - current.y) * f.weight;
       pole.set(0, 0.18, 1).applyAxisAngle(Y, this.root.rotation.y);
       f.ankle.getWorldQuaternion(f.rotation ||= new THREE.Quaternion());
@@ -425,7 +429,7 @@ export class Avatar {
       f.ankle.updateMatrixWorld(true);
       if (vertical) {
         // the foot's tilt moved the sole: one more pass puts it back on the ground
-        const err = f.ground + f.rise - this.soleY(i);
+        const err = f.ground + f.rise + (f.lift || 0) - this.soleY(i);
         if (Math.abs(err) > 0.004) {
           f.ankle.getWorldPosition(current); target.copy(current); target.y += err;
           reach(f.thigh, f.shin, f.ankle, target, pole.set(0, 0.18, 1).applyAxisAngle(Y, this.root.rotation.y));
@@ -435,6 +439,37 @@ export class Avatar {
         }
       }
     });
+  }
+
+  // Standing still: a foot left out of place by the last stride of a stop, or by turning on the spot, takes a
+  // short lifted step back under the body (one foot at a time, the furthest first), as a person settles into
+  // their stance or shuffles round when turning, instead of holding a frozen mid-stride split or twisting on
+  // a nailed foot. The step goes to where the standing clip puts that foot.
+  settleFeet(dt) {
+    const s = this.root.scale.x, yaw = this.root.rotation.y;
+    let moving = null, worst = null, far = 0;
+    this.feet.forEach((f) => {
+      if (!f.ankle) return;
+      f.ankle.getWorldPosition(f.home ||= new THREE.Vector3());
+      if (f.sx >= 0) moving = f;
+      else if (f.planted && f.weight > 0.5) {
+        const d = Math.hypot(f.lock.x - f.home.x, f.lock.z - f.home.z) / (0.1 * s);
+        const twist = Math.abs(Math.atan2(Math.sin(yaw - (f.lockYaw ?? yaw)), Math.cos(yaw - (f.lockYaw ?? yaw)))) / 0.5;
+        const need = Math.max(d, twist);
+        if (need > 1 && need > far) { far = need; worst = f; }
+      }
+    });
+    if (!moving && worst && (this.settleWait = (this.settleWait || 0) - dt) <= 0) {
+      moving = worst; worst.sx = 0; (worst.sFrom ||= new THREE.Vector3()).copy(worst.lock);
+    }
+    for (const f of this.feet) {
+      if (f !== moving) { f.lift = 0; continue; }
+      f.sx = Math.min(1, f.sx + dt / 0.3);
+      const e = EASE(f.sx);
+      f.lock.x = f.sFrom.x + (f.home.x - f.sFrom.x) * e; f.lock.z = f.sFrom.z + (f.home.z - f.sFrom.z) * e;
+      f.lift = Math.sin(Math.PI * f.sx) * 0.055 * s;
+      if (f.sx >= 1) { f.sx = -1; f.lift = 0; f.lockYaw = yaw; this.settleWait = 0.05; }
+    }
   }
 
   // Boxer's footwork: each foot stays nailed to the ground until the body has drifted too far from it, then
