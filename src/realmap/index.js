@@ -169,7 +169,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   { const r = clearLanes(osmB, streets); stats.lanesFootprintsMoved = r.moved; stats.lanesFootprintsDropped = r.dropped; stats.lanesFootprintsSplit = r.split; stats.lanesFootprintsTrimmed = r.trimmed; }
   const cityT = new Tiles(500);
   // one unioned street surface when the bake is present; the per-way ribbons are the fallback
-  if (osm.streetMesh) stats.streetSurface = buildStreetSurface(osm.streetMesh, cityT, (x, z) => terrain.at(x, z), (x, z) => { const c = land.classAt(x, z); return c === 1 || c === 2 || c === 6 || river.skipCell(Math.floor((x - terrain.x0) / terrain.G), Math.floor((z - terrain.z0) / terrain.G)); });
+  let streetLift = () => null;
+  if (osm.streetMesh) ({ liftAt: streetLift, ...stats.streetSurface } = buildStreetSurface(osm.streetMesh, cityT, (x, z) => terrain.at(x, z), (x, z) => { const c = land.classAt(x, z); return c === 1 || c === 2 || c === 6 || river.skipCell(Math.floor((x - terrain.x0) / terrain.G), Math.floor((z - terrain.z0) / terrain.G)); }));
   else buildStreets(streets, cityT, (x, z) => terrain.at(x, z));
   // with the Microsoft footprints in the data the real fabric is complete: infill only on request (?fill=1)
   const hasMS = osm.buildings.some((r) => r[2] >= 2);
@@ -353,6 +354,17 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     // a slip lane or toll lane drawn across the raised median kerb: the asphalt is what is seen, not the kerb
     if (link && link.d < link.hw - 0.3 && base - link.y > 0.05 && base - link.y < 0.3) return link.y;
     return base;
+  };
+  // What a foot stands on: heightAt plus the drawn surface's own lift where it is drawn above the physics ground
+  // (city streets 5 cm over the terrain and their footpaths a 10 cm kerb above that, the Ganga Path asphalt 2 cm
+  // over its deck). Bodies and cars keep heightAt; the player's feet and body use this.
+  const fq = {};
+  W.walkAt = (x, z, y) => {
+    const h = W.heightAt(x, z, y);
+    if (Math.abs(h - terrain.at(x, z)) < 0.01) { const l = streetLift(x, z); return l === null ? h : h + l; }
+    const r = index.query(x, z, 30, -1, fq);
+    if (r && !pastEnd(r) && r.u >= CW_IN && r.u <= CW_OUT && Math.abs(h - r.c.elevation(r.i, r.along)) < 0.01) return h + 0.02;
+    return h;
   };
   // env-life: height of a deck / flyover passing over (x, z) at least 3.2 m above the ground, or null (rain shelter)
   W.overheadAt = (x, z) => {

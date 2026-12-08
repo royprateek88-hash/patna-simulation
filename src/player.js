@@ -670,7 +670,8 @@ export class Walker {
     }
     this._px = this.x;
     // vertical
-    const h = Math.max(propHeight,world.heightAt(this.x, this.z, this.y));
+    const surface = world.walkAt || world.heightAt;
+    const h = Math.max(propHeight,surface(this.x, this.z, this.y));
     if (inp.jump && this.ground && !inp.crouch) { this.vy = 4.6; this.ground = false; this.airTime = 0; }
     if (this.y-h > .55) this.ground = false;
     this.vy -= 14 * dt; this.y += this.vy * dt;
@@ -696,7 +697,7 @@ export class Walker {
     this.airTime = this.ground ? 0 : (this.airTime || 0) + dt;
     const leap = this.av.tpl.clips[this.vy > .25 ? 'hop' : 'land'];
     this.av.move(this.ground ? Math.max(actualSpeed, turnStride / dt) : 0, dt, inp.crouch ? 'crouch' : 'idle', gait, -this.balance.turn * .35, {
-      phase: this.phase, groundAt: this.ground ? world.heightAt : null, fighting: inp.guarding || this.alert > 0,
+      phase: this.phase, groundAt: this.ground ? surface : null, fighting: inp.guarding || this.alert > 0,
       flinch: Math.max(this.flinch, this.stumble * .85), heavy: this.heavyHit, standing: !inp.crouch, balance: this.balance,
       onStep: this.onStep, alignFeet:true, down: !this.ground && leap ? [leap.name, Math.min(this.airTime, leap.duration * .95)] : null,
     });
