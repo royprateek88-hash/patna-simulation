@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isIOS } from './settings.js';
 import { DRACOLoader } from '../lib/addons/DRACOLoader.js';
 import { GLTFLoader } from '../lib/addons/GLTFLoader.js';
 import { mergeGeometries } from '../lib/addons/BufferGeometryUtils.js';
@@ -28,7 +29,7 @@ export const AVATARS = ['man_tshirt', 'man_kurta', 'woman_saree', 'man_pattern',
 const ROOT = new URL('../', import.meta.url).href;
 // every model is Draco-compressed (tools/assets/optimize.mjs); geometry is decoded off the main thread
 const decoder = new DRACOLoader().setDecoderPath(new URL('../lib/draco/', import.meta.url).href).setDecoderConfig({ type: 'wasm' })
-  .setWorkerLimit(Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)));
+  .setWorkerLimit(isIOS ? 1 : Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)));
 export const loader = new GLTFLoader().setDRACOLoader(decoder);
 const generated = loader;
 const tl = new THREE.TextureLoader();
@@ -440,10 +441,12 @@ function pbrSet(name, anisotropy) {
   }
   return set;
 }
-function loadTextures(anisotropy) {
+function loadTextures(anisotropy, real) {
   A.tex.asphalt = pbrSet('asphalt_02', anisotropy);
-  A.tex.pavers = pbrSet('concrete_pavers_02', anisotropy);
-  A.tex.brick = pbrSet('brick_pavement_02', anisotropy);
+  if (!real) {
+    A.tex.pavers = pbrSet('concrete_pavers_02', anisotropy);
+    A.tex.brick = pbrSet('brick_pavement_02', anisotropy);
+  }
   A.tex.concrete = pbrSet('brushed_concrete', anisotropy);
   A.tex.sand = pbrSet('coast_sand_01', anisotropy);
   A.tex.grass = pbrSet('grass_ground', anisotropy);
@@ -460,6 +463,7 @@ function loadTextures(anisotropy) {
     };
   }
   // [/rx-road]
+  if (real) return;
   return Promise.all(['roadTexture', 'asphaltTexture', 'groundTexture', 'grassTexture', 'stoneTexture', 'map', 'emissive'].map(async name => {
     const texture = await tl.loadAsync(ROOT + 'assets/tex/roadside/' + name + '.png');
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -680,8 +684,8 @@ async function loadStreetKit(people) {
   }
 }
 
-export async function loadAll(renderer, quality = { high: true }, hero) {
-  const roadside = loadTextures(Math.min(renderer.capabilities.getMaxAnisotropy(), quality.high ? 16 : quality.low ? 4 : 8));
+export async function loadAll(renderer, quality = { high: true }, hero, real = false) {
+  const roadside = loadTextures(Math.min(renderer.capabilities.getMaxAnisotropy(), quality.high ? 16 : quality.low ? 4 : 8), real);
   progress('Loading Patna');
   const people = loadPeople();
   const shadows = loader.loadAsync(ROOT + 'assets/models/traffic-shadows.glb').then(({ scene }) => {
