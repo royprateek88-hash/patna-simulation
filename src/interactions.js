@@ -121,7 +121,7 @@ export class VehicleInteractions {
     const baseZ = seat?.z ?? (v.type === 'bike' ? -.20 : v.type === 'auto' ? .37 : -.12);
     // the near-side front seat: a rigged door cannot be used past someone sitting there; in a closed cabin
     // without door parts that passenger is put out first (frontPassenger)
-    if (side > 0 && !fade && this.frontPassenger(v, pv, baseZ)) return null;
+    // (with real doors the passenger sitting there is put out through that door first: pullOut)
     const swingZ = door?.pivot.position.z ?? baseZ + .60;
     const length = door?.length ?? Math.min(1.25, v.dims.L * .25);
     const z = door ? clamp(baseZ, swingZ-length+.14, swingZ-.27) : baseZ;
@@ -173,7 +173,24 @@ export class VehicleInteractions {
   // down behind him on the road; the driver is handed to the crowd still falling (same rig, same
   // person) and gets up and runs. Then the player steps back to the door and gets in.
   pullOut(j, v, dt, y) {
-    const T = j.elapsed, npc = v.npc, w = this.walker, av = w.av;
+    const w = this.walker, av = w.av;
+    // in by the passenger door with someone in the front passenger seat: he is put out first, through
+    // the same door, while the player stands back; then the driver is dragged across and out
+    if (!j.preFlee) {
+      j.preFlee = true;
+      const rider = j.side > 0 && v.npc && this.frontPassenger(v, v, j.z);
+      const spot = rider && this.throwSpot(v, j);
+      if (rider && spot) j.flee = { side:j.side, door:j.door, spot, queue:[rider], cur:null, t:0, done:false, own:false };
+    }
+    if (j.flee && !j.flee.done && !j.released) {
+      const aside = toWorld(v, j.stand.x + j.side * .15, j.stand.z + (j.flee.spot.z < j.stand.z - .5 ? .5 : -.7));
+      this.prepareWalker(target.set(aside.x, this.world.heightAt(aside.x, aside.z, v.y), aside.z), v.yaw - j.side * Math.PI * .49, dt, 1);
+      w.x = aside.x; w.z = aside.z;
+      if (v.npc) this.seated(v, dt);
+      j.elapsed = 0;
+      return;
+    }
+    const T = j.elapsed, npc = v.npc;
     const REACH = .50, HAUL = 1.30, SETTLE = .35;
     const heading = v.yaw - j.side * Math.PI * .49;
     if (!j.startled) { j.startled = true; this.sound('startle', w.x, y + 1, w.z); }
@@ -231,7 +248,7 @@ export class VehicleInteractions {
   // Rear-seat passengers come forward through the front door; every one is the seated person as a full rig.
   startFlee(j) {
     const v = j.pv, groups = (v.passengers || []).slice();
-    if (!groups.length || j.flee) return;
+    if (!groups.length || j.flee && !j.flee.done) return;
     const a = j.aperture ||= cabinAperture(v);
     const spotFor = (side) => {
       for (const dz of [-.1,-.7,.4,-1.2]) for (const dx of [.55,.35,.8]) {
