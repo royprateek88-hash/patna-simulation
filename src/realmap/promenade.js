@@ -379,7 +379,16 @@ function installQueries(W, F, stairs, runAt) {
   W.promenadeY = promY;
   const d0 = W.deckAt, g0 = W.groundAt, b0 = W.bounds;
   W.deckAt = (x, z) => { const p = promY(x, z); return p !== null ? p : d0(x, z); };
-  W.groundAt = (x, z) => { const p = promY(x, z); return p !== null ? p : g0(x, z); };
+  // Under the promenade the river-side stone pitching starts at the walk's outer edge (riverside.js buildPitching:
+  // BANK_TOP at PU1 down to -10.3 at PU0 + 20), steeper than the plain embankment slope g0 answers. Feet beside a
+  // ghat landing stood up to a metre inside the stones.
+  const pq = {}, PITCH_END = PU0 + 20;
+  W.groundAt = (x, z) => {
+    const p = promY(x, z); if (p !== null) return p;
+    const g = g0(x, z), r = W.index.query(x, z, 28, 0, pq);
+    if (!r || r.u <= PU1 || r.u >= PITCH_END || !promenadeAt(eb, r.i) || W.river?.ghatAt(x, z) != null) return g;
+    return Math.max(g, BANK_TOP + (-10.3 - BANK_TOP) * (r.u - PU1) / (PITCH_END - PU1));
+  };
   W.bounds = (x, z, r, foot, prevX, y = 0) => {
     if (foot && y > -4) {
       const f = promQ(x, z);
