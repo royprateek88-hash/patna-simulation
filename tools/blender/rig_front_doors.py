@@ -8,7 +8,7 @@ belt and the A-pillar slope above it), and every face inside that outline that l
 layer (skin, window glass, frame, and the door card of cabins that have one) becomes the leaf. The
 leaf hangs from an empty at the hinge (front_door_driver / front_door_passenger) with the same marker
 empties the Fortuner rig uses (grip_outer, grip_inner, door_back), so player.js finds the doors.
-Hollow shells (no modelled cabin) get an inner door card on the leaf, a dark jamb lining in the
+Hollow shells (no modelled cabin: every low-detail body, and the Bolero) get an inner door card on the leaf, a dark jamb lining in the
 aperture and simple seats so an open door never shows the void inside the body.
 
 Outline values are Blender coordinates (x right/left, y = backwards, z up), measured from side views.
@@ -27,8 +27,16 @@ from rig_scorpio_doors import marker, parent_at, prism
 # yh hinge line, yl latch (B-pillar) line, zs sill, zb belt at the hinge, ya/zt top front corner
 # of the window frame and the frame top; hollow = shell without a modelled cabin
 DOORS = {
-    'Swift':   dict(yh=-.80, yl=.235, zs=.31, zb=1.02, ya=-.33, zt=1.45),
+    'Swift':   dict(yh=-.80, yl=.235, yt=.30, zs=.31, zb=1.02, ya=-.33, zt=1.46),
     'Scorpio': dict(yh=-.90, yl=.125, zs=.44, zb=1.22, ya=-.46, zt=1.64),
+    'Alto':    dict(yh=-.71, yl=.28, yt=.34, zs=.31, zb=1.0, ya=-.15, zt=1.38),
+    'Creta':   dict(yh=-.82, yl=.24, yt=.31, zs=.45, zb=1.15, ya=-.15, zt=1.56),
+    'Baleno':  dict(yh=-.76, yl=.28, yt=.31, zs=.32, zb=1.0, ya=-.33, zt=1.41),
+    'Brezza':  dict(yh=-.77, yl=.23, yt=.30, zs=.39, zb=1.11, ya=-.20, zt=1.51),
+    'Ertiga':  dict(yh=-1.02, yl=-.02, yt=0.0, zs=.32, zb=1.06, ya=-.53, zt=1.52),
+    'Innova':  dict(yh=-.99, yl=.08, yt=.13, zs=.31, zb=1.20, ya=-.49, zt=1.61),
+    'Thar':    dict(yh=-.59, yl=.40, zs=.61, zb=1.21, ya=-.49, zt=1.72),
+    'Roxx':    dict(yh=-.59, yl=.25, zs=.55, zb=1.20, ya=-.49, zt=1.74),
     'Bolero':  dict(yh=-.665, yl=.145, zs=.55, zb=1.24, ya=-.47, zt=1.58, hollow=True),
 }
 DEPTH = .16   # how far inside the skin the leaf reaches (skin + door card, not the seats)
@@ -43,11 +51,14 @@ def planes(d):
     yh, yl, zs, zb, ya, zt = d['yh'], d['yl'], d['zs'], d['zb'], d['ya'], d['zt']
     slope = Vector((0, zt - zb, -(ya - yh))).normalized()   # normal of the A-pillar line, pointing inside
     if slope.dot(Vector((0, 1, 0))) < 0: slope = -slope
+    # the latch edge (B-pillar) leans back toward the roof on most cars: yt is its y at the frame top
+    yt = d.get('yt', yl)
+    rear = Vector((0, -(zt - zs), (yt - yl))).normalized()
     # (point, inward normal)
     return [
         (Vector((0, 0, zs)), Vector((0, 0, 1))),
         (Vector((0, 0, zt)), Vector((0, 0, -1))),
-        (Vector((0, yl, 0)), Vector((0, -1, 0))),
+        (Vector((0, yl, zs)), rear),
         (Vector((0, yh, 0)), Vector((0, 1, 0))),
         (Vector((0, yh, zb)), slope),
     ]
@@ -147,7 +158,7 @@ def build(src, dst, variant):
             retain(o, lambda i: i not in s)
             parent_at(leaf, pivot)
         yh, yl, zs, zb = d['yh'], d['yl'], d['zs'], d['zb']
-        if d.get('hollow'):
+        if d.get('hollow', '/hi/' not in str(src)):   # the low-detail bodies are all shells
             # inner door card on the leaf and a dark lining round the aperture on the body
             c = prism(f'{variant} door card {role}', [(yh + .05, zs + .04), (yl - .03, zs + .04), (yl - .03, zb + .02), (yh + .05, zb + .02)],
                       side * (skin - .085), side * (skin - .05), coll, card.name)
