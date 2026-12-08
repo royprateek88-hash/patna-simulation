@@ -16,6 +16,7 @@ const q = new THREE.Quaternion(), pq = new THREE.Quaternion();
 const wristGoal = new THREE.Vector3(), fingers = new THREE.Vector3(), palm = new THREE.Vector3();
 const upper = new THREE.Vector3(), lower = new THREE.Vector3();
 const soleV = new THREE.Vector3(), want3 = new THREE.Vector3();
+const rootQ = new THREE.Quaternion(), rel = new THREE.Quaternion(), dev = new THREE.Quaternion(), dq = new THREE.Quaternion(), q2 = new THREE.Quaternion(), Zaxis = new THREE.Vector3(0, 0, 1);
 const want = new THREE.Vector3(), fwdV = new THREE.Vector3(), leftV = new THREE.Vector3();
 const EASE = (v) => THREE.MathUtils.smoothstep(v, 0, 1);
 export const PUNCH_CONTACT = 0.195;
@@ -169,6 +170,43 @@ export class Avatar {
     // power shots carry the body (and the lead foot) further in than a jab
     this.reachFwd = this.strike === c.jab ? 0.09 : this.strike === c.hook ? 0.14 : 0.18;
     return true;
+  }
+
+  // A composed walk: takes out a share k of the clip's side-to-side pelvis shift and of the pelvis, chest and
+  // head yaw and roll about their own running average, so the shoulders and head stay level and the body
+  // travels on a straight line (the legs keep their stride; foot IK runs after this and re-plants them).
+  steady(k, dt) {
+    const s = this.st ||= { n: {}, lat: 0 };
+    this.root.updateMatrixWorld(true);
+    this.root.getWorldQuaternion(rootQ);
+    const yaw = this.root.rotation.y, lx = Math.cos(yaw), lz = -Math.sin(yaw);
+    const a = 1 - Math.exp(-dt * 1.6);
+    const hips = this.bones.Hips;
+    if (hips) {
+      hips.getWorldPosition(current);
+      const lat = (current.x - this.root.position.x) * lx + (current.z - this.root.position.z) * lz;
+      s.lat += (lat - s.lat) * a;
+      current.x -= (lat - s.lat) * k * 0.4 * lx; current.z -= (lat - s.lat) * k * 0.4 * lz;
+      hips.position.copy(hips.parent.worldToLocal(current));
+      hips.updateMatrixWorld(true);
+    }
+    // the pelvis keeps its natural roll and twist (the legs hang from it); the spine's root takes out the
+    // chest's swing, then the neck the head's
+    for (const [name, at, w] of [['Spine2', 'Spine', k], ['Head', 'Neck', k * 0.8]]) {
+      const m = this.bones[name], b = this.bones[at] || m; if (!m) continue;
+      m.getWorldQuaternion(q); rel.copy(rootQ).invert().multiply(q);
+      const n = s.n[name] ||= rel.clone();
+      n.slerp(rel, a);
+      dev.copy(rel).multiply(dq.copy(n).invert());
+      if (dev.w < 0) { dev.x = -dev.x; dev.y = -dev.y; dev.z = -dev.z; dev.w = -dev.w; }
+      const twist = 2 * Math.atan2(dev.y, dev.w), roll = 2 * Math.atan2(dev.z, dev.w);
+      dq.setFromAxisAngle(Y, -twist * w).multiply(q2.setFromAxisAngle(Zaxis, -roll * w));
+      b.getWorldQuaternion(q); rel.copy(rootQ).invert().multiply(q);
+      q.copy(rootQ).multiply(dq.multiply(rel));
+      b.parent.getWorldQuaternion(pq);
+      b.quaternion.copy(pq.invert().multiply(q));
+      b.updateMatrixWorld(true);
+    }
   }
 
   hand() { return this.bones[this.strike?.hand || 'RightHand']; }
@@ -485,6 +523,7 @@ export class Avatar {
     }
     if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(dt);
+    if (motion.steady) this.steady(motion.steady * THREE.MathUtils.smoothstep(speed, 0.1, 0.7) * (1 - THREE.MathUtils.smoothstep(speed, 1.9, 2.5)) * (1 - this.fw), dt);
     if (motion.balance) {
       const { lean = 0, turn = 0 } = motion.balance;
       this.bones.Hips?.rotateY(turn * .14);

@@ -39,6 +39,8 @@
 - Indian Man In Kurta (2), Sketchfab Free Standard licence
 - Indian Woman in Saree, Sketchfab Free Standard licence
 
+The player (`assets/models/crowd/hero.glb`, built by `tools/assets/make-hero.mjs`) is "indian man in pattern shirt" (body, rig and wardrobe) wearing the face and hair texture of "Indian Man", both CC BY 4.0 by ar.jethin; the shirt is recoloured to a plain one and the skin roughness changed.
+
 All of these are decimated, and their animations are retargeted from the three.js Xbot (Mixamo clips). The runtime crowd meshes atlas the original wardrobe, skin and normal maps. The distant crowd atlas contains renders of these same avatars.
 
 ## Mocap animations (Sketchfab, CC BY 4.0)
