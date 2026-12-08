@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isIOS } from './settings.js';
 import { DRACOLoader } from '../lib/addons/DRACOLoader.js';
 import { GLTFLoader } from '../lib/addons/GLTFLoader.js';
 import { mergeGeometries } from '../lib/addons/BufferGeometryUtils.js';
@@ -28,7 +29,7 @@ export const AVATARS = ['man_tshirt', 'man_kurta', 'woman_saree', 'man_pattern',
 const ROOT = new URL('../', import.meta.url).href;
 // every model is Draco-compressed (tools/assets/optimize.mjs); geometry is decoded off the main thread
 const decoder = new DRACOLoader().setDecoderPath(new URL('../lib/draco/', import.meta.url).href).setDecoderConfig({ type: 'wasm' })
-  .setWorkerLimit(Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)));
+  .setWorkerLimit(isIOS ? 1 : Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)));
 export const loader = new GLTFLoader().setDRACOLoader(decoder);
 const generated = loader;
 const tl = new THREE.TextureLoader();

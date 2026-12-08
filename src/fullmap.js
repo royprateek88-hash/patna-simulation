@@ -6,6 +6,7 @@
 // z goes piecewise-linearly between zone anchors along the real centreline, x is the offset
 // across the road (+ = river side). With ?map=real the world is already real and the map is 1:1.
 import * as THREE from 'three';
+import { isIOS } from './settings.js';
 import * as C from './config.js';
 import { viewportPoint, viewportSize } from './game-viewport.js';
 import { streetKey, loadOSM } from './realmap/data.js';
@@ -186,7 +187,7 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     })().catch((e) => { console.error('[fullmap]', e); D = null; loading = null; osmP = null; });
     return loading;
   }
-  if (!real) setTimeout(() => fetchOSM().catch(() => { osmP = null; }), 2500);
+  if (!real && !isIOS) setTimeout(() => fetchOSM().catch(() => { osmP = null; }), 2500);
 
   function prepare(osm) {
     const L = osm.land, d = D = { land: L }, src = L.img.data;

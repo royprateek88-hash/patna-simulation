@@ -9,7 +9,7 @@ import { createEnvPanel } from './env/panel.js';
 import { streetContacts } from './scene-detail.js';
 import { createWeather } from './weather.js';
 import { screenEffects } from './screen-effects.js';
-import { settings, saveSettings, autoQuality, canSave, hasCoarsePointer } from './settings.js';
+import { settings, saveSettings, autoQuality, canSave, hasCoarsePointer, isIOS } from './settings.js';
 import { createMenu } from './menu.js';
 import { createTouch } from './touch.js';
 import { viewportPoint, viewportSize } from './game-viewport.js';
@@ -36,7 +36,13 @@ import { remember, blendIn, blendOut } from './interp.js';
 
 const Q = new URLSearchParams(location.search);
 // real-roads: the real-scale OSM corridor (src/realmap/) is the default; ?map=compact = the compressed 3 km world
-const REAL = Q.get('map') !== 'compact';
+const REAL = Q.has('map') ? Q.get('map') !== 'compact' : !isIOS;
+const mapSwitch = document.getElementById('mapSwitch');
+if (!REAL) {
+  mapSwitch.href = '?map=real';
+  mapSwitch.textContent = 'Open full 21 km map';
+}
+mapSwitch.addEventListener('click', event => event.stopPropagation());
 installAtmosphericDepth();
 const canvas = document.getElementById('c');
 // the preset: named in the URL for this visit, else the saved choice, else one that suits the device
@@ -1183,7 +1189,7 @@ async function prewarm() {
 updateCamera(.016);
 world.treeFocus(camera.position.x, camera.position.z);
 world.updateScenery(camera, 0);
-if (Q.get('warm') !== '0') { loadProgress(.97, 'Preparing the city'); await prewarm().catch(startupFailed); }
+if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) { loadProgress(.97, 'Preparing the city'); await prewarm().catch(startupFailed); }
 if (Q.has('capture') || Q.has('debug')) {
   // deterministic stepping for headless checks (?debug exposes the same handles during normal play)
   window.__step = (dt, keysDown = [], draw = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); step(dt,draw); };
