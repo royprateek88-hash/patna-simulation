@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 const { clamp } = THREE.MathUtils;
-const openAngle = 1.01;
+const OPEN = 1.01;
 const rotationAxis = new THREE.Vector3(0,1,0);
 const normal = new THREE.Vector3();
 
@@ -18,12 +18,13 @@ export class VehicleDoor {
     this.speed = 0;
     this.owner = null;
     this.length = Math.abs(latch.position.z);
+    this.openAngle = OPEN;   // a carjack flings the door wider (interactions.js)
   }
 
   request(owner, open) {
     if (this.owner && this.owner !== owner) return false;
     this.owner = owner;
-    if (open ? this.state !== 'opening' && this.angle < openAngle : this.state !== 'closing' && this.angle > 0) {
+    if (open ? this.state !== 'opening' && this.angle < this.openAngle : this.state !== 'closing' && this.angle > 0) {
       this.state = open ? 'opening' : 'closing';
       this.speed = 0;
     }
@@ -57,11 +58,11 @@ export class VehicleDoor {
   step(dt, clear) {
     if (this.state !== 'opening' && this.state !== 'closing') return true;
     const opening = this.state === 'opening', sign = opening ? 1 : -1;
-    const goal = opening ? openAngle : 0;
+    const goal = opening ? this.openAngle : 0;
     const remaining = Math.abs(goal - this.angle);
     const speed = Math.min(2.95, Math.sqrt(2 * 12 * remaining), this.speed + 11 * dt);
     const advance = Math.min(remaining, speed * dt);
-    const candidate = advance >= remaining - .001 ? goal : clamp(this.angle + advance * sign, 0, openAngle);
+    const candidate = advance >= remaining - .001 ? goal : clamp(this.angle + advance * sign, 0, this.openAngle);
     if (clear && !clear(candidate)) { this.speed = 0; return false; }
     this.angle = candidate;
     this.speed = speed;
