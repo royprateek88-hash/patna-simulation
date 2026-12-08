@@ -2,6 +2,7 @@
 
 ## Vehicles
 - "Bus Simulator India - Traffic Cars" by vj32621 (Sketchfab, CC BY 4.0). Buses, trucks, autos, bikes and cars, re-exported as `assets/models/traffic.glb`.
+- The scooter (`assets/models/cars/Motorbike_02.glb` and its `hi/` copy) is original to this project, modelled by `tools/blender/build_scooter.py` with its HSRP number-plate texture `tools/blender/scooter_plate.png`. Its rider, the woman in the peach saree and red helmet, is the one from vj32621's pack above (CC BY 4.0), refitted to the new seat, floorboard and grips.
 - Indian cars from Sketchfab, all CC BY 4.0. Wheels are split into spinning and steering parts, and lamps are separated. Each car has a full-detail copy in `assets/models/cars/hi/` (the car you drive) and a lighter version in `assets/models/cars/` (traffic):
   - "THAR 4X4" by MB_Mahesh
   - "2020 Toyota Fortuner Legender" by David_Holiday
