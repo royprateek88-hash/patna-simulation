@@ -2,19 +2,21 @@
 //   node tools/osm/fetch.mjs            fetch every layer not cached yet
 //   node tools/osm/fetch.mjs --force    refetch all
 //   node tools/osm/fetch.mjs roads poi  fetch only these layers
-// Then run `node tools/osm/build.mjs` to project and compact into assets/osm/.
+//   node tools/osm/fetch.mjs --loc patna-junction   another location's extent (tools/osm/locations.mjs)
+// Then run `node tools/osm/build.mjs [--loc id]` to project and compact into the location's data folder.
 // Data (c) OpenStreetMap contributors, ODbL 1.0. See CREDITS.md.
 import fs from 'fs';
 import path from 'path';
+import { locationFromArgs, positional } from './locations.mjs';
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
-const CACHE = path.join(HERE, 'cache');
+const LOC = locationFromArgs();
+const CACHE = LOC.cacheDir;
 fs.mkdirSync(CACHE, { recursive: true });
 const ENDPOINTS = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter'];
 const UA = 'ganga-sim-dev/1.0';
 
-// Corridor bbox (S,W,N,E): Digha Ghat (85.07E) to Kacchi Dargah (85.27E), Ganga to Ashok Rajpath.
-export const BBOX = [25.555, 85.06, 25.668, 85.28];
+// bbox (S,W,N,E) of the location (marine-drive: Digha Ghat to Kacchi Dargah, Ganga to Ashok Rajpath)
+export const BBOX = LOC.bbox;
 const B = BBOX.join(',');
 
 const LAYERS = {
@@ -45,9 +47,14 @@ const LAYERS = {
          nwr[amenity~"^(university|college|school|hospital)$"](${B});`,
   // nalas, drains and canals (lines): the open channels beside the Ganga Path and through the city
   waterways: `way[waterway~"^(river|canal|drain|ditch|stream)$"](${B});`,
+  // railway tracks, platforms and station buildings (stations and yards)
+  rail: `way[railway~"^(rail|platform|station|halt|subway|light_rail)$"](${B});
+         nwr[public_transport~"^(platform|station)$"](${B});
+         nwr[building~"^(train_station|transportation)$"](${B});
+         way[highway=footway][bridge](${B});`,
 };
 const SPLIT = { buildings: 12, streets: 1, poi: 2, land: 1 };
-const OUT = { waterways: 'tags geom', river: 'geom', roads: 'geom', bridges: 'geom', streets: 'geom', buildings: 'geom', poi: 'center tags', land: `geom(${B})` };
+const OUT = { rail: 'tags geom', waterways: 'tags geom', river: 'geom', roads: 'geom', bridges: 'geom', streets: 'geom', buildings: 'geom', poi: 'center tags', land: `geom(${B})` };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function overpass(q) {
@@ -67,9 +74,9 @@ async function overpass(q) {
 }
 
 const args = process.argv.slice(2), force = args.includes('--force');
-const want = args.filter((a) => !a.startsWith('--'));
+const want = positional(args);
 for (const [name, body] of Object.entries(LAYERS)) {
-  if (want.length && !want.includes(name)) continue;
+  if (want.length ? !want.includes(name) : LOC.layers ? !LOC.layers.includes(name) : name === 'rail') continue;
   const file = path.join(CACHE, name + '.json');
   if (!force && fs.existsSync(file)) { console.log(`${name}: cached`); continue; }
   // big layers go in longitude strips (public servers time out on the whole corridor at once)
