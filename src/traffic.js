@@ -3,7 +3,7 @@ import { turn } from './interp.js';
 import * as C from './config.js';
 import { TYPES } from './vehicles.js';
 import { rng } from './geo.js';
-import { A, variantFor, lampGlowMat, occupants, seatedPerson, loadHi, hasHighModel, solidPatch, tyrePatch } from './assets.js';
+import { A, variantFor, lampGlowMat, occupants, bikeRider, seatedPerson, loadHi, hasHighModel, solidPatch, tyrePatch } from './assets.js';
 import { PlayerVehicle } from './player.js';
 import { boxesOverlap, circleOBB, sameLevel, vehicleBox } from './collision.js';
 import { contactMaterial, vehicleCaster } from './vehicle-shadows.js';
@@ -253,6 +253,8 @@ export class Traffic {
         };
         v.speed = v.des * 0.8;
         v.seats = occupants(variant, type, vd, this.vehicles.length);
+        // the bike's rider (drawn as part of the bike model): the same person in every view and when they get off
+        if (type === 'bike') v.rider = bikeRider(variant);
         v.lift = vd.lift;
         (byVar[variant] ||= []).push(v);
         this.vehicles.push(v);
