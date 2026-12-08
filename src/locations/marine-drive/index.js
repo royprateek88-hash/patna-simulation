@@ -12,6 +12,7 @@ export default {
   name: 'Marine Drive',
   subtitle: 'J.P. Ganga Path',
   zone: 'JP Ganga Path',
+  corridor: true,   // the J.P. Ganga Path overlays on the full map (fullmap.js)
   osm: { centre: [25.62, 85.14], bbox: [25.555, 85.06, 25.668, 85.28], dir: DIR },
   traffic: { perLane: 76, perLaneLow: 44 },
   loadData: () => loadRealMap(DIR),

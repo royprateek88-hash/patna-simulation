@@ -166,6 +166,8 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
   const canvas = $('canvas'), g = canvas.getContext('2d');
   const wpEl = document.createElement('div'); wpEl.id = 'wpDist'; wpEl.className = 'hidden';
   (document.getElementById('hud') || document.body).appendChild(wpEl);
+  const where = world.location, corridor = !real || !!where?.corridor;
+  if (where) { $('.fm-title').firstChild.textContent = 'PATNA '; $('.fm-title span').textContent = `${where.subtitle} · ${where.name}`; }
   $('.fm-note').textContent = real ? 'Real scale: the drive is laid on the actual road.'
     : 'Compact drive: your position is mapped onto the real 12 km route between Digha and Gai Ghat.';
 
@@ -218,12 +220,16 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     const trackIds = new Set(jpTracks.map(way => way.id));
     d.bridges = osm.bridges.filter(way => !trackIds.has(way.id)).concat(jpTracks.map(way => ({ ...way, k: 'rail' })))
       .map(b => ({ p: Float32Array.from(b.p), k: b.k, n: b.n || '', w: Math.max(8, (b.lanes || 2) * 3.5 + 3), metro: /red line|metro/i.test(b.n || '') }));
-    d.center = centreline(road);
     d.landCanvas = landImage(L, d, osm.buildings);
+    // the J.P. Ganga Path overlays (centreline, compact-drive anchors, setu chains, road and river labels)
+    // belong to the corridor locations; another place gets its streets, buildings and named places only
+    if (corridor) {
+    d.center = centreline(road);
     // compressed -> real anchors
     d.anchors = ANCHORS.map(([z, x, rz]) => [z, project(d.center, x, rz).s]);
     d.jpL = chainLen(JP_SETU); d.atalL = chainLen(ATAL); d.gsL = chainLen(G_SETU);
     d.gsCross = project({ ...chainAsCenter(G_SETU) }, ANCHORS.at(-1)[1], ANCHORS.at(-1)[2]).s;
+    }
     d.labels = buildLabels(osm, d);
     // overview canvas (level 0), painted lazily on first open
     d.base = null;
@@ -342,6 +348,7 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
   function buildLabels(osm, d) {
     const out = [];
     const add = (o) => out.push(o);
+    if (corridor) {
     for (const [t, x, z] of ZONE_LABELS) add({ t, x, z, kind: 'zone', pri: 0, kMin: 0 });
     // river names out on the water
     for (const s of [2600, 6000, 9600, 12900, 16200, 19500]) {
@@ -360,6 +367,7 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     }
     { const e = alongChain(JP_SETU, d.jpL, 1e9); add({ t: 'to Sonpur', x: e.x + 120, z: e.z + 80, kind: 'dir', pri: 2, kMin: .05 }); }
     { const e = alongChain(G_SETU, d.gsL, 1e9); add({ t: 'to Hajipur', x: e.x + 140, z: e.z + 60, kind: 'dir', pri: 2, kMin: .05 }); }
+    }
     // ghats, neighbourhoods, landmarks
     for (const p of osm.poi.ghats) if (!/entran|line/i.test(p.n)) add({ t: p.n, x: p.x, z: p.z, kind: 'ghat', pri: 2, kMin: .14 });
     for (const p of osm.poi.places) add({ t: p.n, x: p.x, z: p.z, kind: 'place', pri: 2, kMin: .12 });
@@ -694,7 +702,7 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     M.open = true; root.classList.remove('hidden');
     if (document.pointerLockElement) document.exitPointerLock?.();
     onPause(true); resize();
-    $('.fm-zone').textContent = hud.lastZone || 'J.P. Ganga Path';
+    $('.fm-zone').textContent = hud.lastZone || world.location?.zone || 'J.P. Ganga Path';
     const ready = () => { $('.fm-load').classList.add('hidden'); view.k = Math.max(kMin(), W / 6500); centreOnMe(); updateHud(); dirty = true; render(); };
     if (D) ready(); else { $('.fm-load').classList.remove('hidden'); load().then(() => { if (M.open && D) ready(); }); }
   }

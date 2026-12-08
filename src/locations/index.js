@@ -12,7 +12,10 @@
  * @property {string} subtitle           second line, e.g. 'J.P. Ganga Path'
  * @property {string} [blurb]            one sentence for the title screen
  * @property {string} [thumbnail]        image url for the card (optional)
- * @property {string} [zone]             HUD zone name used when zoneAt has nothing closer
+ * @property {string} [zone]             zone name used when zoneAt has nothing closer (full map)
+ * @property {boolean} [corridor]       true for the J.P. Ganga Path corridor maps: the full map adds its setu /
+ *           road / river labels. Other places get streets, buildings and named places from world.osm
+ * @property {string} [hudLine]          line under the HUD zone name (default `${subtitle} · Patna`)
  * @property {{ centre:[number,number], bbox:[number,number,number,number], dir:string }} osm
  *           centre = [lat, lon] of the game origin (x = metres north, z = metres east, y up),
  *           bbox = [S, W, N, E] fetched by tools/osm (see tools/osm/locations.mjs), dir = baked data url
@@ -26,7 +29,9 @@
  *           Optional. Runs once the shared Traffic exists: hand it the location's lane paths, add
  *           location-only extras, and return the crowd / roadside life (src/realmap/life.js realLife()
  *           is the shared one). When omitted, main.js adopts world.lanePaths into traffic and runs
- *           realLife(scene, world, quality) itself.
+ *           realLife(scene, world, quality) itself. realLife walks the verges of a dual carriageway
+ *           (world.cws[0..1]): a place without one must return its own { crowd, life } (crowd.js Crowd
+ *           and fx.js LifeFX have the same shape).
  */
 /**
  * @typedef {object} BuildContext
