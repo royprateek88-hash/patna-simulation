@@ -191,7 +191,10 @@ const DES = { hatch: [13, 18], sedan: [14, 19], suv: [14, 19], bike: [12, 17], a
 // Indian road colour mix: mostly white and silver, then grey, black, red, blue, brown
 const PAINTS = [[0xf4f4f2, 34], [0xe9e7e0, 8], [0xb9bcbf, 16], [0x7b7f84, 10], [0x15161a, 9], [0x9e1414, 8], [0x1c3f8a, 6], [0x5a4535, 4], [0x8a7a5e, 3], [0x2f4a3a, 2]];
 const PAINT_SUM = PAINTS.reduce((a, p) => a + p[1], 0);
-function paintColor() { let r = R() * PAINT_SUM; for (const [c, w] of PAINTS) { if ((r -= w) <= 0) return new THREE.Color(c); } return new THREE.Color(0xffffff); }
+function paintColor(list = PAINTS, sum = PAINT_SUM) { let r = R() * sum; for (const [c, w] of list) { if ((r -= w) <= 0) return new THREE.Color(c); } return new THREE.Color(0xffffff); }
+// Scooter colours seen in Patna traffic: pearl white, matte grey, black, red, blue, then wine red and silver
+const SCOOTER_PAINTS = [[0xe9e8e3, 22], [0x5d6064, 18], [0x121315, 16], [0xb3121a, 14], [0x1d3f8f, 12], [0x5e1220, 8], [0xa7abaf, 10]];
+const SCOOTER_SUM = SCOOTER_PAINTS.reduce((a, p) => a + p[1], 0);
 
 // Wheel material for instanced traffic: each vertex knows its hub (wc.xyz, wc.w = front flag, -1 = static);
 // per instance wspin = (roll angle, steer angle). Rolls about the axle, then front wheels steer about Y.
@@ -285,7 +288,7 @@ export class Traffic {
       const near = this.batch(scene, vd, list.length, true);
       list.forEach((v) => {
         v.renderNear = near;
-        v.pcol = vd.paint ? vd.paint.clone() : paintColor();
+        v.pcol = vd.paint ? vd.paint.clone() : v.type === 'bike' ? paintColor(SCOOTER_PAINTS, SCOOTER_SUM) : paintColor();
         v.wr = vd.parts.find((q) => q.r)?.r || 0.32;
         v.wrot = 0;
         const distant = !v.parked && A.veh[DISTANT[v.type]];
