@@ -664,8 +664,15 @@ export class Walker {
       const dx = this.x - q.x, dz = this.z - q.z, dist = Math.hypot(dx, dz);
       const clearance = q.mode === 'sit' ? 0.56 : 0.69;
       if (dist >= clearance || dist < 0.001) continue;
-      this.x += dx * (clearance / dist - 1); this.z += dz * (clearance / dist - 1);
-      this.speed *= 0.7;
+      // People standing or walking about step aside for the player, as a real crowd makes way, so a
+      // ring of them can never pin the player in place. Seated, fighting or fallen people hold their
+      // ground and the player goes round them.
+      const overlap = clearance / dist - 1;
+      const yields = (q.mode === 'stand' || q.mode === 'walk' || q.mode === 'follow') && !q.pin && !q.fall && !q.body;
+      const share = yields ? 0.3 : 1;
+      this.x += dx * overlap * share; this.z += dz * overlap * share;
+      if (yields) { q.x -= dx * overlap * (1 - share); q.z -= dz * overlap * (1 - share); }
+      this.speed *= yields ? 0.9 : 0.7;
     }
     const touching = [...traffic.near(this.x, this.z, 10), ...vehicles];
     if (separatePedestrian(this, touching, this.r)) {

@@ -22,6 +22,8 @@ import { soilMaterial, groundSet } from '../../ground-pbr.js';
 import { STREET_WIDTHS, clearOfRoads, clearLanes, roadFrame } from '../../realmap/network.js';
 import { OpenLane } from '../../realmap/lanes.js';
 import { concreteLook } from '../../realmap/road-look.js';
+import { buildFlyovers } from './flyovers.js';
+import { segDist, stationContacts, stationEntrance } from './contacts.js';
 import { toLocal, LAT0, LON0 } from './geo.js';
 import { buildForecourt, forecourtPoly, forecourtAt, FC_FRONT, stationParkingPose } from './forecourt.js';
 
@@ -53,10 +55,6 @@ export function loadData() {
     .then(([map, streetMesh]) => Object.assign(map, { streetMesh })));
 }
 
-const segDist = (x, z, ax, az, bx, bz) => {
-  const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-  return [Math.hypot(x - ax - dx * t, z - az - dz * t), t, ax + dx * t, az + dz * t];
-};
 const optional = async (path) => { try { return await import(path); } catch (e) { if (!/Failed to fetch|Cannot find|404|Importing a module/i.test(String(e?.message))) console.warn('[patna-junction]', path, e); return null; } };
 
 export async function build(scene, ctx = {}) {
@@ -108,54 +106,7 @@ export async function build(scene, ctx = {}) {
   if (M.streetMesh) ({ liftAt: streetLift } = buildStreetSurface(M.streetMesh, T, () => GROUND));
   else buildStreets(grade, T, () => GROUND);
   // ---------- flyovers and their ramps: deck, parapets, piers / ramp walls ----------
-  const decks = new SpatialGrid(40), deckSegs = [];
-  {
-    const col = new THREE.Color(0x4a4b4e), wallC = new THREE.Color(0xb0aa9e), pierC = new THREE.Color(0xa8a398);
-    for (const s of raised) {
-      const hw = STREET_WIDTHS[s.cls] / 2 * (s.oneway ? 0.8 : 1);
-      const fr = roadFrame(s.pts);
-      const P = (i, side, dy = 0) => [s.pts[i][0] + fr[i][0] * hw * side, GROUND + s.y[i] + dy, s.pts[i][1] + fr[i][1] * hw * side];
-      let run = 0;
-      for (let i = 0; i + 1 < s.pts.length; i++) {
-        const j = i + 1, [ax, az] = s.pts[i], [bx, bz] = s.pts[j], L = Math.hypot(bx - ax, bz - az);
-        if (L < 0.05) continue;
-        const ya = s.y[i], yb = s.y[j];
-        const seg = { ax, az, bx, bz, ya, yb, hw, cls: s.cls, br: s.br };
-        deckSegs.push(seg); decks.addBox(Math.min(ax, bx) - hw, Math.min(az, bz) - hw, Math.max(ax, bx) + hw, Math.max(az, bz) + hw, seg);
-        const mx = (ax + bx) / 2, mz = (az + bz) / 2;
-        T.get(mx, mz, 'deck').quad(P(i, 1, 0.06), P(i, -1, 0.06), P(j, -1, 0.06), P(j, 1, 0.06), [0, 1, 0], null, col);
-        if (Math.max(ya, yb) < 0.3) continue;
-        for (const side of [1, -1]) {
-          // parapet (crash barrier) 0.9 m, and the deck edge / ramp retaining wall down to the ground
-          const B = T.get(mx, mz, 'conc'), o = [fr[i][0] * side, 0, fr[i][1] * side];
-          B.quad(P(i, side, 0.06), P(j, side, 0.06), P(j, side, 1.0), P(i, side, 1.0), o, null, wallC);
-          B.quad(P(i, side * 0.97, 1.0), P(j, side * 0.97, 1.0), P(j, side * 0.97, 0.06), P(i, side * 0.97, 0.06), [-o[0], 0, -o[2]], null, wallC);
-          B.quad(P(i, side, 1.0), P(j, side, 1.0), P(j, side * 0.97, 1.0), P(i, side * 0.97, 1.0), [0, 1, 0], null, wallC);
-          if (!s.br) B.quad(P(i, side, 0.06), P(j, side, 0.06), [P(j, side)[0], GROUND, P(j, side)[2]], [P(i, side)[0], GROUND, P(i, side)[2]], o, null, wallC);
-          else B.quad(P(i, side, 0.06), P(j, side, 0.06), P(j, side, -1.4), P(i, side, -1.4), o, null, wallC);
-        }
-        if (s.br) {
-          // soffit and a pier every ~30 m
-          T.get(mx, mz, 'conc').quad(P(i, 1, -1.4), P(i, -1, -1.4), P(j, -1, -1.4), P(j, 1, -1.4), [0, -1, 0], null, wallC);
-          for (run += L; run > 30; run -= 30) {
-            const t = 1 - (run - 30) / L, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = ya + (yb - ya) * t;
-            const B = T.get(x, z, 'conc'), r = 0.9, h = y - 1.4;
-            const ux = fr[i][0], uz = fr[i][1];
-            for (const [p, q] of [[[1, 1], [1, -1]], [[1, -1], [-1, -1]], [[-1, -1], [-1, 1]], [[-1, 1], [1, 1]]]) {
-              const a = [x + ux * r * p[0] * 1.6 + uz * r * p[1], GROUND, z + uz * r * p[0] * 1.6 - ux * r * p[1]];
-              const b = [x + ux * r * q[0] * 1.6 + uz * r * q[1], GROUND, z + uz * r * q[0] * 1.6 - ux * r * q[1]];
-              const nx = (a[0] + b[0]) / 2 - x, nz = (a[2] + b[2]) / 2 - z;
-              B.quad(a, b, [b[0], GROUND + h, b[2]], [a[0], GROUND + h, a[2]], [nx, 0, nz], null, pierC);
-            }
-            // pier cap under the deck
-            const cw = hw * 0.8;
-            B.quad([x + ux * cw, GROUND + h, z + uz * cw], [x - ux * cw, GROUND + h, z - uz * cw], [x - ux * cw, GROUND + h - 1.2, z - uz * cw], [x + ux * cw, GROUND + h - 1.2, z + uz * cw], [uz, 0, -ux], null, pierC);
-            B.quad([x + ux * cw, GROUND + h, z + uz * cw], [x - ux * cw, GROUND + h, z - uz * cw], [x - ux * cw, GROUND + h - 1.2, z - uz * cw], [x + ux * cw, GROUND + h - 1.2, z + uz * cw], [-uz, 0, ux], null, pierC);
-          }
-        }
-      }
-    }
-  }
+  const { decks, deckSegs, deckAt } = buildFlyovers(raised,T);
   stats.decks = deckSegs.length;
 
   await stage('Raising the city', 2);
@@ -187,7 +138,8 @@ export async function build(scene, ctx = {}) {
   { const fz = forecourtPoly(); raw = raw.filter((b) => b.rec[2] < 2 || !pointIn(fz, ...centroid(b.pts))); }
   for (const b of raw) specFor(b);
   const cityT = new Tiles(400);
-  const tanks = buildBuildings(raw, cityT, R, () => GROUND, 0.22);
+  const baking = new URLSearchParams(location.search).has('bakeCity');
+  const tanks = buildBuildings(raw, cityT, R, () => GROUND, 0.22, baking);
   const streetGrid = new SpatialGrid(50);
   for (const s of all) for (let i = 0; i + 1 < s.pts.length; i++) { const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1]; streetGrid.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz, s.cls, s]); }
   const sSet = new Set();
@@ -208,7 +160,8 @@ export async function build(scene, ctx = {}) {
   const pois = M.poi.filter((p) => !/^Platform|Patna Junction$/.test(p.n) && p.k !== 'railway' && p.k !== 'public_transport' && !inStation(p.x, p.z) && !pointIn(fcPoly, p.x, p.z));
   const { signs, extra } = placeSigns(pois, raw, streetGrid, R);
   for (const b of extra) specFor(b);
-  buildBuildings(extra, cityT, R, () => GROUND, 0);
+  buildBuildings(extra, cityT, R, () => GROUND, 0, baking);
+  if(baking) W.bakeCity={signs,tanks};
   const allB = W.allB = [...raw, ...extra];
   for (const m of cityT.meshes({ bld: bldMat }, { shadow: { bld: true } })) { city.add(m); stream.add(m, 1600); }
   if (tanks.length) city.add(buildTanks(tanks));
@@ -219,19 +172,7 @@ export async function build(scene, ctx = {}) {
   // ---------- colliders ----------
   const bColl = new SpatialGrid(40);
   for (const b of allB) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } bColl.addBox(x0, z0, x1, z1, b); }
-  const polys = [];   // extra solid polygons from the landmark / rail modules
-  // colliders from the landmark / rail modules, all kept here with their height range (player.js' OBB list has
-  // no heights: a foot-overbridge parapet 9 m up must not stop anyone at track level)
-  const obbPts = (x, z, hw, hl, yaw) => { const sx = Math.sin(yaw), cz = Math.cos(yaw), ax = cz, az = -sx; return [[x + sx * hl + ax * hw, z + cz * hl + az * hw], [x + sx * hl - ax * hw, z + cz * hl - az * hw], [x - sx * hl - ax * hw, z - cz * hl - az * hw], [x - sx * hl + ax * hw, z - cz * hl + az * hw]]; };
-  const addCollider = (c, y0 = -1) => {
-    const pts = c.pts || (c.hw !== undefined ? obbPts(c.x, c.z, c.hw, c.hl, c.yaw || 0) : c.r !== undefined ? Array.from({ length: 8 }, (_, k) => [c.x + Math.cos(k * Math.PI / 4) * c.r, c.z + Math.sin(k * Math.PI / 4) * c.r]) : null);
-    if (!pts) return;
-    const b = { pts, y0: c.y0 ?? y0, y1: c.y1 ?? c.top ?? 99, foot: c.foot !== false, car: c.car !== false, name: c.name };
-    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    bColl.addBox(x0, z0, x1, z1, b); polys.push(b);
-  };
-
-
+  const { addCollider, pushOut } = stationContacts(bColl, (x,z) => inCorridor(x,z));
   await stage('Building the station', 3);
   // ---------- landmarks: the station building and Mahavir Mandir ----------
   W.addOBB = (x, z, hw, hl, yaw = 0) => {
@@ -251,14 +192,10 @@ export async function build(scene, ctx = {}) {
       if (L?.update) updaters.push(L.update);
       // the way in: from the porch steps through the booking hall onto platform 1 (the model is solid; a
       // walking corridor behind the main door climbs to platform level, walled on both sides)
-      const st = L?.placement?.station || PLACES.station, cy = Math.cos(st.yaw), sy = Math.sin(st.yaw);
-      const toModel = (x, z) => { const dx = x - st.x, dz = z - st.z; return [dx * cy - dz * sy, dx * sy + dz * cy]; };
-      const toWorld = (lx, lz) => [st.x + lx * cy + lz * sy, st.z - lx * sy + lz * cy];
-      const CX0 = -6, CX1 = 2, CZ0 = -36, CZ1 = -1, PLAT = 1.12;
-      inCorridor = (x, z) => { const [lx, lz] = toModel(x, z); return lx > CX0 && lx < CX1 && lz > CZ0 && lz < CZ1; };
-      surfaces.push((x, z) => { const [lx, lz] = toModel(x, z); if (lx <= CX0 || lx >= CX1 || lz <= CZ0 || lz >= CZ1) return null; return Math.max(0, Math.min(1, (-11 - lz) / 9)) * PLAT; });
-      for (const lx of [CX0 - 0.15, CX1 + 0.15]) { const [a, b2] = toWorld(lx, -27); addCollider({ x: a, z: b2, hw: 0.15, hl: 7.2, yaw: st.yaw, y1: 7 }); }
-      W.stationDoor = toWorld((CX0 + CX1) / 2, -9);
+      const entrance = stationEntrance(L?.placement?.station || PLACES.station, addCollider);
+      inCorridor = entrance.inCorridor;
+      surfaces.push(entrance.surface);
+      W.stationDoor = entrance.door;
       if (L?.lampPos) W.lampPos.push(...L.lampPos);
       stats.landmarks = true;
     } catch (e) { console.warn('[patna-junction] landmarks', e); }
@@ -318,18 +255,7 @@ export async function build(scene, ctx = {}) {
   // ---------- queries ----------
   const dq = new Set();
   // the flyover / ramp deck under (x, z) nearest the height y (or the highest one when y is undefined)
-  W.deckAt = (x, z, y) => {
-    let best = null, bd = 1e9; dq.clear();
-    for (const s of decks.around(x, z, 1, dq)) {
-      const [d, t] = segDist(x, z, s.ax, s.az, s.bx, s.bz);
-      if (d > s.hw) continue;
-      const h = s.ya + (s.yb - s.ya) * t;
-      if (h < 0.05) continue;
-      const k = y === undefined ? -h : Math.abs(h - y);
-      if (k < bd) { bd = k; best = h + 0.06; }
-    }
-    return best;
-  };
+  W.deckAt = deckAt;
   const surfaceAt = (x, z, y) => {
     let best = null;
     for (const f of surfaces) {
@@ -354,25 +280,6 @@ export async function build(scene, ctx = {}) {
     if (d !== null && d - g > 3.2) return d;
     for (const f of surfaces) { const h = f(x, z, 99); if (h !== null && h !== undefined && h - g > 2.5) return h; }
     return null;
-  };
-  const pushOut = (x, z, r, y, foot) => {
-    let px = 0, pz = 0;
-    for (const b of bColl.around(x, z, r + 1)) {
-      if (b.y0 !== undefined && (y < b.y0 - 0.3 || y > b.y1 || (foot ? !b.foot : !b.car))) continue;
-      if (b.name === 'station' && inCorridor(x, z)) continue;
-      const pts = b.pts, n = pts.length;
-      let inside = false, bd = 1e9, bx = 0, bz = 0;
-      for (let i = 0, j = n - 1; i < n; j = i++) {
-        const [xi, zi] = pts[i], [xj, zj] = pts[j];
-        if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
-        const [d, , cx, cz] = segDist(x, z, xj, zj, xi, zi);
-        if (d < bd) { bd = d; bx = cx; bz = cz; }
-      }
-      if (!inside && bd >= r) continue;
-      const nx = (x - bx) / (bd || 1), nz = (z - bz) / (bd || 1), k = inside ? -(bd + r) : r - bd;
-      px += nx * k; pz += nz * k; x += nx * k; z += nz * k;
-    }
-    return px || pz ? { x: px, z: pz } : null;
   };
   W.bounds = (x, z, r, foot, prevX, y = 0) => {
     // up on a flyover: its parapets hold the car (or walker) on the deck

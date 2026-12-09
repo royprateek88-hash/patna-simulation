@@ -16,9 +16,17 @@ const at = (s, u) => [C0[0] + AX[0] * s + FR[0] * u, C0[1] + AX[1] * s + FR[1] *
 // paved area: the length of the frontage, out to Station Road
 // the mapped parking inside the drop-off loop and the taxi parking east of it (OSM amenity=parking)
 export const S0 = -79, S1 = 79, U0 = FRONT_EDGE, U1 = 62;
+// The west parking aisle follows u=33..35. Keep the entire nose-in bay
+// between that aisle and the inner drop-off lane at u=18..21.
+export const AUTO_BAY_U = 26;
 export const FC_AXIS = AX, FC_FRONT = FR;
 export function forecourtPoly() { return [at(S0, U0), at(S1, U0), at(S1, U1), at(S0, U1)]; }
 export const forecourtAt = at;
+export function forecourtContains(x, z, margin = 0) {
+  const dx = x - C0[0], dz = z - C0[1];
+  const s = dx * AX[0] + dz * AX[1], u = dx * FR[0] + dz * FR[1];
+  return s >= S0 - margin && s <= S1 + margin && u >= U0 - margin && u <= U1 + margin;
+}
 
 // The private-car bay sits beyond the taxi row, clear of the drop-off and the pedestrian entrance.
 const PRIVATE_BAY = { s: 64, u: 35, width: 3.2, length: 6.2 };
@@ -46,8 +54,8 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
   // ---------- painted bays: prepaid auto stand (west half), taxi stand (east half) ----------
   {
     const lines = [], add = (a, b, w = 0.12) => lines.push([a, b, w]);
-    for (let s = -62; s <= -10; s += 2.4) add(at(s, 30), at(s, 35.5));             // prepaid auto stand
-    add(at(-62, 35.5), at(-10, 35.5));
+    for (let s = -62; s <= -10; s += 2.4) add(at(s, AUTO_BAY_U - 2.75), at(s, AUTO_BAY_U + 2.75));             // prepaid auto stand
+    add(at(-62, AUTO_BAY_U + 2.75), at(-10, AUTO_BAY_U + 2.75));
     for (let s = 20; s <= 74; s += 3.0) add(at(s, 19), at(s, 25));                  // taxi rank
     add(at(20, 25), at(74, 25));
     const { s, u, width, length } = PRIVATE_BAY;

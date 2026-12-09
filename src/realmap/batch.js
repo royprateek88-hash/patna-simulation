@@ -55,6 +55,9 @@ export class Tiles {
       m.matrixAutoUpdate = false; m.name = 'tile ' + k + ' ' + mk;
       out.push(m);
     }
+    // The geometry now owns typed copies of every vertex. Builders keep their Tiles in closures that
+    // outlive the build, so drop the plain JS arrays here (hundreds of MB on the full map).
+    this.map.clear();
     return out;
   }
 }

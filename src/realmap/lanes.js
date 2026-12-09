@@ -94,3 +94,38 @@ export function polyPoints(w, s0, s1, left = 0, step = 2) {
   out.push(at(s1));
   return out;
 }
+
+// Use the surveyed directional routes on city streets. Motorway and bridge
+// segments already have their own lanes and elevation-aware traffic.
+export function cityTrafficRoutes(data, ground) {
+  const paths = [];
+  for (const direction of ['out','back']) {
+    let points = [];
+    const finish = () => {
+      if (points.length > 1) {
+        const lane = new OpenLane(points,'Patna Junction '+direction,false);
+        if (lane.len > 90) paths.push(lane);
+      }
+      points = [];
+    };
+    const route = data.routes['drive-'+direction];
+    for (let i=1; i<route.length; i++) {
+      const [id,way] = route[i], tags = data.ways[way];
+      if (/^(motorway|trunk)/.test(tags.highway) || tags.bridge==='yes' || Number(tags.layer)>0) {
+        finish(); continue;
+      }
+      const a = data.nodes[route[i-1][0]], b = data.nodes[id];
+      const dx=b[0]-a[0], dz=b[1]-a[1], length=Math.hypot(dx,dz);
+      if (!length) continue;
+      const left = tags.oneway==='yes' || tags.service==='parking_aisle' ? 0 : 1.35;
+      const point = (p) => {
+        const x=p[0]+left*dz/length,z=p[1]-left*dx/length;
+        return [x,z,ground(x,z)];
+      };
+      if (!points.length) points.push(point(a));
+      points.push(point(b));
+    }
+    finish();
+  }
+  return paths;
+}

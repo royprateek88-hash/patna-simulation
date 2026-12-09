@@ -287,6 +287,18 @@ export function realLife(scene, world, quality = {}) {
   }
 
   const layout = new RealCrowdLayout(W, prom, { bands, bandU, stalls, drift, ghats, parked, Fw, chairs: chow.chairs.filter((c) => c.seat), sellers: chow.extras.filter((e) => e.seller) }, quality);
+  if (W.unifiedCity) {
+    const stream = layout.stream.bind(layout);
+    layout.stream = (crowd,focus,t) => {
+      stream(crowd,focus,t);
+      W.stationCrowd?.stream(crowd,focus,t);
+    };
+    for (const method of ['decide','clamp','standY','toRail','areaOf']) {
+      const original = layout[method].bind(layout);
+      layout[method] = (person,...args) => person.districtLayout
+        ? person.districtLayout[method](person,...args) : original(person,...args);
+    }
+  }
   const crowd = new Crowd(scene, [], W, quality, layout);
   const life = new LifeFX(scene, W, quality, { stalls: stalls.filter((s) => s.kind === 'band' && !s.chow), drift, checkpoints: { items, jeeps }, near2d: true });
   console.info('[real-life]', JSON.stringify({ promenadeKm: +(prom.runs.reduce((a, r) => a + r.s1 - r.s0, 0) / 1000).toFixed(2), stairs: prom.stairs.length, lamps: prom.lamps.length, benches: prom.benches.length, stalls: stalls.length, chowpati: chow.stalls.length, chairs: chow.chairs.length, extras: chow.extras.length, bands: bands.map((b) => b.name), drift: drift.length, parked: parked.length, ghats: ghats.length }));
@@ -345,7 +357,10 @@ export class RealCrowdLayout {
     const reach = this.reach * (1 - 0.3 * peak);
     for (const k of [...this.active.keys()]) if (far || Math.abs((k + 0.5) * CH - f.s) > this.reach + 170) this.drop(k);
     // dragged-out drivers and other strays far behind: gone
-    crowd.people = crowd.people.filter((p) => p.chunk !== undefined || Math.hypot(p.x - focus.x, p.z - focus.z) < 420);
+    const kept = (p) => p.chunk !== undefined || Math.hypot(p.x - focus.x, p.z - focus.z) < 420;
+    crowd.people = crowd.people.filter(kept);
+    // people out of view (env-life) too, or district crowds left behind pile up here on every visit
+    if (crowd.away?.length) crowd.away = crowd.away.filter(kept);
     if (!far) {
       const want = [];
       for (let k = Math.floor((f.s - reach) / CH); k <= Math.floor((f.s + reach) / CH); k++) if (!this.active.has(k)) want.push(k);

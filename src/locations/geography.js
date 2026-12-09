@@ -19,3 +19,8 @@ export function districtTransform(frame) {
     fromCity(x,z) { return {x:x-origin.x,z:(z-origin.z)/scaleZ}; },
   };
 }
+
+export function isUnifiedCity(query) {
+  return !query.has('legacyLocations') && !query.has('bakeCity') &&
+    query.get('map') !== 'compact' && query.get('loc') !== 'compact';
+}

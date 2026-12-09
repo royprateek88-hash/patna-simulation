@@ -698,10 +698,11 @@ export class AvatarPool {
     for (const p of selected) {
       if (farSet.has(p)) continue;
       if (!p.av) {
-        let a = this.free[p.tpl].pop();
+        const available = this.free[p.tpl] ??= []; // Districts can register additional templates after boot.
+        let a = available.pop();
         if (!a) {
           if (this.count >= this.capacity) {
-            const old = this.free.find((list) => list.length)?.pop();
+            const old = this.free.find((list) => list?.length)?.pop();
             if (old) {
               old.dispose();
               this.count--;

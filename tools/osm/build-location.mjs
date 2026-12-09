@@ -19,7 +19,7 @@ const id = process.argv[2];
 const LOC = LOCATIONS[id];
 if (!LOC) { console.error('usage: build-location.mjs <' + Object.keys(LOCATIONS).join('|') + '>'); process.exit(1); }
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const CACHE = path.join(HERE, 'cache', id);
+const CACHE = process.env.PATNA_OSM_CACHE || path.join(HERE, 'cache', id);
 const OUT = path.resolve(HERE, '../../assets/locations', id);
 fs.mkdirSync(OUT, { recursive: true });
 const load = (n) => { const f = path.join(CACHE, n + '.json'); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')).elements : []; };
@@ -81,7 +81,8 @@ for (const e of load('streets')) {
   if (t.service === 'parking_aisle' || t.service === 'drive-through') continue;
   const pts = e.geometry.map((p) => proj(p.lat, p.lon));
   if (!pts.some(([x, z]) => inBox(x, z, 60))) continue;
-  const keys = e.geometry.map((p) => p.lat.toFixed(7) + ',' + p.lon.toFixed(7));
+  const keys = e.nodes;
+  if (!keys || keys.length !== pts.length) throw Error('Missing OSM nodes for way '+e.id);
   const layer = parseInt(t.layer || '0', 10) || 0;
   ways.push({ id: e.id, cls, br: t.bridge && t.bridge !== 'no' ? 1 : 0, layer, name: t.name, oneway: t.oneway === 'yes' || t.junction === 'roundabout' ? 1 : 0, pts, keys });
 }
@@ -90,43 +91,24 @@ const uses = new Map();
 for (const w of ways) w.keys.forEach((k, i) => { if (!uses.has(k)) uses.set(k, []); uses.get(k).push([w, i]); });
 const H_LAYER = 7, SLOPE = 1 / 22;
 for (const w of ways) w.y = w.pts.map(() => (w.br ? Math.max(1, w.layer) * H_LAYER : 0));
-// walk away from every bridge end along the straightest non-bridge continuation, lowering by the ramp slope
-const headingAt = (w, i, dir) => { const j = Math.max(0, Math.min(w.pts.length - 1, i + dir)); return Math.atan2(w.pts[j][1] - w.pts[i][1], w.pts[j][0] - w.pts[i][0]); };
-for (const w of ways) {
-  if (!w.br) continue;
-  for (const [i, dir] of [[0, -1], [w.pts.length - 1, 1]]) {
-    // heading leaving the bridge at this end
-    let hd = Math.atan2(w.pts[i][1] - w.pts[i - dir]?.[1] || 0, w.pts[i][0] - (w.pts[i - dir]?.[0] ?? w.pts[i][0]));
-    let key = w.keys[i], h = w.y[i], guard = 0;
-    while (h > 0.05 && guard++ < 40) {
-      // candidate continuations from this node
-      let best = null, bd = 1.2;
-      for (const [v, k] of uses.get(key) || []) {
-        if (v.br) continue;
-        for (const d of [1, -1]) {
-          const j = k + d; if (j < 0 || j >= v.pts.length) continue;
-          const a = Math.atan2(v.pts[j][1] - v.pts[k][1], v.pts[j][0] - v.pts[k][0]);
-          let da = Math.abs(a - hd); if (da > Math.PI) da = 2 * Math.PI - da;
-          if (da < bd) { bd = da; best = [v, k, d]; }
-        }
-      }
-      if (!best) break;
-      const [v, k, d] = best;
-      let j = k;
-      while (h > 0.05) {
-        const n = j + d; if (n < 0 || n >= v.pts.length) break;
-        const L = Math.hypot(v.pts[n][0] - v.pts[j][0], v.pts[n][1] - v.pts[j][1]);
-        h = Math.max(0, h - L * SLOPE);
-        v.y[n] = Math.max(v.y[n], h); v.y[j] = Math.max(v.y[j], h + L * SLOPE);
-        hd = Math.atan2(v.pts[n][1] - v.pts[j][1], v.pts[n][0] - v.pts[j][0]);
-        j = n;
-        if ((uses.get(v.keys[j]) || []).length > 1) break;   // a node shared with another way: choose again
-      }
-      if (j === k) break;
-      key = v.keys[j];
-    }
+// Propagate the bridge level down every connected approach. A branch at
+// an elevated junction must start at the same height as the through road.
+const heights = new Map(), queue = [];
+for (const w of ways) if (w.br) for (const node of w.keys) {
+  const height = Math.max(1,w.layer)*H_LAYER;
+  if (height > (heights.get(node)||0)) { heights.set(node,height); queue.push(node); }
+}
+for(let i=0;i<queue.length;i++){
+  const node=queue[i], height=heights.get(node);
+  for(const [w,k] of uses.get(node)) for(const j of [k-1,k+1]){
+    if(j<0 || j>=w.pts.length)continue;
+    const length=Math.hypot(w.pts[j][0]-w.pts[k][0],w.pts[j][1]-w.pts[k][1]);
+    const next=height-length*SLOPE, other=w.keys[j];
+    if(next>(heights.get(other)||0)+.001){heights.set(other,next);queue.push(other)}
   }
 }
+for(const w of ways) w.y=w.keys.map(node=>heights.get(node)||0);
+const streetIds=ways.map(w=>w.id);
 const streets = [], streetY = [], oneway = [];
 for (const w of ways) {
   // simplify while keeping the height profile: only drop vertices where the way stays at grade
@@ -232,7 +214,14 @@ for (const e of load('land')) {
 }
 
 const meta = { src: 'OpenStreetMap contributors, ODbL 1.0; Microsoft Global ML Building Footprints, ODbL 1.0', lat0: LOC.lat0, lon0: LOC.lon0, bbox: LOC.gameBbox || LOC.bbox, frame: [X0, Z0, X1, Z1].map((v) => Math.round(v)), axes: 'x = metres north, z = metres east, y = up', built: new Date().toISOString().slice(0, 10) };
-const out = { meta, streets, streetY, oneway, buildings: bout, rail: { lines, platforms, stations: stationNodes }, poi, land };
+if(process.argv.includes('--profiles')) {
+  const file=path.join(OUT,'map.json');
+  const existing=JSON.parse(fs.readFileSync(file));
+  if(existing.streets.length!==streets.length)throw Error('Station street inventory changed');
+  fs.writeFileSync(file,JSON.stringify({...existing, streetIds, streets, streetY, oneway}));
+  process.exit(0);
+}
+const out = { meta, streetIds, streets, streetY, oneway, buildings: bout, rail: { lines, platforms, stations: stationNodes }, poi, land };
 const s = JSON.stringify(out);
 fs.writeFileSync(path.join(OUT, 'map.json'), s);
 console.log(`map.json ${(s.length / 1024).toFixed(0)} KB: ${streets.length} streets (${streetY.filter(Boolean).length} elevated), ${bout.length} buildings (${nOSM} OSM), ${lines.length} rail lines, ${platforms.length} platforms, ${poi.length} pois, ${land.length} land`);

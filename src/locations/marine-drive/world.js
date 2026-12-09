@@ -1,3 +1,4 @@
+import { isUnifiedCity } from '../geography.js';
 import { DistrictOverview } from '../../stream/district-overview.js';
 import { StreetTiles } from '../../stream/street-tiles.js';
 // Real-scale JP Ganga Path world (location "marine-drive", src/locations/marine-drive/index.js). Built from OpenStreetMap (assets/osm/, see tools/osm/).
@@ -22,7 +23,7 @@ import { Terrain, landTexture, buildWater, buildGhats, ghatHeight, terrainMateri
 import { groundSet, soilMaterial, soilGrass, stoneTextures } from '../../ground-pbr.js';   // [rx-ground]
 import { buildGroundDetail } from '../../realmap/ground-detail.js';   // [rx-ground]
 import { WATER_Y } from '../../realmap/data.js';   // [rx-ground]
-import { buildLanePaths } from '../../realmap/lanes.js';
+import { buildLanePaths, cityTrafficRoutes } from '../../realmap/lanes.js';
 import { buildTrees, preloadTrees } from '../../realmap/trees.js';
 import { rippleTexture } from '../../river.js';
 import { naavMaterial } from '../../patna.js';
@@ -396,8 +397,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   W.heightAt = (x, z, y) => {
     const ground = W.groundAt(x, z);
     if (y === undefined) return ground;
-    const deck = W.deckAt(x, z);
-    const base = deck !== null && Math.abs(y - deck) < 2.5 ? deck : ground;
+    const deck = W.deckAt(x, z, y);
+    // At a grade separation retain the surface nearest the actor. Allow a
+    // normal road step on entry and use the same deck profile at every axle.
+    const base = deck !== null && Math.abs(y-deck) <= Math.abs(y-ground)+.16 ? deck : ground;
     const link = linkIndex.query(x, z, y, lq);
     // on a ramp's own asphalt, standing above the ground it climbs out of: a car starting up it at speed rises
     // more per step than the tie-break below allows, and was left on the ground under the ramp
@@ -653,6 +656,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // ---------- traffic lanes (phase 3) ----------
   W.lanePaths = buildLanePaths(cws);
   W.bridgeRoutes = RB.routes();   // real-roads: J.P. Setu, Gandhi Setu, Atal Path through-routes
+  if (osm.cityRoutes) W.bridgeRoutes.push(...cityTrafficRoutes(osm.cityRoutes,W.terrainAt));
 
   // ---------- minimap ----------
   const mapCanvas = document.createElement('canvas');
@@ -750,7 +754,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const q2 = {}, built = citySideBits.built;
     const sample = (x, z) => {
       const h = W.groundAt(x, z);
-      if (h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z)) return [h, 0, 0, 0];
+      if (h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.stationHome?.pavedAt(x,z)) return [h, 0, 0, 0];
       const r = index.query(x, z, 60, -1, q2);
       if (r && r.c.b[r.i] !== 1) {
         const gap = r.c.gap[r.i], lo = gap > MEDIAN_MAX ? CW_IN - 0.5 : -gap - 0.3;
@@ -785,12 +789,22 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   stats.phases = phases;
   stats.roadKm = +(eb.len / 1000).toFixed(2);
   console.info('[realmap]', JSON.stringify(stats));
-  if (new URLSearchParams(location.search).has('cityPreview')) {
+  if (isUnifiedCity(new URLSearchParams(location.search))) {
     const {junctionDistrict} = await import('../junction-district.js');
-    const district = junctionDistrict(scene, quality, W.terrainAt);
+    W.unifiedCity = true;
+    const district = junctionDistrict(scene, quality, W, {deck:streetMat,conc:concMat});
+    W.prepareStationSpawn = district.prepareSpawn;
+    const corridorZone = W.zoneAt;
+    W.zoneAt = (z,x) => district.zoneAt(x,z) ?? corridorZone(z,x);
     onNight(n => district.setNight(n));
+    const sim = W.update, walk = W.walkAt, bounds = W.bounds;
+    const deck = W.deckAt;
+    W.deckAt = (x,z,y) => district.deckAt(x,z,y) ?? deck(x,z,y);
+    W.bounds = (x,z,r,foot,prevX,y=0) => district.contact(x,z,r,foot,y) ?? bounds(x,z,r,foot,prevX,y);
+    W.update = (time,dt=1/60) => { sim(time,dt); district.simulate(dt,time); };
+    W.walkAt = (x,z,y) => district.walkSurface(x,z,y) ?? walk(x,z,y);
     const update = W.updateScenery;
-    W.updateScenery = (camera, dt) => { update(camera, dt); district.update(camera, dt); };
+    W.updateScenery = (camera, dt, actor) => { update(camera, dt); district.update(camera, dt, actor); };
   }
   return W;
 }

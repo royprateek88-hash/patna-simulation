@@ -587,7 +587,16 @@ export class Traffic {
       const l = dx * fz - dz * fx;
       const ow = o.dims ? o.dims.W / 2 : o.r, ol = o.dims ? o.dims.L / 2 : o.r;
       if (Math.abs(l) < hw + ow + 0.4) {
-        const g = d - a.dims.L / 2 - ol;
+        let g = d - a.dims.L / 2 - ol;
+        // On a bend the straight-ahead test sweeps across the kerb and the median, so a car parked
+        // beside the road would hold up the lane forever. Measure along and across the lane instead.
+        if (!path.straight(a.s)) {
+          const so = path.nearest(o.x, o.z, a.s, 30), q = path.sample(so, this._obsAt ||= {});
+          const ox = o.x - q.x, oz = o.z - q.z, across = ox * Math.cos(q.yaw) - oz * Math.sin(q.yaw);
+          const ahead = this.rel(path, so - a.s);
+          if (ahead <= 0 || Math.abs(across) - Math.abs(offA) >= hw + ow + 0.4) continue;
+          g = ahead - a.dims.L / 2 - ol;
+        }
         if (g < gap) { gap = g; lead = o; leadV = o.dims && o.yaw !== undefined ? Math.max(0, (o.speed || 0) * Math.cos(o.yaw - a.yaw)) : 0; kind = 'obs'; }
       }
     }

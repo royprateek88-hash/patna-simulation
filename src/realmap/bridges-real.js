@@ -79,7 +79,7 @@ function chains(list) {
       grown = false;
       for (const r of pcs) {
         if (r.used) continue;
-        if(r.b.layer!==q.b.layer)continue;
+        if(r.b.layer!==q.b.layer || r.b.foot || q.b.foot)continue;
         const nodes=r.b.ends||[];
         const cands = r.b.oneway ? [[r.p,nodes]] : [[r.p,nodes],[r.p.slice().reverse(),nodes.slice().reverse()]];
         for (const [rp,re] of cands) {
@@ -98,7 +98,7 @@ function chains(list) {
       }
     }
     out.push({
-      p, ends, ids:mem.map(m=>m.b.id), nodes:new Set(mem.flatMap(m=>m.b.nodes||[])),
+      p, ends, foot:q.b.foot, width:q.b.width, raised:q.b.raised, ids:mem.map(m=>m.b.id), nodes:new Set(mem.flatMap(m=>m.b.nodes||[])),
       grade:ends.map(id=>mem.map(m=>m.b.atGrade?.[m.b.ends?.indexOf(id)]).find(Boolean)||null), members: mem.map((m) => m.k), name: mem.map((m) => m.b.n).find((n) => n) || '',
       lanes: Math.max(...mem.map((m) => m.b.lanes || 2)), oneway: mem.every((m) => m.b.oneway), layer: Math.max(...mem.map((m) => m.b.layer || 1)),
     });
@@ -188,8 +188,8 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     // OSM tags each one-way deck of the Kacchi Dargah–Bidupur bridge lanes=6: the six lanes are the pair (3 + 3).
     // At 6 a deck was 24 m wide and swallowed the slip ramps that run beside it at Didarganj.
     const lanes = /Kacchi|Bidupur/i.test(ch.name || '') && ch.oneway && ch.lanes > 3 ? Math.ceil(ch.lanes / 2) : ch.lanes;
-    const d = { slip, p, kind, name: ch.name, layer: ch.layer, lanes, oneway: ch.oneway, open, members: ch.members, ids:ch.ids, nodes:ch.nodes, ends:ch.ends, grade:ch.grade, br: 1, ow: ch.oneway ? 1 : 0, id: 'osm-bridge-' + ch.members.join('-') };
-    d.hwV = Math.max(1, lanes) * 1.75 + (ch.oneway ? 1.75 : 2.25);
+    const d = { foot:ch.foot, raised:ch.raised, slip, p, kind, name: ch.name, layer: ch.layer, lanes, oneway: ch.oneway, open, members: ch.members, ids:ch.ids, nodes:ch.nodes, ends:ch.ends, grade:ch.grade, br: 1, ow: ch.oneway ? 1 : 0, id: 'osm-bridge-' + ch.members.join('-') };
+    d.hwV = ch.foot ? Math.max(.8,ch.width/2) : Math.max(1, lanes) * 1.75 + (ch.oneway ? 1.75 : 2.25);
     decks.push(d);
   }
   const jp = decks.find((d) => d.kind === 'jp');
@@ -227,11 +227,25 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     // a deck that runs on into an earth-bank ramp (the Digha Flyover into its roundabout) keeps its flyover height
     // there; the ramp takes the climb
     if(rampNodes.has(d.ends?.[e]))return null;
-    if(d.grade[e]==='ground')return raised();
+    if(d.grade[e]==='ground'){
+      // A surface-street node below the viaduct stays at street elevation.
+      // Only an actual earth embankment can raise a ground approach.
+      const near=index.query(x,z,36,-1,{});
+      if(!near || near.c.b[near.i]===1)return tAt(x,z);
+      const edge=PARAPET+.15, distance=Math.abs(near.u);
+      const level=near.c.elevation(near.i,near.along);
+      return Math.max(tAt(x,z),level-Math.max(0,distance-edge)*.5);
+    }
     return (d.kind==='jp'||d.kind==='gs')&&d.p.length>250?raised():null;
   };
   for (const d of decks) {
     const n = d.p.length, y = new Float64Array(n), G = d.kind === 'jp' || d.kind === 'gs' ? 0.04 : 0.06;
+    if (d.foot && d.raised?.some(Boolean)){
+      const end=(e)=>tAt(...(e?d.p.at(-1):d.p[0]))+(d.raised[e]?FLY:0);
+      const a=end(0),b=end(1);
+      d.y=Float64Array.from(d.s,s=>a+(b-a)*s/d.len);
+      continue;
+    }
     if (d.slip) { d.y = Float64Array.from(d.p, ([x, z]) => mainHeight(x, z)); continue; }
     for (let i = 0; i < n; i++) {
       const [x, z] = d.p[i];
@@ -409,6 +423,28 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     for (let i = 0; i + 1 < n; i++) {
       const a = F[i], b = F[i + 1], mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, sm = (a.s + b.s) / 2;
       const D = T.get(mx, mz, 'deck'), C = T.get(mx, mz, 'conc');
+      if(d.foot){
+        // Walk physics uses the continuous stair pitch. Draw individual treads
+        // on that pitch and keep all of the carriageway below the span clear.
+        const count=d.foot==='steps'?Math.max(1,Math.round(Math.abs(b.y-a.y)/.16)):1;
+        const frame=t=>({...a,x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,y:a.y+(b.y-a.y)*t});
+        for(let j=0;j<count;j++){
+          const p=frame(j/count),q=frame((j+1)/count);
+          const y=d.foot==='steps'?(p.y+q.y)/2:p.y;
+          const h=d.foot==='steps'?y:q.y;
+          C.quad(atY(p,-hw,y),atY(p,hw,y),atY(q,hw,h),atY(q,-hw,h),UP,null,cSlab);
+          if(count>1)C.quad(atY(q,-hw,y),atY(q,hw,y),atY(q,hw,y+(b.y-a.y)/count),atY(q,-hw,y+(b.y-a.y)/count),[a.tx,0,a.tz],null,cSlab);
+        }
+        for(const side of [-1,1]){
+          const u=side*hw;
+          C.quad(at(a,u,.95),at(b,u,.95),at(b,u,1.02),at(a,u,1.02),latN(a,side),null,cBar);
+          C.quad(at(a,u,-.18),at(b,u,-.18),at(b,u,.03),at(a,u,.03),latN(a,side),null,cSlab);
+          const postEdge=frame(Math.min(1,.05/(b.s-a.s)));
+          C.quad(at(a,u,0),at(a,u,1),at(postEdge,u,1),at(postEdge,u,0),latN(a,side),null,cBar);
+        }
+        C.quad(at(a,-hw,-.18),at(b,-hw,-.18),at(b,hw,-.18),at(a,hw,-.18),DOWN,null,cSlab);
+        continue;
+      }
       const e = hw - BAR;
       // [rx-road] uv = (lateral m, s m), colour = (half width / 16, two-way, lanes / 8): edge lines, the double yellow
       // centre line and lane dashes are drawn (worn) by asphaltLook instead of as separate quads
@@ -436,6 +472,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
         C.quad(at(a, -hw * gb2, gd), at(a, hw * gb2, gd), at(b, hw * gb2, gd), at(b, -hw * gb2, gd), DOWN, null, cGird);
       }
     }
+    if(d.foot)return;
     // piers every ~30 m on the approaches and flyovers
     const span = d.kind === 'jp' || d.kind === 'gs' ? 34 : 30;
     let next = span * 0.6;

@@ -1,3 +1,4 @@
+import { isUnifiedCity } from './locations/geography.js';
 import * as THREE from 'three';
 import * as C from './config.js';
 import { buildDiara } from './diara.js';
@@ -46,9 +47,21 @@ import { Streamer } from './realmap/batch.js';
 const Q = new URLSearchParams(location.search);
 // The location for this visit (src/locations/): ?loc=<id>, else the title-screen choice saved last time,
 // else Marine Drive (the compact 3 km world on iPhone/iPad). ?map=compact still opens the compact world.
-const LOC = chooseLocation(Q, settings.location, isIOS);
+const unified = isUnifiedCity(Q);
+const selected = chooseLocation(Q, settings.location, !unified && isIOS);
+let spawnId = selected.id;
+const LOC = unified ? chooseLocation(new URLSearchParams('loc=marine-drive')) : selected;
 const REAL = LOC !== COMPACT;
-const picker = createLocationPicker({ current: LOC, query: Q, remember: (id) => { settings.location = id; saveSettings(); } });
+const rememberSpawn = id => { settings.location = id; saveSettings(); };
+if (unified && !Q.has('capture') && !Q.has('autostart')) {
+  const loading = document.getElementById('loading');
+  loading.dataset.choosing = "true";
+  spawnId = await new Promise(resolve => {
+    createLocationPicker({current:selected,query:Q,remember:rememberSpawn,onSpawn:resolve});
+  });
+  delete loading.dataset.choosing;
+  document.getElementById('loadPlace').textContent = spawnId === 'patna-junction' ? 'Patna Junction' : 'Marine Drive';
+} else createLocationPicker({current:selected,query:Q,remember:rememberSpawn});
 installAtmosphericDepth();
 const canvas = document.getElementById('c');
 // the preset: named in the URL for this visit, else the saved choice, else one that suits the device
@@ -274,7 +287,7 @@ traffic.warmModel = async (model) => {
   }
 };
 const hud = new HUD();
-hud.place = REAL ? LOC.hudLine || `${LOC.subtitle} · Patna` : 'J.P. Ganga Path · Patna';
+hud.place = unified ? 'Patna, Bihar' : REAL ? LOC.hudLine || `${LOC.subtitle} · Patna` : 'J.P. Ganga Path · Patna';
 const police = REAL ? null : new Police(scene,traffic);
 if (REAL) hud.minimap = (px, pz, heading, tr, pk) => world.drawMinimap(hud.mg, hud.mapSize, px, pz, heading, tr, pk);
 const sound = new Sound(camera, world, quality);
@@ -428,7 +441,15 @@ car.yaw = 0;
 world.playerHome = buildPlayerHome(scene, world, LOC.id);
 const shortcut = Q.get('start') === 'drive' || Q.has('at') || Q.has('s') || Q.has('z') || Q.get('cam') === 'drone';
 const startHome = !shortcut && (LOC.id !== 'marine-drive' || Q.get('start') === 'home') ? world.playerHome : null;
-const spawnPose = REAL ? world.spawn(Q) : null;
+let spawnPose = REAL ? world.spawn(Q) : null;
+if (unified && spawnId === 'patna-junction') {
+  await world.prepareStationSpawn().catch(startupFailed);
+  const {cityTransform} = await import('./locations/patna-junction/geo.js');
+  const {stationParkingPose,forecourtAt} = await import('./locations/patna-junction/forecourt.js');
+  const parking = cityTransform.toCity(stationParkingPose.x,stationParkingPose.z);
+  world.playerParking = {...parking,y:world.terrainAt(parking.x,parking.z),yaw:stationParkingPose.yaw};
+  spawnPose = {...cityTransform.toCity(...forecourtAt(64,31)),yaw:stationParkingPose.yaw};
+}
 const startOnFoot = Boolean(startHome || world.playerParking);
 Object.assign(car, startHome?.parking || world.playerParking || spawnPose);
 car.setDriven(!startOnFoot);
@@ -586,7 +607,7 @@ function updateCamera(dt) {
   const fx = Math.sin(yaw), fz = Math.cos(yaw);
   const spd = mode === 'car' ? car.speed : walker.speed;
   let fov = 55;
-  const indoors = mode === 'foot' && world.playerHome?.indoors(px, pz, py);
+  const indoors = mode === 'foot' && (world.playerHome?.indoors(px, pz, py) || world.stationHome?.indoors(px,pz,py));
   const m = mode === 'car' ? camS.mode : (camS.mode === 2 || (indoors && camS.mode !== 5) ? 0 : camS.mode);
   const first = m === 5;
   car.driver.visible = false;
@@ -963,6 +984,7 @@ const envAudio = (focus) => {
   envAudioState.focus = focus;
   return envAudioState;
 };
+let zoneX=Infinity,zoneZ=Infinity,zoneName;
 function step(dt, draw = true) {
   const cpuStart = inspector.enabled ? performance.now() : 0;
   dt = Math.max(.001,dt);
@@ -1147,7 +1169,13 @@ function step(dt, draw = true) {
 
   // HUD
   hud.tick(dt);
-  hud.zone((world.zoneAt || C.zoneAt)(focus.z, focus.x), dt);
+  // Zone labels describe neighbourhoods. Query again after movement rather
+  // than scanning the city POIs sixty times per second at a traffic light.
+  if(Math.hypot(focus.x-zoneX,focus.z-zoneZ)>5){
+    zoneName=(world.zoneAt || C.zoneAt)(focus.z,focus.x);
+    zoneX=focus.x;zoneZ=focus.z;
+  }
+  hud.zone(zoneName,dt);
   if (mode === 'car') {
     hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6,
       car.variant === SCORPIO_S11 ? 'Scorpio Classic S11' : car.variant === MY_CAR ? 'Toyota Fortuner' : carName(car.type));
@@ -1224,7 +1252,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   if (sound.on) sound.update(Math.max(0, dt), envAudio(mode === 'car' ? car : walker));
   traffic.writeMatrices(live ? alpha : 1);
   world.treeFocus(camera.position.x, camera.position.z);
-  world.updateScenery(camera, dt);
+  world.updateScenery(camera, dt, mode === 'foot' ? walker : car);
   if (streaming) {
     if (world.streetTiles) {
       world.streetTiles.focalPixels = renderer.domElement.height * camera.projectionMatrix.elements[5] * .5;
@@ -1313,7 +1341,8 @@ function playFrame(now) {
     if (!sampleStart) sampleStart = now;
     sampleCount++;
     if (raw > Math.max(1/60, halfRate ? refresh * 2 : refresh) + .001) lateFrames++;
-    // ultra reacts faster (1 s windows) and only trades resolution, never detail
+    // Ultra reacts on shorter windows. The same pressure signal spaces out
+    // reflection updates and reduces distant work while streaming.
     const windowMs = quality.ultra ? 1000 : 2000;
     if (now - sampleStart >= windowMs && sampleCount >= 12) {
       const missed = lateFrames / sampleCount;
@@ -1322,10 +1351,10 @@ function playFrame(now) {
       const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR)) : Math.min(cap, quality.low ? .8 : 1);
       let next = renderScale;
       if (missed > (quality.ultra ? .12 : .23) && now - lastChange > (quality.ultra ? 1200 : 2800)) {
-        if (!quality.ultra) quality.budget = Math.min(2, quality.budget + 1);
+        quality.budget = Math.min(2, quality.budget + 1);
         next = Math.max(floor, renderScale * (quality.ultra ? .9 : .88));
         // already at the floor and still late on a fast display: settle for every second refresh instead
-        if (Math.abs(next - renderScale) <= .035 && !halfRate && refresh < 1 / 85 && ++starved >= 2) { halfRate = true; starved = 0; next = Math.min(cap, renderScale + .25); quality.budget = Math.max(0, quality.budget - 1); }
+        if (Math.abs(next - renderScale) <= .035 && !halfRate && refresh <= 1 / 120 && ++starved >= 2) { halfRate = true; starved = 0; next = Math.min(cap, renderScale + .25); quality.budget = Math.max(0, quality.budget - 1); }
       } else if (healthyWindows >= (quality.ultra ? 3 : 4) && now - lastChange > (quality.ultra ? 4000 : 8000)) {
         quality.budget = Math.max(0, quality.budget - 1);
         next = Math.min(cap, renderScale + (quality.ultra ? .06 : .125));
@@ -1368,7 +1397,7 @@ function begin(event) {
   }
 }
 startEl.addEventListener('click', event => { if (event.target.closest('.go, .place.here')) begin(event); });
-if (Q.has('autostart') && !Q.has('capture')) {
+if ((unified || Q.has('autostart')) && !Q.has('capture')) {
   const unlock = () => {
     if (settings.sound && !sound.on) sound.toggle();
     else sound.wake();
@@ -1395,8 +1424,13 @@ async function prewarm() {
   const keepHidden = streaming ? chunks.representatives(camera.position) : null;
   scene.traverse((o) => {
     if (o.userData.districtProxy) return;
-    if (!o.visible && !(keepHidden && chunks.managed(o) && !keepHidden.has(o))) { o.visible = true; shown.push(o); }
-    if (o.frustumCulled && (o.isMesh || o.isPoints || o.isLine)) { o.frustumCulled = false; unculled.push(o); }
+    // During streamed startup only representative tiles need an off-screen
+    // upload. Other visible geometry follows the actual spawn camera frustum.
+    const forceUpload = !keepHidden || keepHidden.has(o);
+    if (forceUpload && !o.visible) { o.visible = true; shown.push(o); }
+    if (forceUpload && o.frustumCulled && (o.isMesh || o.isPoints || o.isLine)) {
+      o.frustumCulled = false; unculled.push(o);
+    }
   });
   const previous = renderer.getRenderTarget();
   try {
@@ -1428,13 +1462,16 @@ world.updateScenery(camera, 0);
 if (world.streetTiles) {
   const actor = mode === 'car' ? car : walker;
   loadProgress(.96, 'Loading nearby streets');
-  const deadline = performance.now() + 3500;
+  const waitStart = performance.now();
   do {
     chunks.update(camera, 0);
     world.streetTiles.update(chunks.focus, actor);
     if (world.streetTiles.coreReady(camera.position, actor)) break;
+    const elapsed = performance.now() - waitStart;
+    if (elapsed > 3500) loadProgress(.96, 'Waiting for nearby streets');
+    if (elapsed > 90000) startupFailed(new Error('Spawn street tiles could not be loaded'), 'load');
     await new Promise(resolve => setTimeout(resolve, 12));
-  } while (performance.now() < deadline);
+  } while (true);
 }
 if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) {
   loadProgress(.97, 'Preparing the city');
@@ -1470,5 +1507,5 @@ if (!Q.has('capture')) {
 }
 loadProgress(1, 'Ready');
 bootMark('ready');
-if (Q.has('autostart') || Q.has('capture')) begin();
+if (unified || Q.has('autostart') || Q.has('capture')) begin();
 document.getElementById('loading')?.remove();

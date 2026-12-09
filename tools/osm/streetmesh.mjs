@@ -21,7 +21,20 @@ import earcut from 'earcut';
 const LOC = process.argv.includes('--loc') ? process.argv[process.argv.indexOf('--loc') + 1] : null;
 const OSM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets', LOC ? 'locations/' + LOC : 'osm');
 const LOC_MAP = LOC ? JSON.parse(fs.readFileSync(path.join(OSM, 'map.json'), 'utf8')) : null;
-const read = (name) => (LOC_MAP ? (name === 'road.json' ? { links: [] } : { s: LOC_MAP.streets.map((r, k) => (LOC_MAP.streetY[k] ? [r[0], 1, r[2]] : r)) }) : JSON.parse(fs.readFileSync(path.join(OSM, name), 'utf8')));
+const unified = process.argv.includes('--city');
+function read(name) {
+  if (LOC_MAP) {
+    if (name === 'road.json') return {links:[]};
+    return {s:LOC_MAP.streets.map((r,k)=>LOC_MAP.streetY[k] ? [r[0],1,r[2]] : r)};
+  }
+  const dataset=JSON.parse(fs.readFileSync(path.join(OSM,name),'utf8'));
+  if(unified && name==='streets.json'){
+    Object.assign(dataset.s,JSON.parse(fs.readFileSync(path.join(OSM,'city/street-replacements.json'))));
+    dataset.s.push(...JSON.parse(fs.readFileSync(path.join(OSM,'city/extra-streets.json'))));
+  }
+  return dataset;
+}
+const outputDir = unified ? path.join(OSM,'city') : OSM;
 const S = 100;                                  // clipper works in integer centimetres
 const WIDTH = [17, 13, 10, 7, 5, 4];            // metres by street class, as src/realmap/network.js STREET_WIDTHS
 const FOOTPATH = [2.2, 2, 1.5, 0, 0, 0];         // paved footpath each side, as network.js FOOTPATH
@@ -180,8 +193,16 @@ for (const t of tiles.values()) {
   if (o % 4) o += 4 - o % 4;
 }
 const packed = zlib.gzipSync(buffer, { level: 9 });
-fs.writeFileSync(path.join(OSM, 'streetmesh.bin.gz'), packed);
+if (!unified) fs.writeFileSync(path.join(OSM, 'streetmesh.bin.gz'), packed);
 console.log(`${ways.length} ways -> ${tiles.size} tiles, ${vertices} vertices, ${triangles} triangles, ${(bytes / 1e6).toFixed(2)} MB (${(packed.length / 1e6).toFixed(2)} MB gzipped)`);
 
 const { partitionStreets } = await import('./partition-streets.mjs');
-partitionStreets(buffer, path.join(OSM, 'chunks'));
+const partition = partitionStreets(buffer, path.join(outputDir,'chunks'));
+if (unified) {
+  const original = new Set(JSON.parse(fs.readFileSync(path.join(OSM,'chunks/index.json'))).tiles.map(t=>t.file));
+  for(const t of partition.tiles) if(original.has(t.file)){
+    fs.unlinkSync(path.join(outputDir,'chunks',t.file));
+    t.file='../'+t.file;
+  }
+  fs.writeFileSync(path.join(outputDir,'streets-index.json'),JSON.stringify(partition));
+}

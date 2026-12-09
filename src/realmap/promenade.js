@@ -100,13 +100,15 @@ export function ensureSceneryRows(W) {
       mesh.frustumCulled = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       return { mesh, matrices: mesh.instanceMatrix.array.slice(), colors: mesh.instanceColor?.array.slice() };
     });
-    rows.push({ batches, locations, distance });
+    const row = { batches, locations, distance };
+    rows.push(row);
     for (const b of batches) { b.mesh.count = 0; b.mesh.visible = false; }
     last.set(Infinity, 0, Infinity);
+    return () => { const i = rows.indexOf(row); if (i >= 0) rows.splice(i, 1); };
   };
   const up0 = W.updateScenery;
-  W.updateScenery = (camera, dt) => {
-    up0(camera, dt);
+  W.updateScenery = (camera, dt, actor) => {
+    up0(camera, dt, actor);
     if (camera.position.distanceToSquared(last) < 4 && Math.abs(camera.quaternion.dot(lastQ)) > 0.9998) return;
     last.copy(camera.position); lastQ.copy(camera.quaternion);
     camera.updateMatrixWorld();
@@ -285,7 +287,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
   const meshes = T.meshes({ deck: deckMat, stone: stoneMat, rail: railMat, post: postMat }, { shadow: { post: true, stone: true } });
   for (const m of meshes) { scene.add(m); stream.add(m, m.material === railMat || m.material === postMat ? 900 : 1600, true); }
   const up0 = W.updateScenery;
-  W.updateScenery = (camera, dt) => { up0(camera, dt); stream.update(camera.position); };
+  W.updateScenery = (camera, dt, actor) => { up0(camera, dt, actor); stream.update(camera.position); };
   stream.update(new THREE.Vector3(eb.x[0], 0, eb.z[0]), true);
 
   // ---- furniture: ornamental lamps, benches, planters ----
@@ -391,7 +393,7 @@ function installQueries(W, F, stairs, runAt) {
   };
   W.promenadeY = promY;
   const d0 = W.deckAt, g0 = W.groundAt, b0 = W.bounds;
-  W.deckAt = (x, z) => { const p = promY(x, z); return p !== null ? p : d0(x, z); };
+  W.deckAt = (x, z, y) => { const p = promY(x, z); return p !== null ? p : d0(x, z, y); };
   // Under the promenade the river-side stone pitching starts at the walk's outer edge (riverside.js buildPitching:
   // BANK_TOP at PU1 down to -10.3 at PU0 + 20), steeper than the plain embankment slope g0 answers. Feet beside a
   // ghat landing stood up to a metre inside the stones.

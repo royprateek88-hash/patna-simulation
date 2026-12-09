@@ -1,9 +1,7 @@
-// Title-screen location choice. The page loads the chosen place straight away (the saved choice, or
-// ?loc=), so the title shows one card per location: the loaded one starts the drive, another reloads into
-// that place and is remembered. Arrow keys / Tab move between cards, Enter or a click / tap picks.
 import { LOCATIONS, COMPACT } from './locations/index.js';
 
-export function createLocationPicker({ current, query, remember }) {
+// The city picker resolves a spawn before the shared world starts. Legacy maps use their own entry point.
+export function createLocationPicker({ current, query, remember, onSpawn }) {
   const start = document.getElementById('start');
   const list = document.getElementById('places');
   // the loading screen names the place being built
@@ -40,7 +38,8 @@ export function createLocationPicker({ current, query, remember }) {
     b.setAttribute('aria-label', `${entry.name}, ${entry.subtitle}${here ? ' (loaded, press to start)' : soon ? ' (coming soon)' : ''}`);
     b.addEventListener('click', (event) => {
       // the loaded place lets the click reach #start, which starts the drive
-      if (!here) { event.stopPropagation(); go(entry); }
+      if (onSpawn && entry.ready) { event.stopPropagation(); remember(entry.id); onSpawn(entry.id); }
+      else if (!here) { event.stopPropagation(); go(entry); }
     });
     cards.push(b);
     return b;
@@ -62,7 +61,7 @@ export function createLocationPicker({ current, query, remember }) {
     if ((e.code === 'Enter' || e.code === 'Space') && at >= 0 && !cards[at].classList.contains('here')) {
       e.preventDefault(); e.stopImmediatePropagation();
       const entry = LOCATIONS[at];
-      go(entry);
+      if (onSpawn && entry.ready) { remember(entry.id); onSpawn(entry.id); } else go(entry);
     }
   }, true);
   return { cards };

@@ -491,7 +491,7 @@ function lodStreamer(W) {
     },
   };
   const up0 = W.updateScenery;
-  W.updateScenery = (camera, dt) => { up0?.(camera, dt); api.update(camera); };
+  W.updateScenery = (camera, dt, actor) => { up0?.(camera, dt, actor); api.update(camera); };
   W._chowStream = api;
   return api;
 }

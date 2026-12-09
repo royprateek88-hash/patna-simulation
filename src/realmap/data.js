@@ -1,3 +1,4 @@
+import { isUnifiedCity } from '../locations/geography.js';
 // Loads the baked OSM corridor (assets/osm/, built by tools/osm/build.mjs) and answers spatial
 // questions about the real JP Ganga Path. Frame: x = metres north (Ganga side), z = metres east, y up.
 const BASE = new URL('../../assets/osm/', import.meta.url).href;
@@ -40,20 +41,48 @@ async function packed(name, base = BASE) {
 // `base` is a location's baked data folder (src/locations/<id>/index.js osm.dir); Marine Drive's by default
 export async function loadOSM(base = BASE, streamStreets = false) {
   const chunkBase = new URL('chunks/', base).href;
+  const unified = isUnifiedCity(new URLSearchParams(location.search));
   const districtData = async () => {
     const manifest = await json('index.json', chunkBase);
+    if (unified) {
+      const [overlay,station] = await Promise.all([
+        json('city/streets-index.json', base),json('city/buildings/index.json',base),
+      ]);
+      const directory = '../city/buildings/';
+      for(const key of ['overview','city','clusters']) manifest[key]=directory+station[key];
+      const tiles = new Map(manifest.tiles.map(t=>[t.x+':'+t.z,t]));
+      for (const street of overlay.tiles) {
+        const key=street.x+':'+street.z, tile=tiles.get(key) || {x:street.x,z:street.z};
+        tile.file=street.file.startsWith('../') ? street.file.slice(3) : '../city/chunks/'+street.file;
+        tile.bytes=street.bytes;tiles.set(key,tile);
+      }
+      for(const district of station.tiles){
+        const key=district.x+':'+district.z, tile=tiles.get(key) || {x:district.x,z:district.z};
+        tile.buildings=district.buildings && directory+district.buildings;
+        tile.error=district.error;
+        tiles.set(key,tile);
+      }
+      manifest.tiles=[...tiles.values()];
+    }
     const [bounds, info, clusters] = await Promise.all([packed(manifest.overview, chunkBase), packed(manifest.city, chunkBase), packed(manifest.clusters, chunkBase)]);
     if (!bounds || !info) throw new Error('Missing district overview');
     return { manifest, clusters: new Int32Array(clusters), bounds: new Int32Array(bounds), info: JSON.parse(new TextDecoder().decode(info)) };
   };
-  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district] = await Promise.all([
+  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district, extra, cityRoutes, replacements,cityBridges] = await Promise.all([
     json('road.json', base), streamStreets ? null : json('buildings.json', base), json('streets.json', base),
     json('poi.json', base), json('bridges.json', base), json('land.json', base), image('land.png', base),
     streamStreets ? null : packed('streetmesh.bin.gz', base), json('waterways.json', base).catch(() => null),
-    streamStreets ? districtData() : null,
+    streamStreets ? districtData() : null, unified ? json('city/extra-streets.json',base) : [],
+    unified ? json('city/routes.json',base) : null,
+    unified ? json('city/street-replacements.json',base) : {},
+    unified ? json('city/bridges.json',base) : null,
   ]);
-  return { road, buildings: buildings?.b || [], mapBuildings: () => json('buildings.json', base).then(v => v.b),
-    streets: streets.s, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
+  if(cityBridges){
+    const local=new Set(cityBridges.stationIds);
+    bridges.bridges=bridges.bridges.filter(b=>!local.has(b.id)).concat(cityBridges.bridges);
+  }
+  return { road, cityRoutes, buildings: buildings?.b || [], mapBuildings: () => json('buildings.json', base).then(v => v.b),
+    streets: Object.assign(streets.s,replacements).concat(extra), poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
     streetMesh, district, chunkBase, waterways: waterways?.w || [] };
 
 }
