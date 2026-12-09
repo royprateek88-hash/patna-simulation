@@ -160,6 +160,10 @@ const SPLAT_GLSL = `
     float h = gRh(k * 7.13 + kk * 1.91 + o.x * .01);
     float px = max(fwidth(b), 1e-3);
     float edge = min(min(lb, 1. - lb) * wide, min(la, 1. - la) * LL);
+    // each 400 m block lays out its own plots: a 2 m bund runs along the block border, so where the layouts
+    // meet it reads as a field boundary instead of plots sheared off along a straight line
+    vec2 bo = min(p - o, o + 400. - p);
+    edge = min(edge, min(bo.x, bo.y) - 1.);
     // the cultivated area ends on whole plots (ragged), not as a smear
     float hr = gRh(h * 5.1 + 2.), keepP = smoothstep(hr * .9 + .05, hr * .9 + .15, amt);
     float inF = keepP * smoothstep(.25, .25 + max(.5, px * 1.5), edge);
