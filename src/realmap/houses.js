@@ -451,6 +451,48 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
   const { wallMat, detailMat, grillMat, night } = houseMaterials(GROUND, { low });
   const aoMat = new THREE.MeshBasicMaterial({ color: 0x000000, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   onNight(night);
+  // sim14: a new tile's detail dissolves in over the far facade (screen-door, as the near trees do) instead
+  // of popping. Three.js only re-uploads a material's uniforms when the material changes between draws, so a
+  // fading tile draws with its own short-lived clone of each material; the clone has the same shader text,
+  // so it shares the compiled program. The shared materials carry the same code with the dissolve at 1.
+  const ONE = { value: 1 };
+  const dissolvable = (mat, U) => {
+    const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+    mat.onBeforeCompile = (sh, r) => {
+      prev.call(mat, sh, r);
+      sh.uniforms.uDissolve = U;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDissolve;')
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uDissolve < 1. && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > uDissolve) discard;');
+    };
+    mat.customProgramCacheKey = () => key.call(mat) + '|dissolve';
+    return mat;
+  };
+  for (const m of [wallMat, detailMat, grillMat]) dissolvable(m, ONE);
+  const fadeClone = (base) => {
+    const ud = base.userData; base.userData = {};   // Material.copy deep-copies userData through JSON: keep the shared uniforms out
+    const c = base.clone(), U = { value: 0 }; base.userData = ud;
+    c.onBeforeCompile = base.onBeforeCompile; c.customProgramCacheKey = base.customProgramCacheKey;
+    c.userData = base.userData; c.fadeU = U; c.base = base;
+    // re-point the clone's onBeforeCompile at its own dissolve uniform (the shader text stays identical)
+    const shared = base.onBeforeCompile;
+    c.onBeforeCompile = (sh, r) => { shared.call(base, sh, r); sh.uniforms.uDissolve = U; };
+    return c;
+  };
+  const FADE = 0.7;   // s
+  const fading = [];   // { m, base, c, t0 }
+  const startFade = (m) => {
+    const base = m.material, c = base === aoMat ? aoMat.clone() : fadeClone(base);
+    if (base === aoMat) c.opacity = 0; else c.fadeU.value = 0;
+    m.material = c; fading.push({ m, base, c, t0: performance.now() / 1000 });
+  };
+  const stepFades = () => {
+    const now = performance.now() / 1000;
+    for (let i = fading.length - 1; i >= 0; i--) {
+      const f = fading[i], k = Math.min(1, (now - f.t0) / FADE);
+      if (f.c.fadeU) { f.c.fadeU.value = k; f.c.emissiveIntensity = f.base.emissiveIntensity; } else f.c.opacity = k * f.base.opacity;
+      if (k >= 1 || !f.m.parent) { f.m.material = f.base; f.c.dispose(); fading.splice(i, 1); }
+    }
+  };
 
   // bucket footprints into tiles; spatial grid for party-wall tests
   const tiles = new Map(), grid = new Map(), G = 24;
@@ -578,8 +620,9 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
         if (K.job && Math.hypot(K.job.t.x - cam.x, K.job.t.z - cam.z) > DROP) K.job = null;
       }
       const start = performance.now();
+      stepFades();
       if (force) { for (const [, m] of show) scene.add(m); show.length = 0; }
-      else if (show.length) { const [, m] = show.shift(); scene.add(m); }
+      else if (show.length) { const [, m] = show.shift(); startFade(m); scene.add(m); }
       const until = force ? Infinity : start + BUDGET;
       while (K.job || cursor < pending.length) {
         if (!K.job) begin(pending[cursor++][1]);
