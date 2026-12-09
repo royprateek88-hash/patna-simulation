@@ -120,3 +120,7 @@ crickets, frogs, dog barks, river lapping, oars, traffic hum, horns, bike engine
 noise, oscillators and simple modal/formant models in src/env/audio-synth.js.
 - `src/env/astro.js`: sun/moon position, rise/set and moon phase formulas ported from SunCalc by Vladimir Agafonkin (BSD-2-Clause, https://github.com/mourner/suncalc), with rise/set polished by bisection.
 - Live weather: Open-Meteo (https://open-meteo.com), free, no key, CC BY 4.0 data. Fetched at runtime in `src/env/live.js`.
+
+## Patna Junction railway
+- Track layout, switches, platforms 1-10, foot overbridges and their stairs at Patna Junction (`assets/locations/patna-junction/rail.json`) are derived from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL 1.0). Baked by `tools/osm/rail-patna-junction.mjs`.
+- The station's track, platforms, sheds, overbridges, OHE, signals, WAP-7 locomotive and LHB coaches are built in code (`src/locations/patna-junction/rail*.js`); liveries and signs are drawn on canvas at load time.
