@@ -1,0 +1,242 @@
+{
+ "tex/asphalt_02_nor.jpg": {
+  "ktx2": "asphalt_02_nor.ktx2",
+  "psnr": [
+   35.8,
+   44.1
+  ],
+  "bytes": 254825
+ },
+ "tex/asphalt_02_rough.jpg": {
+  "ktx2": "asphalt_02_rough.ktx2",
+  "psnr": [
+   36.1,
+   41.4
+  ],
+  "bytes": 237386
+ },
+ "tex/beige_wall_001_diff.jpg": {
+  "ktx2": "beige_wall_001_diff.ktx2",
+  "psnr": [
+   39.7,
+   40.2
+  ],
+  "bytes": 38951
+ },
+ "tex/beige_wall_001_nor.jpg": {
+  "ktx2": "beige_wall_001_nor.ktx2",
+  "psnr": [
+   43.9,
+   49.6
+  ],
+  "bytes": 193204
+ },
+ "tex/beige_wall_001_rough.jpg": {
+  "ktx2": "beige_wall_001_rough.ktx2",
+  "psnr": [
+   45,
+   47.9
+  ],
+  "bytes": 188786
+ },
+ "tex/boat/weathered_brown_planks_nor_gl.jpg": {
+  "ktx2": "weathered_brown_planks_nor_gl.ktx2",
+  "psnr": [
+   33.3,
+   38.9
+  ],
+  "bytes": 218731
+ },
+ "tex/boat/weathered_brown_planks_rough.jpg": {
+  "ktx2": "weathered_brown_planks_rough.ktx2",
+  "psnr": [
+   39.8,
+   40.2
+  ],
+  "bytes": 224006
+ },
+ "tex/brick_pavement_02_rough.jpg": {
+  "ktx2": "brick_pavement_02_rough.ktx2",
+  "psnr": [
+   50.3,
+   49.1
+  ],
+  "bytes": 133750
+ },
+ "tex/brushed_concrete_diff.jpg": {
+  "ktx2": "brushed_concrete_diff.ktx2",
+  "psnr": [
+   35.3,
+   38.4
+  ],
+  "bytes": 230940
+ },
+ "tex/brushed_concrete_nor.jpg": {
+  "ktx2": "brushed_concrete_nor.ktx2",
+  "psnr": [
+   41.8,
+   44.8
+  ],
+  "bytes": 215801
+ },
+ "tex/brushed_concrete_rough.jpg": {
+  "ktx2": "brushed_concrete_rough.ktx2",
+  "psnr": [
+   43.7,
+   46
+  ],
+  "bytes": 212744
+ },
+ "tex/coast_sand_01_nor.jpg": {
+  "ktx2": "coast_sand_01_nor.ktx2",
+  "psnr": [
+   34.5,
+   37.3
+  ],
+  "bytes": 275977
+ },
+ "tex/coast_sand_01_rough.jpg": {
+  "ktx2": "coast_sand_01_rough.ktx2",
+  "psnr": [
+   53.6,
+   53.1
+  ],
+  "bytes": 77642
+ },
+ "tex/concrete_pavers_02_diff.jpg": {
+  "ktx2": "concrete_pavers_02_diff.ktx2",
+  "psnr": [
+   38.5,
+   37.8
+  ],
+  "bytes": 208950
+ },
+ "tex/concrete_pavers_02_nor.jpg": {
+  "ktx2": "concrete_pavers_02_nor.ktx2",
+  "psnr": [
+   34.8,
+   37.3
+  ],
+  "bytes": 128238
+ },
+ "tex/concrete_pavers_02_rough.jpg": {
+  "ktx2": "concrete_pavers_02_rough.ktx2",
+  "psnr": [
+   54,
+   51.3
+  ],
+  "bytes": 46142
+ },
+ "tex/concrete_wall_001_diff.jpg": {
+  "ktx2": "concrete_wall_001_diff.ktx2",
+  "psnr": [
+   40,
+   39.4
+  ],
+  "bytes": 103703
+ },
+ "tex/concrete_wall_001_nor.jpg": {
+  "ktx2": "concrete_wall_001_nor.ktx2",
+  "psnr": [
+   38.4,
+   39.7
+  ],
+  "bytes": 215257
+ },
+ "tex/concrete_wall_001_rough.jpg": {
+  "ktx2": "concrete_wall_001_rough.ktx2",
+  "psnr": [
+   42.5,
+   42
+  ],
+  "bytes": 193471
+ },
+ "tex/grass_ground_diff.jpg": {
+  "ktx2": "grass_ground_diff.ktx2",
+  "psnr": [
+   35.8,
+   37
+  ],
+  "bytes": 236515
+ },
+ "tex/grass_ground_nor.jpg": {
+  "ktx2": "grass_ground_nor.ktx2",
+  "psnr": [
+   34.2,
+   40
+  ],
+  "bytes": 277850
+ },
+ "tex/grass_ground_rough.jpg": {
+  "ktx2": "grass_ground_rough.ktx2",
+  "psnr": [
+   55,
+   51.9
+  ],
+  "bytes": 45515
+ },
+ "tex/road/aerial_asphalt_01_nor.jpg": {
+  "ktx2": "aerial_asphalt_01_nor.ktx2",
+  "psnr": [
+   42,
+   44.9
+  ],
+  "bytes": 775190
+ },
+ "tex/road/asphalt_pit_lane_nor.jpg": {
+  "ktx2": "asphalt_pit_lane_nor.ktx2",
+  "psnr": [
+   35.2,
+   39.7
+  ],
+  "bytes": 941042
+ },
+ "tex/road/asphalt_pit_lane_rough.jpg": {
+  "ktx2": "asphalt_pit_lane_rough.ktx2",
+  "psnr": [
+   49.8,
+   57.9
+  ],
+  "bytes": 99392
+ },
+ "tex/road/concrete_wall_008_diff.jpg": {
+  "ktx2": "concrete_wall_008_diff.ktx2",
+  "psnr": [
+   36.9,
+   39.1
+  ],
+  "bytes": 755959
+ },
+ "tex/road/concrete_wall_008_nor.jpg": {
+  "ktx2": "concrete_wall_008_nor.ktx2",
+  "psnr": [
+   46.1,
+   48.7
+  ],
+  "bytes": 364641
+ },
+ "tex/road/concrete_wall_008_rough.jpg": {
+  "ktx2": "concrete_wall_008_rough.ktx2",
+  "psnr": [
+   50.9,
+   51.8
+  ],
+  "bytes": 49410
+ },
+ "tex/road/dry_ground_01_nor.jpg": {
+  "ktx2": "dry_ground_01_nor.ktx2",
+  "psnr": [
+   37.8,
+   39.6
+  ],
+  "bytes": 255638
+ },
+ "tex/road/dry_ground_01_rough.jpg": {
+  "ktx2": "dry_ground_01_rough.ktx2",
+  "psnr": [
+   44,
+   44.7
+  ],
+  "bytes": 210894
+ }
+}
