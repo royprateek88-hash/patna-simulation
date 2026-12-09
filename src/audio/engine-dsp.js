@@ -107,9 +107,8 @@ export class EngineDSP {
           (.16 + this.load * .24) * this.recordGain;
       }
       const velocity = Math.min(1, this.speed / 26);
-      this.tirePhase = (this.tirePhase + (850 + this.skid * 540 + this.speed * 8) / sr) % 1;
       const roll = velocity * (this.pink * (.11 + this.wet * .13) + this.dirt * (.25 + this.rough * .5));
-      const scrub = this.skid * velocity * (this.pink * .45 + Math.sin(this.tirePhase * TAU + this.dirt * 4) * .12);
+      const scrub = Math.max(0, this.skid - .2) * velocity * (this.pink * .25 + this.dirt * .18);
       out[i] = (engine + roll + scrub) * this.gain;
     }
   }
