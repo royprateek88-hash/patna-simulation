@@ -20,7 +20,7 @@ import { rng } from '../../geo.js';
 
 // ---- vertical datum (metres above the flat ground) ----
 export const H = {
-  BALLAST: 0.11,          // ballast crest
+  BALLAST: 0.085,          // ballast crest
   FOOT: 0.148,            // rail foot = sleeper top
   RT: 0.32,               // rail top
   PLAT: 1.12,             // platform top (0.8 m above rail: IR high-level platform 760-840 mm)
@@ -183,7 +183,7 @@ export async function buildRail(scene, ctx = {}) {
       const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)];
       const d = norm([b[0] - a[0], 0, b[1] - a[1]]); pts[k][2] = d[0]; pts[k][3] = d[2];
     }
-    const yo = (t.i % 7) * 0.004;   // stagger overlapping beds at turnouts
+    const yo = (t.i % 7) * 0.002;   // stagger overlapping beds at turnouts
     // ballast bed: shoulder, crest, shoulder (UV in world metres / 2)
     const prof = [[-2.7, -0.02], [-1.8, H.BALLAST], [1.8, H.BALLAST], [2.7, -0.02]];
     const shade = t.kind === 'main' ? 1 : 0.92;
@@ -197,12 +197,11 @@ export async function buildRail(scene, ctx = {}) {
         const A = v(a, u0, h0), Bv = v(a, u1, h1), C = v(b, u1, h1), D = v(b, u0, h0);
         const cc = (u) => { const m = Math.abs(u) < 1.0 ? 0.72 : 1; const s = shade * m; return new THREE.Color(0.86 * s, 0.84 * s, 0.82 * s); };
         const uv = (p) => [p[0] / 2, p[2] / 2];
-        g.quadN(A, D, C, Bv, [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], cc(u0), cc(u0), cc(u1), cc(u1), [uv(A), uv(D), uv(C), uv(Bv)]);
+        g.quadN(A, Bv, C, D, [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], cc(u0), cc(u1), cc(u1), cc(u0), [uv(A), uv(Bv), uv(C), uv(D)]);
       }
       // the dark oily strip between the rails
       const gp = B.get('paint', (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
       const v2 = (p, u) => [p[0] - p[3] * u, H.BALLAST + 0.012 + yo, p[1] + p[2] * u];
-      if (t.kind === 'main' || t.kind === 'siding') gp.quad(v2(a, -0.55), v2(b, -0.55), v2(b, 0.55), v2(a, 0.55), 0x3a3029);
     }
     // rails: 60 kg profile (foot, web, head), head top polished
     const RP = [[-0.075, 0], [-0.075, 0.012], [-0.011, 0.035], [-0.011, 0.13], [-0.036, 0.14], [-0.036, 0.172], [0.036, 0.172], [0.036, 0.14], [0.011, 0.13], [0.011, 0.035], [0.075, 0.012], [0.075, 0]];
@@ -216,12 +215,12 @@ export async function buildRail(scene, ctx = {}) {
           const col = top ? 0xd2d4d8 : (q === 5 || q === 7) ? 0x8a8c8e : 0x5a3a26;
           const v = (p, u, h) => [p[0] - p[3] * (side * RAIL_HALF + u), H.FOOT + h, p[1] + p[2] * (side * RAIL_HALF + u)];
           // face normal in the cross-section plane
-          const nu = (h1 - h0), nh = -(u1 - u0), l = Math.hypot(nu, nh);
+          const nu = -(h1 - h0), nh = (u1 - u0), l = Math.hypot(nu, nh);
           const nrm = (p) => [-p[3] * nu / l, nh / l, p[2] * nu / l];
           const A = v(a, u0, h0), Bv = v(a, u1, h1), C = v(b, u1, h1), D = v(b, u0, h0);
           const na = nrm(a), nb = nrm(b);
           // winding: profile runs left->right, so (A, D, C, B) faces outward
-          g.quadN(A, D, C, Bv, na, nb, nb, na, col, col, col, col, [[0, 0], [0, 1], [1, 1], [1, 0]]);
+          g.quadN(A, Bv, C, D, na, na, nb, nb, col, col, col, col, [[0, 0], [1, 0], [1, 1], [0, 1]]);
           void top;
         }
       }
@@ -574,8 +573,8 @@ export async function buildRail(scene, ctx = {}) {
     const A = [x - rx * w / 2, y, z - rz * w / 2], Bv = [x + rx * w / 2, y, z + rz * w / 2], C = [x + rx * w / 2, y + h, z + rz * w / 2], D = [x - rx * w / 2, y + h, z - rz * w / 2];
     const off = 0.015;
     const o = (p, s) => [p[0] + fx * off * s, p[1], p[2] + fz * off * s];
-    g.quad(o(Bv, 1), o(A, 1), o(D, 1), o(C, 1), 0xffffff, [[u0, v0], [uu1, v0], [uu1, v1], [u0, v1]], [fx, 0, fz]);
-    if (twoSided) g.quad(o(A, -1), o(Bv, -1), o(C, -1), o(D, -1), 0xffffff, [[u0, v0], [uu1, v0], [uu1, v1], [u0, v1]], [-fx, 0, -fz]);
+    g.quad(o(A, 1), o(Bv, 1), o(C, 1), o(D, 1), 0xffffff, [[u0, v0], [uu1, v0], [uu1, v1], [u0, v1]], [fx, 0, fz]);
+    if (twoSided) g.quad(o(Bv, -1), o(A, -1), o(D, -1), o(C, -1), 0xffffff, [[u0, v0], [uu1, v0], [uu1, v1], [u0, v1]], [-fx, 0, -fz]);
     // backing frame
     if (mat === 'signs') B.get('steel', x, z).box(x, z, y - 0.04, y + h + 0.04, w / 2 + 0.04, 0.012, rx, rz, 0x222222, []);
   }
@@ -933,7 +932,7 @@ export async function buildRail(scene, ctx = {}) {
   scene.onBeforeRender = function (renderer, sc, camera, ...rest) {
     if (prevBR) prevBR.call(this, renderer, sc, camera, ...rest);
     const cp = camera.position;
-    for (const o of lodList) { const c = o.userData.c, d = c.center.distanceTo(cp) - c.radius; o.visible = d < o.userData.lodFar && !(d < (o.userData.lodNear ?? -1)); }
+    for (const o of lodList) { const c = o.userData.c, d = c.center.distanceTo(cp) - c.radius; o.visible = d < o.userData.lodFar && !(d < (o.userData.lodNear ?? -Infinity)); }
   };
 
   // ---------------------------------------------------------------------------------------------------
