@@ -785,6 +785,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   stats.phases = phases;
   stats.roadKm = +(eb.len / 1000).toFixed(2);
   console.info('[realmap]', JSON.stringify(stats));
+  if (new URLSearchParams(location.search).has('cityPreview')) {
+    const {junctionDistrict} = await import('../junction-district.js');
+    const district = junctionDistrict(scene, quality, W.terrainAt);
+    onNight(n => district.setNight(n));
+    const update = W.updateScenery;
+    W.updateScenery = (camera, dt) => { update(camera, dt); district.update(camera, dt); };
+  }
   return W;
 }
 export { ring };
