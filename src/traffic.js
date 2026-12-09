@@ -20,6 +20,7 @@ const DISTANT = {
   auto: 'Rickshaw_01', bus: 'Bus_01', truck: 'Truck_01',
 };
 // ---- traffic behaviour tuning ----
+const SIM_MID = 120, SIM_FAR = 300;   // sim14: m from the player past which out-of-view cars run every 2nd / 4th frame
 const LOOK = 45;            // how far ahead (m) a driver watches junction conflicts
 const ZONE_D = 2.8;         // two lane paths closer than this share a merge / crossing zone
 const ENTRY_YIELD = 8;      // entering the chowk: give way unless this far (m) ahead of ring traffic
@@ -700,14 +701,36 @@ export class Traffic {
     for (const l of L) l.length = 0;
     for (const v of V) if (v.active) L[v.lane].push(v);
     for (const l of L) { l.sort((a, b) => a.s - b.s); for (let i = 0; i < l.length; i++) l[i].idx = i; }
+    // sim14: distance-tiered simulation. A car out of view and past SIM_MID m from the player is driven every
+    // 2nd frame, past SIM_FAR m every 4th, with the time it skipped; nothing it does there can be seen, and it
+    // is back on every frame as soon as it is in view or close (so in-view motion stays exactly as smooth).
+    const frameDt = dt, tick = this.simTick = (this.simTick || 0) + 1;
     for (let i = 0; i < n; i++) {
       const v = V[i];
       if (!v.active) { v.wasSet = false; continue; }
+      v.simDt = frameDt;
+      if (focus && !v.jacked) {
+        const dx = v.x - focus.x, dz = v.z - focus.z, d2 = dx * dx + dz * dz;
+        const every = d2 < SIM_MID * SIM_MID ? 1 : d2 < SIM_FAR * SIM_FAR && !(this.chunks?.lodAt(v.x, v.z) > 1) ? 2 : 4;   // chunks: world.chunks (streaming LOD tiers)
+        if (every > 1 && !this.inView(v)) {
+          v.simLag = (v.simLag || 0) + frameDt;
+          if ((tick + i) % every !== 0 && v.simLag < every / 60 + 0.05) {
+            v.simDt = 0; this.stats.simSkipped = (this.stats.simSkipped || 0) + 1;
+            v.wasX = v.x; v.wasY = v.y; v.wasZ = v.z; v.wasYaw = v.yaw; v.wasPitch = v.pitch || 0; v.wasRoll = v.roll || 0; v.wasRot = v.wrot || 0; v.wasSet = true;
+            continue;
+          }
+          v.simDt = Math.min(v.simLag, 0.1);
+        }
+        v.simLag = 0;
+      }
+      this.stats.simRun = (this.stats.simRun || 0) + 1;
       this.findLead(v, obstacles);
       v.wasX = v.x; v.wasY = v.y; v.wasZ = v.z; v.wasYaw = v.yaw; v.wasPitch = v.pitch || 0; v.wasRoll = v.roll || 0; v.wasRot = v.wrot || 0; v.wasSet = true;
     }
     for (let i = 0; i < n; i++) {
       const v = V[i];
+      if (v.active && v.simDt === 0) continue;   // sim14: skipped this frame (see above)
+      const dt = v.active && v.simDt ? v.simDt : frameDt;
       if (!v.active) {
         if (v.rank > this.densFor(v)) continue;   // parked for the night
         if (pulse && Math.sin(this.age * 0.16 + v.lane * 2.1) < -0.25 * pulse) continue;   // between platoons

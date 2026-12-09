@@ -20,6 +20,7 @@ import { PlayerVehicle, Walker } from './player.js';
 import { CarReflections } from './car-reflections.js';
 import { circleOBB, sameLevel, vehicleBox, separatePedestrian } from './collision.js';
 import { TYPES } from './vehicles.js';
+import { CHUNK_SIZE } from './stream/api.js';   // sim14: vehicles left behind are filed per chunk
 import { Avatar, PUNCH_CONTACT, PUNCH_LENGTH } from './people.js';
 import { HUD } from './hud.js';
 import { Police } from './police.js';
@@ -219,6 +220,7 @@ const crowd = REAL ? realLife.crowd : new Crowd(scene, world.stallSpots, world, 
 const life = REAL ? realLife.life : new LifeFX(scene, world, quality);
 const updateContacts = REAL ? null : streetContacts(scene,world,quality);
 traffic.cam = camera;
+traffic.chunks = world.chunks ?? null;   // sim14: streaming LOD tiers for the traffic simulation rate (when the world streams)
 // Programs are keyed by where they draw: with post-processing the world goes into a linear HDR target, so
 // compiling against the canvas (sRGB + tone mapping) would build variants that are never used and leave
 // the real ones to compile on first sight. Compile against a target of the same kind instead.
@@ -726,6 +728,7 @@ const takeLabel = (n) => {
 // map, a scenery row slot on the real map) and its collision box go, a PlayerVehicle takes its place.
 function adoptParked(v) {
   v.gone = true;
+  if (v.key) world.state?.set(v.key, { gone: true }, v);   // sim14: stays taken across chunk unload / reload
   for (const list of [world.parked, traffic.parking]) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); }
   if (v.obb) {
     const k = world.obbs.indexOf(v.obb); if (k >= 0) world.obbs.splice(k, 1);
@@ -744,10 +747,36 @@ function trimParked(keep) {
   while (parked.length > 6) {
     const old = parked.find(v => v !== car && v !== keep && !v.interaction);
     if (!old) break;
+    rememberVehicle(old);
     old.npc?.avatar.dispose(); old.dispose();
     parked.splice(parked.indexOf(old), 1);
   }
 }
+
+// sim14: a car the player drove and left somewhere is not thrown away when the pool of player vehicles is
+// trimmed: its pose goes into the world's StateStore (filed under its chunk) and it is parked there again
+// when the player comes back within VEH_RESTORE m, out of view, so it is where it was left.
+const VEH_RESTORE = 140;
+let vehSeq = 0, vehScan = 0;
+function rememberVehicle(v) {
+  if (!world.state || v.npc || !v.variant || v.wrecked) return;
+  world.state.set('veh:' + (vehSeq++), { type: v.type, variant: v.variant, x: v.x, y: v.y, z: v.z, yaw: v.yaw, paint: v.paintColor?.getHex?.() ?? null, taken: !!v.taken }, v);
+}
+function restoreVehicles(focus) {
+  if (!world.state || (vehScan -= 1) > 0) return;
+  vehScan = 30;   // twice a second
+  const cx = Math.floor(focus.x / CHUNK_SIZE), cz = Math.floor(focus.z / CHUNK_SIZE);
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [key, s] of world.state.inChunk(cx + a, cz + b, 'veh:')) {
+    if (parked.length >= 6 || Math.hypot(s.x - focus.x, s.z - focus.z) > VEH_RESTORE || !A.veh[s.variant] || !TYPES[s.type]) continue;
+    const dx = s.x - camera.position.x, dz = s.z - camera.position.z, d = Math.hypot(dx, dz), f = camera.getWorldDirection(vehDir);
+    if (d > 25 && (dx * f.x + dz * f.z) > d * 0.3) continue;   // in front of the camera: wait until it is not looked at
+    world.state.delete(key);
+    const pv = new PlayerVehicle(scene, s.type, s.variant, { paint: s.paint == null ? undefined : new THREE.Color(s.paint), detailed: !quality.low });
+    Object.assign(pv, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, taken: s.taken });
+    parked.push(pv); pv.render(0, traffic.night);
+  }
+}
+const vehDir = new THREE.Vector3();
 
 function promoteTraffic(v) {
   const pv = new PlayerVehicle(scene,v.type,v.variant,{paint:v.pcol,detailed:!quality.low});
@@ -968,6 +997,7 @@ function step(dt, draw = true) {
     obstacles.push(o);
   }
   traffic.update(dt, obstacles, focus);
+  restoreVehicles(focus);
   weather.splash(dt, { car, carActive: mode === 'car', walker, traffic, renderer });   // [wet] tyre spray
   for (const p of parked) p.update(dt, inputCache, world, traffic, solidCars, traffic.lights ?? traffic.night);
   // one crash per hit: a car scraping along a wall reports an impact every tick
