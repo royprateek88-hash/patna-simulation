@@ -950,7 +950,7 @@ let hp = 100, wasted = 0, flash = 0, punchCd = 0, punchAt = 0, punchSide = 1;
 // health bar + hit vignette
 const hpWrap = Object.assign(document.createElement('div'), { id: 'hpBar', style: 'position:fixed;height:7px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:2px;z-index:20;opacity:0;transition:opacity .3s' });
 const hpEl = Object.assign(document.createElement('div'), { style: 'height:100%;width:100%;background:linear-gradient(90deg,#3fb950,#7ee787)' });
-hpWrap.appendChild(hpEl); document.body.appendChild(hpWrap);
+hpWrap.appendChild(hpEl); document.getElementById('hud').appendChild(hpWrap);
 const vign = Object.assign(document.createElement('div'), { style: 'position:fixed;inset:0;pointer-events:none;z-index:15;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(150,0,0,.75) 100%)' });
 document.body.appendChild(vign);
 const envAudioState = { inCar: false, inside: false, speed: 0, vehicle: null, stalls: [], world, traffic, people: crowd.people, focus: null, scene };
