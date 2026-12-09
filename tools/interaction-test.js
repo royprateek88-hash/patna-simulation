@@ -12,7 +12,9 @@ async function fixture(name) {
   const vehicle = vehicles[name] || 'ScorpioS11';
   const real = name.startsWith('simulation-') && name !== 'simulation-police';
   const density = name === 'simulation-traffic' ? 28 : name === 'takeover' ? 24 : 0;
-  game.src='../?capture=1&map='+(real?'real':'compact')+'&mode=custom&time=day&q=low&traffic='+density+'&z=-946&car='+vehicle;
+  // ?physics=v2 / ?assist=… on this page pass through to the game, so the suite can run either car model
+  const own=new URLSearchParams(location.search), pass=['physics','assist'].filter(k=>own.has(k)).map(k=>'&'+k+'='+encodeURIComponent(own.get(k))).join('');
+  game.src='../?capture=1&map='+(real?'real':'compact')+'&mode=custom&time=day&q=low&traffic='+density+'&z=-946&car='+vehicle+pass;
   await new Promise((resolve,reject)=>{
     const start=performance.now();
     const poll=setInterval(()=>{
