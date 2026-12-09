@@ -36,6 +36,10 @@ import { createCityLife } from './env/city-life.js';
 import { remember, blendIn, blendOut } from './interp.js';
 import { chooseLocation, loadLocation, COMPACT } from './locations/index.js';
 import { createLocationPicker } from './location-picker.js';
+import { ChunkManager } from './stream/chunks.js';
+import { StateStore } from './stream/state.js';
+import { ColdStore } from './stream/cold.js';
+import { Streamer } from './realmap/batch.js';
 
 const Q = new URLSearchParams(location.search);
 // The location for this visit (src/locations/): ?loc=<id>, else the title-screen choice saved last time,
@@ -157,6 +161,14 @@ loadProgress(FILES, 'Building the road');
 const world = REAL ? await realmap.location.build(scene, { quality, data: realmap.data, sky: skyU, query: Q, progress: (label, phase) => loadProgress(FILES + (1 - FILES) * .92 * phase / 6, label) }).catch(startupFailed) : buildWorld(scene, quality, skyU);
 bootMark('built');
 if (REAL) world.location = realmap.location;
+// streaming: GPU residency + predictive preload of the streamed tiles, chunk events and persistent entity
+// state (src/stream/). It switches itself on only when the streamed tiles outgrow the memory budget (decided
+// once they are adopted, below): today's Patna world (~225 MB) fits, and measured, uploading everything at
+// the loading screen (the old behaviour) gives fewer hitches on teleports than streaming does.
+// ?stream=1 forces it on, ?stream=0 off; ?streamMB=<n> sets the budget (to try it on this world); ?cold=0 keeps released tiles' arrays uncompressed.
+let streaming = false;
+const chunks = world.chunks = new ChunkManager({ renderer, scene, budgetMB: +Q.get('streamMB') || (quality.low ? 400 : quality.ultra ? 1400 : 900) });
+world.state = new StateStore();
 // a location may ask for a wider sun shadow (Patna Junction: the 237 m station frontage over the forecourt)
 if (world.shadowHalf > shadowHalf) { shadowHalf = world.shadowHalf; shadowTexel = 2 * shadowHalf / shadowSize; Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf }); sun.shadow.camera.updateProjectionMatrix(); }
 const weather = createWeather(scene,quality);
@@ -215,6 +227,9 @@ async function attachLocation() {
   return (await import('./realmap/life.js')).realLife(scene, world, quality);
 }
 const realLife = REAL ? await attachLocation().catch(startupFailed) : null;
+chunks.adopt(Streamer.instances);
+streaming = Q.get('stream') === '1' || (Q.get('stream') !== '0' && chunks.total > chunks.budget);
+if (streaming && Q.get('cold') !== '0') chunks.cold = new ColdStore();
 bootMark('attached');
 const crowd = REAL ? realLife.crowd : new Crowd(scene, world.stallSpots, world, quality);
 const life = REAL ? realLife.life : new LifeFX(scene, world, quality);
@@ -1146,11 +1161,14 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   traffic.writeMatrices(live ? alpha : 1);
   world.treeFocus(camera.position.x, camera.position.z);
   world.updateScenery(camera, dt);
+  if (streaming) chunks.update(camera, dt);
   updateContacts?.(camera, crowd.pool.active, mode === 'foot' ? walker : null);
   if (carProbe && mode === 'car' && dt > 0) {
     carProbe.attach(car);
     carProbe.update(scene, dt);
   }
+  // after a teleport into cold tiles: keep the last image for a few frames rather than draw a gap
+  if (streaming && chunks.hold()) return;
   const refreshShadow = renderer.shadowMap.needsUpdate;
   inspector.renderStart();
   if (post) post(scene,camera,weather.wetness,quality.budget);
@@ -1293,8 +1311,10 @@ async function prewarm() {
   const homes = A.people.map((p) => p.root.position.clone());
   A.people.forEach((p, i) => { p.root.position.set((i - A.people.length / 2) * 1.2, -1.5, -6); guests.add(p.root); });
   camera.add(guests); scene.add(camera);
+  // streamed tiles: one per material is enough for its programs; the rest upload ahead of the camera
+  const keepHidden = streaming ? chunks.representatives(camera.position) : null;
   scene.traverse((o) => {
-    if (!o.visible) { o.visible = true; shown.push(o); }
+    if (!o.visible && !(keepHidden && chunks.managed(o) && !keepHidden.has(o))) { o.visible = true; shown.push(o); }
     if (o.frustumCulled && (o.isMesh || o.isPoints || o.isLine)) { o.frustumCulled = false; unculled.push(o); }
   });
   const previous = renderer.getRenderTarget();
@@ -1302,7 +1322,7 @@ async function prewarm() {
     await compileForScene(scene);
     renderer.setRenderTarget(sceneTarget);
     renderer.shadowMap.needsUpdate = true;
-    renderer.render(scene, camera);
+    await chunks.quietly(() => renderer.render(scene, camera));
   } finally {
     renderer.setRenderTarget(previous);
     for (const o of shown) o.visible = false;
