@@ -64,8 +64,11 @@ export class Tiles {
 // add(mesh, range, true) also dissolves the mesh's material over the last 200 m before `range` (the
 // TILE_FADE define, read by the fog chunk in sky.js), so the tile is already invisible when it is switched.
 // Only for materials that belong to streamed tiles of one range.
+// GPU residency of the same items (upload ahead of need, release behind) is src/stream/chunks.js ChunkManager,
+// which adopts every Streamer of the world (Streamer.instances) once it is built.
 export class Streamer {
-  constructor() { this.items = []; this.last = new THREE.Vector3(1e9, 0, 1e9); }
+  static instances = [];
+  constructor() { this.items = []; this.last = new THREE.Vector3(1e9, 0, 1e9); Streamer.instances.push(this); }
   add(mesh, range, dissolve = false) {
     const geometry = mesh.geometry, material = mesh.material;
     if (dissolve && material.defines?.TILE_FADE === undefined) { material.defines = { ...material.defines, TILE_FADE: range.toFixed(1) }; material.needsUpdate = true; }
@@ -80,7 +83,8 @@ export class Streamer {
       const dx = it.c.x - cam.x, dz = it.c.z - cam.z, R = it.range + it.r;
       // a little slack on the way out, so a tile on the boundary does not flip with every small move
       const far = it.mesh.visible ? R + 25 : R;
-      it.mesh.visible = dx * dx + dz * dz < far * far;
+      // a tile in the chunk manager's cold storage has no arrays to draw until it is restored
+      it.mesh.visible = dx * dx + dz * dz < far * far && !it.rec?.cold;
     }
   }
 }
