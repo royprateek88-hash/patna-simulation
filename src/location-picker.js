@@ -45,7 +45,7 @@ export function createLocationPicker({ current, query, remember }) {
     return b;
   };
   LOCATIONS.forEach(entry => list.append(make(entry)));
-  list.append(make(COMPACT));
+
 
   // keyboard: arrows move focus between the cards; Enter / Space on another place switches to it
   addEventListener('keydown', (e) => {
@@ -59,8 +59,8 @@ export function createLocationPicker({ current, query, remember }) {
       return;
     }
     if ((e.code === 'Enter' || e.code === 'Space') && at >= 0 && !cards[at].classList.contains('here')) {
-      e.preventDefault(); e.stopPropagation();
-      const entry = [...LOCATIONS, COMPACT][at];
+      e.preventDefault(); e.stopImmediatePropagation();
+      const entry = LOCATIONS[at];
       go(entry);
     }
   }, true);
