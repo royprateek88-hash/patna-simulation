@@ -7,13 +7,16 @@ import * as TX from '../../tex.js';
 import { waveMaterial } from '../../env/city-life.js';
 
 // The station frontage runs along AXIS; FRONT points out to the forecourt (see index.js PLACES).
-const C0 = [23.5, 0];                 // middle of the main building's front edge (approx.)
-const AX = (() => { const dx = 100, dz = 215, L = Math.hypot(dx, dz); return [dx / L, dz / L]; })();
+// frame on the main block's mapped front edge, (12, -48) -> (72, 103): s along it from its middle, u out
+const C0 = [42, 27.5];
+const AX = (() => { const dx = 60, dz = 151, L = Math.hypot(dx, dz); return [dx / L, dz / L]; })();
 const FR = [AX[1], -AX[0]];
-const FRONT_EDGE = 8;                  // the building front from C0 along FRONT
+const FRONT_EDGE = 1.5;
 const at = (s, u) => [C0[0] + AX[0] * s + FR[0] * u, C0[1] + AX[1] * s + FR[1] * u];
 // paved area: the length of the frontage, out to Station Road
-export const S0 = -112, S1 = 102, U0 = FRONT_EDGE, U1 = 46;
+// the mapped parking inside the drop-off loop and the taxi parking east of it (OSM amenity=parking)
+export const S0 = -79, S1 = 79, U0 = FRONT_EDGE, U1 = 62;
+export const FC_AXIS = AX, FC_FRONT = FR;
 export function forecourtPoly() { return [at(S0, U0), at(S1, U0), at(S1, U1), at(S0, U1)]; }
 export const forecourtAt = at;
 
@@ -52,11 +55,11 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
   // ---------- painted bays: prepaid auto stand (west half), taxi stand (east half) ----------
   {
     const lines = [], add = (a, b, w = 0.12) => lines.push([a, b, w]);
-    for (let s = -96; s <= -24; s += 2.4) add(at(s, 22), at(s, 27.5));            // auto bays
-    add(at(-96, 27.5), at(-24, 27.5));
-    for (let s = 14; s <= 86; s += 3.0) add(at(s, 22), at(s, 28));                 // taxi bays
-    add(at(14, 28), at(86, 28));
-    add(at(S0 + 4, 16), at(S1 - 4, 16), 0.15);                                     // drop-off lane edge
+    for (let s = -62; s <= -10; s += 2.4) add(at(s, 30), at(s, 35.5));             // prepaid auto stand
+    add(at(-62, 35.5), at(-10, 35.5));
+    for (let s = 20; s <= 74; s += 3.0) add(at(s, 19), at(s, 25));                  // taxi rank
+    add(at(20, 25), at(74, 25));
+    add(at(S0 + 4, 9), at(S1 - 4, 9), 0.15);                                        // drop-off lane edge
     const pos = [];
     for (const [[ax, az], [bx, bz], w] of lines) {
       const L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L * w / 2, nz = (bx - ax) / L * w / 2;
@@ -70,7 +73,7 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
   {
     const geo = new THREE.CylinderGeometry(0.09, 0.11, 0.85, 8); geo.translate(0, 0.42, 0);
     const spots = [];
-    for (let s = S0 + 6; s < S1 - 6; s += 2.2) spots.push(at(s, 14.6));
+    for (let s = S0 + 6; s < S1 - 6; s += 2.2) if (Math.abs(s - 20) > 6 && Math.abs(s + 30) > 6) spots.push(at(s, 3.6));
     const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0x2b2b2e, roughness: 0.6, metalness: 0.4 }), spots.length);
     const o = new THREE.Object3D();
     spots.forEach(([x, z], i) => { o.position.set(x, 0, z); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
@@ -81,8 +84,8 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
     const mastMat = new THREE.MeshStandardMaterial({ color: 0x8d9096, roughness: 0.5, metalness: 0.6 });
     const headMat = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0xfff0dc, emissiveIntensity: 0 });
     onNight((n) => { headMat.emissiveIntensity = 0.2 + n * 14; }); waveMaterial(headMat);
-    for (const s of [-80, -10, 60]) {
-      const [x, z] = at(s, 34);
+    for (const s of [-50, 8, 62]) {
+      const [x, z] = at(s, 42);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.38, 20, 10), mastMat); pole.position.set(x, 10, z); pole.castShadow = true; group.add(pole);
       const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.12, 6, 18), mastMat); ring.rotation.x = Math.PI / 2; ring.position.set(x, 20, z); group.add(ring);
       for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; const h = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.25, 0.4), headMat); h.position.set(x + Math.cos(a) * 1.3, 19.8, z + Math.sin(a) * 1.3); h.rotation.y = -a; group.add(h); }
@@ -93,7 +96,7 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
   // ---------- hoardings on frames along Station Road (facing the forecourt and the road) ----------
   {
     const frame = new THREE.MeshStandardMaterial({ color: 0x3a3c40, roughness: 0.6, metalness: 0.5 });
-    const list = [[-70, 49], [-20, 49], [40, 49], [90, 49]];
+    const list = [[-62, 65], [-22, 65], [34, 65], [72, 65]];
     list.forEach(([s, u], k) => {
       const ad = ADS[k % ADS.length];
       const tex = canvasTex(1024, 384, (g, w, h) => {
@@ -116,7 +119,7 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
     });
   }
   // chai / snack stalls at the forecourt edge (life.js puts the vendors on them)
-  for (const [s, u] of [[-104, 40], [-60, 41], [-2, 41], [32, 40], [96, 40]]) {
+  for (const [s, u] of [[-70, 57], [-30, 57], [-5, 57], [35, 57], [70, 57]]) {
     const [x, z] = at(s, u);
     stalls.push({ x, z, y: 0, th: Math.atan2(FR[0], FR[1]), face: Math.atan2(-FR[0], -FR[1]), kind: 'forecourt' });
   }
