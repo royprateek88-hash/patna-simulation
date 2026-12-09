@@ -23,7 +23,7 @@ import { STREET_WIDTHS, clearOfRoads, clearLanes, roadFrame } from '../../realma
 import { OpenLane } from '../../realmap/lanes.js';
 import { concreteLook } from '../../realmap/road-look.js';
 import { toLocal, LAT0, LON0 } from './geo.js';
-import { buildForecourt, forecourtPoly, forecourtAt, FC_FRONT } from './forecourt.js';
+import { buildForecourt, forecourtPoly, forecourtAt, FC_FRONT, stationParkingPose } from './forecourt.js';
 
 export const id = 'patna-junction';
 export const name = 'Patna Junction';
@@ -41,8 +41,8 @@ export const PLACES = {
   station: { x: 47.01, z: -14.29, y: 0, yaw: 1.94779, length: 237, depth: 22 },
   'mahavir-mandir': { x: 114.82, z: -39.15, y: 0, yaw: 0.02443, length: 53, depth: 19 },
   golambar: { x: 170, z: 2, y: 0, yaw: 0 },
-  // in the drop-off lane, looking at the main entrance
-  forecourt: { x: forecourtAt(-8, 14)[0], z: forecourtAt(-8, 14)[1], y: 0, yaw: Math.atan2(-FC_FRONT[0], -FC_FRONT[1]) },
+  // On the pedestrian side of the drop-off lane, facing the entrance.
+  forecourt: { x: forecourtAt(20, 8.4)[0], z: forecourtAt(20, 8.4)[1], y: 0.03, yaw: Math.atan2(-FC_FRONT[0], -FC_FRONT[1]) },
 };
 export const spawn = (params) => PLACES.forecourt;
 
@@ -426,13 +426,23 @@ export async function build(scene, ctx = {}) {
       const [d, , cx, cz] = segDist(x, z, ax, az, bx, bz);
       if (d < bd) { bd = d; best = { x: cx, z: cz, y: 0.05, yaw: Math.atan2(bx - ax, bz - az) }; }
     }
-    return best || { ...PLACES.forecourt };
+    return best || { ...stationParkingPose };
   };
+  W.playerParking = stationParkingPose;
   W.spawn = (params) => {
     const at = params?.get?.('at');
-    if (at && PLACES[at]) return { ...PLACES[at] };
-    if (at) { const p = named.find((q) => q.n.toLowerCase().includes(at.toLowerCase())); if (p) return W.poseAt(p.x, p.z); }
-    return { ...PLACES.forecourt };
+    if (at === 'mahavir-mandir') {
+      const [x, z] = forecourtAt(-70, 46);
+      return { x, z, y: 0.03, yaw: Math.atan2(PLACES[at].x - x, PLACES[at].z - z) };
+    }
+    if (at === 'golambar') return { ...PLACES.golambar };
+    if (at && at !== 'station' && at !== 'forecourt') {
+      const p = named.find(q => q.n.toLowerCase().includes(at.toLowerCase()));
+      if (p) return W.poseAt(p.x, p.z);
+    }
+    const pose = { ...PLACES.forecourt };
+    if (W.stationDoor) pose.yaw = Math.atan2(W.stationDoor[0] - pose.x, W.stationDoor[1] - pose.z);
+    return pose;
   };
   W.resetPose = (car) => { const p = W.poseAt(car.x, car.z); car.x = p.x; car.y = p.y; car.z = p.z; car.yaw = p.yaw; };
 

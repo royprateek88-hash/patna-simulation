@@ -394,12 +394,20 @@ const requestedZ = Q.has('z') ? Number(Q.get('z')) : defaultZ;
 car.x = C.LANE_X[1] + 3.1;   // parked on the paved shoulder, not blocking the kerb lane
 car.z = Number.isFinite(requestedZ) ? requestedZ : defaultZ;
 car.yaw = 0;
-if (REAL) Object.assign(car, world.spawn(Q));
-car.setDriven(true);
+const spawnPose = REAL ? world.spawn(Q) : null;
+const startOnFoot = Boolean(world.playerParking);
+if (spawnPose) Object.assign(car, world.playerParking || spawnPose);
+car.setDriven(!startOnFoot);
 car.render(0, traffic.lights ?? traffic.night);
 parked.push(car);
 const walker = new Walker(scene);
-let mode = 'car';
+let mode = startOnFoot ? 'foot' : 'car';
+if (startOnFoot) {
+  Object.assign(walker, spawnPose);
+  walker.y = world.walkAt(walker.x, walker.z, walker.y);
+  walker.group.position.set(walker.x, walker.y, walker.z);
+  walker.group.rotation.y = walker.yaw;
+}
 const fullmap = createFullMap({ real: REAL, world, scene, hud, getFocus: () => mode === 'car' ? car : walker, getPolice: () => police?.active ?? [],
   onPause: (p) => { sound.pause(p); clearInput(); touch.show(started && !p && !menu.open); } });
 for (const v of traffic.vehicles) if (Math.hypot(v.x - car.x, v.z - car.z) < 30) traffic.hide(v);
@@ -451,7 +459,7 @@ addEventListener('blur',clearInput);
 document.addEventListener('visibilitychange',() => { if (document.hidden) clearInput(); });
 const k = (...c) => c.some((x) => keys.has(x)) ? 1 : 0;
 
-const camS = { mode: 0, yaw: 0, uYaw: 0, uPitch: 0.0, idle: 9, zoom: 1, cine: null, pos: new THREE.Vector3(), init: false };
+const camS = { mode: 0, yaw: startOnFoot ? walker.yaw : 0, uYaw: 0, uPitch: 0.0, idle: 9, zoom: 1, cine: null, pos: new THREE.Vector3(), init: false };
 const reducedMotion = Q.get('motion') === '0' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 let motionAmount = reducedMotion ? 0 : THREE.MathUtils.clamp(Number(Q.get('shake') ?? settings.shake) || 0,0,1);
 const MODES = ['Chase cam', 'Far chase', 'Hood cam', 'Drone (aerial)', 'Cinematic', 'First person'];
@@ -895,7 +903,7 @@ function step(dt, draw = true) {
     if (once.has('KeyE')) car.signal && hud.toast(car.signal(-1));
     if (once.has('KeyX')) car.toggleHazard && hud.toast(car.toggleHazard());
   }
-  if (once.has('KeyH') && hornCd <= 0) { sound.horn(car); crowd.hearHorn(car.x,car.y,car.z,t); hornCd = .45; }
+  if (mode === 'car' && once.has('KeyH') && hornCd <= 0) { sound.horn(car); crowd.hearHorn(car.x,car.y,car.z,t); hornCd = .45; }
   hornCd -= dt;
   envCore.updateEnv(dt);
   applyNight();
@@ -1245,7 +1253,10 @@ function begin(event) {
   document.getElementById('hud').classList.remove('hidden');
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
   if (event?.isTrusted && settings.sound && !sound.on && !Q.has('capture')) sound.toggle();
-  if (!Q.has('capture') && !Q.has('autostart')) hud.toast(touch.state.active ? 'Left thumb steers · drag to look around' : 'W/S drive · F get out · C camera · M map · Esc menu', 4);
+  if (!Q.has('capture') && !Q.has('autostart')) {
+    const controls = mode === 'foot' ? 'WASD walk · F enter vehicle · C camera · M map' : 'W/S drive · F get out · C camera · M map · Esc menu';
+    hud.toast(touch.state.active ? 'Left thumb moves · drag to look around' : controls, 4);
+  }
 }
 startEl.addEventListener('click', begin);
 if (Q.has('autostart') && !Q.has('capture')) {

@@ -78,6 +78,7 @@
  * @property {(z,x) => string} zoneAt          HUD zone name at a point (NOTE argument order z, x)
  * @property {(x,z,lane?,shoulder?) => {x,y,z,yaw}} poseAt   a road pose near a point
  * @property {(params:URLSearchParams) => {x,y,z,yaw}} spawn  start pose (?at=<name>, ?s=<metres>)
+ * @property {{x:number,y:number,z:number,yaw:number}} [playerParking]  park the starter car here and use spawn for the walker
  * @property {(car) => void} resetPose         put a vehicle back on the nearest road ('R')
  * @property {(g,S,px,pz,heading,traffic,parked) => void} drawMinimap
  * @property {object} osm                      decoded map data for the full map (M), see fullmap.js

@@ -20,6 +20,11 @@ export const FC_AXIS = AX, FC_FRONT = FR;
 export function forecourtPoly() { return [at(S0, U0), at(S1, U0), at(S1, U1), at(S0, U1)]; }
 export const forecourtAt = at;
 
+// The private-car bay sits beyond the taxi row, clear of the drop-off and the pedestrian entrance.
+const PRIVATE_BAY = { s: 64, u: 35, width: 3.2, length: 6.2 };
+const [parkX, parkZ] = at(PRIVATE_BAY.s, PRIVATE_BAY.u);
+export const stationParkingPose = { x: parkX, z: parkZ, y: 0.03, yaw: Math.atan2(FR[0], FR[1]) };
+
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
@@ -59,6 +64,11 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
     add(at(-62, 35.5), at(-10, 35.5));
     for (let s = 20; s <= 74; s += 3.0) add(at(s, 19), at(s, 25));                  // taxi rank
     add(at(20, 25), at(74, 25));
+    const { s, u, width, length } = PRIVATE_BAY;
+    const left = s - width / 2, right = s + width / 2, back = u - length / 2, front = u + length / 2;
+    add(at(left, back), at(left, front));
+    add(at(right, back), at(right, front));
+    add(at(left, back), at(right, back));
     add(at(S0 + 4, 9), at(S1 - 4, 9), 0.15);                                        // drop-off lane edge
     const pos = [];
     for (const [[ax, az], [bx, bz], w] of lines) {
