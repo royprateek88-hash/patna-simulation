@@ -15,15 +15,15 @@ import { rng } from '../../geo.js';
 import { waveMaterial } from '../../env/city-life.js';
 import { GROUND, ring } from '../../realmap/data.js';
 import { Tiles, Streamer } from '../../realmap/batch.js';
-import { decodeStreets, decodeBuildings, buildStreets, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid } from '../../realmap/city.js';
+import { decodeStreets, decodeBuildings, buildStreets, buildStreetSurface, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid } from '../../realmap/city.js';
 import { realHouses, specFor, centroid, pointIn } from '../../realmap/houses.js';
 import { facadePatch } from '../../house-pbr.js';
 import { soilMaterial, groundSet } from '../../ground-pbr.js';
-import { STREET_WIDTHS, clearOfRoads, roadFrame } from '../../realmap/network.js';
+import { STREET_WIDTHS, clearOfRoads, clearLanes, roadFrame } from '../../realmap/network.js';
 import { OpenLane } from '../../realmap/lanes.js';
 import { concreteLook } from '../../realmap/road-look.js';
 import { toLocal, LAT0, LON0 } from './geo.js';
-import { buildForecourt, forecourtPoly } from './forecourt.js';
+import { buildForecourt, forecourtPoly, forecourtAt, FC_FRONT } from './forecourt.js';
 
 export const id = 'patna-junction';
 export const name = 'Patna Junction';
@@ -37,16 +37,20 @@ const AXIS = (() => { const dx = 72 - -28, dz = 103 - -112, L = Math.hypot(dx, d
 const FRONT = [AXIS[1], -AXIS[0]];   // outward normal of the frontage (north-west, to the forecourt)
 export const PLACES = {
   // front of the building's long block: local +z of a model faces FRONT
-  station: { x: 22 + FRONT[0] * 2, z: -4 + FRONT[1] * 2, y: 0, yaw: Math.atan2(FRONT[0], FRONT[1]), length: 236, depth: 22 },
-  'mahavir-mandir': { x: 114.5, z: -39, y: 0, yaw: Math.atan2(FRONT[0], FRONT[1]) + Math.PI / 2, length: 53, depth: 19 },
+  // exact OSM placement of the landmark models (landmarks.json): footprint OBB centre, model +z = front
+  station: { x: 47.01, z: -14.29, y: 0, yaw: 1.94779, length: 237, depth: 22 },
+  'mahavir-mandir': { x: 114.82, z: -39.15, y: 0, yaw: 0.02443, length: 53, depth: 19 },
   golambar: { x: 170, z: 2, y: 0, yaw: 0 },
-  forecourt: { x: 22 + FRONT[0] * 40, z: -4 + FRONT[1] * 40, y: 0, yaw: Math.atan2(-FRONT[0], -FRONT[1]) },
+  // in the drop-off lane, looking at the main entrance
+  forecourt: { x: forecourtAt(-8, 14)[0], z: forecourtAt(-8, 14)[1], y: 0, yaw: Math.atan2(-FC_FRONT[0], -FC_FRONT[1]) },
 };
 export const spawn = (params) => PLACES.forecourt;
 
 let dataP = null;
 export function loadData() {
-  return (dataP ||= fetch(BASE + 'map.json').then((r) => { if (!r.ok) throw new Error('missing ' + BASE + 'map.json'); return r.json(); }));
+  const packed = fetch(BASE + 'streetmesh.bin.gz').then((r) => (r.ok ? new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : null)).catch(() => null);
+  return (dataP ||= Promise.all([fetch(BASE + 'map.json').then((r) => { if (!r.ok) throw new Error('missing ' + BASE + 'map.json'); return r.json(); }), packed])
+    .then(([map, streetMesh]) => Object.assign(map, { streetMesh })));
 }
 
 const segDist = (x, z, ax, az, bx, bz) => {
@@ -61,7 +65,7 @@ export async function build(scene, ctx = {}) {
   const stage = async (label, k) => { progress(label, k); await new Promise((r) => setTimeout(r, 0)); };
   const M = ctx.data || await loadData();
   const R = rng(20251209);
-  const W = { real: true, location: id, placeName: 'Station Road · Patna', obbs: [], grid: new Map(), circles: [], parked: [], nightSet: [], tick: [], lampPos: [], stallSpots: [], vendorSteam: [], cws: [], ghatZones: [] };
+  const W = { real: true, location: id, placeName: 'Station Road · Patna', shadowHalf: quality.low ? 60 : 110, obbs: [], grid: new Map(), circles: [], parked: [], nightSet: [], tick: [], lampPos: [], stallSpots: [], vendorSteam: [], cws: [], ghatZones: [] };
   const stats = W.stats = {};
   const onNight = (f) => W.nightSet.push(f);
   const wet = { value: 0 };
@@ -80,7 +84,7 @@ export async function build(scene, ctx = {}) {
   W.streets = all;
 
   // ---------- materials ----------
-  const groundMat = soilMaterial({ grass: 0.35, damp: 0.25, crack: 1, paths: 0.6, color: 0xd8cdbb, key: 'pjGround' });
+  const groundMat = soilMaterial({ grass: 0.15, damp: 0.5, crack: 0.4, paths: 1, color: 0xa49c90, key: 'pjGround' });   // trodden urban dust, greyer than the river bank soil
   const streetMat = pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), A.tex.asphalt, 5, { k: 0.75, nor: 0.4, rough: 0.8, last: WET_MASK });
   const deckMat = pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), A.tex.asphalt, 5, { k: 0.7, nor: 0.4, rough: 0.8, last: WET_MASK });
   const concMat = concreteLook();
@@ -99,7 +103,10 @@ export async function build(scene, ctx = {}) {
   await stage('Laying the streets', 1);
   // ---------- streets at grade (shared ribbons) ----------
   const T = new Tiles(400);
-  buildStreets(grade, T, () => GROUND);
+  // one unioned surface (tools/osm/streetmesh.mjs --loc): carriageways, edge bands, paint, kerbed footpaths
+  let streetLift = () => null;
+  if (M.streetMesh) ({ liftAt: streetLift } = buildStreetSurface(M.streetMesh, T, () => GROUND));
+  else buildStreets(grade, T, () => GROUND);
   // ---------- flyovers and their ramps: deck, parapets, piers / ramp walls ----------
   const decks = new SpatialGrid(40), deckSegs = [];
   {
@@ -172,7 +179,10 @@ export async function build(scene, ctx = {}) {
     if (b.tagged >= 2 || b.rec[2] >= 2) { if (railDist(cx, cz) < 9 || onPlatform(cx, cz)) return false; }
     return true;
   });
-  { const onRoad = clearOfRoads(raw, [], grade); raw = raw.filter((b) => !onRoad.has(b)); stats.buildingsOnRoads = onRoad.size; }
+  { // as the Ganga Path map: shift / trim footprints off the street lanes first, drop what still stands on one
+    const r = clearLanes(raw, grade); stats.lanesMoved = r.moved; stats.lanesTrimmed = r.trimmed; stats.lanesDropped = r.dropped;
+    const onRoad = clearOfRoads(raw, [], grade.filter((s) => s.cls <= 3)); raw = raw.filter((b) => !onRoad.has(b)); stats.buildingsOnRoads = onRoad.size;
+  }
   // nothing on the forecourt (the auto/taxi stands and the plaza are kept open)
   { const fz = forecourtPoly(); raw = raw.filter((b) => b.rec[2] < 2 || !pointIn(fz, ...centroid(b.pts))); }
   for (const b of raw) specFor(b);
@@ -316,7 +326,7 @@ export async function build(scene, ctx = {}) {
     if (d !== null && Math.abs(y - d) < 2.5) return d;
     return g;
   };
-  W.walkAt = (x, z, y) => W.heightAt(x, z, y) + (streetCls(x, z, 0) >= 0 ? 0.05 : 0);
+  W.walkAt = (x, z, y) => { const h = W.heightAt(x, z, y); if (Math.abs(h) > 0.01) return h; const l = streetLift(x, z); return l === null ? h : h + l; };
   W.overheadAt = (x, z) => {
     const g = W.groundAt(x, z), d = W.deckAt(x, z);
     if (d !== null && d - g > 3.2) return d;

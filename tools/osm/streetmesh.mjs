@@ -16,8 +16,12 @@ import { fileURLToPath } from 'node:url';
 import ClipperLib from 'clipper-lib';
 import earcut from 'earcut';
 
-const OSM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/osm');
-const read = (name) => JSON.parse(fs.readFileSync(path.join(OSM, name), 'utf8'));
+// node tools/osm/streetmesh.mjs --loc <id>: a playable location's streets (assets/locations/<id>/map.json,
+// flyovers and their ramps left out) into assets/locations/<id>/streetmesh.bin.gz
+const LOC = process.argv.includes('--loc') ? process.argv[process.argv.indexOf('--loc') + 1] : null;
+const OSM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets', LOC ? 'locations/' + LOC : 'osm');
+const LOC_MAP = LOC ? JSON.parse(fs.readFileSync(path.join(OSM, 'map.json'), 'utf8')) : null;
+const read = (name) => (LOC_MAP ? (name === 'road.json' ? { links: [] } : { s: LOC_MAP.streets.map((r, k) => (LOC_MAP.streetY[k] ? [r[0], 1, r[2]] : r)) }) : JSON.parse(fs.readFileSync(path.join(OSM, name), 'utf8')));
 const S = 100;                                  // clipper works in integer centimetres
 const WIDTH = [17, 13, 10, 7, 5, 4];            // metres by street class, as src/realmap/network.js STREET_WIDTHS
 const FOOTPATH = [2.2, 2, 1.5, 0, 0, 0];         // paved footpath each side, as network.js FOOTPATH

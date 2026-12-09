@@ -1025,7 +1025,7 @@ export class Crowd {
       o.position.set(p.x, p.y - (p.mode === 'sit' && p.act === 'sitG' ? 0.3 : 0), p.z);
       o.scale.setScalar(p.s);
       o.updateMatrix(); this.mesh.setMatrixAt(n, o.matrix);
-      this.tpl.array[n] = p.tpl;
+      this.tpl.array[n] = p.itpl ?? p.tpl;   // itpl: impostor row for templates added at runtime
       const frames = A.peopleAtlas.walkFrames;
       this.pose.array[n] = p.mode === 'sit' ? 1 : p.animSpeed > 0.095
         ? 2 + (p.animSpeed > 2.55 ? frames : 0) + Math.floor((p.phase ?? p.ph) * frames) : 0;
