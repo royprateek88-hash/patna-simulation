@@ -124,7 +124,7 @@ export function stationLife(scene, W, quality = {}, ctx) {
   const areas = [];
   const fore = { kind: 'fore', s0: -77, s1: 77, u0: 2.5, u1: 54, density: 0.22 };
   areas.push(fore);
-  const platAreas = (ctx.rail?.platformAreas || ctx.platforms.filter((p) => p.closed).map((p) => ({ pts: p.pts, ref: p.ref }))).map((p) => ({ kind: 'plat', pts: p.pts, ref: p.ref, density: 0.07 }));
+  const platAreas = (ctx.rail?.platforms?.map((p) => ({ pts: p.poly, ref: p.ref })) || ctx.platforms.filter((p) => p.closed).map((p) => ({ pts: p.pts, ref: p.ref }))).map((p) => ({ kind: 'plat', pts: p.pts, ref: p.ref, density: 0.07 }));
   areas.push(...platAreas);
   const mandir = { kind: 'mandir', pts: [[81, -49], [81, -28], [87.5, -28], [87.5, -49]], density: 0.4 };
   areas.push(mandir);
