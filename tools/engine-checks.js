@@ -25,6 +25,21 @@ export function runEngineChecks(win, scenario) {
     const spin = car.wheels.map(w => w.mesh.rotation.x);
     step(60, ['KeyW']);
     assert(car.speed > 3 && car.wheels.some((w, i) => Math.abs(w.mesh.rotation.x - spin[i]) > 0.1), 'Acceleration or wheel animation failed');
+    const { renderer, scene, camera } = g;
+    const render = renderer.render, casterPosition = car.group.position.clone();
+    renderer.render = function (renderScene, renderCamera) {
+      if (renderScene === scene && renderCamera === camera) {
+        if (renderer.shadowMap.needsUpdate) casterPosition.copy(car.group.position);
+        assert(car.group.position.distanceTo(casterPosition) <= 0.045, 'The moving car outran its displayed shadow');
+      }
+      return render.call(this, renderScene, renderCamera);
+    };
+    try {
+      g.draw();
+      for (let i = 0; i < 24; i++) g.frame(1 / 120);
+    } finally {
+      renderer.render = render;
+    }
     press('KeyM');
     const before = [car.x, car.z];
     step(34, ['KeyW']);
@@ -33,7 +48,7 @@ export function runEngineChecks(win, scenario) {
     assert(!g.fullmap.open, 'Escape did not close the map');
     press('KeyR');
     assert(car.speed < 0.2 && Number.isFinite(car.y), 'Reset retained vehicle motion');
-    notes.push('Six camera modes, wheel rotation, map pause, reset');
+    notes.push('Six camera modes, wheel rotation, moving shadow at 120 Hz, map pause, reset');
   } else if (scenario === 'simulation-walk') {
     press('KeyF');
     for (let i = 0; i < 360 && g.jack; i++) step();
