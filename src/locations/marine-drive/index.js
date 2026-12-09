@@ -5,6 +5,9 @@ import { buildAbutments } from '../../realmap/abutments.js';
 import { adoptTraffic } from '../../realmap/traffic-bridge.js';
 import { realLife } from '../../realmap/life.js';
 
+// How far from the road things are built / drawn (metres). Past ~1 km the city is a hazy roofline that the
+// raised road's own trees and houses hide; the far floodplain is drawn on a coarser grid past floodplainFine.
+const BAND = { buildings: 900, ground: 2800, city: 2100, floodplain: 3000, floodplainFine: 1200 };
 const DIR = new URL('../../../assets/osm/', import.meta.url).href;
 
 export default {
@@ -17,7 +20,7 @@ export default {
   traffic: { perLane: 76, perLaneLow: 44 },
   loadData: () => loadRealMap(DIR),
   build: (scene, ctx) => buildRealWorld(scene, ctx.quality, {
-    progress: ctx.progress, osm: ctx.data, sky: ctx.sky,
+    progress: ctx.progress, osm: ctx.data, sky: ctx.sky, band: ctx.query.get('band') === 'full' ? {} : BAND,   // ?band=full: the untrimmed map, for comparison
     infill: ctx.query.get('fill') !== '0', forceInfill: ctx.query.get('fill') === '1',
   }),
   async attach({ scene, world, traffic, quality }) {
