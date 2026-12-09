@@ -452,45 +452,58 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
   const aoMat = new THREE.MeshBasicMaterial({ color: 0x000000, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   onNight(night);
   // sim14: a new tile's detail dissolves in over the far facade (screen-door, as the near trees do) instead
-  // of popping. Three.js only re-uploads a material's uniforms when the material changes between draws, so a
-  // fading tile draws with its own short-lived clone of each material; the clone has the same shader text,
-  // so it shares the compiled program. The shared materials carry the same code with the dissolve at 1.
-  const ONE = { value: 1 };
-  const dissolvable = (mat, U) => {
-    const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+  // of popping (?dissolve=0 turns it off). The discard lives behind #ifdef DISSOLVE, so the shared materials
+  // every settled tile draws with keep a discard-free program (early depth test intact). A fading mesh steps
+  // through a fixed ladder of LEVELS pre-made fade materials per base material (one extra compiled program
+  // per base, created once, no per-tile clones); each step holds its own constant uDissolve.
+  const DISSOLVE = typeof location === 'undefined' || new URLSearchParams(location.search).get('dissolve') !== '0';
+  const LEVELS = 6, FADE = 0.7;   // steps, seconds
+  const dissolvable = (mat) => {
+    const prev = mat.onBeforeCompile;
     mat.onBeforeCompile = (sh, r) => {
       prev.call(mat, sh, r);
-      sh.uniforms.uDissolve = U;
+      sh.uniforms.uDissolve = mat.fadeU || { value: 1 };
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDissolve;')
-        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uDissolve < 1. && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > uDissolve) discard;');
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n#ifdef DISSOLVE\nif (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > uDissolve) discard;\n#endif');
     };
-    mat.customProgramCacheKey = () => key.call(mat) + '|dissolve';
-    return mat;
   };
-  for (const m of [wallMat, detailMat, grillMat]) dissolvable(m, ONE);
-  const fadeClone = (base) => {
-    const ud = base.userData; base.userData = {};   // Material.copy deep-copies userData through JSON: keep the shared uniforms out
-    const c = base.clone(), U = { value: 0 }; base.userData = ud;
-    c.onBeforeCompile = base.onBeforeCompile; c.customProgramCacheKey = base.customProgramCacheKey;
-    c.userData = base.userData; c.fadeU = U; c.base = base;
-    // re-point the clone's onBeforeCompile at its own dissolve uniform (the shader text stays identical)
-    const shared = base.onBeforeCompile;
-    c.onBeforeCompile = (sh, r) => { shared.call(base, sh, r); sh.uniforms.uDissolve = U; };
-    return c;
+  const ladders = new Map();   // base material -> [fade materials, faintest first]
+  const ladderFor = (base) => {
+    let L = ladders.get(base);
+    if (L) return L;
+    L = [];
+    for (let i = 0; i < LEVELS; i++) {
+      const v = (i + 1) / (LEVELS + 1);
+      let c;
+      if (base === aoMat) { c = aoMat.clone(); c.opacity = v * aoMat.opacity; }
+      else {
+        const ud = base.userData; base.userData = {};   // Material.copy deep-copies userData through JSON: keep the shared uniforms out
+        c = base.clone(); base.userData = ud; c.userData = ud;
+        c.onBeforeCompile = base.onBeforeCompile; c.customProgramCacheKey = base.customProgramCacheKey;
+        c.defines = { ...(base.defines || {}), DISSOLVE: '' };
+        const shared = base.onBeforeCompile, U = { value: v };
+        c.onBeforeCompile = (sh, r) => { shared.call(base, sh, r); sh.uniforms.uDissolve = U; };
+      }
+      c.base = base; L.push(c);
+    }
+    ladders.set(base, L);
+    return L;
   };
-  const FADE = 0.7;   // s
-  const fading = [];   // { m, base, c, t0 }
+  if (DISSOLVE) for (const m of [wallMat, detailMat, grillMat]) dissolvable(m);
+  const fading = [];   // { m, base, t0 }
   const startFade = (m) => {
-    const base = m.material, c = base === aoMat ? aoMat.clone() : fadeClone(base);
-    if (base === aoMat) c.opacity = 0; else c.fadeU.value = 0;
-    m.material = c; fading.push({ m, base, c, t0: performance.now() / 1000 });
+    if (!DISSOLVE) return;
+    const base = m.material;
+    m.material = ladderFor(base)[0]; fading.push({ m, base, t0: performance.now() / 1000 });
   };
   const stepFades = () => {
+    if (!fading.length) return;
     const now = performance.now() / 1000;
+    for (const [base, L] of ladders) if (base !== aoMat) for (const c of L) c.emissiveIntensity = base.emissiveIntensity;
     for (let i = fading.length - 1; i >= 0; i--) {
-      const f = fading[i], k = Math.min(1, (now - f.t0) / FADE);
-      if (f.c.fadeU) { f.c.fadeU.value = k; f.c.emissiveIntensity = f.base.emissiveIntensity; } else f.c.opacity = k * f.base.opacity;
-      if (k >= 1 || !f.m.parent) { f.m.material = f.base; f.c.dispose(); fading.splice(i, 1); }
+      const f = fading[i], k = (now - f.t0) / FADE;
+      if (k >= 1 || !f.m.parent) { f.m.material = f.base; fading.splice(i, 1); }
+      else f.m.material = ladders.get(f.base)[Math.min(LEVELS - 1, Math.floor(k * LEVELS))];
     }
   };
 
