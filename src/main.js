@@ -427,7 +427,7 @@ car.z = Number.isFinite(requestedZ) ? requestedZ : defaultZ;
 car.yaw = 0;
 world.playerHome = buildPlayerHome(scene, world, LOC.id);
 const shortcut = Q.get('start') === 'drive' || Q.has('at') || Q.has('s') || Q.has('z') || Q.get('cam') === 'drone';
-const startHome = !shortcut ? world.playerHome : null;
+const startHome = !shortcut && (LOC.id !== 'marine-drive' || Q.get('start') === 'home') ? world.playerHome : null;
 const spawnPose = REAL ? world.spawn(Q) : null;
 const startOnFoot = Boolean(startHome || world.playerParking);
 Object.assign(car, startHome?.parking || world.playerParking || spawnPose);
