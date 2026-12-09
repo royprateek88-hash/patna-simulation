@@ -28,7 +28,7 @@ import { buildForecourt, forecourtPoly, forecourtAt, FC_FRONT } from './forecour
 export const id = 'patna-junction';
 export const name = 'Patna Junction';
 export const subtitle = 'पटना जंक्शन · the station, Station Road and the golambar';
-export const osm = 'Map data © OpenStreetMap contributors (ODbL); Microsoft Global ML Building Footprints (ODbL)';
+export const credit = 'Map data © OpenStreetMap contributors (ODbL); Microsoft Global ML Building Footprints (ODbL)';
 const BASE = new URL('../../../assets/locations/patna-junction/', import.meta.url).href;
 
 // The station's main building (OSM way 129093876) runs along the tracks; its front faces the forecourt
@@ -458,7 +458,6 @@ export async function build(scene, ctx = {}) {
     W.bridgeRoutes = [];
     stats.lanes = paths.length;
   }
-  W.adoptTraffic = adoptTraffic;
 
   // ---------- minimap ----------
   const mapGrid = { b: new SpatialGrid(100), s: new SpatialGrid(100), r: new SpatialGrid(100) };
@@ -503,7 +502,8 @@ export async function build(scene, ctx = {}) {
   };
 
   // ---------- life: passengers, coolies, vendors (life.js) ----------
-  W.life = async (scene2, world, q2) => (await import('./life.js')).stationLife(scene2, world, q2, { PLACES, FRONT, AXIS, platforms, fc, streets: grade, rail });
+  W.lifeCtx = { PLACES, FRONT, AXIS, platforms, fc, streets: grade, rail };
+  W.osm = fullMapData(M, railLines, platforms);
 
   // ---------- per frame ----------
   W.setNight = (n) => W.nightSet.forEach((f) => f(n));
@@ -548,3 +548,35 @@ export function adoptTraffic(traffic, world) {
   for (const v of traffic.vehicles) if (!v.parked) traffic.tryRespawn(v, null, []);
   traffic.bubble = { lanes: paths.length, reach: 430, away: 110, near: 110, s: [] };
 }
+
+// What the full map (fullmap.js) reads from world.osm, in the Ganga Path bake's shapes: the land raster
+// (all city here), buildings, streets, named places; the railway lines are drawn as rail "bridges".
+function fullMapData(M, railLines, platforms) {
+  const [x0, z0, x1, z1] = M.meta.frame, cell = 8, w = Math.ceil((z1 - z0) / cell), h = Math.ceil((x1 - x0) / cell);
+  const flat = (pts) => Float32Array.from(pts.flat());
+  void platforms;
+  return {
+    land: { x0, x1: x0 + h * cell, z0, z1: z0 + w * cell, cell, w, h, img: { w, h, data: new Uint8Array(w * h) } },
+    buildings: M.buildings, streets: M.streets,
+    road: { eb: { x: [], z: [] }, wb: { x: [], z: [] }, links: [] },
+    bridges: railLines.map((l) => ({ p: flat(l.pts), k: 'rail', n: '' })), jpRail: [],
+    poi: { pois: M.poi.filter((p) => p.k !== 'public_transport'), ghats: [], places: [] },
+  };
+}
+
+// The location module (src/locations/index.js): the registry merges this over its entry.
+export default {
+  id, name, subtitle,
+  zone: 'Patna Junction',
+  corridor: false,
+  hudLine: 'Railway Station · Patna',
+  blurb: 'The station square, the platforms and the streets around Patna’s main railway station.',
+  osm: { centre: [LAT0, LON0], bbox: [25.5975, 85.129, 25.6085, 85.145], dir: BASE },
+  traffic: { perLane: 60, perLaneLow: 36 },
+  loadData,
+  build,
+  async attach({ scene, world, traffic, quality }) {
+    adoptTraffic(traffic, world);
+    return (await import('./life.js')).stationLife(scene, world, quality, world.lifeCtx);
+  },
+};

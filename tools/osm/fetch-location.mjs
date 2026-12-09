@@ -11,7 +11,7 @@ const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail
 const UA = 'ganga-sim-dev/1.0';
 const id = process.argv[2], force = process.argv.includes('--force');
 if (!LOCATIONS[id]) { console.error('usage: fetch-location.mjs <' + Object.keys(LOCATIONS).join('|') + '>'); process.exit(1); }
-const B = LOCATIONS[id].bbox.join(',');
+const B = (LOCATIONS[id].gameBbox || LOCATIONS[id].bbox).join(',');
 const CACHE = path.join(HERE, 'cache', id);
 fs.mkdirSync(CACHE, { recursive: true });
 const LAYERS = {

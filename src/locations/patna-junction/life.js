@@ -8,7 +8,7 @@ import { A, VARIANTS, tyreMat } from '../../assets.js';
 import { rng, merge } from '../../geo.js';
 import * as TX from '../../tex.js';
 import { Crowd } from '../../crowd.js';
-import { noLife } from '../../realmap/index.js';
+import { noLife } from '../marine-drive/world.js';
 import { installThelas } from '../../patna.js';
 import { ensureSceneryRows } from '../../realmap/promenade.js';
 import { pointIn, centroid } from '../../realmap/houses.js';
