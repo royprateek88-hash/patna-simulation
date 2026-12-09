@@ -10,7 +10,17 @@ export const CW_IN = -3.9, CW_OUT = 7.1;   // matches the 11 m road texture (u =
 export const LANES = [-1.85, 1.85];         // fast lane by the median, slow lane outside
 export const PARAPET = CW_OUT + 0.35;
 
-async function json(name, base = BASE) { const r = await fetch(base + name); if (!r.ok) throw new Error('missing ' + name); return r.json(); }
+async function mapFetch(url) {
+  try {
+    const response = await fetch(url);
+    if (response.ok || (response.status < 500 && response.status !== 404)) return response;
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+  }
+  await new Promise(resolve => setTimeout(resolve, 350));
+  return fetch(url, { cache: 'reload' });
+}
+async function json(name, base = BASE) { const r = await mapFetch(base + name); if (!r.ok) throw new Error('missing ' + name); return r.json(); }
 async function image(name, base = BASE) {
   const img = new Image(); img.src = base + name; await img.decode();
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
@@ -22,7 +32,7 @@ async function image(name, base = BASE) {
 
 // A gzipped binary bake (tools/osm/), or null when the file has not been built.
 async function packed(name, base = BASE) {
-  const r = await fetch(base + name);
+  const r = await mapFetch(base + name);
   if (!r.ok) return null;
   return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
