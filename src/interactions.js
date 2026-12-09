@@ -569,13 +569,14 @@ export class VehicleInteractions {
     av.seatPose('car', sitting, hip, duck, s * .10 * Math.sin(Math.PI * smoothstep(u,.3,.8)), 0, 1);
     // Feet: the door-side foot leads out and plants on the road beside the sill; the other follows.
     const outer = s < 0 ? 1 : 0, inner = 1 - outer;
-    const well = this.bodyPoint(v, footKey.set(seat.x + s * .05, a.floor + .08, seat.z + .52), cabinFoot);
+    const well = this.bodyPoint(v, footKey.set(seat.x + s * .12, a.floor + .10, seat.z + .52), cabinFoot);
     const plantOuter = this.bodyPoint(v, footKey.set(s * (a.body + .30), 0, zP + .12), cabinPlant);
     plantOuter.y = ground + .085;
     const plantInner = this.bodyPoint(v, footKey.set(s * (a.body + .26), 0, zP - .16), cabinPlant2);
     plantInner.y = ground + .085;
     const sillTop = v.body.localToWorld(footKey.set(s * a.body, a.sill + .16, zP)).y;
     this.stepFoot(av, outer, standingFeet[outer], plantOuter, well, u, [.0, .14], [.60, .84], sillTop);
+    this.bodyPoint(v, footKey.set(seat.x - s * .12, a.floor + .10, seat.z + .55), well);
     this.stepFoot(av, inner, standingFeet[inner], plantInner, well, u, [.14, .28], [.44, .70], sillTop);
     if (!npc) {
       this.walker.x = av.root.position.x; this.walker.z = av.root.position.z;
@@ -640,10 +641,12 @@ export class VehicleInteractions {
       weight = smoothstep(u, ground[0], ground[0] + .07);
     } else if (u <= sill[0]) foot.copy(plant);
     else {
-      const t = smoothstep(u, sill[0], sill[1]);
-      foot.lerpVectors(plant, well, t);
-      // lift over the sill, highest as it crosses the body side
-      foot.y = Math.max(foot.y, lerp(plant.y, sillTop, Math.sin(Math.PI * Math.min(1, t * 1.6))) );
+      const phase = clamp((u - sill[0]) / (sill[1] - sill[0]), 0, 1);
+      // Raise the shoe outside the door, carry it over the rocker, then lower it inside.
+      foot.lerpVectors(plant, well, smoothstep(phase, .20, .84));
+      const clearance = Math.max(sillTop + .04, well.y);
+      foot.y = lerp(plant.y, clearance, smoothstep(phase, 0, .30));
+      foot.y = lerp(foot.y, well.y, smoothstep(phase, .78, 1));
       weight = 1 - smoothstep(u, sill[1], 1);
     }
     av.footTo(index, foot, weight);
