@@ -30,6 +30,7 @@ const HORN = {   // [tones Hz, beep length s, level] Indian traffic: lots of sho
   bike: [[620], 0.12, 0.38], auto: [[520, 780], 0.1, 0.42], bus: [[230, 290, 345], 0.45, 0.75], truck: [[210, 262, 315], 0.55, 0.8],
 };
 
+const GATE_S = 2.5;   // sim14: seconds of silence before a looping voice leaves the graph
 export class Ambience {
   constructor(ctx, out) {
     this.ctx = ctx; this.stats = { persistent: 0, live: 0, created: 0, events: { birds: 0, horns: 0, thunder: 0, dogs: 0 } };
@@ -126,6 +127,27 @@ export class Ambience {
     this.crowdN = 0; this.crowdX = 0; this.crowdZ = 0; this.cand = new Array(8).fill(null); this.candN = 0;
     this.boatMesh = null; this.boatSearch = 0; this.boatPrev = null; this.qOut = {};
     this.mix = { car: 0, levels: {} };
+    this.gates();
+  }
+
+  // sim14: voice culling. A looping voice whose level has been held at zero for GATE_S seconds is cut off
+  // from the graph (its gain node disconnected), so the browser stops pulling its sources, filters and HRTF
+  // panner; the first non-zero level connects it again before the ramp starts from silence.
+  gates() {
+    const R = this.rain, g = this.gateMap = new Map(), add = (node, dest) => g.set(node.gain, { node, dest, on: true, want: 0, zero: 0 });
+    for (const n of [R.roar, R.low, R.roadS, R.roadD, R.water, R.leaf]) add(n, this.bus.rain);
+    add(R.roofS, R.roofLP); add(R.roofD, R.roofLP);
+    for (const v of [...this.crickets, this.frogs, this.roost, this.river, this.oar, this.crowd]) if (v?.g && v.pan) add(v.g, v.pan);
+    this.stats.gated = 0;
+  }
+  gateTick(step) {
+    let off = 0;
+    for (const e of this.gateMap.values()) {
+      if (e.on && e.want <= 1e-4) { e.zero += step; if (e.zero > GATE_S) { e.node.disconnect(); e.on = false; } }
+      else e.zero = 0;
+      if (!e.on) off++;
+    }
+    this.stats.gated = off;
   }
 
   // ---- node helpers (persistent nodes counted) ----
@@ -149,7 +171,11 @@ export class Ambience {
     return s;
   }
   static setP(p, x, y, z, t, tau) { p.positionX.setTargetAtTime(x, t, tau); p.positionY.setTargetAtTime(y, t, tau); p.positionZ.setTargetAtTime(z, t, tau); }
-  set(param, v, t, tau) { param.setTargetAtTime(v, t, tau); }
+  set(param, v, t, tau) {
+    const e = this.gateMap?.get(param);
+    if (e) { e.want = v; if (!e.on) { if (v <= 1e-4) return; e.node.connect(e.dest); e.on = true; e.zero = 0; } }
+    param.setTargetAtTime(v, t, tau);
+  }
 
   // ---- per-frame entry (cheap until the 20 Hz control tick) ----
   // s: { inCar, speed, world, traffic, people, focus }
@@ -168,6 +194,7 @@ export class Ambience {
       Ln.upX.setTargetAtTime(e[4], t, 0.03); Ln.upY.setTargetAtTime(e[5], t, 0.03); Ln.upZ.setTargetAtTime(e[6], t, 0.03);
     } else { Ln.setPosition(L.x, L.y, L.z); Ln.setOrientation(-e[8], -e[9], -e[10], e[4], e[5], e[6]); }
 
+    this.gateTick(step);
     this.scanT -= step;
     if (this.scanT <= 0) { this.scanT = 0.25; this.scan(s); }
 

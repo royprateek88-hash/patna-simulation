@@ -29,6 +29,7 @@ const PERSONALITIES = [
   ['calm', .91, .72, 3.2], ['impatient', 1.13, .63, 2.1], ['curious', .98, .43, 4.2],
   ['nervous', 1.10, .87, 3.5], ['confident', 1.04, .48, 2.7], ['distracted', .89, .28, 4.5],
 ];
+const SIM_NEAR = 55, SIM_MID = 110;   // sim14: m from the player: full rate / every 2nd frame / every 4th
 const inGhatZ = (z, m = 0) => C.GHATS.some((g) => Math.abs(z - g.z) < g.len / 2 + m);
 
 export class Crowd {
@@ -505,8 +506,14 @@ export class Crowd {
       if (!plaza.has(cell)) plaza.set(cell, []);
       plaza.get(cell).push(p);
     }
+    const frameDt = dt, tick = this.simTick = (this.simTick || 0) + 1;
+    this.simStats ||= { run: 0, skipped: 0 };   // sim14: people simulated / skipped (cumulative)
     for (const p of this.people) {
       if (Math.abs(p.z - focus.z) > 230 || Math.abs(p.x - focus.x) > 210) continue;
+      // sim14: distance-tiered simulation. Calm people past SIM_NEAR m think and move every 2nd frame, past
+      // SIM_MID m every 4th, with the time they skipped (at those distances a 15-30 Hz step is under a pixel).
+      const dt = this.simDt(p, frameDt, tick, focus, threats, camera);
+      if (!dt) continue;
       const beforeX = p.x, beforeZ = p.z;
       const personality = this.personality(p);
       if (p.umb || p.umbO) { p.umbO = Math.max(0, Math.min(1, (p.umbO || 0) + (p.umb && (this.raining || this.hot) && p.mode !== 'fight' && p.mode !== 'down' && p.mode !== 'getup' && p.mode !== 'dodge' ? dt : -dt) * 1.6)); }
@@ -800,6 +807,33 @@ export class Crowd {
     }
     this.write(camera);
     return this.events;
+  }
+
+  // sim14: the time step this person is simulated with this frame, 0 to skip. Anyone with a rigged avatar,
+  // anyone not calm (fleeing, fighting, falling, watching, crossing), pushed, noticed or near a moving vehicle
+  // runs every frame; followers share their leader's slot so couples and families stay in step.
+  simDt(p, dt, tick, focus, threats, camera) {
+    const calm = (p.mode === 'stand' || p.mode === 'walk' || p.mode === 'sit' || p.mode === 'follow') && !p.av && !p.pin
+      && !p.flinch && !p.kx && !p.kz && !p.attention && !p.exDriver;
+    const dx = p.x - focus.x, dz = p.z - focus.z, d2 = dx * dx + dz * dz;
+    // inside the streaming tier 0 (world.chunks.lodAt, src/stream/api.js LOD_TIERS) the finer SIM_NEAR / SIM_MID
+    // steps apply; any further tier is the slowest rate
+    let every = !calm || d2 < SIM_NEAR * SIM_NEAR ? 1 : d2 < SIM_MID * SIM_MID && !(this.world.chunks?.lodAt(p.x, p.z) > 0) ? 2 : 4;
+    if (every === 1 && calm && d2 > 15 * 15 && camera) {   // close by but behind the camera: every 2nd frame
+      const c = camera.position, v = this._dir;
+      if (v && (p.x - c.x) * v.x + (p.z - c.z) * v.z < 0) every = 2;
+    }
+    const lag = (p.simLag || 0) + dt;
+    if (every > 1) {
+      const slot = (p.lead || p).simSlot ??= (this.simSlots = (this.simSlots || 0) + 1);
+      if ((tick + slot) % every !== 0 && lag < every / 60 + 0.05) {
+        let near = false;
+        for (const th of threats) if (th.fast && Math.abs(th.x - p.x) < 12 && Math.abs(th.z - p.z) < 12) { near = true; break; }
+        if (!near) { p.simLag = lag; this.simStats.skipped++; return 0; }
+      }
+    }
+    p.simLag = 0; this.simStats.run++;
+    return Math.min(lag, 0.1);
   }
 
   // ---------------------------------------------------------------- env-life
