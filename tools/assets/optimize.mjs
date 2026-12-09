@@ -28,8 +28,9 @@ const record = (file, was, now, note = '') => { before += was; after += now; con
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({
   'draco3d.decoder': await draco3d.createDecoderModule(), 'draco3d.encoder': await draco3d.createEncoderModule(),
 });
-const textureLimit = (file) => (file.includes('/cars/hi/') ? 2048 : 1024);
-for (const file of [...walk(path.join(ROOT, 'assets/models')), ...walk(path.join(ROOT, 'assets/generated'))].filter((f) => f.endsWith('.glb'))) {
+const textureLimit = (file) => (file.includes('/locations/') ? (file.includes('_lod1') ? 512 : 2048) : file.includes('/cars/hi/') ? 2048 : 1024);
+const locations = fs.existsSync(path.join(ROOT, 'assets/locations')) ? walk(path.join(ROOT, 'assets/locations')) : [];
+for (const file of [...walk(path.join(ROOT, 'assets/models')), ...walk(path.join(ROOT, 'assets/generated')), ...locations].filter((f) => f.endsWith('.glb'))) {
   const was = fs.statSync(file).size;
   const document = await io.read(file), root = document.getRoot();
   if (root.listExtensionsUsed().some((e) => e.extensionName === 'KHR_draco_mesh_compression' || e.extensionName === 'EXT_meshopt_compression')) { record(file, was, was, '(already compressed)'); continue; }
