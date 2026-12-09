@@ -20,7 +20,7 @@ export default {
   traffic: { perLane: 76, perLaneLow: 44 },
   loadData: () => loadRealMap(DIR),
   build: (scene, ctx) => buildRealWorld(scene, ctx.quality, {
-    progress: ctx.progress, osm: ctx.data, sky: ctx.sky, band: ctx.query.get('band') === 'full' ? {} : BAND,   // ?band=full: the untrimmed map, for comparison
+    progress: ctx.progress, osm: ctx.data, sky: ctx.sky, band: ctx.query.get('band') === 'trim' ? BAND : {},   // full 21 km Marine Drive with its whole city by default; ?band=trim for the lighter test build
     infill: ctx.query.get('fill') !== '0', forceInfill: ctx.query.get('fill') === '1',
   }),
   async attach({ scene, world, traffic, quality }) {
