@@ -4,3 +4,4 @@ node_modules/
 tools/osm/cache/
 __pycache__/
 .captures/
+tools/node_modules
