@@ -183,13 +183,13 @@ export class Sound {
       config.rough = vehicle.offRoad ? 1 : 0;
       const drive = own.update(vehicle, ears, step, config);
       this.stats.rpm = Math.round(drive.rpm); this.stats.gear = drive.reverse ? -1 : drive.gear + 1;
-      if (drive.changedGear && own.profile.recording !== 'fortuner-diesel') this.play('shift', vehicle, .40);
+      if (drive.changedGear && config.inside && own.profile.recording !== 'fortuner-diesel') this.play('shift', vehicle, .12);
       const slope = vehicle.slope || 0;
-      if (!config.teleported && vehicle === this.lastSuspensionCar && drive.speed > 2 &&
-          (Math.abs(slope - this.lastSlope) > .013 || (config.rough && Math.abs(vehicle.y - this.lastHeight) > .052)) &&
+      if (!config.teleported && vehicle === this.lastSuspensionCar && drive.speed > 3 &&
+          (Math.abs(slope - this.lastSlope) > .047 && Math.abs(vehicle.y - this.lastHeight) > .035) &&
           now > (this.shockAt || 0)) {
-        this.play('shock', vehicle, .35 + clamp(drive.speed / 24) * .45);
-        this.shockAt = now + .18;
+        this.play('shock', vehicle, .13 + clamp(drive.speed / 24) * .19);
+        this.shockAt = now + .65;
       }
       this.lastSuspensionCar = vehicle; this.lastSlope = slope; this.lastHeight = vehicle.y;
     } else {

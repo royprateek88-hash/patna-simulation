@@ -918,11 +918,11 @@ function footSurface(pos) {
 walker.onStep = (pos, _side, event) => {
   if (!sound.on) return;
   if (event) { sound.contact(event, pos); return; }
-  const strength = .22 + .26 * Math.min(1, walker.speed / 5);
+  const strength = .19 + .18 * Math.min(1, walker.speed / 5);
   sound.play(footSurface(pos), pos, strength);
 };
 crowd.pool.onStep = pos => {
-  if (sound.on && sound.ears?.distanceToSquared(pos) < 90) sound.play(footSurface(pos), pos, .18);
+  if (sound.on && mode === 'foot' && sound.ears?.distanceToSquared(pos) < 25) sound.play(footSurface(pos), pos, .08);
 };
 function resetCar() {
   if (mode !== 'car' || interactions.active) return;

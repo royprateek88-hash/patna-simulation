@@ -228,14 +228,14 @@ export class Ambience {
     // ---- wind: gusts from layered slow sines (no allocation), whistle around the car at speed ----
     const T = this.simT, gust = 0.62 + 0.22 * Math.sin(T * 0.37) + 0.12 * Math.sin(T * 1.13 + 1.7) + 0.06 * Math.sin(T * 2.9 + 0.3);
     const wk = clamp01(wind / 14), W = this.wind;
-    this.set(W.g.gain, (0.02 + 0.3 * wk) * gust, t, 0.25);
+    this.set(W.g.gain, (.005 + .15 * wk) * gust, t, 0.25);
     this.set(W.bp.frequency, 260 + 700 * wk * gust, t, 0.3);
     this.set(W.low.gain, 0.25 * wk * wk * gust * (1 - inCar * 0.5), t, 0.3);
     const vel = speed + (inCar ? wind * 0.4 : 0);
     const recordedDiesel = inCar && s.vehicle?.variant === 'Fortuner';
-    this.set(W.wg.gain, recordedDiesel ? 0 : inCar ? 0.6 * smooth(8, 30, vel) * (0.8 + 0.2 * gust) : 0.3 * smooth(8, 16, wind) * gust * (this.shelter ? 1 : 0.4), t, 0.3);
+    this.set(W.wg.gain, recordedDiesel ? 0 : inCar ? .12 * smooth(14, 32, vel) * (0.8 + 0.2 * gust) : .06 * smooth(10, 18, wind) * gust * (this.shelter ? 1 : 0.4), t, 0.3);
     this.set(W.wbp.frequency, 650 + vel * 18, t, 0.3);
-    this.set(W.wg2.gain, inCar && !recordedDiesel ? 0.35 * smooth(18, 38, vel) : 0, t, 0.3);
+    this.set(W.wg2.gain, inCar && !recordedDiesel ? .07 * smooth(22, 38, vel) : 0, t, 0.3);
 
     // ---- time of day ----
     const H = hourIST(null, ENV.time?.ist ? ENV.time.ist.h + ENV.time.ist.m / 60 + (ENV.time.ist.s || 0) / 3600 : 12);
@@ -248,19 +248,19 @@ export class Ambience {
 
     // birds: dawn chorus = dense, day = sparse crows/kites, evening = crows/mynas + parakeet roost
     this.birdT -= step;
-    const rate = (dawn * 3.2 + day * 0.45 + evening * 0.9) * quiet;   // calls per second
+    const rate = (dawn * .65 + day * .10 + evening * .23) * quiet;   // calls per second
     if (this.birdT <= 0) {
       this.birdT = rate > 0.02 ? (0.4 + Math.random() * 1.6) / rate : 2;
       if (rate > 0.02) {
         const wM = dawn * 0.4 + day * 0.1 + evening * 0.5, wB = dawn * 0.35 + day * 0.05, wC = dawn * 0.25 + day * 0.55 + evening * 0.5, wK = day * 0.3;
         let r = Math.random() * (wM + wB + wC + wK), sp = 'kite';
         if ((r -= wM) < 0) sp = 'myna'; else if ((r -= wB) < 0) sp = 'bulbul'; else if ((r -= wC) < 0) sp = 'crow';
-        this.bird(sp, t, sp === 'kite' ? 0.35 : sp === 'crow' ? 0.55 : 0.45);
+        this.bird(sp, t, sp === 'kite' ? .14 : sp === 'crow' ? .22 : .18);
       }
     }
     const roostX = L.x - this.water.dx * 45 + 20, roostZ = L.z - this.water.dz * 45 + 10;
     Ambience.setP(this.roost.pan, roostX, L.y + 12, roostZ, t, 2);
-    this.set(this.roost.g.gain, 0.5 * evening * quiet, t, 1.5);
+    this.set(this.roost.g.gain, .15 * evening * quiet, t, 1.5);
     // crickets on the ground around the listener (not over water), frogs at the water and in puddles
     const nightLife = night * (1 - smooth(0.4, 0.8, rain));
     for (const v of this.crickets) { Ambience.setP(v.pan, L.x + v.ox, L.y - 1.5, L.z + v.oz, t, 1.5); this.set(v.g.gain, 0.3 * nightLife * (0.65 + 0.5 * wet) * (1 - waterNear * 0.7), t, 1.2); }
@@ -279,7 +279,7 @@ export class Ambience {
     const tl = clamp01(ENV.trafficLevel ?? 1), Tr = this.traffic;
     const prox = 1 / (1 + Math.pow(this.roadD / 70, 1.3));
     this.set(Tr.hum.gain, 0.32 * tl * (0.25 + 0.75 * prox), t, 0.8);
-    this.set(Tr.hiss.gain, 0.08 * tl * prox * (0.6 + 0.9 * wet), t, 0.6);
+    this.set(Tr.hiss.gain, .06 * tl * prox * (.12 + .9 * wet), t, 0.6);
     this.set(Tr.hissBP.frequency, 800 + wet * 1600, t, 1);
     this.hornT -= step;
     if (this.hornT <= 0) {
