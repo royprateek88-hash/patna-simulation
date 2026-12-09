@@ -36,11 +36,11 @@ function speckle(g, w, h, n, amt, size, r) {
 export function ballastTextures() {
   const S = 512, r = rng(11);
   const [c, g] = cv(S, S), [n, gn] = cv(S, S);
-  g.fillStyle = '#3d3a36'; g.fillRect(0, 0, S, S);
+  g.fillStyle = '#211f1d'; g.fillRect(0, 0, S, S);
   gn.fillStyle = 'rgb(128,128,255)'; gn.fillRect(0, 0, S, S);
   for (let i = 0; i < 5200; i++) {
     const x = r() * S, y = r() * S, rad = 4 + r() * 8, k = 5 + Math.floor(r() * 3), a0 = r() * 6.28;
-    const l = 38 + r() * 32, hue = 25 + r() * 20, sat = 4 + r() * 8;
+    const l = 26 + r() * 30, hue = 20 + r() * 25, sat = 2 + r() * 6;
     const pts = [];
     for (let j = 0; j < k; j++) { const a = a0 + j / k * 6.283 + (r() - 0.5) * 0.6, d = rad * (0.6 + r() * 0.5); pts.push([x + Math.cos(a) * d, y + Math.sin(a) * d]); }
     for (const [dx, dy] of [[0, 0], [S, 0], [-S, 0], [0, S], [0, -S]]) {
