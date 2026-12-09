@@ -1,3 +1,4 @@
+import { gridHeight } from './grid-height.js';
 // Ground from the OSM landcover raster (city, Ganga water, sand bars, parks, maidans, fields),
 // the river surface, and ghats (steps down to the water at the real ghat locations).
 import * as THREE from 'three';
@@ -35,13 +36,7 @@ export class Terrain {
     }
   }
   at(x, z) {
-    const fx = (x - this.x0) / this.G, fz = (z - this.z0) / this.G;
-    const i = Math.max(0, Math.min(this.nx - 2, Math.floor(fx))), j = Math.max(0, Math.min(this.nz - 2, Math.floor(fz)));
-    const tx = Math.max(0, Math.min(1, fx - i)), tz = Math.max(0, Math.min(1, fz - j)), H = this.h, N = this.nz;
-    const a = H[i * N + j], b = H[(i + 1) * N + j], c = H[i * N + j + 1], d = H[(i + 1) * N + j + 1];
-    // same triangle split as the mesh
-    if (tx + tz <= 1) return a + (b - a) * tx + (c - a) * tz;
-    return d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
+    return gridHeight(this, x, z);
   }
   // 1 km tiles of the height grid (only tiles within `keep(x, z)`; cells where `skip(i, j)` are drawn elsewhere)
   meshes(material, TILE = 1000, keep = () => true, skip = null) {

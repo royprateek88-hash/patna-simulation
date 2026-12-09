@@ -28,12 +28,24 @@ async function packed(name, base = BASE) {
 }
 
 // `base` is a location's baked data folder (src/locations/<id>/index.js osm.dir); Marine Drive's by default
-export async function loadOSM(base = BASE) {
-  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways] = await Promise.all([
-    json('road.json', base), json('buildings.json', base), json('streets.json', base), json('poi.json', base), json('bridges.json', base), json('land.json', base), image('land.png', base),
-    packed('streetmesh.bin.gz', base), json('waterways.json', base).catch(() => null),
+export async function loadOSM(base = BASE, streamStreets = false) {
+  const chunkBase = new URL('chunks/', base).href;
+  const districtData = async () => {
+    const manifest = await json('index.json', chunkBase);
+    const [bounds, info, clusters] = await Promise.all([packed(manifest.overview, chunkBase), packed(manifest.city, chunkBase), packed(manifest.clusters, chunkBase)]);
+    if (!bounds || !info) throw new Error('Missing district overview');
+    return { manifest, clusters: new Int32Array(clusters), bounds: new Int32Array(bounds), info: JSON.parse(new TextDecoder().decode(info)) };
+  };
+  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district] = await Promise.all([
+    json('road.json', base), streamStreets ? null : json('buildings.json', base), json('streets.json', base),
+    json('poi.json', base), json('bridges.json', base), json('land.json', base), image('land.png', base),
+    streamStreets ? null : packed('streetmesh.bin.gz', base), json('waterways.json', base).catch(() => null),
+    streamStreets ? districtData() : null,
   ]);
-  return { road, buildings: buildings.b, streets: streets.s, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg }, streetMesh, waterways: waterways?.w || [] };
+  return { road, buildings: buildings?.b || [], mapBuildings: () => json('buildings.json', base).then(v => v.b),
+    streets: streets.s, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
+    streetMesh, district, chunkBase, waterways: waterways?.w || [] };
+
 }
 
 // The baked street export stores endpoints in decimetres. This gives a stable

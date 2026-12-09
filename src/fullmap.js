@@ -184,7 +184,7 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     if (loading) return loading;
     loading = (async () => {
       const osm = await fetchOSM();
-      prepare(osm);
+      prepare(osm.district ? { ...osm, buildings: await osm.mapBuildings() } : osm);
       dirty = true;
     })().catch((e) => { console.error('[fullmap]', e); D = null; loading = null; osmP = null; });
     return loading;

@@ -182,3 +182,6 @@ for (const t of tiles.values()) {
 const packed = zlib.gzipSync(buffer, { level: 9 });
 fs.writeFileSync(path.join(OSM, 'streetmesh.bin.gz'), packed);
 console.log(`${ways.length} ways -> ${tiles.size} tiles, ${vertices} vertices, ${triangles} triangles, ${(bytes / 1e6).toFixed(2)} MB (${(packed.length / 1e6).toFixed(2)} MB gzipped)`);
+
+const { partitionStreets } = await import('./partition-streets.mjs');
+partitionStreets(buffer, path.join(OSM, 'chunks'));

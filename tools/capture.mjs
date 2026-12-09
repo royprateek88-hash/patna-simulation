@@ -62,7 +62,7 @@ const helpers = () => {
 const { browser, context } = await launch({ width: W, height: H });
 const metrics = { quality, size: [W, H], when: new Date().toISOString() }, problems = [];
 async function load(query) {
-  const started = Date.now(), opened = await openPage(context, `index.html?capture&q=${quality}&live=0&${query}`);
+  const started = Date.now(), opened = await openPage(context, `index.html?capture&start=drive&q=${quality}&live=0&${query}`);
   await opened.page.waitForFunction('window.__step', { timeout: 180000 });
   opened.loadMs = Date.now() - started;
   await opened.page.evaluate(helpers);

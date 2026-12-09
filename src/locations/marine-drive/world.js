@@ -1,3 +1,5 @@
+import { DistrictOverview } from '../../stream/district-overview.js';
+import { StreetTiles } from '../../stream/street-tiles.js';
 // Real-scale JP Ganga Path world (location "marine-drive", src/locations/marine-drive/index.js). Built from OpenStreetMap (assets/osm/, see tools/osm/).
 // Returns the same interface as world.js buildWorld so player.js / main.js work unchanged:
 //   addOBB, near, grid, obbs, circles, parked, lampPos, stallSpots, deckAt, heightAt, groundAt,
@@ -31,7 +33,7 @@ import { buildWaterways, channelMaterial } from '../../realmap/waterways.js';
 import { STREET_WIDTHS, clearOfRoads, clearLanes } from '../../realmap/network.js';
 import { realHouses } from '../../realmap/houses.js';                                         // real-city
 import { facadePatch } from '../../house-pbr.js';                                    // rx-houses
-import { prepareCity, buildCitySide, cityLandmarks } from '../../realmap/cityside.js';   // real-city
+import { prepareCity, buildCitySide, cityLandmarks, addHouseColliders } from '../../realmap/cityside.js';   // real-city
 import { ghatSites, riverRoadOptions, buildRiverside } from '../../realmap/riverside.js';   // [real-river]
 
 const MEDIAN_MAX = 14;
@@ -41,7 +43,8 @@ export function loadRealMap(base) {
   stoneTextures();
   rippleTexture();
   naavMaterial();
-  return loadOSM(base);
+  const q = new URLSearchParams(location.search);
+  return loadOSM(base, q.get('stream') !== '0' && q.get('band') !== 'trim' && q.get('fill') !== '1');
 }
 
 export async function buildRealWorld(scene, quality = {}, opts = {}) {
@@ -56,7 +59,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     await new Promise(resolve => setTimeout(resolve, 0));
   };
   const osm = opts.osm || await loadOSM();
-  const R = rng(20251204);
+  let R = rng(20251204);
+  const baking = new URLSearchParams(location.search).has('bakeCity');
   const W = { real: true, osm, obbs: [], grid: new Map(), circles: [], parked: [], nightSet: [], tick: [], lampPos: [], stallSpots: [], vendorSteam: [] };
   W.setWetness = amount => { wet.value = W.wetness = amount; };
   const onNight = (f) => W.nightSet.push(f);
@@ -165,29 +169,49 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const r = index.query(cx, cz, 800, 0, rq);
     return !(r && r.i > 2 && r.i < eb.n - 3 && r.u > CW_OUT);
   };
-  const osmB0 = decodeBuildings(osm.buildings).filter((b, k) => osm.buildings[k][2] < 2 || land.classAt(b.pts[0][0], b.pts[0][1]) !== 1);
-  const osmB1 = osmB0.filter(landSide), osmB = osmB1.filter((b) => index.about(b.pts[0][0], b.pts[0][1]) < band.buildings);
-  stats.buildingsPastBand = osmB1.length - osmB.length;
-  stats.riverSideBuildingsDropped = osmB0.length - osmB1.length;
-  { const r = clearLanes(osmB, streets); stats.lanesFootprintsMoved = r.moved; stats.lanesFootprintsDropped = r.dropped; stats.lanesFootprintsSplit = r.split; stats.lanesFootprintsTrimmed = r.trimmed; }
   const cityT = new Tiles(500);
+  let allB, signs, tanks;
+  if (osm.district) {
+    const { bounds, info } = osm.district;
+    signs = info.signs; tanks = info.tanks; R = rng(info.seed);
+    allB = [];
+    W.overview = new DistrictOverview(bounds);
+    stats.osmBuildings = bounds.length / 6;
+  } else {
+    const osmB0 = decodeBuildings(osm.buildings).filter((b, k) => osm.buildings[k][2] < 2 || land.classAt(b.pts[0][0], b.pts[0][1]) !== 1);
+    const osmB1 = osmB0.filter(landSide), osmB = osmB1.filter((b) => index.about(b.pts[0][0], b.pts[0][1]) < band.buildings);
+    stats.buildingsPastBand = osmB1.length - osmB.length;
+    stats.riverSideBuildingsDropped = osmB0.length - osmB1.length;
+    { const r = clearLanes(osmB, streets); stats.lanesFootprintsMoved = r.moved; stats.lanesFootprintsDropped = r.dropped; stats.lanesFootprintsSplit = r.split; stats.lanesFootprintsTrimmed = r.trimmed; }
+    // with the Microsoft footprints in the data the real fabric is complete: infill only on request (?fill=1)
+    const hasMS = osm.buildings.some((r) => r[2] >= 2);
+    const fill = opts.infill === false || (hasMS && !opts.forceInfill) ? [] : infill({ buildings: osmB, streets, land, road: index, R, citySide });
+    const streetGrid = new SpatialGrid(60);
+    for (const s of streets) for (let i = 0; i + 1 < s.pts.length; i++) { const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1]; streetGrid.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz]); }
+    // add the Ganga Path itself so roadside shops face it
+    for (const c of cws) for (let i = 0; i + 4 < c.n; i += 4) streetGrid.addBox(Math.min(c.x[i], c.x[i + 4]), Math.min(c.z[i], c.z[i + 4]), Math.max(c.x[i], c.x[i + 4]), Math.max(c.z[i], c.z[i + 4]), [c.x[i], c.z[i], c.x[i + 4], c.z[i + 4]]);
+    let extra;
+    ({ signs, extra } = placeSigns(osm.poi.pois, [...osmB, ...fill], streetGrid, R));
+    allB = [...osmB, ...fill, ...extra].filter(landSide);   // [int]
+    { const onRoad = clearOfRoads(allB, osm.road.links || [], streets); for (let i = allB.length - 1; i >= 0; i--) if (onRoad.has(allB[i])) allB.splice(i, 1); stats.buildingsOnRoads = onRoad.size; }
+    // >>> real-city: building specs + landmarks, far LOD inset under the streamed near detail (houses.js)
+    Object.assign(stats, prepareCity({ allB, index, citySide, streets, land, cws }));
+    tanks = buildBuildings(allB, cityT, R, (x, z) => terrain.at(x, z), 0.22, baking);
+    if (baking) W.bakeCity = { signs, tanks, seed: R.state() };
+    Object.assign(stats, { osmBuildings: osmB.length, infill: fill.length, poiShops: extra.length });
+  }
   // one unioned street surface when the bake is present; the per-way ribbons are the fallback
   let streetLift = () => null;
   if (osm.streetMesh) ({ liftAt: streetLift, ...stats.streetSurface } = buildStreetSurface(osm.streetMesh, cityT, (x, z) => terrain.at(x, z), (x, z) => { const c = land.classAt(x, z); return c === 1 || c === 2 || c === 6 || river.skipCell(Math.floor((x - terrain.x0) / terrain.G), Math.floor((z - terrain.z0) / terrain.G)); }));
-  else buildStreets(streets, cityT, (x, z) => terrain.at(x, z));
-  // with the Microsoft footprints in the data the real fabric is complete: infill only on request (?fill=1)
-  const hasMS = osm.buildings.some((r) => r[2] >= 2);
-  const fill = opts.infill === false || (hasMS && !opts.forceInfill) ? [] : infill({ buildings: osmB, streets, land, road: index, R, citySide });
-  const streetGrid = new SpatialGrid(60);
-  for (const s of streets) for (let i = 0; i + 1 < s.pts.length; i++) { const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1]; streetGrid.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz]); }
-  // add the Ganga Path itself so roadside shops face it
-  for (const c of cws) for (let i = 0; i + 4 < c.n; i += 4) streetGrid.addBox(Math.min(c.x[i], c.x[i + 4]), Math.min(c.z[i], c.z[i + 4]), Math.max(c.x[i], c.x[i + 4]), Math.max(c.z[i], c.z[i + 4]), [c.x[i], c.z[i], c.x[i + 4], c.z[i + 4]]);
-  const { signs, extra } = placeSigns(osm.poi.pois, [...osmB, ...fill], streetGrid, R);
-  const allB = [...osmB, ...fill, ...extra].filter(landSide);   // [int]
-  { const onRoad = clearOfRoads(allB, osm.road.links || [], streets); for (let i = allB.length - 1; i >= 0; i--) if (onRoad.has(allB[i])) allB.splice(i, 1); stats.buildingsOnRoads = onRoad.size; }
-  // >>> real-city: building specs + landmarks, far LOD inset under the streamed near detail (houses.js)
-  Object.assign(stats, prepareCity({ allB, index, citySide, streets, land, cws }));
-  const tanks = buildBuildings(allB, cityT, R, (x, z) => terrain.at(x, z), 0.22);
+  else {
+    // The lightweight road ribbons stay available across teleports and on slow connections.
+    buildStreets(streets, cityT, (x, z) => terrain.at(x, z));
+    if (osm.district) {
+      W.streetTiles = new StreetTiles(scene, {street:streetMat, bld:bldMat}, osm.district.manifest, osm.chunkBase, terrain, land, river.cellMask, (quality.low ? 48 : 96) * 1024 ** 2);
+      W.overview.skyline(scene, W.streetTiles, bldMat, GROUND, osm.district.clusters);
+      streetLift = W.streetTiles.liftAt;
+    }
+  }
   const sClsGrid = new SpatialGrid(40);
   for (const s of streets) for (let i = 0; i + 1 < s.pts.length; i++) { const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1]; sClsGrid.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz, s.cls]); }
   const sClsSet = new Set();
@@ -200,7 +224,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     }
     return best;
   };
-  const houses = realHouses(scene, { buildings: allB, groundAt: (x, z) => terrain.at(x, z), streets, streetCls, onNight, quality });
+  const houses = realHouses(scene, { buildings: osm.district ? [] : allB, groundAt: (x, z) => terrain.at(x, z), streets, streetCls, onNight, quality });
   W.cityUpdate = (camera) => houses.update(camera.position);
   W.allB = allB; W.houses = houses; W.streets = streets; W.streetWidths = STREET_WIDTHS; W.streetCls = streetCls; W.terrainAt = (x, z) => terrain.at(x, z); W.landClassAt = (x, z) => land.classAt(x, z);
   const citySideBits = buildCitySide(scene, W, { cws, index, land, terrain, allB, streets, streetCls, quality, stream, citySide });
@@ -212,12 +236,40 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const shopTex = shopTextures();
   const shopMat = new THREE.MeshStandardMaterial({ map: shopTex.map, roughness: 0.8, emissive: 0xffffff, emissiveMap: shopTex.emissive, emissiveIntensity: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   onNight((n) => { shopMat.emissiveIntensity = n * 1.1; }); waveMaterial(shopMat);
+  if (W.streetTiles) {
+    W.streetTiles.materials.shop = shopMat;
+  }
   const cityMeshes = [...cityT.meshes({ bld: bldMat, street: streetMat, shop: shopMat }, { shadow: { bld: true } }), ...ghatT.meshes({ ghat: ghatMat })];
   for (const m of cityMeshes) { add(m); stream.add(m, band.city, m.material === streetMat); }
+  if (W.streetTiles) {
+    // A ribbon may cross the 500 m cut. Keep it until every district touched
+    // by its bounds has the exact unioned street surface, including its edges.
+    for (const mesh of cityMeshes) {
+      if (mesh.material !== streetMat) continue;
+      mesh.geometry.computeBoundingBox();
+      const {min,max}=mesh.geometry.boundingBox;
+      const coverage = [], size=W.streetTiles.size;
+      for(let x=Math.floor(min.x/size);x<=Math.floor(max.x/size);x++) {
+        for(let z=Math.floor(min.z/size);z<=Math.floor(max.z/size);z++){
+          const tile=W.streetTiles.byKey.get(x+':'+z);
+          if(tile?.url) coverage.push(tile);
+        }
+      }
+      for(const tile of coverage){
+        (tile.ribbons ||= []).push({mesh,coverage});
+      }
+    }
+    W.streetTiles.onCoverage = tile => {
+      for(const {mesh,coverage} of tile.ribbons || []) {
+        mesh.userData.coveredByDetail = coverage.every(t=>t.published);
+      }
+      if(tile.ribbons?.length) stream.update(stream.last,true);
+    };
+  }
   const tankMesh = add(buildTanks(tanks));
   const signMeshes = buildSignMeshes(signs);
   for (const m of signMeshes) { add(m); onNight((n) => { m.material.emissiveIntensity = n * 0.55; }); }
-  Object.assign(stats, { osmBuildings: osmB.length, infill: fill.length, poiShops: extra.length, signs: signs.length, tanks: tanks.length, streets: streets.length, ghats: ghatZones.length });
+  Object.assign(stats, { signs: signs.length, tanks: tanks.length, streets: streets.length, ghats: ghatZones.length });
 
   await stage('Building flyovers and ramps');
   // ---------- junction ramps ----------
@@ -294,7 +346,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   }
   stats.decks = RB.decks.length;
   const linkT = new Tiles(500);
-  buildLinks(links, linkT, (x, z) => terrain.at(x, z), network, islands, { streetSurface: !!osm.streetMesh, streetAt: (x, z) => streetCls(x, z, 1.5) >= 0 });
+  buildLinks(links, linkT, (x, z) => terrain.at(x, z), network, islands, { streetSurface: !!(osm.streetMesh || osm.district), streetAt: (x, z) => streetCls(x, z, 1.5) >= 0 });
   for (const m of linkT.meshes({ link: linkMat, marked: markedMat, conc: concMat, median: medianMat, slope: slopeMat }, { shadow: { conc: true } })) { add(m); stream.add(m, 2400); }
   stats.ramps = links.length;
   const sGridQ = new SpatialGrid(50);
@@ -302,7 +354,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
 
   await stage('Planting trees');
   // ---------- trees (parks, maidans, along streets, roadside) ----------
-  const trees = buildTrees({ land, streets, index, citySide, occupiedBy: allB, R, quality, extra: citySideBits.treeSpots, built: citySideBits.built, groundAt: (x, z) => terrain.at(x, z) });
+  const trees = buildTrees({ streamed: !!osm.district, land, streets, index, citySide, occupiedBy: allB, R, quality, extra: citySideBits.treeSpots, built: citySideBits.built, groundAt: (x, z) => terrain.at(x, z) });
+  if (baking) W.bakeTrees = trees.bake;
+  if (W.streetTiles) W.streetTiles.low = !!quality.low;
   if (trees) { add(trees.mesh); scene.add(trees.group); stats.trees = trees.count; }   // [rx-ground] near LOD group
 
   // ---------- named bridges: built above with the junction ramps (bridges-real.js, real-roads) ----------
@@ -392,16 +446,52 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   }
   // buildings are solid at street level
   const bColl = new SpatialGrid(40);
-  for (const b of allB) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } bColl.addBox(x0, z0, x1, z1, b); }
+  function indexFootprints(records, grid) {
+    for (const b of records) {
+      const xs = b.pts.map(p => p[0]), zs = b.pts.map(p => p[1]);
+      grid.addBox(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), b);
+    }
+  }
+  const activeCollision = new Map();
+  if (!osm.district) indexFootprints(allB, bColl);
+  function nearbyFootprints(x,z,r) {
+    if (!osm.district) return bColl.around(x,z,r);
+    const out = new Set();
+    // Include adjacent owners: a footprint crossing a tile cut belongs to its centroid.
+    const size = osm.district.manifest.size;
+    const cx = Math.floor(x/size), cz = Math.floor(z/size);
+    for (let i = cx-1; i <= cx+1; i++) for (let j = cz-1; j <= cz+1; j++)
+      activeCollision.get(i + ':' + j)?.around(x,z,r,out);
+    return out;
+  }
+  if (W.overview) W.containsBuilding = (x,z,pad=0) => {
+    const t = W.streetTiles.byKey.get(Math.floor(x/W.streetTiles.size) + ':' + Math.floor(z/W.streetTiles.size));
+    if (!t?.published) return W.overview.contains(x,z,pad);
+    for (const b of nearbyFootprints(x,z,pad+1)) {
+      if (insideFootprint(b.pts,x,z) || (pad && (insideFootprint(b.pts,x+pad,z) || insideFootprint(b.pts,x-pad,z)
+          || insideFootprint(b.pts,x,z+pad) || insideFootprint(b.pts,x,z-pad)))) return true;
+    }
+    return false;
+  };
   W.audioBlockedAt = (x, y, z) => {
-    const tile = bColl.map.get(bColl.k(Math.floor(x / bColl.cell), Math.floor(z / bColl.cell)));
+    const tile = [...nearbyFootprints(x,z,0)];
     if (!tile?.length) return false;
     const ground = terrain.at(x, z);
     return tile.some(b => y >= ground && y <= ground + b.h && insideFootprint(b.pts, x, z));
   };
   const pushOutOfBuildings = (x, z, r) => {
     let px = 0, pz = 0;
-    for (const b of bColl.around(x, z, r + 1)) {
+    const candidates = nearbyFootprints(x, z, r + 1);
+    if (W.overview && W.overview.contains(x,z,r)) {
+      const bounds = W.overview.records;
+      for (const i of W.overview.near(x,z,r,new Set())) {
+        const key = (bounds[i+5] >> 16) + ':' + ((bounds[i+5] << 16) >> 16);
+        if (W.streetTiles.byKey.get(key)?.published) continue;
+        const ax=bounds[i]/10, az=bounds[i+1]/10, bx=bounds[i+2]/10, bz=bounds[i+3]/10;
+        if (x+r>=ax && x-r<=bx && z+r>=az && z-r<=bz) candidates.add({pts:[[ax,az],[bx,az],[bx,bz],[ax,bz]]});
+      }
+    }
+    for (const b of candidates) {
       const pts = b.pts, n = pts.length;
       let inside = false, bd = 1e9, bx = 0, bz = 0;
       for (let i = 0, j = n - 1; i < n; j = i++) {
@@ -488,6 +578,33 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     for (let k = Math.floor((z - r) / 20); k <= Math.floor((z + r) / 20); k++) { if (!W.grid.has(k)) W.grid.set(k, []); W.grid.get(k).push(o); }
     W.obbs.push(o); return o;
   };
+  if (W.streetTiles) {
+    W.streetTiles.onInstall = (tile, records, foliage) => {
+      if (foliage.length) {
+        tile.removeTrees = trees.mount(foliage);
+        tile.removeShrubs = citySideBits.mountShrubs(foliage.filter(row => row[0] === 5));
+      }
+      houses.addBuildings(records);
+      const grid = new SpatialGrid(40);
+      indexFootprints(records, grid); activeCollision.set(tile.key, grid);
+      tile.colliders = addHouseColliders(W, records, index);
+    };
+    W.streetTiles.onDrop = (tile, records) => {
+      tile.removeTrees?.(); tile.removeTrees = null;
+      tile.removeShrubs?.(); tile.removeShrubs = null;
+      houses.removeBuildings(records);
+      activeCollision.delete(tile.key);
+      const removed = new Set(tile.colliders);
+      if (removed.size) {
+        W.obbs = W.obbs.filter(o => !removed.has(o));
+        for (const [k, cell] of W.grid) {
+          if (!cell.some(o => removed.has(o))) continue;
+          W.grid.set(k, cell.filter(o => !removed.has(o)));
+        }
+      }
+      tile.colliders = null;
+    };
+  }
   W.near = (z) => W.grid.get(Math.floor(z / 20)) || [];
   Object.assign(stats, cityLandmarks(scene, W, { allB, index, land, terrain }));   // real-city
 
@@ -585,7 +702,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     });
     g.fillStyle = '#3c3a40'; g.beginPath();
     mapSeen.clear();
-    for (const b of bGrid.around(px, pz, reach, mapSeen)) {
+    if (W.overview) {
+      const r = W.overview.records;
+      for (const i of W.overview.near(px,pz,reach,mapSeen)) {
+        g.rect(r[i]/10, r[i+1]/10, (r[i+2]-r[i])/10, (r[i+3]-r[i+1])/10);
+      }
+    }
+    else for (const b of bGrid.around(px, pz, reach, mapSeen)) {
       const pts = b.pts; g.moveTo(pts[0][0], pts[0][1]);
       for (let k = 1; k < pts.length; k++) g.lineTo(pts[k][0], pts[k][1]);
       g.closePath();

@@ -53,7 +53,7 @@ export class CarReflections {
 
   // Keep one capture origin for all six faces so moving reflections do not tear at the seams.
   // A parked car reuses its probe until the time of day changes.
-  update(scene, dt = 1 / 60) {
+  update(scene, dt = 1 / 60, pressure = 0) {
     const car = this.car;
     if (!car) return;
     if (!this.face && this.ready && this.lastEnvironment === scene.environment) {
@@ -62,7 +62,7 @@ export class CarReflections {
     }
     this.cooldown = Math.max(0, this.cooldown - dt);
     if (this.cooldown > 1e-6) return;
-    this.cooldown = 1 / 20;
+    this.cooldown = (1 + pressure) / 20;
     const r = this.renderer, cam = this.cam;
     if (!this.face) {
       this.origin.set(car.x,car.y+.95,car.z);
