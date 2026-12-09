@@ -2,13 +2,14 @@
 // drumming on the car roof / shelter), thunder from ENV.thunderQueue, gusty wind and the whistle
 // around a moving car, birds by time of day (dawn chorus, crows and kites, roosting parakeets),
 // crickets/frogs/dogs at night, the Ganga lapping at the nearest waterline and oars of rowing boats,
-// distant traffic hum, Indian horn traffic and passing bikes, and crowd murmur near the promenade.
+// distant traffic hum, Indian horn traffic and crowd murmur near the promenade.
 //
 // Everything is synthesized (src/env/audio-synth.js). The graph is built once: a fixed set of
 // persistent nodes and HRTF panners. The only per-event nodes are one-shot sources (a bird call, a
 // horn, a thunder roll); they disconnect themselves when they end and are counted in stats.live.
 // update() runs at a 20 Hz control rate and allocates nothing.
 import { ENV } from './env.js';
+import { powertrain } from '../audio/powertrains.js';
 import { shoreAt } from '../config.js';
 import { noiseBeds, rainDrops, birdCalls, insectLoops, waterLoops, cabinIR } from './audio-synth.js';
 
@@ -25,9 +26,9 @@ const compactWet = (x, z) => x > shoreAt(z);   // ?map=compact: the Ganga beyond
 const WATER_R = [0, 5, 10, 16, 24, 34, 46, 62, 82, 106, 136, 172, 216, 270, 340, 430];
 const DIRS = 16, COS = new Float32Array(DIRS), SIN = new Float32Array(DIRS);
 for (let i = 0; i < DIRS; i++) { COS[i] = Math.cos(i / DIRS * Math.PI * 2); SIN[i] = Math.sin(i / DIRS * Math.PI * 2); }
-const HORN = {   // [tones Hz, beep length s, level] Indian traffic: lots of short double beeps
-  car: [[400, 500], 0.16, 0.5], hatch: [[420, 520], 0.15, 0.5], sedan: [[390, 490], 0.17, 0.5], suv: [[360, 450], 0.2, 0.55],
-  bike: [[620], 0.12, 0.38], auto: [[520, 780], 0.1, 0.42], bus: [[230, 290, 345], 0.45, 0.75], truck: [[210, 262, 315], 0.55, 0.8],
+const HORN = {   // [beep length s, level] Indian traffic: lots of short double beeps
+  car: [.16, .5], hatch: [.15, .5], sedan: [.17, .5], suv: [.2, .55],
+  bike: [.12, .38], auto: [.10, .42], bus: [.45, .75], truck: [.55, .80],
 };
 
 export class Ambience {
@@ -46,7 +47,7 @@ export class Ambience {
     this.roomSend.connect(this.room).connect(this.out);
     const bus = (dest = this.outside) => { const g = this.gain(1); g.connect(dest); return g; };
     this.bus = { rain: bus(), roof: bus(this.inside), thunder: bus(), wind: bus(), whistle: bus(this.out), birds: bus(), night: bus(), roost: bus(),
-      river: bus(), oars: bus(), traffic: bus(), horns: bus(), bike: bus(), crowd: bus(), cabin: bus(this.inside) };
+      river: bus(), oars: bus(), traffic: bus(), horns: bus(), crowd: bus(), cabin: bus(this.inside) };
 
     // ---- rain: roar (pink high band + brown low band), close drops per surface, roof drumming ----
     const R = {};
@@ -102,18 +103,12 @@ export class Ambience {
     this.river.g.connect(this.river.pan).connect(this.bus.river);
     this.oar = { g: this.gain(0), pan: this.panner(5, 1.2, 300) }; this.loop(wl.oars, this.oar.g); this.oar.g.connect(this.oar.pan).connect(this.bus.oars);
 
-    // ---- traffic: distant hum + tyre hiss (wet = brighter), horn voices, passing-bike engine ----
+    // ---- traffic: distant hum + tyre hiss (wet = brighter), horn voices ----
     const T = {};
     T.humLP = this.filter('lowpass', 210, 0.8); T.hum = this.gain(0); this.loop(this.noise.brown, T.humLP, 1.2, 0.2); T.humLP.connect(T.hum).connect(this.bus.traffic);
     T.hissBP = this.filter('bandpass', 900, 0.7); T.hiss = this.gain(0); this.loop(this.noise.pink, T.hissBP, 1, 1.9); T.hissBP.connect(T.hiss).connect(this.bus.traffic);
     this.traffic = T;
     this.hornV = [0, 1, 2].map(() => { const v = { lp: this.filter('lowpass', 2200, 0.7), g: this.gain(0), pan: this.panner(10, 1, 1500), busy: 0, veh: null }; v.lp.connect(v.g).connect(v.pan).connect(this.bus.horns); return v; });
-    this.bike = { o1: c.createOscillator(), o2: c.createOscillator(), lp: this.filter('lowpass', 700, 1.2), g: this.gain(0), pan: this.panner(4, 1.2, 400), veh: null, d: 0 };
-    this.stats.persistent += 2;
-    this.bike.o1.type = 'sawtooth'; this.bike.o2.type = 'square'; const g2 = this.gain(0.35);
-    this.bike.o1.connect(this.bike.lp); this.bike.o2.connect(g2).connect(this.bike.lp); this.bike.lp.connect(this.bike.g).connect(this.bike.pan).connect(this.bus.bike);
-    this.bike.o1.start(); this.bike.o2.start();
-
     // ---- crowd murmur: babble = pink noise through three moving vowel formants, syllable-rate AM ----
     this.crowd = { g: this.gain(0), pan: this.panner(8, 1, 400), f: [], a: [] };
     for (const [f, q] of [[520, 4], [1450, 5], [2500, 6]]) { const bp = this.filter('bandpass', f, q), a = this.gain(0.3); this.loop(this.noise.pink, bp, 1, f / 1000); bp.connect(a).connect(this.crowd.g); this.crowd.f.push(bp); this.crowd.a.push(a); }
@@ -158,15 +153,10 @@ export class Ambience {
     if (this.acc < 0.05) return;
     const step = this.acc; this.acc = 0;
     const c = this.ctx, t = c.currentTime;
-    // listener = camera
-    camera.updateMatrixWorld();
-    const e = camera.matrixWorld.elements, Ln = c.listener, L = this.L;
-    L.x = e[12]; L.y = e[13]; L.z = e[14];
-    if (Ln.positionX) {
-      Ln.positionX.setTargetAtTime(L.x, t, 0.03); Ln.positionY.setTargetAtTime(L.y, t, 0.03); Ln.positionZ.setTargetAtTime(L.z, t, 0.03);
-      Ln.forwardX.setTargetAtTime(-e[8], t, 0.03); Ln.forwardY.setTargetAtTime(-e[9], t, 0.03); Ln.forwardZ.setTargetAtTime(-e[10], t, 0.03);
-      Ln.upX.setTargetAtTime(e[4], t, 0.03); Ln.upY.setTargetAtTime(e[5], t, 0.03); Ln.upZ.setTargetAtTime(e[6], t, 0.03);
-    } else { Ln.setPosition(L.x, L.y, L.z); Ln.setOrientation(-e[8], -e[9], -e[10], e[4], e[5], e[6]); }
+    // The shared Three.js AudioListener already drives the browser's listener.
+    const L = this.L;
+    const ears = s.ears ?? camera.position;
+    L.x = ears.x; L.y = ears.y; L.z = ears.z;
 
     this.scanT -= step;
     if (this.scanT <= 0) { this.scanT = 0.25; this.scan(s); }
@@ -175,10 +165,10 @@ export class Ambience {
     const inCar = s.inCar ? 1 : 0, speed = Math.abs(s.speed || 0);
     const M = this.mix; M.car = inCar;
     // ---- in-car mix: outside muffled, cabin room added ----
-    this.set(this.outLP.frequency, inCar ? 720 : 18000, t, 0.25);
-    this.set(this.outside.gain, inCar ? 0.6 : 1, t, 0.25);
-    this.set(this.roomSend.gain, inCar ? 0.22 : 0, t, 0.3);
-    this.set(this.cabin.gain, inCar ? 0.05 + Math.min(0.12, speed * 0.004) : 0, t, 0.4);
+    this.set(this.outLP.frequency, s.inside ? 720 : 18000, t, 0.25);
+    this.set(this.outside.gain, s.inside ? 0.6 : 1, t, 0.25);
+    this.set(this.roomSend.gain, s.inside ? 0.22 : 0, t, 0.3);
+    this.set(this.cabin.gain, s.inside ? 0.05 + Math.min(0.12, speed * 0.004) : 0, t, 0.4);
 
     // ---- rain ----
     const R = this.rain, sh = Math.max(inCar, this.shelter), waterNear = this.water.has ? clamp01(1 - this.water.d / 45) : 0;
@@ -215,9 +205,10 @@ export class Ambience {
     this.set(W.bp.frequency, 260 + 700 * wk * gust, t, 0.3);
     this.set(W.low.gain, 0.25 * wk * wk * gust * (1 - inCar * 0.5), t, 0.3);
     const vel = speed + (inCar ? wind * 0.4 : 0);
-    this.set(W.wg.gain, inCar ? 0.6 * smooth(8, 30, vel) * (0.8 + 0.2 * gust) : 0.3 * smooth(8, 16, wind) * gust * (this.shelter ? 1 : 0.4), t, 0.3);
+    const recordedDiesel = inCar && s.vehicle?.variant === 'Fortuner';
+    this.set(W.wg.gain, recordedDiesel ? 0 : inCar ? 0.6 * smooth(8, 30, vel) * (0.8 + 0.2 * gust) : 0.3 * smooth(8, 16, wind) * gust * (this.shelter ? 1 : 0.4), t, 0.3);
     this.set(W.wbp.frequency, 650 + vel * 18, t, 0.3);
-    this.set(W.wg2.gain, inCar ? 0.35 * smooth(18, 38, vel) : 0, t, 0.3);
+    this.set(W.wg2.gain, inCar && !recordedDiesel ? 0.35 * smooth(18, 38, vel) : 0, t, 0.3);
 
     // ---- time of day ----
     const H = hourIST(null, ENV.time?.ist ? ENV.time.ist.h + ENV.time.ist.m / 60 + (ENV.time.ist.s || 0) / 3600 : 12);
@@ -269,7 +260,6 @@ export class Ambience {
       if (this.candN) this.honk(this.cand[(Math.random() * this.candN) | 0], t);
     }
     for (const v of this.hornV) if (v.veh && t < v.busy) Ambience.setP(v.pan, v.veh.x, (v.veh.y || 0) + 1, v.veh.z, t, 0.05);
-    this.updateBike(s, t, step);
 
     // ---- crowd ----
     const cl = clamp01(ENV.crowdLevel ?? 1), cn = clamp01(this.crowdN / 14);
@@ -390,7 +380,7 @@ export class Ambience {
     if (!veh) return;
     let v = null; for (const h of this.hornV) if (h.busy < t) { v = h; break; }
     if (!v) return;
-    const spec = HORN[veh.type] || HORN.car, [tones, len, lvl] = spec, c = this.ctx;
+    const [len, lvl] = HORN[veh.type] || HORN.car, tones = powertrain(veh).horn, c = this.ctx;
     const beeps = veh.type === 'bus' || veh.type === 'truck' ? 1 + ((Math.random() * 2) | 0) : 1 + ((Math.random() * 3) | 0);
     const long = Math.random() < 0.15 ? 2.5 : 1, gap = 0.09 + Math.random() * 0.06;
     v.veh = veh; Ambience.setP(v.pan, veh.x, (veh.y || 0) + 1, veh.z, t, 0.01);
@@ -405,21 +395,6 @@ export class Ambience {
     }
     this.stats.events.horns++;
   }
-  updateBike(s, t, step) {
-    const B = this.bike, L = this.L, V = s.traffic && s.traffic.vehicles;
-    let best = null, bd = 45 * 45;
-    if (V) for (let i = 0; i < V.length; i++) { const v = V[i]; if (!v.active || (v.type !== 'bike' && v.type !== 'auto') || v.speed < 2) continue; const d = (v.x - L.x) ** 2 + (v.z - L.z) ** 2; if (d < bd) { bd = d; best = v; } }
-    if (best !== B.veh) { B.veh = best; B.d = Math.sqrt(bd); }
-    if (!best) { this.set(B.g.gain, 0, t, 0.4); return; }
-    const d = Math.sqrt(bd), vr = (B.d - d) / Math.max(0.02, step); B.d = d;   // approach speed (m/s)
-    const dop = 343 / (343 - Math.max(-60, Math.min(60, vr))), auto = best.type === 'auto';
-    const f = (auto ? 34 : 48) + best.speed * (auto ? 2.2 : 3.4);
-    this.set(B.o1.frequency, f * dop, t, 0.06); this.set(B.o2.frequency, f * 0.5 * dop, t, 0.06);
-    this.set(B.lp.frequency, 500 + best.speed * 40, t, 0.1);
-    Ambience.setP(B.pan, best.x, (best.y || 0) + 0.7, best.z, t, 0.05);
-    this.set(B.g.gain, auto ? 0.12 : 0.16, t, 0.15);
-  }
-
   // probe/debug: per-layer analysers (only when asked; never in normal play)
   taps() {
     if (this._taps) return this._taps;
@@ -429,6 +404,6 @@ export class Ambience {
     return (this._taps = out);
   }
   dispose() {
-    try { this.out.disconnect(); this.bike.o1.stop(); this.bike.o2.stop(); } catch (e) { /* already stopped */ }
+    this.out.disconnect();
   }
 }

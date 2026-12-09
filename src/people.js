@@ -721,7 +721,7 @@ export class AvatarPool {
       thaw(a);
       a.move(f > 0 ? 0 : p.animSpeed || 0, poseTime, f > 0 ? 'idle' : p.act || 'idle', p.gait, p.head, {
         phase: p.phase ?? p.ph, groundAt: levelAware ? (x, z) => groundAt(x, z, p.y) : groundAt,
-        lockFeet: d2 < 34 ** 2 && !down, fighting: p.mode === 'fight', flinch: p.flinch, down,
+        lockFeet: d2 < 34 ** 2 && !down, onStep: d2 < 12 ** 2 && !down ? this.onStep : undefined, fighting: p.mode === 'fight', flinch: p.flinch, down,
         idle: p.idle, tempo: p.tempo, heavy: p.heavy,
         reaction: f > 0 && d2 < 22 ** 2 ? {time:p.mode === 'getup' ? p.upT : p.downT, recovering:p.mode === 'getup',vx:p.kx,vz:p.kz} : null,
       });

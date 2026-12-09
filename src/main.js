@@ -246,7 +246,7 @@ const hud = new HUD();
 hud.place = REAL ? LOC.hudLine || `${LOC.subtitle} · Patna` : 'J.P. Ganga Path · Patna';
 const police = REAL ? null : new Police(scene,traffic);
 if (REAL) hud.minimap = (px, pz, heading, tr, pk) => world.drawMinimap(hud.mg, hud.mapSize, px, pz, heading, tr, pk);
-const sound = new Sound();
+const sound = new Sound(camera, world, quality);
 
 // env-life: lights, crowd presence / weather behaviour, traffic and grip follow ENV
 const city = createCityLife({ world, traffic, crowd, weather, envtest: Q.has('envtest') });
@@ -438,6 +438,10 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Tab') { e.preventDefault(); document.getElementById('help').classList.toggle('hidden'); return; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.code === 'F3') e.preventDefault();
+  if (e.code === 'KeyN' && started && !e.repeat && !fullmap.open) {
+    settings.sound = sound.toggle(); saveSettings(); hud.toast(settings.sound ? 'Sound on' : 'Sound off');
+    return;
+  }
   if (!e.repeat && !keys.has(e.code)) once.add(e.code);
   keys.add(e.code);
 });
@@ -814,14 +818,23 @@ const interactions = new VehicleInteractions({
     return { avatar, who, scale: group.scale.x };
   },
   reseat(rider) { rider.avatar.root.removeFromParent(); rider.avatar.dispose(); },
-  sound: (event,x,y,z) => sound.contact(event,{x,y,z},walker,camS.yaw + camS.uYaw),
+  sound: (event,x,y,z) => sound.contact(event,{x,y,z}),
 });
 const inspector = createInspector(scene,renderer,walker,crowd,interactions,()=>car);
 if (Q.has('inspect')) inspector.toggle(true);
-walker.onStep = (pos, side, event) => {
-  const surface = REAL ? (world.offRoad?.(pos.x,pos.z) ? 'sand' : 'step') : Math.abs(pos.x)>C.SLOPE_R+1 ? 'sand'
-    : Math.abs(pos.x)>12.7 ? 'pavers' : 'step';
-  sound.contact(event || surface,pos,walker,camS.yaw + camS.uYaw);
+function footSurface(pos) {
+  if (REAL) {
+    if (world.promenadeY?.(pos.x, pos.z) != null || world.river?.ghatAt?.(pos.x, pos.z) != null) return 'pavers';
+    if (!world.offRoad?.(pos.x, pos.z)) return 'step';
+    const land = world.landClassAt?.(pos.x, pos.z);
+    return land === 3 || land === 4 ? 'grass' : 'sand';
+  }
+  if (Math.abs(pos.x) > C.SLOPE_R + 1) return 'sand';
+  return Math.abs(pos.x) > 12.7 ? 'pavers' : 'step';
+}
+walker.onStep = (pos, _side, event) => { if (sound.on) sound.contact(event || footSurface(pos), pos); };
+crowd.pool.onStep = pos => {
+  if (sound.on && sound.ears?.distanceToSquared(pos) < 90) sound.play(footSurface(pos), pos, .48);
 };
 function resetCar() {
   if (mode !== 'car' || interactions.active) return;
@@ -834,7 +847,7 @@ function resetCar() {
 
 // ---------- loop ----------
 const inputCache = { up: 0, down: 0, steer: 0, hand: false, mx: 0, mz: 0, run: false, jump: false };
-const sceneCars = [], solidCars = [], obstacles = [], walkerObstacles = [], threats = [], threatPool = [], threatNear = [], ambientNear = [];
+const sceneCars = [], solidCars = [], obstacles = [], walkerObstacles = [], threats = [], threatPool = [], threatNear = [];
 let crashAt = -1, crashPeak = 0;
 let started = false, t = 0, last = performance.now(), hornCd = 0, mapClock = 0;
 let hp = 100, wasted = 0, flash = 0, punchCd = 0, punchAt = 0, punchSide = 1;
@@ -844,10 +857,15 @@ const hpEl = Object.assign(document.createElement('div'), { style: 'height:100%;
 hpWrap.appendChild(hpEl); document.body.appendChild(hpWrap);
 const vign = Object.assign(document.createElement('div'), { style: 'position:fixed;inset:0;pointer-events:none;z-index:15;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(150,0,0,.75) 100%)' });
 document.body.appendChild(vign);
-const envAudioState = { inCar: false, speed: 0, world, traffic, people: null, focus: null, scene };
+const envAudioState = { inCar: false, inside: false, speed: 0, vehicle: null, stalls: [], world, traffic, people: crowd.people, focus: null, scene };
 const envAudio = (focus) => {
   envAudioState.inCar = mode === 'car'; envAudioState.speed = mode === 'car' ? car.speed : walker.speed;
-  envAudioState.people = crowd.people; envAudioState.focus = focus; return envAudioState;
+  envAudioState.inside = mode === 'car' && camS.mode === 5 && car.type !== 'bike' && car.type !== 'auto';
+  envAudioState.vehicle = mode === 'car' ? car : null;
+  envAudioState.stalls = world.stallAudio?.length ? world.stallAudio : world.vendorSteam || envAudioState.stalls;
+  envAudioState.people = crowd.people;
+  envAudioState.focus = focus;
+  return envAudioState;
 };
 function step(dt, draw = true) {
   const cpuStart = inspector.enabled ? performance.now() : 0;
@@ -871,14 +889,13 @@ function step(dt, draw = true) {
   if (once.has('KeyY')) hud.toast(weather.cycle());
   if (once.has('KeyP') && post && aoMode) { settings.ao = !post.ao; saveSettings(); hud.toast(post.setAO(settings.ao ? aoMode : false) ? 'Ambient occlusion on' : 'Ambient occlusion off'); }
   if (once.has('F3')) inspector.toggle();
-  if (once.has('KeyN')) { settings.sound = sound.toggle(); saveSettings(); hud.toast(settings.sound ? 'Sound on' : 'Sound off'); }
   if (once.has('KeyR')) resetCar();
   if (mode === 'car' && started) {   // turn indicators / hazards on the car being driven
     if (once.has('KeyQ')) car.signal && hud.toast(car.signal(1));
     if (once.has('KeyE')) car.signal && hud.toast(car.signal(-1));
     if (once.has('KeyX')) car.toggleHazard && hud.toast(car.toggleHazard());
   }
-  if (once.has('KeyH') && hornCd <= 0) { sound.horn(); crowd.hearHorn(car.x,car.y,car.z,t); hornCd = .45; }
+  if (once.has('KeyH') && hornCd <= 0) { sound.horn(car); crowd.hearHorn(car.x,car.y,car.z,t); hornCd = .45; }
   hornCd -= dt;
   envCore.updateEnv(dt);
   applyNight();
@@ -965,7 +982,7 @@ function step(dt, draw = true) {
   weather.splash(dt, { car, carActive: mode === 'car', walker, traffic, renderer });   // [wet] tyre spray
   for (const p of parked) p.update(dt, inputCache, world, traffic, solidCars, traffic.lights ?? traffic.night);
   // one crash per hit: a car scraping along a wall reports an impact every tick
-  if (car.impact > 3 && (t - crashAt > .22 || car.impact > crashPeak * 1.6)) { sound.crash(car.impact); crashAt = t; crashPeak = car.impact; }
+  if (car.impact > 3 && (t - crashAt > .22 || car.impact > crashPeak * 1.6)) { sound.crash(car.impact, car.impactContact ? { ...car.impactContact, y: car.y + .55 } : car); crashAt = t; crashPeak = car.impact; }
   else if (car.impact < 1) crashPeak = 0;
   if (mode==='car' && car.impact>5 && police?.active.includes(car.impactVehicle)) police.report('patrol',2);
   if (interactions.active && (wasted > 0 || hp <= 0 || police?.detained)) interactions.cancel();
@@ -1038,15 +1055,10 @@ function step(dt, draw = true) {
     hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6,
       car.variant === SCORPIO_S11 ? 'Scorpio Classic S11' : car.variant === MY_CAR ? 'Toyota Fortuner' : carName(car.type));
     hud.prompt(interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
-    const ratios = car.type === 'auto' || car.type === 'bike' ? [3.5,7.5,12.5,20,30] : [5.2,10.8,17.8,26,37,51];
-    const spd = Math.abs(car.vf), limit = ratios.find((v)=>spd<v) ?? ratios.at(-1);
-    const rpm = THREE.MathUtils.clamp(.18 + (spd/limit) * .74 + (car.pedal || 0) * .09,.18,1.15);
-    sound.engine(rpm, inputCache.up, car.slip, true);
   } else {
     hud.speed(walker.speed * 3.6, 25, 'On foot');
     const n = nearestEnterable();
     hud.prompt(n && !interactions.active ? takeLabel(n) : '');
-    sound.engine(0, 0, 0, false);
   }
   mapClock -= dt;
   if (mapClock <= 0) {
@@ -1054,9 +1066,6 @@ function step(dt, draw = true) {
     hud.minimap(focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw, traffic, parked.filter((p) => p !== car || mode === 'foot'), walker, police?.active);
     fullmap.hudTick(hud.mg, hud.mapSize, focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw);
   }
-  if (sound.on) sound.ambience(focus, camS.yaw + camS.uYaw, mode === 'car', world.vendorSteam || [],
-    traffic.near(focus.x,focus.z,95,ambientNear));
-  sound.envUpdate(dt, camera, envAudio(focus));   // env-audio: rain, thunder, wind, birds, river, traffic, crowd
   if (t >= shadowAt && nightShadows) {
     renderer.shadowMap.needsUpdate = true;
     shadowAt = t + (quality.low ? 1/30 : 1/60) - .001;
@@ -1107,6 +1116,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
     const drift = position.distanceTo(shadowCarPosition) + Math.abs(ad(rotation.y, shadowCarYaw)) * driverCar.dims.L / 2;
     if (shadowCar !== driverCar || drift >= shadowTexel * 0.5) renderer.shadowMap.needsUpdate = true;
   }
+  if (sound.on) sound.update(Math.max(0, dt), envAudio(mode === 'car' ? car : walker));
   traffic.writeMatrices(live ? alpha : 1);
   world.treeFocus(camera.position.x, camera.position.z);
   world.updateScenery(camera, dt);
@@ -1228,18 +1238,26 @@ new ResizeObserver(() => {
   renderer.setSize(width, height, false);
   camera.aspect = width / height; camera.updateProjectionMatrix();
 }).observe(document.body);
-function begin() {
+function begin(event) {
   if (started && startEl.classList.contains('hidden')) return;
   started = true; startEl.classList.add('hidden');
   touch.show(true);
   document.getElementById('hud').classList.remove('hidden');
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
-  if (settings.sound && !sound.on && !Q.has('capture')) sound.toggle();
+  if (event?.isTrusted && settings.sound && !sound.on && !Q.has('capture')) sound.toggle();
   if (!Q.has('capture') && !Q.has('autostart')) hud.toast(touch.state.active ? 'Left thumb steers · drag to look around' : 'W/S drive · F get out · C camera · M map · Esc menu', 4);
 }
 startEl.addEventListener('click', begin);
+if (Q.has('autostart') && !Q.has('capture')) {
+  const unlock = () => {
+    if (settings.sound && !sound.on) sound.toggle();
+    else sound.wake();
+  };
+  addEventListener('pointerdown', unlock, { once: true });
+}
+
 applySettings(settings);
-addEventListener('keydown', (e) => { if (!started && (e.code === 'Enter' || e.code === 'Space')) { begin(); keys.clear(); once.clear(); } });
+addEventListener('keydown', (e) => { if (!started && (e.code === 'Enter' || e.code === 'Space')) { begin(e); keys.clear(); once.clear(); } });
 if (Q.has('autostart') || Q.has('capture')) begin();
 
 if (Q.get('cam')) camS.mode = Math.max(0, MODES.findIndex((m) => m.toLowerCase().startsWith(Q.get('cam'))));

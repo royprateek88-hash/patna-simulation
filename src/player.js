@@ -389,6 +389,7 @@ export class PlayerVehicle {
     const forward = this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw);
     const lateral = this.vx * Math.cos(this.yaw) - this.vz * Math.sin(this.yaw);
     const offRoad = world.offRoad ? world.offRoad(this.x, this.z) : Math.abs(this.x) > 12.8 && Math.abs(this.z) < C.ZEND - 30;
+    this.offRoad = offRoad;
     const vmax = P.maxV * (offRoad ? 0.55 : 1);
     const pedal = !brake ? throttle : 0;
     const mass = P.mass || 1;
