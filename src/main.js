@@ -141,6 +141,7 @@ sun.castShadow = true;
 // front of the camera) and snapped to its own texel grid so edges don't crawl. ~5-7 cm texels.
 const shadowSize = quality.ultra ? 4096 : quality.high ? 2048 : quality.low ? 1024 : 1536;
 let shadowHalf = quality.ultra ? 80 : quality.high ? 70 : quality.low ? 45 : 58;
+let shadowTexel = 2 * shadowHalf / shadowSize;
 sun.shadow.mapSize.set(shadowSize, shadowSize);
 Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf, near: 1, far: 560 });
 sun.shadow.bias = -0.00012; sun.shadow.normalBias = 0.04;
@@ -151,7 +152,7 @@ loadProgress(FILES, 'Building the road');
 const world = REAL ? await realmap.location.build(scene, { quality, data: realmap.data, sky: skyU, query: Q, progress: (label, phase) => loadProgress(FILES + (1 - FILES) * .92 * phase / 6, label) }).catch(startupFailed) : buildWorld(scene, quality, skyU);
 if (REAL) world.location = realmap.location;
 // a location may ask for a wider sun shadow (Patna Junction: the 237 m station frontage over the forecourt)
-if (world.shadowHalf > shadowHalf) { shadowHalf = world.shadowHalf; Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf }); sun.shadow.camera.updateProjectionMatrix(); }
+if (world.shadowHalf > shadowHalf) { shadowHalf = world.shadowHalf; shadowTexel = 2 * shadowHalf / shadowSize; Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf }); sun.shadow.camera.updateProjectionMatrix(); }
 const weather = createWeather(scene,quality);
 // rx-light: the grade runs on every preset except low; GTAO runs at half the scene resolution on high and
 // ultra (ultra with 12 samples instead of 8), off on balanced/low. Full-resolution GTAO cost about as much
@@ -662,7 +663,6 @@ function updateCamera(dt) {
   camera.position.y += camS.bump * motionAmount;
   sky.position.copy(camera.position);
   // Stabilise the orthographic projection in the light's own pixel grid, including on ramps.
-  const texel = (sun.shadow.camera.right - sun.shadow.camera.left) / shadowSize;
   shadowX.crossVectors(up, sunDir).normalize();
   shadowY.crossVectors(sunDir, shadowX);
   // centre the shadow box ~55% of its half-size ahead of the camera, along its view direction
@@ -671,7 +671,7 @@ function updateCamera(dt) {
   shadowFocus.set(px + view.x, py, pz + view.z);
   for (const axis of [shadowX, shadowY]) {
     const coordinate = shadowFocus.dot(axis);
-    shadowFocus.addScaledVector(axis, Math.round(coordinate / texel) * texel - coordinate);
+    shadowFocus.addScaledVector(axis, Math.round(coordinate / shadowTexel) * shadowTexel - coordinate);
   }
   sun.target.position.copy(shadowFocus);
   sun.position.copy(shadowFocus).addScaledVector(sunDir, 320);
@@ -1065,6 +1065,8 @@ function step(dt, draw = true) {
   if (draw) drawFrame(dt);
 }
 let presentedTime = 0, shadowDrawn = 0;
+let shadowCar = null, shadowCarYaw = 0;
+const shadowCarPosition = new THREE.Vector3();
 // Headless checks step the camera with the simulation so they stay deterministic. In play the camera and
 // every moving thing are posed per drawn frame, blended between the last two ticks (src/interp.js).
 let cameraInStep = Q.has('capture');
@@ -1093,10 +1095,17 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   if (live) {
     blendSubjects(alpha);
     updateCamera(Math.max(.001, dt));
-    // the sun's shadow map is redrawn at most ~70 times a second: on a 120 Hz display every second frame
-    // reuses it (static shadows stay exact, the map and its matrix move together)
+    // Limit background shadow refreshes on fast displays.
     const ms = performance.now();
     if (!quality.low && nightShadows && ms - shadowDrawn > 13.5) { renderer.shadowMap.needsUpdate = true; shadowDrawn = ms; }
+  }
+  // Match the shadow caster to the interpolated car pose. A simulation-timed shadow
+  // can otherwise stick to the road for several displayed frames, then jump ahead.
+  const driverCar = mode === 'car' ? car : null;
+  if (driverCar && nightShadows && !renderer.shadowMap.needsUpdate) {
+    const { position, rotation } = driverCar.group;
+    const drift = position.distanceTo(shadowCarPosition) + Math.abs(ad(rotation.y, shadowCarYaw)) * driverCar.dims.L / 2;
+    if (shadowCar !== driverCar || drift >= shadowTexel * 0.5) renderer.shadowMap.needsUpdate = true;
   }
   traffic.writeMatrices(live ? alpha : 1);
   world.treeFocus(camera.position.x, camera.position.z);
@@ -1106,10 +1115,18 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
     carProbe.attach(car);
     carProbe.update(scene, dt);
   }
+  const refreshShadow = renderer.shadowMap.needsUpdate;
   inspector.renderStart();
   if (post) post(scene,camera,weather.wetness,quality.budget);
   else renderer.render(scene,camera);
   inspector.renderEnd();
+  if (refreshShadow) {
+    shadowCar = driverCar;
+    if (driverCar) {
+      shadowCarPosition.copy(driverCar.group.position);
+      shadowCarYaw = driverCar.group.rotation.y;
+    }
+  }
   if (live) releaseSubjects();
 }
 const carName = (t) => ({ hatch: 'Hatchback', sedan: 'Sedan', suv: 'SUV', auto: 'Auto-rickshaw', bus: 'Bus', truck: 'Truck', bike: 'Motorbike' }[t]);
