@@ -40,7 +40,7 @@ export function createLocationPicker({ current, query, remember }) {
     b.innerHTML = `<span class="num">${small ? '' : String(i + 1).padStart(2, '0')}</span><span class="nm"></span><span class="sb"></span><span class="tag">${tag}</span>`;
     b.querySelector('.nm').textContent = entry.name;
     b.querySelector('.sb').textContent = entry.subtitle;
-    b.setAttribute('aria-label', `${entry.name}, ${entry.subtitle}${here ? ' (loaded, press to drive)' : soon ? ' (coming soon)' : ''}`);
+    b.setAttribute('aria-label', `${entry.name}, ${entry.subtitle}${here ? ' (loaded, press to start)' : soon ? ' (coming soon)' : ''}`);
     b.addEventListener('click', (event) => {
       // the loaded place lets the click reach #start, which starts the drive
       if (!here) { event.stopPropagation(); go(entry); }

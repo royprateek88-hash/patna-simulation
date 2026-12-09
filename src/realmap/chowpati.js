@@ -311,7 +311,7 @@ function bulbString() {
   const mark = (x, v) => { x = x.toNonIndexed(); x.deleteAttribute('uv'); x.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(x.attributes.position.count).fill(v), 1)); return x; };
   for (let k = 0; k < 11; k++) {
     const t = k / 10 - 0.5, y = sag(t), z = t * 2.4;
-    g.push(mark(new THREE.IcosahedronGeometry(0.03, 1).scale(1, 1.2, 1).translate(0, y - 0.055, z), 1));
+    g.push(mark(new THREE.IcosahedronGeometry(0.03, 0).scale(1, 1.2, 1).translate(0, y - 0.055, z), 1));
     g.push(mark(new THREE.CylinderGeometry(0.014, 0.016, 0.035, 5, 1, true).translate(0, y - 0.02, z), 0));
   }
   for (let k = 0; k < 12; k++) {   // the flex between the bulbs
@@ -321,7 +321,7 @@ function bulbString() {
     g.push(mark(c, 0));
   }
   g.push(mark(new THREE.CylinderGeometry(0.004, 0.004, 0.3, 3, 1, true).translate(0.45, -0.17, 0), 0));
-  g.push(mark(new THREE.IcosahedronGeometry(0.035, 1).scale(0.8, 1.3, 0.8).translate(0.45, -0.36, 0), 1));   // the one bulb hanging under the canopy
+  g.push(mark(new THREE.IcosahedronGeometry(0.035, 0).scale(0.8, 1.3, 0.8).translate(0.45, -0.36, 0), 1));   // the one bulb hanging under the canopy
   return merge(g);
 }
 
@@ -582,8 +582,8 @@ export function buildChowpati(scene, W, layout, quality = {}) {
       im.setMatrixAt(i, st.M.clone().multiply(m4));
       im.setColorAt(i, R() < 0.2 ? col.set(pickR(R, LED)) : col.setRGB(1, 0.92 + R() * 0.08, 0.8 + R() * 0.15));
     });
+    im.userData.noReflect = true;
     im.name = 'chowpati bulbs'; scene.add(im);
-    shared.push(im);
     // a warm pool on the ground in front of each stall
     const c = document.createElement('canvas'); c.width = c.height = 128;
     const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -595,9 +595,11 @@ export function buildChowpati(scene, W, layout, quality = {}) {
     const pg = new THREE.PlaneGeometry(5.4, 5.4).rotateX(-Math.PI / 2);
     const pool = new THREE.InstancedMesh(pg, pm, stalls.length);
     stalls.forEach((st, i) => { m4.makeTranslation(-1.2, 0.012, 0); pool.setMatrixAt(i, st.M.clone().multiply(m4)); });
-    pool.renderOrder = 2; pool.name = 'chowpati pools'; scene.add(pool);
+    pool.renderOrder = 2; pool.userData.noReflect = true; pool.name = 'chowpati pools'; scene.add(pool);
     shared.push(pool);
-    S.add(shared, stalls.map((s) => locOf(s)), 0, near);   // boards, bulbs and pools share one visibility test
+    const locs = stalls.map((s) => locOf(s));
+    S.add(shared, locs, 0, near);   // boards and pools share one visibility test
+    S.add([im], locs, 0, Math.min(near, 95));
     // point lights borrowed by main.js: one per ~4 stalls
     stalls.forEach((st, i) => { if (i % 4 === 0) { const p = new THREE.Vector3(-0.9, 2.0, 0).applyMatrix4(st.M); W.lampPos.push([p.x, p.y, p.z, 0.35]); } });
   }

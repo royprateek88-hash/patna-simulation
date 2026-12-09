@@ -7,10 +7,11 @@ export class CarReflections {
   constructor(renderer, size = 192) {
     this.renderer = renderer;
     this.rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
-    this.cam = new THREE.CubeCamera(0.4, 260, this.rt);
+    this.cam = new THREE.CubeCamera(0.4, 240, this.rt);
     this.face = 0; this.cooldown = 0; this.ready = false; this.car = null; this.mats = [];
     this.origin = new THREE.Vector3();
     this.lastEnvironment = null;
+    this._hidden = [];
   }
 
   // Give the driven car its own copies of its materials and point them at the probe.
@@ -73,11 +74,21 @@ export class CarReflections {
     const hidden = car.group.visible, target = r.getRenderTarget();
     r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = false; r.xr.enabled = false;
     car.group.visible = false;
+    // Hide tiny ground/crowd/foliage scatter and UI-scale meshes during blurry 128/192px reflection capture.
+    const skip = this._hidden;
+    skip.length = 0;
+    const ch = scene.children;
+    for (let i = 0; i < ch.length; i++) {
+      const o = ch[i];
+      if (o.visible && o.userData.noReflect) { o.visible = false; skip.push(o); }
+    }
     if (cam.coordinateSystem !== r.coordinateSystem) { cam.coordinateSystem = r.coordinateSystem; cam.updateCoordinateSystem(); }
     try {
       r.setRenderTarget(this.rt, this.face);
       r.render(scene, cam.children[this.face]);
     } finally {
+      for (let i = 0; i < skip.length; i++) skip[i].visible = true;
+      skip.length = 0;
       r.setRenderTarget(target);
       car.group.visible = hidden;
       r.shadowMap.autoUpdate = shadowAuto;

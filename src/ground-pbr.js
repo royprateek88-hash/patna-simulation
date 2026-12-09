@@ -197,32 +197,41 @@ const SPLAT_GLSL = `
     vec2 dx = dFdx(wp.xz), dy = dFdy(wp.xz);
     float px = min(length(dx), length(dy));
     float farK = smoothstep(.025, .3, px); gsFar = farK;
-    vec4 a1, a2; vec3 n1, n2; float r1, r2;
-    gLayer(wp, wn, i1, a1, n1, r1);
-    float t = 0.;
-    if (b2 > .02) {
-      gLayer(wp, wn, i2, a2, n2, r2);
-      float s = b1 + b2, h1 = a1.a + b1 / s * 1.5, h2 = a2.a + b2 / s * 1.5, ma = max(h1, h2) - mix(.3, .7, smoothstep(.01, .1, px));
-      float q1 = max(h1 - ma, 0.), q2 = max(h2 - ma, 0.);
-      t = mix(q2 / max(q1 + q2, 1e-4), b2 / s, smoothstep(.02, .25, px));
-    } else { a2 = a1; n2 = n1; r2 = r1; }
-    vec3 alb = mix(a1.rgb, a2.rgb, t);
-    vec3 m12 = mix(gMean[i1], gMean[i2], t);
-    float grain = dot(alb, gLum) / max(dot(m12, gLum), 1e-3);
-    alb = mix(alb, mean * mix(1., clamp(grain, .6, 1.5), .35), farK);
-    vec3 tn = (mix(n1, n2, t) + gsTn) * bump * (1. - .6 * farK);
-    gsR = mix(r1, r2, t);
+    vec3 alb, tn;
+    if (farK < .999) {
+      vec4 a1, a2; vec3 n1, n2; float r1, r2;
+      gLayer(wp, wn, i1, a1, n1, r1);
+      float t = 0.;
+      if (b2 > .02) {
+        gLayer(wp, wn, i2, a2, n2, r2);
+        float s = b1 + b2, h1 = a1.a + b1 / s * 1.5, h2 = a2.a + b2 / s * 1.5, ma = max(h1, h2) - mix(.3, .7, smoothstep(.01, .1, px));
+        float q1 = max(h1 - ma, 0.), q2 = max(h2 - ma, 0.);
+        t = mix(q2 / max(q1 + q2, 1e-4), b2 / s, smoothstep(.02, .25, px));
+      } else { a2 = a1; n2 = n1; r2 = r1; }
+      alb = mix(a1.rgb, a2.rgb, t);
+      vec3 m12 = mix(gMean[i1], gMean[i2], t);
+      float grain = dot(alb, gLum) / max(dot(m12, gLum), 1e-3);
+      alb = mix(alb, mean * mix(1., clamp(grain, .6, 1.5), .35), farK);
+      tn = (mix(n1, n2, t) + gsTn) * bump * (1. - .6 * farK);
+      gsR = mix(r1, r2, t);
+    } else {
+      alb = mean;
+      tn = gsTn * bump * .4;
+      gsR = .9;
+    }
     // trampled paths: packed, paler, smoother
     alb = mix(alb, alb * vec3(1.14, 1.11, 1.06), gsPath * .8);
     tn *= 1. - gsPath * .5;
     gsN = normalize(wn + tn);
     // macro variation, several octaves from region to metre so nothing repeats at any distance
     float M0 = gFbm(wp.xz * .0031 + 71.), M1 = gFbm(wp.xz * .011), M2 = gFbm(wp.xz * .047 + 13.);
-    float M3 = gNoise(wp.xz * .37 + 2.) * .6 + gNoise(wp.xz * 1.3 + 8.) * .4;
     alb *= .82 + .36 * M1;
     alb *= mix(vec3(1.04, 1., .94), vec3(.95, .98, 1.04), M2 * .7 + M0 * .3);
     alb *= .9 + .2 * M0;
-    alb *= 1. + (M3 - .5) * .22 * smoothstep(.02, .3, px);
+    if (px > .02) {
+      float M3 = gNoise(wp.xz * .37 + 2.) * .6 + gNoise(wp.xz * 1.3 + 8.) * .4;
+      alb *= 1. + (M3 - .5) * .22 * smoothstep(.02, .3, px);
+    }
     // wet sand / mud right at the waterline (darker, glossier)
     alb *= 1. - .38 * gsWet; gsR = mix(gsR, .35, gsWet * .8);
     return alb;

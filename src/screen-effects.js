@@ -21,7 +21,7 @@ import { WU, WET_DECL, WET_GLSL } from './env/wet.js';   // [wet] rain rings in 
 export const WET_MASK = 'gl_FragColor.a = 2.0;';
 
 const VERTEX = 'varying vec2 screenUV; void main(){ screenUV = uv; gl_Position = vec4(position.xy, 0., 1.); }';
-const BLOOM_LEVELS = 6;
+const BLOOM_LEVELS = 4;
 
 export function screenEffects(renderer, compact, force, options = {}) {
   const target = new THREE.WebGLRenderTarget(1, 1, {
@@ -58,34 +58,38 @@ export function screenEffects(renderer, compact, force, options = {}) {
   const shrinkPass = pass(`
     varying vec2 screenUV; uniform sampler2D source; uniform vec2 pixel;
     void main(){
-      vec3 c = texture2D(source, screenUV).rgb * 4.;
-      c += texture2D(source, screenUV + pixel).rgb + texture2D(source, screenUV - pixel).rgb;
-      c += texture2D(source, screenUV + vec2(pixel.x, -pixel.y)).rgb + texture2D(source, screenUV - vec2(pixel.x, -pixel.y)).rgb;
-      gl_FragColor = vec4(c / 8., 1.);
+      vec2 p = pixel * 1.1;
+      vec3 c = texture2D(source, screenUV).rgb * 4.
+        + (texture2D(source, screenUV + vec2(p.x, 0.)).rgb + texture2D(source, screenUV - vec2(p.x, 0.)).rgb
+         + texture2D(source, screenUV + vec2(0., p.y)).rgb + texture2D(source, screenUV - vec2(0., p.y)).rgb) * 2.
+        + texture2D(source, screenUV + p).rgb + texture2D(source, screenUV - p).rgb
+        + texture2D(source, screenUV + vec2(p.x, -p.y)).rgb + texture2D(source, screenUV - vec2(p.x, -p.y)).rgb;
+      gl_FragColor = vec4(c / 16., 1.);
     }`, shrink);
-  const grow = { source: { value: null }, pixel: { value: new THREE.Vector2() } };
-  const growPass = pass(`
-    varying vec2 screenUV; uniform sampler2D source; uniform vec2 pixel;
+  const blur = { source: { value: null }, step: { value: new THREE.Vector2() } };
+  const blurPass = pass(`
+    varying vec2 screenUV; uniform sampler2D source; uniform vec2 step;
     void main(){
-      vec2 h = pixel * .5;
-      vec3 c = texture2D(source, screenUV + vec2(-h.x * 2., 0.)).rgb + texture2D(source, screenUV + vec2(h.x * 2., 0.)).rgb
-        + texture2D(source, screenUV + vec2(0., h.y * 2.)).rgb + texture2D(source, screenUV + vec2(0., -h.y * 2.)).rgb;
-      c += 2. * (texture2D(source, screenUV + vec2(-h.x, h.y)).rgb + texture2D(source, screenUV + vec2(h.x, h.y)).rgb
-        + texture2D(source, screenUV + vec2(h.x, -h.y)).rgb + texture2D(source, screenUV + vec2(-h.x, -h.y)).rgb);
-      gl_FragColor = vec4(c / 12., 1.);
-    }`, grow, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation });
+      vec3 c = texture2D(source, screenUV).rgb * .14533
+        + (texture2D(source, screenUV + step * 1.4523).rgb + texture2D(source, screenUV - step * 1.4523).rgb) * .24895
+        + (texture2D(source, screenUV + step * 3.3902).rgb + texture2D(source, screenUV - step * 3.3902).rgb) * .13424
+        + (texture2D(source, screenUV + step * 5.3316).rgb + texture2D(source, screenUV - step * 5.3316).rgb) * .04414;
+      gl_FragColor = vec4(c, 1.);
+    }`, blur);
 
   // ---------------------------------------------------------------- lighting, grade, tone map
   const uniforms = {
-    source: { value: target.texture }, depth: { value: target.depthTexture }, aoMap: { value: white }, glow: { value: glow[0].texture },
-    pixel: { value: new THREE.Vector2() }, aoPixel: { value: new THREE.Vector2(1, 1) }, projection: { value: new THREE.Matrix4() },
-    inverseProjection: { value: new THREE.Matrix4() }, inverseView: { value: new THREE.Matrix4() },
+    source: { value: target.texture }, depth: { value: target.depthTexture }, aoMap: { value: white },
+    glow0: { value: glow[0].texture }, glow1: { value: glow[1].texture }, glow2: { value: glow[2].texture },
+    pixel: { value: new THREE.Vector2() }, aoPixel: { value: new THREE.Vector2(1, 1) },
+    glow1Pixel: { value: new THREE.Vector2() },
+    projection: { value: new THREE.Matrix4() }, inverseProjection: { value: new THREE.Matrix4() }, inverseView: { value: new THREE.Matrix4() },
     ...WU, wet: { value: 0 }, aoStrength: { value: 0 }, exposure: { value: 1 }, bloom: { value: .4 }, grade: { value: 1 },
   };
   const material = pass(`
     varying vec2 screenUV;
-    uniform sampler2D source, depth, aoMap, glow;
-    uniform vec2 pixel, aoPixel;
+    uniform sampler2D source, depth, aoMap, glow0, glow1, glow2;
+    uniform vec2 pixel, aoPixel, glow1Pixel;
     uniform mat4 projection, inverseProjection, inverseView;
     uniform float wet, aoStrength, exposure, bloom, grade;
     ${WET_DECL}
@@ -137,7 +141,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
         if (i > 0 && offset < 0. && prior >= 0. && offset > -(stepSize * 1.5 + .2)) {
           // close in on the surface between the last two steps, so the reflection is not a ladder of blocks
           vec3 a = before, b = r;
-          for (int k = 0; k < 5; k++) {
+          for (int k = 0; k < 4; k++) {
             vec3 m = (a + b) * .5;
             vec4 mc = projection * vec4(m, 1.);
             if (m.z - viewDepth(texture2D(depth, mc.xy / mc.w * .5 + .5).r) < 0.) b = m; else a = m;
@@ -173,40 +177,49 @@ export function screenEffects(renderer, compact, force, options = {}) {
       vec2 uv = screenUV;
       vec4 scene = texture2D(source, uv);
       vec3 color = scene.rgb;
-      float d = texture2D(depth, uv).r;
-      if (d < .999995) {
-        vec3 p = viewAt(uv, d);
-        float dist = -p.z;
-        if (aoStrength > 0.) {
-          float fade = 1. - smoothstep(60., 180., dist);
-          if (fade > 0.) color *= mix(1., occlusion(uv, dist), aoStrength * fade);
-        }
-        float pud = clamp(scene.a - 2., 0., 1.) * step(.001, wet);
-        float mask = max(clamp(scene.a - 1., 0., 1.) * wet, pud);
-        if (mask > .03 && dist < 110.) {
-          vec3 px = dFdx(p), py = dFdy(p);
-          vec3 n = normalize(cross(px, py) + vec3(0., 0., 1e-10));
-          if (dot(n, p) > 0.) n = -n;
-          // only ground that faces the sky holds a film of water: a soffit, a wall or a kerb face that carries
-          // the mark (a decal, an edge pixel) must not mirror the street below it upside down
-          float facing = smoothstep(.62, .85, (inverseView * vec4(n, 0.)).y);
-          float stable = 1. - smoothstep(.12, .7, (length(px) + length(py)) / max(1., dist * .06));
-          // the film of water is not flat: wobble the mirror with the same pattern every frame
-          vec3 world = (inverseView * vec4(p, 1.)).xyz;
-          vec2 wobble = (vec2(noise(world.xz * 2.3), noise(world.zx * 2.3 + 7.)) - .5) * .05 * (1. - pud * .8);
-          // [wet] standing water: the mirror is flat but the rain rings and the wind ruffle break it up
-          if (pud > .02) { vec2 s = wetPuddleSlope(world.xz, dist); wobble += vec2(dot(s, inverseView[0].xz), dot(s, inverseView[2].xz)) * .5 * pud; }
-          vec3 right = normalize(vec3(inverseView[0][0], inverseView[1][0], inverseView[2][0]));
-          vec3 tilted = normalize(n + right * wobble.x + cross(n, right) * wobble.y);
-          float confidence;
-          vec3 glossy = reflectionRay(p, tilted, hash(gl_FragCoord.xy), pud, confidence);
-          float f = pow(1. - max(0., dot(n, normalize(-p))), 3.);
-          float film = mix(.55 + .45 * noise(world.xz * .23), 1., pud);
-          float strength = mix(.05 + .62 * f, .3 + .62 * f, pud);
-          color = mix(color, glossy, facing * confidence * mask * strength * film * stable * (1. - smoothstep(70., 110., dist)));
+      if (aoStrength > .001 || wet > .001) {
+        float d = texture2D(depth, uv).r;
+        if (d < .999995) {
+          vec3 p = viewAt(uv, d);
+          float dist = -p.z;
+          if (aoStrength > .001) {
+            float fade = 1. - smoothstep(60., 180., dist);
+            if (fade > 0.) color *= mix(1., occlusion(uv, dist), aoStrength * fade);
+          }
+          float pud = clamp(scene.a - 2., 0., 1.) * step(.001, wet);
+          float mask = max(clamp(scene.a - 1., 0., 1.) * wet, pud);
+          if (mask > .03 && dist < 110.) {
+            vec3 px = dFdx(p), py = dFdy(p);
+            vec3 n = normalize(cross(px, py) + vec3(0., 0., 1e-10));
+            if (dot(n, p) > 0.) n = -n;
+            // only ground that faces the sky holds a film of water: a soffit, a wall or a kerb face that carries
+            // the mark (a decal, an edge pixel) must not mirror the street below it upside down
+            float facing = smoothstep(.62, .85, (inverseView * vec4(n, 0.)).y);
+            float stable = 1. - smoothstep(.12, .7, (length(px) + length(py)) / max(1., dist * .06));
+            float gate = facing * stable * mask * (1. - smoothstep(70., 110., dist));
+            if (gate > .005) {
+              // the film of water is not flat: wobble the mirror with the same pattern every frame
+              vec3 world = (inverseView * vec4(p, 1.)).xyz;
+              vec2 wobble = (vec2(noise(world.xz * 2.3), noise(world.zx * 2.3 + 7.)) - .5) * .05 * (1. - pud * .8);
+              // [wet] standing water: the mirror is flat but the rain rings and the wind ruffle break it up
+              if (pud > .02) { vec2 s = wetPuddleSlope(world.xz, dist); wobble += vec2(dot(s, inverseView[0].xz), dot(s, inverseView[2].xz)) * .5 * pud; }
+              vec3 right = normalize(vec3(inverseView[0][0], inverseView[1][0], inverseView[2][0]));
+              vec3 tilted = normalize(n + right * wobble.x + cross(n, right) * wobble.y);
+              float confidence;
+              vec3 glossy = reflectionRay(p, tilted, hash(gl_FragCoord.xy), pud, confidence);
+              float f = pow(1. - max(0., dot(n, normalize(-p))), 3.);
+              float film = mix(.55 + .45 * noise(world.xz * .23), 1., pud);
+              float strength = mix(.05 + .62 * f, .3 + .62 * f, pud);
+              color = mix(color, glossy, gate * confidence * strength * film);
+            }
+          }
         }
       }
-      color += texture2D(glow, uv).rgb * (bloom / ${BLOOM_LEVELS}.) / exposure;
+      vec3 g1 = texture2D(glow1, uv).rgb * .34
+        + (texture2D(glow1, uv + vec2(glow1Pixel.x, 0.)).rgb + texture2D(glow1, uv - vec2(glow1Pixel.x, 0.)).rgb
+         + texture2D(glow1, uv + vec2(0., glow1Pixel.y)).rgb + texture2D(glow1, uv - vec2(0., glow1Pixel.y)).rgb) * .165;
+      vec3 glowSum = texture2D(glow0, uv).rgb * .18 + g1 * .34 + texture2D(glow2, uv).rgb * .48;
+      color += glowSum * (bloom * .62) / exposure;
       // camera white balance: a touch warm
       color = mix(color, color * vec3(1.025, 1., .965), grade);
       color = toneMap(color);
@@ -274,6 +287,23 @@ export function screenEffects(renderer, compact, force, options = {}) {
       const n = options.aoSamples ?? (aoMode === 'full' ? 16 : 8);
       gtao.updateGtaoMaterial({ radius: .9, distanceExponent: 1.6, thickness: 1.4, distanceFallOff: 1, scale: 1.1, samples: n });
       gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: aoMode === 'full' ? 6 : n > 8 ? 5 : 4, rings: 2, samples: n });
+      // Pack computed viewNormal in .gba of gtaoRenderTarget and skip AO past 182m fadeout, saving ~117 depth fetches/px in denoise
+      gtao.gtaoMaterial.defines.FRAGMENT_OUTPUT = 'vec4(ao, viewNormal * 0.5 + 0.5)';
+      gtao.gtaoMaterial.fragmentShader = gtao.gtaoMaterial.fragmentShader
+        .replace(/vec3\s+viewNormal\s*=\s*getViewNormal\(\s*vUv\s*\);/, 'if (-viewPos.z > 182.) { gl_FragColor = vec4(1., 0.5, 0.5, 1.); return; }\nvec3 viewNormal = getViewNormal(vUv);');
+      gtao.gtaoMaterial.needsUpdate = true;
+      gtao.pdMaterial.defines.SAMPLE_LUMINANCE = 'a.r';
+      gtao.pdMaterial.defines.FRAGMENT_OUTPUT = 'vec4(vec3(denoised.r), 1.)';
+      gtao.pdMaterial.fragmentShader = gtao.pdMaterial.fragmentShader
+        .replace(
+          /vec4\s+sampleTexel[\s\S]*?vec3\s+neighborColor\s*=\s*sampleTexel\.rgb;/,
+          'float sampleDepth = getDepth(sampleUv);\nif (sampleDepth >= 1.) return;\nvec4 sampleTexel = textureLod(tDiffuse, sampleUv, 0.0);\nvec3 sampleNormal = normalize(sampleTexel.gba * 2.0 - 1.0);\nvec3 neighborColor = vec3(sampleTexel.r);'
+        )
+        .replace(
+          /float\s+depth\s*=\s*getDepth[\s\S]*?vec3\s+viewPos\s*=\s*getViewPosition\(\s*vUv,\s*depth\s*\);/,
+          'float depth = getDepth(vUv.xy);\nif (depth >= 1.) { gl_FragColor = vec4(1.); return; }\nvec3 viewPos = getViewPosition(vUv, depth);\nif (-viewPos.z > 182.) { gl_FragColor = vec4(1.); return; }\nvec4 texel = textureLod(tDiffuse, vUv, 0.0);\nvec3 viewNormal = normalize(texel.gba * 2.0 - 1.0);\nvec3 center = vec3(texel.r);'
+        );
+      gtao.pdMaterial.needsUpdate = true;
     }
     if (gtao.width !== aw || gtao.height !== ah) gtao.setSize(aw, ah);
     return gtao;
@@ -284,7 +314,12 @@ export function screenEffects(renderer, compact, force, options = {}) {
     const w = Math.max(2, Math.round(size.x * scale)), h = Math.max(2, Math.round(size.y * scale));
     if (w !== target.width || h !== target.height) {
       target.setSize(w, h); display.setSize(w, h);
-      for (let i = 0, gw = w, gh = h; i < BLOOM_LEVELS; i++) { gw = Math.max(1, gw >> 1); gh = Math.max(1, gh >> 1); glow[i].setSize(gw, gh); }
+      const gw0 = Math.max(1, w >> 1), gh0 = Math.max(1, h >> 1);
+      const gw1 = Math.max(1, Math.round(gw0 / 3)), gh1 = Math.max(1, Math.round(gh0 / 3));
+      const gw2 = Math.max(1, Math.round(gw1 / 3)), gh2 = Math.max(1, Math.round(gh1 / 3));
+      glow[0].setSize(gw0, gh0); glow[1].setSize(gw1, gh1);
+      glow[2].setSize(gw2, gh2); glow[3].setSize(gw2, gh2);
+      uniforms.glow1Pixel.value.set(1.25 / gw1, 1.25 / gh1);
     }
     uniforms.pixel.value.set(1 / w, 1 / h);
     uniforms.projection.value.copy(camera.projectionMatrix);
@@ -307,14 +342,14 @@ export function screenEffects(renderer, compact, force, options = {}) {
     renderer.autoClear = false;
     bright.pixel.value.set(1 / w, 1 / h);
     run(brightPass, glow[0]);
-    for (let i = 1; i < BLOOM_LEVELS; i++) {
+    for (let i = 1; i < 3; i++) {
       shrink.source.value = glow[i - 1].texture; shrink.pixel.value.set(1 / glow[i - 1].width, 1 / glow[i - 1].height);
       run(shrinkPass, glow[i]);
     }
-    for (let i = BLOOM_LEVELS - 1; i > 0; i--) {
-      grow.source.value = glow[i].texture; grow.pixel.value.set(1 / glow[i].width, 1 / glow[i].height);
-      run(growPass, glow[i - 1]);
-    }
+    blur.source.value = glow[2].texture; blur.step.value.set(1 / glow[2].width, 0);
+    run(blurPass, glow[3]);
+    blur.source.value = glow[3].texture; blur.step.value.set(0, 1 / glow[2].height);
+    run(blurPass, glow[2]);
     run(material, display);
     finish.pixel.value.set(1 / w, 1 / h);
     run(finishPass, previous);

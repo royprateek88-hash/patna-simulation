@@ -58,6 +58,7 @@ import { occupants, seatedPerson, HERO } from './assets.js';
 export function bounds(x, z, r, world, foot, prevX, y) {
   // [bridges] up on a bridge deck the deck's own walls apply (y = body height)
   if (y !== undefined && world.deckBounds) { const d = world.deckBounds(x, z, r, y); if (d !== undefined) return d; }
+  if (world.homeAccess?.(x, z, r, y)) return null;
   if (world.bounds) return world.bounds(x, z, r, foot, prevX, y);   // real-scale map (src/realmap)
   let nx = x, nz = z;
   const az = Math.abs(z), sz = Math.sign(z) || 1;

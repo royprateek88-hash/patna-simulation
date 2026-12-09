@@ -69,15 +69,17 @@ export function buildRiverLife(scene, { model, waterY, quality = {}, level = () 
   mat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')); };
   mat.customProgramCacheKey = () => 'hyacinth';
   const kinds = [
-    { geo: hyacinthRaft(160, 2.1, 1.5), n: quality.low ? 14 : 26, near: [.4, 3.5], s: [.6, 1.7], bob: .02 },
-    { geo: hyacinthRaft(12, .55, 1), n: quality.low ? 40 : 90, near: [.3, 6], s: [.7, 1.3], bob: .03 },
-    { geo: flotsam(), n: quality.low ? 40 : 90, near: [.25, 6], s: [.7, 1.4], bob: .04, mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 }) },
+    { geo: hyacinthRaft(160, 2.1, 1.5), n: quality.low ? 14 : 26, near: [.4, 3.5], s: [.6, 1.7], bob: .02, rad: 3.4 },
+    { geo: hyacinthRaft(12, .55, 1), n: quality.low ? 40 : 90, near: [.3, 6], s: [.7, 1.3], bob: .03, rad: 1.0 },
+    { geo: flotsam(), n: quality.low ? 40 : 90, near: [.25, 6], s: [.7, 1.4], bob: .04, rad: 1.2, mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 }) },
   ];
   const cam = new THREE.Vector3(1e9, 0, 1e9);
   const o = new THREE.Object3D();
+  const frustum = new THREE.Frustum(), proj = new THREE.Matrix4(), sph = new THREE.Sphere();
   const meshes = kinds.map((k, ki) => {
     const m = new THREE.InstancedMesh(k.geo, k.mat || mat, k.n);
-    m.frustumCulled = false; m.receiveShadow = true; m.name = ['water hyacinth rafts', 'water hyacinth clumps', 'river flotsam'][ki];
+    m.frustumCulled = false; m.receiveShadow = true; m.userData.noReflect = true; m.name = ['water hyacinth rafts', 'water hyacinth clumps', 'river flotsam'][ki];
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     k.items = Array.from({ length: k.n }, () => ({ x: 0, z: 0, yaw: R() * 6.28, s: rr(...k.s), ph: R() * 6.28, v: rr(.35, .7), live: false }));
     scene.add(m); k.mesh = m;
     return m;
@@ -96,29 +98,47 @@ export function buildRiverLife(scene, { model, waterY, quality = {}, level = () 
     it.live = false;
   };
   let lastT = 0, filledAt = null;
-  const update = (t) => {
+  const update = (t, camera = null) => {
     const dt = Math.min(.1, Math.max(0, t - lastT)); lastT = t;
+    if (camera) {
+      cam.setFromMatrixPosition(camera.matrixWorld);
+      camera.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(proj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    }
     if (cam.x > 1e8) return;
     // a teleport / first frame: refill the whole box
     const refill = !filledAt || Math.hypot(cam.x - filledAt.x, cam.z - filledAt.z) > BOX * 1.5;
     if (refill) filledAt = cam.clone();
+    const wy = waterY + level();
     for (const k of kinds) {
-      k.items.forEach((it, i) => {
+      let n = 0;
+      for (let i = 0; i < k.items.length; i++) {
+        const it = k.items[i];
         if (refill || !it.live) spawn(k, it, !refill && R() < .7);
         else {
           it.z += it.v * dt; it.x += Math.sin(t * .05 + it.ph) * .05 * dt;
           if (Math.abs(it.x - cam.x) > BOX || Math.abs(it.z - cam.z) > BOX) spawn(k, it, it.z > cam.z);
           else if (depthAt(it.x, it.z) < k.near[0] * .6) it.live = false;   // grounded on a sand bar
         }
-        if (!it.live) { o.scale.setScalar(0); o.position.set(0, -1e4, 0); }
-        else {
-          o.position.set(it.x, waterY + level() + Math.sin(t * 1.4 + it.ph) * k.bob, it.z);
-          o.rotation.set(Math.sin(t * 1.1 + it.ph) * .03, it.yaw + t * .004 * (it.ph - 3), 0);
-          o.scale.setScalar(it.s);
+        if (!it.live) continue;
+        const y = wy + Math.sin(t * 1.4 + it.ph) * k.bob;
+        if (camera) {
+          sph.center.set(it.x, y, it.z);
+          sph.radius = k.rad * it.s;
+          if (!frustum.intersectsSphere(sph)) continue;
         }
-        o.updateMatrix(); k.mesh.setMatrixAt(i, o.matrix);
-      });
-      k.mesh.instanceMatrix.needsUpdate = true;
+        o.position.set(it.x, y, it.z);
+        o.rotation.set(Math.sin(t * 1.1 + it.ph) * .03, it.yaw + t * .004 * (it.ph - 3), 0);
+        o.scale.setScalar(it.s);
+        o.updateMatrix(); k.mesh.setMatrixAt(n++, o.matrix);
+      }
+      k.mesh.count = n;
+      k.mesh.visible = n > 0;
+      if (n) {
+        k.mesh.instanceMatrix.clearUpdateRanges();
+        k.mesh.instanceMatrix.addUpdateRange(0, n * 16);
+        k.mesh.instanceMatrix.needsUpdate = true;
+      }
     }
   };
   return { update, meshes };

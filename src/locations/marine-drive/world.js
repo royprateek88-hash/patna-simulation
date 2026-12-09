@@ -627,7 +627,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const q2 = {}, built = citySideBits.built;
     const sample = (x, z) => {
       const h = W.groundAt(x, z);
-      if (h < WATER_Y + 0.25) return [h, 0, 0, 0];
+      if (h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z)) return [h, 0, 0, 0];
       const r = index.query(x, z, 60, -1, q2);
       if (r && r.c.b[r.i] !== 1) {
         const gap = r.c.gap[r.i], lo = gap > MEDIAN_MAX ? CW_IN - 0.5 : -gap - 0.3;
@@ -652,10 +652,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
 
   // ---------- per-frame ----------
   W.setNight = (n) => W.nightSet.forEach((f) => f(n));
-  W.update = (t, dt = 1 / 60) => { water.flow.value = t; river.update(t); RB.update(t, dt); };   // [real-river] boats, real-roads trains
+  let gdT = 0, lastCam = null;
+  W.update = (t, dt = 1 / 60) => { water.flow.value = t; river.update(t, lastCam); RB.update(t, dt); };   // [real-river] boats, real-roads trains
   W.treeFocus = (x, z) => trees?.focus(x, z);   // [rx-ground] nearest trees as real trunk + leaf-cluster canopy
-  let gdT = 0;
-  W.updateScenery = (camera, dt = 1 / 60) => { stream.update(camera.position); W.cityUpdate?.(camera); gd.update(camera, gdT += dt); };   // [rx-ground] gd
+  W.updateScenery = (camera, dt = 1 / 60) => { lastCam = camera; stream.update(camera.position); W.cityUpdate?.(camera); gd.update(camera, gdT += dt); };   // [rx-ground] gd
   stream.update(new THREE.Vector3(eb.x[0], 0, eb.z[0]), true);
   await groundSet().ready;   // [rx-ground] ground PBR arrays decoded before the first frame
   stats.buildMs = Math.round(performance.now() - t0);

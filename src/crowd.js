@@ -462,34 +462,55 @@ export class Crowd {
     this.envTick(dt, focus, camera);
     const safeCrossing = p => {
       const crossing = p.crossing, window = Math.abs(p.x) > 5 ? 8 : 4;
-      return ![...traffic.near(p.x,crossing,75),...parked].some(v => {
-        const gz=v.z-crossing, x=v.x;
-        if (Math.abs(x) > 10 || Math.abs(v.y-p.y) > 1.4 || Math.abs(gz) > 75) return false;
-        if (Math.abs(gz) < v.dims.L*.5+2.4) return true;
-        const vz=v.vz ?? Math.cos(v.yaw)*(v.speed||0);
-        return gz*vz < 0 && Math.abs(gz/vz) < window;
-      });
+      const hit = (v) => {
+        const gz = v.z - crossing, x = v.x;
+        if (Math.abs(x) > 10 || Math.abs(v.y - p.y) > 1.4 || Math.abs(gz) > 75) return false;
+        if (Math.abs(gz) < v.dims.L * .5 + 2.4) return true;
+        const vz = v.vz ?? Math.cos(v.yaw) * (v.speed || 0);
+        return gz * vz < 0 && Math.abs(gz / vz) < window;
+      };
+      const near = traffic.near(p.x, crossing, 75, this._crossingNear ||= []);
+      for (let i = 0; i < near.length; i++) if (hit(near[i])) return false;
+      for (let i = 0; i < parked.length; i++) if (hit(parked[i])) return false;
+      return true;
     };
+    const live = this._live ||= [];
     for (const G of this.groups) {
       if (Math.abs(G.z - focus.z) > 140 || (this.layout && Math.abs(G.x - focus.x) > 140)) continue;
       G.t -= dt;
-      const live = G.mem.filter((q) => q.mode === 'stand' || q.mode === 'sit');
-      if (G.t <= 0 && live.length) {
-        G.t = rr(3, 8); G.spk = live[(R() * live.length) | 0];
-        for (const q of live) q.act = G.sit ? (q === G.spk ? 'sitL' : R() < 0.15 ? 'sitL' : 'sitG') : q === G.spk ? 'talk' : ['idle', 'fold', 'agree', 'headShake', 'yes', 'agree', 'no', 'talkI'][(R() * 8) | 0];
+      if (G.t <= 0 || G.spk) {
+        live.length = 0;
+        for (let i = 0; i < G.mem.length; i++) {
+          const q = G.mem[i];
+          if (q.mode === 'stand' || q.mode === 'sit') live.push(q);
+        }
+        if (G.t <= 0 && live.length) {
+          G.t = rr(3, 8); G.spk = live[(R() * live.length) | 0];
+          for (const q of live) q.act = G.sit ? (q === G.spk ? 'sitL' : R() < 0.15 ? 'sitL' : 'sitG') : q === G.spk ? 'talk' : ['idle', 'fold', 'agree', 'headShake', 'yes', 'agree', 'no', 'talkI'][(R() * 8) | 0];
+        }
+        // listeners turn their heads to whoever is speaking
+        const sp = G.spk; if (sp) for (const q of live) q.head = q === sp ? 0 : Math.max(-0.9, Math.min(0.9, ang(Math.atan2(sp.x - q.x, sp.z - q.z) - q.yaw)));
       }
-      // listeners turn their heads to whoever is speaking
-      const sp = G.spk; if (sp) for (const q of live) q.head = q === sp ? 0 : Math.max(-0.9, Math.min(0.9, ang(Math.atan2(sp.x - q.x, sp.z - q.z) - q.yaw)));
     }
-    const nearby = this.people.filter(p => Math.abs(p.z-focus.z)<96 && Math.abs(p.x-focus.x)<96);
+    const nearby = this._nearby ||= [];
+    nearby.length = 0;
+    for (let i = 0; i < this.people.length; i++) {
+      const p = this.people[i];
+      if (Math.abs(p.z - focus.z) < 96 && Math.abs(p.x - focus.x) < 96) nearby.push(p);
+    }
     // a fight draws a loose ring of onlookers who walk over, stop at a safe distance and watch
     this.watchT = (this.watchT || 0) - dt;
     if (this.watchT <= 0) {
       this.watchT = 0.6;
-      const fighter = player && nearby.find((q) => q.mode === 'fight' && Math.abs(q.x - player.x) < 6 && Math.abs(q.z - player.z) < 6);
+      let fighter = null;
+      if (player) for (let i = 0; i < nearby.length; i++) {
+        const q = nearby[i];
+        if (q.mode === 'fight' && Math.abs(q.x - player.x) < 6 && Math.abs(q.z - player.z) < 6) { fighter = q; break; }
+      }
       this.ring = fighter ? { x: (fighter.x + player.x) / 2, z: (fighter.z + player.z) / 2, y: player.y } : null;
       if (this.ring) {
-        let n = nearby.filter((q) => q.mode === 'watch').length;
+        let n = 0;
+        for (let i = 0; i < nearby.length; i++) if (nearby[i].mode === 'watch') n++;
         for (const q of nearby) {
           if (n >= 12) break;
           if (!['stand', 'walk', 'follow'].includes(q.mode) || q.zone === 'kid' || q.zone === 'jog' || q.zone === 'keeper' || R() < 0.6) continue;
@@ -499,11 +520,25 @@ export class Crowd {
         }
       }
     }
-    const plaza = new Map(), cellAt = (x, z) => Math.floor(x * 0.66) * 4096 + Math.floor(z * 0.66);
-    for (const p of nearby) {
-      const cell = cellAt(p.x, p.z);
-      if (!plaza.has(cell)) plaza.set(cell, []);
-      plaza.get(cell).push(p);
+    const plaza = this._plaza ||= new Map();
+    const plazaPool = this._plazaPool ||= [];
+    const plazaCells = this._plazaCells ||= [];
+    for (let i = 0; i < plazaCells.length; i++) {
+      plazaCells[i].length = 0;
+      plazaPool.push(plazaCells[i]);
+    }
+    plazaCells.length = 0;
+    plaza.clear();
+    const cellAt = (x, z) => Math.floor(x * 0.66) * 4096 + Math.floor(z * 0.66);
+    for (let i = 0; i < nearby.length; i++) {
+      const p = nearby[i], cell = cellAt(p.x, p.z);
+      let arr = plaza.get(cell);
+      if (!arr) {
+        arr = plazaPool.length ? plazaPool.pop() : [];
+        plaza.set(cell, arr);
+        plazaCells.push(arr);
+      }
+      arr.push(p);
     }
     for (const p of this.people) {
       if (Math.abs(p.z - focus.z) > 230 || Math.abs(p.x - focus.x) > 210) continue;
@@ -624,10 +659,15 @@ export class Crowd {
           p.timer -= dt; p.fall = Math.min(1, (p.fall || 0) + dt * 3.2); p.downT = (p.downT || 0) + dt;
           if (p.timer <= 0) { p.mode = 'getup'; p.upT = 0; }
           break;
-        case 'getup':
+        case 'getup': {
           // the lay-to-idle mocap takes ~1.5 s: stay 'down' for collisions until it is done
-          if ((p.upT || 0)<.40 && [...traffic.near(p.x,p.z,5),...parked].some(v =>
-            sameLevel(p.y,1.5,v)&&circleOBB(p.x,p.z,.55,vehicleBox(v)))) break;
+          let pinCar = false;
+          if ((p.upT || 0) < .40) {
+            const nc = traffic.near(p.x, p.z, 5, this._collisionCars ||= []);
+            for (let i = 0; i < nc.length && !pinCar; i++) if (sameLevel(p.y, 1.5, nc[i]) && circleOBB(p.x, p.z, .55, vehicleBox(nc[i]))) pinCar = true;
+            for (let i = 0; i < parked.length && !pinCar; i++) if (sameLevel(p.y, 1.5, parked[i]) && circleOBB(p.x, p.z, .55, vehicleBox(parked[i]))) pinCar = true;
+          }
+          if (pinCar) break;
           p.upT = (p.upT || 0) + dt; p.fall = Math.max(0, 1 - p.upT / 1.5);
           if (p.fall <= 0) {
             p.downT = 0; p.hp = 3; p.kx = p.kz = 0; p.mode = 'flee'; p.timer = rr(3, 6); p.fx = Math.sin(p.yaw + Math.PI); p.fz = Math.cos(p.yaw + Math.PI);
@@ -641,6 +681,7 @@ export class Crowd {
             }
           }
           break;
+        }
         case 'fight': {
           p.timer -= dt; p.cd -= dt; p.act = 'idle';
           if (!player || p.timer <= 0) { p.mode = 'stand'; p.timer = rr(2, 5); p.angry = 0; break; }
@@ -668,8 +709,12 @@ export class Crowd {
             } else if ((p.combo <= 0 && !(p.hitAt > 0) && p.cd < 0.05) || p.ft <= 0) { p.fs = 'out'; p.ft = rr(0.45, 0.9); }
           }
           const facing = Math.abs(ang(dir - p.yaw)) < 0.46;
-          const clear = d < 1.3 && facing && Math.abs(p.y - player.y) < 0.7
-            && !this.blockedStrike(p.x, p.z, player.x, player.z, p.y, [...parked, ...traffic.near(p.x, p.z, 5)]);
+          let clear = d < 1.3 && facing && Math.abs(p.y - player.y) < 0.7;
+          if (clear) {
+            const sc = traffic.near(p.x, p.z, 5, this._collisionCars ||= []);
+            for (let i = 0; i < parked.length; i++) sc.push(parked[i]);
+            clear = !this.blockedStrike(p.x, p.z, player.x, player.z, p.y, sc);
+          }
           if (clear && p.cd <= 0 && (p.fs === 'in' && p.combo > 0 || p.fs === 'circle' && d < 1.15 && R() < dt * 3)) {
             p.combo--;
             // quick doubles inside a combination, a breath between combinations
@@ -693,9 +738,14 @@ export class Crowd {
         else if (!p.G && R() < dt * 0.3) p.head = R() < 0.5 ? 0 : rr(-0.9, 0.9);
       } else if (p.mode !== 'crossWait') p.head = 0;
       const pad = Math.max(0.37, 0.46 * p.s);
-      const walls = W.near(p.z);
+      let walls = null;
+      const getWalls = () => walls || (walls = W.near(p.z));
       const push = this._push ||= {};
-      const hard = (x, z) => walls.some((wall) => circleOBB(x, z, pad, wall, push, p.y));
+      const hard = (x, z) => {
+        const ws = getWalls();
+        for (let i = 0; i < ws.length; i++) if (circleOBB(x, z, pad, ws[i], push, p.y)) return true;
+        return false;
+      };
       if (p.attention) {
         const notice = p.attention;
         if (t > notice.until) p.attention = null;
@@ -757,8 +807,9 @@ export class Crowd {
       }
       if (p.mode !== 'sit') {
         if (p.x !== beforeX || p.z !== beforeZ) {
-          for (const wall of walls) {
-            const hit = circleOBB(p.x, p.z, pad, wall, push, p.y);
+          const ws = getWalls();
+          for (let i = 0; i < ws.length; i++) {
+            const hit = circleOBB(p.x, p.z, pad, ws[i], push, p.y);
             if (hit) { p.x += hit.x; p.z += hit.z; }
           }
         }

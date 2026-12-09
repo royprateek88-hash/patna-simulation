@@ -632,6 +632,9 @@ export class AvatarPool {
     this.far = far && A.people.length ? new FarCrowd(scene, A.people, capacity) : null;
     this.farPose = 36; this.farPeople = new Set();
     this.lod = { tick: 0, slots: 0, m: new THREE.Matrix4(), frustum: new THREE.Frustum(), s: new THREE.Vector3(), sphere: new THREE.Sphere() };
+    this._candidates = []; this._candPool = []; this._selected = new Set(); this._farSet = new Set();
+    this._groundAt = null; this._curY = 0;
+    this._boundGround = (x, z) => this._groundAt(x, z, this._curY);
   }
 
   adopt(person, avatar) {
@@ -649,17 +652,27 @@ export class AvatarPool {
     if (camera) { camera.updateMatrixWorld(); lod.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); lod.frustum.setFromProjectionMatrix(lod.m); }
     const t0 = performance.now(), budget = this.budgetMs ?? 4;
 
-    const candidates = [];
-    if (rIn > 0) for (const p of people) {
-      const d2 = (p.x - fx) ** 2 + (p.z - fz) ** 2;
-      if (p.pin) candidates.push([-1e3, p]);
-      else if (d2 < (rIn + (p.av ? 5 : 0)) ** 2 && visible(p)) candidates.push([Math.sqrt(d2) - (p.av ? 4 : 0), p]);
+    const candidates = this._candidates, candPool = this._candPool;
+    candidates.length = 0;
+    let cIdx = 0;
+    if (rIn > 0) for (let i = 0; i < people.length; i++) {
+      const p = people[i], d2 = (p.x - fx) ** 2 + (p.z - fz) ** 2;
+      if (p.pin) {
+        const e = candPool[cIdx] || (candPool[cIdx] = { score: 0, p: null });
+        e.score = -1e3; e.p = p; candidates.push(e); cIdx++;
+      } else if (d2 < (rIn + (p.av ? 5 : 0)) ** 2 && visible(p)) {
+        const e = candPool[cIdx] || (candPool[cIdx] = { score: 0, p: null });
+        e.score = Math.sqrt(d2) - (p.av ? 4 : 0); e.p = p; candidates.push(e); cIdx++;
+      }
     }
-    candidates.sort((a, b) => a[0] - b[0]);
-    const selected = new Set(candidates.slice(0, this.limit || this.capacity).map(([, p]) => p));
+    if (candidates.length > 1) candidates.sort((a, b) => a.score - b.score);
+    const selected = this._selected, limit = Math.min(candidates.length, this.limit || this.capacity);
+    selected.clear();
+    for (let i = 0; i < limit; i++) selected.add(candidates[i].p);
     // far tier: everyone past farPose (back to a full avatar inside farPose - 3 m) who is just standing,
     // sitting or walking about, once their template's poses are baked
-    const far = this.far, farSet = new Set();
+    const far = this.far, farSet = this._farSet;
+    farSet.clear();
     if (far) {
       if (far.queue.length) far.bake(1.5);
       far.begin();
@@ -670,7 +683,8 @@ export class AvatarPool {
       }
       for (const p of this.farPeople) if (!farSet.has(p)) p.vat = false;
       for (const p of farSet) p.vat = true;
-      this.farPeople = farSet;
+      this.farPeople.clear();
+      for (const p of farSet) this.farPeople.add(p);
       far.end();
     }
     for (const p of this.active) {
@@ -680,6 +694,7 @@ export class AvatarPool {
       this.free[p.tpl].push(p.av); p.av = null;
       this.active.delete(p);
     }
+    this._groundAt = groundAt;
     for (const p of selected) {
       if (farSet.has(p)) continue;
       if (!p.av) {
@@ -692,7 +707,7 @@ export class AvatarPool {
               this.count--;
             }
           }
-          a = new Avatar(A.people[p.tpl]); this.count++;
+          a = new Avatar(A.people[p.tpl]); a.root.userData.noReflect = true; this.count++;
         }
         this.scene.add(a.root);
         p.av = a; a.root.visible = true; this.active.add(p);
@@ -708,20 +723,31 @@ export class AvatarPool {
       a.shadow(d2 < 19 ** 2);
       if (p.doPunch) { a.punch(p.doPunch); p.doPunch = 0; }
       p.poseTime = (p.poseTime || 0) + dt;
+      lod.s.set(p.x, p.y + 0.9 * p.s, p.z);
+      const seen = !camera || lod.frustum.intersectsSphere(lod.sphere.set(lod.s, 1.35 * p.s));
       const critical = !a.cur || a.pt || p.flinch || f || p.body || p.mode === 'fight' || a.fw > 0.01 || p.umbO > 0.02 || p.coverO > 0.02;
-      if (!critical && d2 > this.nearPose ** 2) {
-        // every 2nd frame to 34 m, every 4th beyond (staggered by person), nothing while out of view
-        const every = d2 < this.midPose ** 2 ? 2 : 4;
-        const due = p.poseTime >= (every - 0.5) / 60 && ((lod.tick + (a.slot ??= lod.slots++)) % every === 0 || p.poseTime > every / 60 + 0.05);
-        lod.s.set(p.x, p.y + 0.9 * p.s, p.z);
-        const seen = !camera || lod.frustum.intersectsSphere(lod.sphere.set(lod.s, 1.2 * p.s));
-        if (!due || !seen || performance.now() - t0 > budget) { freeze(a); continue; }
+      if (!seen && !critical) {
+        r.visible = d2 < 19 ** 2;
+        if (!r.visible || d2 > 9) {
+          const every = 6;
+          const due = r.visible && p.poseTime >= (every - 0.5) / 60 && ((lod.tick + (a.slot ??= lod.slots++)) % every === 0 || p.poseTime > every / 60 + 0.08);
+          if (!due || performance.now() - t0 > budget) { freeze(a); continue; }
+        }
+      } else {
+        r.visible = true;
+        if (!critical && d2 > this.nearPose ** 2) {
+          // every 2nd frame to 34 m, every 4th beyond (staggered by person)
+          const every = d2 < this.midPose ** 2 ? 2 : 4;
+          const due = p.poseTime >= (every - 0.5) / 60 && ((lod.tick + (a.slot ??= lod.slots++)) % every === 0 || p.poseTime > every / 60 + 0.05);
+          if (!due || performance.now() - t0 > budget) { freeze(a); continue; }
+        }
       }
-      const poseTime = p.poseTime; p.poseTime = 0;
+      const poseTime = Math.min(p.poseTime, 0.25); p.poseTime = 0;
       thaw(a);
+      this._curY = p.y;
       a.move(f > 0 ? 0 : p.animSpeed || 0, poseTime, f > 0 ? 'idle' : p.act || 'idle', p.gait, p.head, {
-        phase: p.phase ?? p.ph, groundAt: levelAware ? (x, z) => groundAt(x, z, p.y) : groundAt,
-        lockFeet: d2 < 34 ** 2 && !down, onStep: d2 < 12 ** 2 && !down ? this.onStep : undefined, fighting: p.mode === 'fight', flinch: p.flinch, down,
+        phase: p.phase ?? p.ph, groundAt: levelAware ? this._boundGround : groundAt,
+        lockFeet: d2 < 22 ** 2 && !down, onStep: d2 < 12 ** 2 && !down ? this.onStep : undefined, fighting: p.mode === 'fight', flinch: p.flinch, down,
         idle: p.idle, tempo: p.tempo, heavy: p.heavy,
         reaction: f > 0 && d2 < 22 ** 2 ? {time:p.mode === 'getup' ? p.upT : p.downT, recovering:p.mode === 'getup',vx:p.kx,vz:p.kz} : null,
       });

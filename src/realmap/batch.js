@@ -64,23 +64,48 @@ export class Tiles {
 // add(mesh, range, true) also dissolves the mesh's material over the last 200 m before `range` (the
 // TILE_FADE define, read by the fog chunk in sky.js), so the tile is already invisible when it is switched.
 // Only for materials that belong to streamed tiles of one range.
+export const FADE_MATS = new Set();
+
 export class Streamer {
-  constructor() { this.items = []; this.last = new THREE.Vector3(1e9, 0, 1e9); }
+  constructor() { this.items = []; this.fadeMats = new Map(); this.last = new THREE.Vector3(1e9, 0, 1e9); }
+  _fadeMat(mat, range) {
+    let byRange = this.fadeMats.get(mat);
+    if (!byRange) this.fadeMats.set(mat, byRange = new Map());
+    const key = range.toFixed(1);
+    let fade = byRange.get(key);
+    if (!fade) {
+      fade = mat.clone();
+      fade.defines = { ...mat.defines, TILE_FADE: key };
+      const origKey = mat.customProgramCacheKey?.bind(mat);
+      fade.customProgramCacheKey = () => (origKey ? origKey() : '') + '|tf' + key;
+      fade.needsUpdate = true;
+      byRange.set(key, fade);
+      FADE_MATS.add(fade);
+    }
+    return fade;
+  }
   add(mesh, range, dissolve = false) {
     const geometry = mesh.geometry, material = mesh.material;
-    if (dissolve && material.defines?.TILE_FADE === undefined) { material.defines = { ...material.defines, TILE_FADE: range.toFixed(1) }; material.needsUpdate = true; }
+    const fadeMat = dissolve ? this._fadeMat(material, range) : null;
     if (!geometry.boundingSphere) geometry.computeBoundingSphere();
     const { center: c, radius: r } = geometry.boundingSphere;
-    this.items.push({ mesh, range, c, r });
+    this.items.push({ mesh, range, c, r, baseMat: material, fadeMat, fadeStart: Math.max(0, range - 235) });
   }
   update(cam, force = false) {
     if (!force && cam.distanceToSquared(this.last) < 100) return;
     this.last.copy(cam);
     for (const it of this.items) {
-      const dx = it.c.x - cam.x, dz = it.c.z - cam.z, R = it.range + it.r;
+      const dx = it.c.x - cam.x, dz = it.c.z - cam.z, d2 = dx * dx + dz * dz, R = it.range + it.r;
       // a little slack on the way out, so a tile on the boundary does not flip with every small move
       const far = it.mesh.visible ? R + 25 : R;
-      it.mesh.visible = dx * dx + dz * dz < far * far;
+      const vis = d2 < far * far;
+      it.mesh.visible = vis;
+      if (vis && it.fadeMat) {
+        const th = Math.max(0, it.fadeStart - it.r);
+        const useFade = d2 > th * th;
+        if (useFade && it.mesh.material !== it.fadeMat) it.mesh.material = it.fadeMat;
+        else if (!useFade && it.mesh.material !== it.baseMat) it.mesh.material = it.baseMat;
+      }
     }
   }
 }

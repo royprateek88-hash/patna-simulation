@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from '../../../lib/addons/SkeletonUtils.js';
 import { A, VARIANTS, tyreMat } from '../../assets.js';
+import { vehicleCaster } from '../../vehicle-shadows.js';
 import { rng, merge } from '../../geo.js';
 import * as TX from '../../tex.js';
 import { Crowd } from '../../crowd.js';
@@ -41,7 +42,7 @@ function coolieTemplate() {
     const bundle = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.34), new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.9 })); bundle.position.set(0.04, 0.34, 0); bundle.rotation.y = 0.4; bag.add(bundle);
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.04, 10), new THREE.MeshStandardMaterial({ color: 0xc23a2a, roughness: 1 })); pad.position.y = -0.01; bag.add(pad);
     bag.scale.setScalar(k); bag.position.set(0, 0.2 * k, 0.02 * k);
-    bag.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+    bag.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     head.add(bag);
   }
   A.people.push({ ...base, name: 'coolie', root });
@@ -55,6 +56,15 @@ function vehicleRows(scene, W, list) {
   const o = new THREE.Object3D();
   for (const vn in by) {
     const l = by[vn], meshes = [];
+    const shadowGeo = A.shadows?.get(vn);
+    const caster = shadowGeo ? vehicleCaster(shadowGeo, l.length) : null;
+    if (caster) {
+      l.forEach((v, k) => {
+        o.position.set(v.x, v.y + 0.02, v.z); o.rotation.set(0, v.yaw, 0); o.updateMatrix();
+        caster.setMatrixAt(k, o.matrix);
+      });
+      scene.add(caster); meshes.push(caster);
+    }
     for (const part of A.veh[vn].parts) {
       if (part.rider) continue;
       const im = new THREE.InstancedMesh(part.geo, part.wheel && part.geo.attributes.wc ? tyreMat(part.mat) : part.mat, l.length);
@@ -64,7 +74,7 @@ function vehicleRows(scene, W, list) {
         o.position.set(v.x, v.y + 0.02, v.z); o.rotation.set(0, v.yaw, 0); o.updateMatrix(); im.setMatrixAt(k, o.matrix);
       });
       const tris = (part.geo.index ? part.geo.index.count : part.geo.attributes.position.count) / 3;
-      im.castShadow = !part.mat.transparent && tris > 400; im.receiveShadow = true; scene.add(im); meshes.push(im);
+      im.castShadow = !caster && !part.wheel && !part.mat.transparent && tris > 400; im.receiveShadow = true; scene.add(im); meshes.push(im);
     }
     W.sceneryRow(meshes, l.map((v) => (v.loc = new THREE.Vector3(v.x, v.y + 1, v.z))), 260);
   }

@@ -39,13 +39,16 @@ export function adoptTraffic(traffic, world) {
     const np = this.paths[nl], path = this.paths[v.lane]; if (!np) return false;
     const o = np.sample(np.nearest(v.x, v.z, v.s * np.len / path.len, 500), this._lcq ||= {});
     const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
-    for (const b of [...this.near(o.x, o.z, 24), ...obstacles]) {
-      if (b === v || Math.abs((b.y || 0) - (v.y || 0)) > 2.5) continue;
+    const check = (b) => {
+      if (b === v || Math.abs((b.y || 0) - (v.y || 0)) > 2.5) return false;
       const dx = b.x - o.x, dz = b.z - o.z;
-      if (Math.abs(dx * fz - dz * fx) > 2.2) continue;
+      if (Math.abs(dx * fz - dz * fx) > 2.2) return false;
       const d = (b.x - v.x) * fx + (b.z - v.z) * fz;
-      if (squeeze ? d > -5 - (b.speed || 0) * 0.8 && d < 9 : d > -14 && d < 22) return false;
-    }
+      return squeeze ? d > -5 - (b.speed || 0) * 0.8 && d < 9 : d > -14 && d < 22;
+    };
+    const near = this.near(o.x, o.z, 24, this._lcNear ||= []);
+    for (let i = 0; i < near.length; i++) if (check(near[i])) return false;
+    for (let i = 0; i < obstacles.length; i++) if (check(obstacles[i])) return false;
     return true;
   };
   // same as Traffic.changeLane with a search window wide enough for two mapped lanes of slightly different length
@@ -56,7 +59,7 @@ export function adoptTraffic(traffic, world) {
     const at = np.sample(anchor, this._laneSample ||= {});
     const remainder = (aheadX - at.x) * Math.sin(at.yaw) + (aheadZ - at.z) * Math.cos(at.yaw);
     const ns = np.wrap(anchor + remainder);
-    const q = np.sample(ns, {});
+    const q = np.sample(ns, this._laneQ ||= {});
     const c = Math.cos(q.yaw), s = Math.sin(q.yaw);
     v.lat = (aheadX - q.x) * c - (aheadZ - q.z) * s - v.latOff;
     v.change = 0;

@@ -118,15 +118,27 @@ export function ensureSceneryRows(W) {
         const d2 = sphere.center.distanceToSquared(camera.position);
         if (d2 > distance * distance || (d2 > 75 * 75 && !frustum.intersectsSphere(sphere))) continue;
         for (const { mesh, matrices, colors } of batches) {
-          mesh.instanceMatrix.array.set(matrices.subarray(i * 16, i * 16 + 16), count * 16);
-          if (colors) mesh.instanceColor.array.set(colors.subarray(i * 3, i * 3 + 3), count * 3);
+          const dstM = mesh.instanceMatrix.array, dOff = count * 16, sOff = i * 16;
+          for (let k = 0; k < 16; k++) dstM[dOff + k] = matrices[sOff + k];
+          if (colors) {
+            const dstC = mesh.instanceColor.array, dcOff = count * 3, scOff = i * 3;
+            dstC[dcOff] = colors[scOff]; dstC[dcOff + 1] = colors[scOff + 1]; dstC[dcOff + 2] = colors[scOff + 2];
+          }
         }
         count++;
       }
       for (const { mesh } of batches) {
         mesh.visible = count > 0; mesh.count = count;
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        if (count) {
+          mesh.instanceMatrix.clearUpdateRanges();
+          mesh.instanceMatrix.addUpdateRange(0, count * 16);
+          mesh.instanceMatrix.needsUpdate = true;
+          if (mesh.instanceColor) {
+            mesh.instanceColor.clearUpdateRanges();
+            mesh.instanceColor.addUpdateRange(0, count * 3);
+            mesh.instanceColor.needsUpdate = true;
+          }
+        }
       }
     }
   };
