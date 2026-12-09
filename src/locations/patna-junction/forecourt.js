@@ -23,24 +23,7 @@ export const forecourtAt = at;
 // The private-car bay sits beyond the taxi row, clear of the drop-off and the pedestrian entrance.
 const PRIVATE_BAY = { s: 64, u: 35, width: 3.2, length: 6.2 };
 const [parkX, parkZ] = at(PRIVATE_BAY.s, PRIVATE_BAY.u);
-export const stationParkingPose = { x: parkX, z: parkZ, y: 0.03, yaw: Math.atan2(FR[0], FR[1]) };
-
-function canvasTex(w, h, draw) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-
-// Hoardings in the Station Road style: bold Hindi + English on bright grounds. Invented local businesses.
-const ADS = [
-  ['#c8102e', '#ffffff', 'होटल सम्राट इंटरनेशनल', 'HOTEL SAMRAT INTERNATIONAL · AC ROOMS · 50 m'],
-  ['#ffd400', '#1a1a1a', 'माँ तारा स्वीट्स', 'PURE GHEE SWEETS · LITTI CHOKHA'],
-  ['#0b4f9c', '#ffffff', 'बिहार कोचिंग सेंटर', 'RAILWAY · SSC · BANK · NEW BATCH'],
-  ['#0f7b3f', '#ffffff', 'श्री गणेश लॉज', 'BUDGET ROOMS NEAR STATION'],
-  ['#f26a1b', '#ffffff', 'पाटलिपुत्र ट्रैवल्स', 'TAXI · BUS · TOUR PACKAGES'],
-  ['#5a1d7a', '#ffe680', 'राजधानी वस्त्रालय', 'SAREE · LEHENGA · SUITS'],
-];
+export const stationParkingPose = { x: parkX, z: parkZ, y: 0.03, yaw: Math.atan2(-FR[0], -FR[1]) };
 
 export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
   const group = new THREE.Group(); group.name = 'pj forecourt'; scene.add(group);
@@ -49,11 +32,14 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
   {
     const pts = forecourtPoly(), g = new THREE.BufferGeometry();
     const pos = [], uv = [];
-    for (const [x, z] of [pts[0], pts[1], pts[2], pts[0], pts[2], pts[3]]) { pos.push(x, 0.03, z); uv.push(z / 4, x / 4); }
+    for (const [x, z] of [pts[0], pts[2], pts[1], pts[0], pts[3], pts[2]]) { pos.push(x, 0.03, z); uv.push(z / 4, x / 4); }
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.computeVertexNormals();
-    if (g.attributes.normal.getY(0) < 0) { g.index = null; const p = g.attributes.position.array; for (let i = 0; i < p.length; i += 9) for (let k = 0; k < 3; k++) { const t = p[i + 3 + k]; p[i + 3 + k] = p[i + 6 + k]; p[i + 6 + k] = t; } g.computeVertexNormals(); }
+    if (g.attributes.normal.getY(0) < 0) {
+      g.setIndex([0,2,1,3,5,4]);
+      g.computeVertexNormals();
+    }
     const m = pbrTop(new THREE.MeshStandardMaterial({ color: 0xc9bfae, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), A.tex.pavers || A.tex.concrete, 3, { k: 0.6, nor: 0.6, last: WET_MASK });
     const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; group.add(mesh);
   }
@@ -102,31 +88,6 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
       lampPos.push([x, 19.5, z, 1.6]);
       colliders.push({ x, z, r: 0.45 });
     }
-  }
-  // ---------- hoardings on frames along Station Road (facing the forecourt and the road) ----------
-  {
-    const frame = new THREE.MeshStandardMaterial({ color: 0x3a3c40, roughness: 0.6, metalness: 0.5 });
-    const list = [[-62, 65], [-22, 65], [34, 65], [72, 65]];
-    list.forEach(([s, u], k) => {
-      const ad = ADS[k % ADS.length];
-      const tex = canvasTex(1024, 384, (g, w, h) => {
-        g.fillStyle = ad[0]; g.fillRect(0, 0, w, h);
-        g.fillStyle = ad[1]; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.font = 'bold 120px "Kohinoor Devanagari", "Noto Sans Devanagari", sans-serif'; g.fillText(ad[2], w / 2, h * 0.38);
-        g.font = 'bold 50px "Helvetica Neue", Arial, sans-serif'; g.fillText(ad[3], w / 2, h * 0.8);
-        g.strokeStyle = ad[1]; g.lineWidth = 10; g.strokeRect(14, 14, w - 28, h - 28);
-      });
-      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0 });
-      onNight((n) => { mat.emissiveIntensity = n * 0.6; });
-      const [x, z] = at(s, u), yaw = Math.atan2(-FR[0], -FR[1]);
-      const board = new THREE.Mesh(new THREE.BoxGeometry(9, 3.4, 0.25), [frame, frame, frame, frame, mat, mat]);
-      board.position.set(x, 6.2, z); board.rotation.y = yaw; board.castShadow = true; group.add(board);
-      for (const o of [-3, 3]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 4.6, 8), frame);
-        leg.position.set(x + Math.cos(yaw) * o, 2.3, z - Math.sin(yaw) * o); group.add(leg);
-        colliders.push({ x: leg.position.x, z: leg.position.z, r: 0.25 });
-      }
-    });
   }
   // chai / snack stalls at the forecourt edge (life.js puts the vendors on them)
   for (const [s, u] of [[-70, 57], [-30, 57], [-5, 57], [35, 57], [70, 57]]) {
