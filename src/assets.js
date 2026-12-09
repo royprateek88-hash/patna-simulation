@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { isIOS } from './settings.js';
-import { DRACOLoader } from '../lib/addons/DRACOLoader.js';
-import { GLTFLoader } from '../lib/addons/GLTFLoader.js';
-import { mergeGeometries } from '../lib/addons/BufferGeometryUtils.js';
+import { gltfLoader, initAssetCache, texture as sharedTexture } from './asset-cache.js';
+import { mergeGeometries, mergeVertices } from '../lib/addons/BufferGeometryUtils.js';
 import { fallbackMotion, getBones, reach } from './rig.js';
 import * as SkeletonUtils from '../lib/addons/SkeletonUtils.js';
 import { waterNormal } from './tex.js';
@@ -29,10 +28,9 @@ export const HERO = { name: 'hero', body: 'man_pattern' };
 export const AVATARS = ['man_tshirt', 'man_kurta', 'woman_saree', 'man_pattern', 'woman_office', 'man_plain', 'man_kurta2', 'teen'];
 
 const ROOT = new URL('../', import.meta.url).href;
-// every model is Draco-compressed (tools/assets/optimize.mjs); geometry is decoded off the main thread
-const decoder = new DRACOLoader().setDecoderPath(new URL('../lib/draco/', import.meta.url).href).setDecoderConfig({ type: 'wasm' })
-  .setWorkerLimit(isIOS ? 1 : Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)));
-export const loader = new GLTFLoader().setDRACOLoader(decoder);
+// every model is Draco-compressed (tools/assets/optimize.mjs); geometry is decoded off the main thread.
+// One shared GLTFLoader (src/asset-cache.js) that also reads Meshopt geometry and KTX2 textures.
+export const loader = gltfLoader;
 const generated = loader;
 const tl = new THREE.TextureLoader();
 export const A = { veh: {}, people: [], tex: {} };
@@ -153,6 +151,11 @@ export function vehiclePartName(mesh, root) {
 }
 
 const RAY_MAT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+function weld(g) {
+  if (!g || g.index) return g;
+  const w = mergeVertices(g, 1e-5);
+  return w.attributes.position.count < g.attributes.position.count * 0.9 ? (g.dispose(), w) : g;
+}
 function prepVehicle(node, fix = {}) {
   node.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(node.matrixWorld).invert();
@@ -230,7 +233,9 @@ function prepVehicle(node, fix = {}) {
       }
       pt.r = real.reduce((a, w) => a + w.r, 0) / real.length;
     }
-    pt.geo = mergeGeometries(pt.gs.map(({ g }) => g));
+    // the parts were flattened to triangle soup above; weld them back into an indexed mesh (identical
+    // position, normal, uv, colour and wheel attributes only): 3-4x fewer vertices on the GPU for every variant
+    pt.geo = weld(mergeGeometries(pt.gs.map(({ g }) => g)));
     delete pt.gs;
   }
   // Cars whose lamps are only painted in the texture get soft glow lenses laid on the body over the painted
@@ -440,10 +445,8 @@ async function loadPeople() {
 function pbrSet(name, anisotropy) {
   const set = {};
   for (const [k, suf] of [['map', 'diff'], ['nor', 'nor'], ['rough', 'rough']]) {
-    const t = tl.load(ROOT + `assets/tex/${name}_${suf}.jpg`);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = anisotropy;
-    if (k === 'map') t.colorSpace = THREE.SRGBColorSpace;
-    set[k] = t;
+    // shared + reference counted; the GPU-compressed KTX2 twin when tools/assets/ktx2.mjs kept one
+    set[k] = sharedTexture(ROOT + `assets/tex/${name}_${suf}.jpg`, { srgb: k === 'map', repeat: true, anisotropy });
   }
   return set;
 }
@@ -460,7 +463,7 @@ function loadTextures(anisotropy, real) {
   A.tex.roadside = { waterNormal: waterNormal() };
   // [rx-road] photo-real road kit (Poly Haven CC0, assets/tex/road/): asphalt, macro wear, barrier concrete, median earth
   {
-    const one = (f, srgb) => { const t = tl.load(ROOT + 'assets/tex/road/' + f + '.jpg'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = anisotropy; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+    const one = (f, srgb) => sharedTexture(ROOT + 'assets/tex/road/' + f + '.jpg', { srgb, repeat: true, anisotropy });
     A.tex.rx = {
       asphalt: pbrSet('road/asphalt_pit_lane', anisotropy),
       macro: { map: one('aerial_asphalt_01_diff', true), nor: one('aerial_asphalt_01_nor') },
@@ -692,6 +695,7 @@ async function loadStreetKit(people) {
 }
 
 export async function loadAll(renderer, quality = { high: true }, hero, real = false) {
+  initAssetCache(renderer);
   const roadside = loadTextures(Math.min(renderer.capabilities.getMaxAnisotropy(), quality.high ? 16 : quality.low ? 4 : 8), real);
   progress('Loading Patna');
   const people = loadPeople();
