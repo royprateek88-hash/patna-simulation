@@ -61,6 +61,7 @@ export class FarCrowd {
         const material = patch(src.material, tpl.name + j);
         const mesh = new THREE.InstancedMesh(geo, material, capacity);
         mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
+        mesh.userData.noReflect = true;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.name = 'far crowd ' + tpl.name;
         scene.add(mesh);
         const pos = new Uint16Array(W * rows * F * 4), nor = new Int8Array(W * rows * F * 4);
@@ -170,8 +171,17 @@ export class FarCrowd {
 
   end() {
     for (const S of this.sets) for (const P of S.parts) {
-      const was = P.mesh.count; P.mesh.count = S.n || 0;
-      if (S.n || was) { P.mesh.instanceMatrix.needsUpdate = true; P.vatF.needsUpdate = true; }
+      const n = S.n || 0;
+      P.mesh.count = n;
+      P.mesh.visible = n > 0;
+      if (n) {
+        P.mesh.instanceMatrix.clearUpdateRanges();
+        P.mesh.instanceMatrix.addUpdateRange(0, n * 16);
+        P.mesh.instanceMatrix.needsUpdate = true;
+        P.vatF.clearUpdateRanges();
+        P.vatF.addUpdateRange(0, n * 3);
+        P.vatF.needsUpdate = true;
+      }
     }
   }
 }

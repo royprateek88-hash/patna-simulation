@@ -107,28 +107,30 @@ export async function makeSky() {
         // Both daylight grades share a horizon and clouds throughout the transition.
         float az = atan(ray.z, ray.x) * .15915494;
         vec2 uv = vec2(az - uSkyRot + .90802, clamp(altitude * .63661977, .001, .999));
+        vec3 day = uDay > .001 && uGold < .999 ? texture2D(daySky,uv).rgb * uSkyGain : vec3(0.);
         vec3 light;
-        vec3 day = texture2D(daySky,uv).rgb * uSkyGain;
-        // the clear dome is a dusty grey-blue all the way up: deepen it away from the horizon
-        day *= mix(vec3(1.), vec3(.70, .90, 1.24), smoothstep(.04, .7, ray.y));
         float cloudCover = 0.;
-        if (ray.y > .004 && uGold < .999) {
-          // one flat layer of cumulus a kilometre or two up; it packs together toward the horizon
-          vec2 cp = ray.xz / (ray.y + .11) * .82 + uCloudDrift;
-          float shape = cFbm(cp), puff = cFbm(cp * 3.3 + 5.);
-          float edge = mix(.63, .36, uCloud);
-          float dens = shape + (puff - .5) * .34;
-          cloudCover = smoothstep(edge, edge + .2, dens) * smoothstep(.004, .06, ray.y) * (1. - uGold);
-          if (cloudCover > 0.) {
-            // thick middles are shaded from below, thin edges and the side facing the sun are bright
-            vec2 toSun = normalize(uSun.xz + vec2(1e-4, 0.));
-            float behind = smoothstep(edge, edge + .34, cFbm(cp + toSun * .16));
-            float thick = smoothstep(edge + .05, edge + .42, dens);
-            float glow = pow(max(0., dot(ray, normalize(uSun))), 6.);
-            vec3 lit = mix(uCloudSun, vec3(dot(uCloudSun, vec3(.34))), .5) * (1.12 + .5 * glow);
-            vec3 shade = mix(day, vec3(dot(day, vec3(.33))), .6) * 1.05 + uCloudSun * .16;
-            vec3 cloud = mix(lit, shade, clamp(thick * .62 + behind * .38, 0., 1.) * mix(.72, .95, uCloud));
-            day = mix(day, cloud, cloudCover * mix(.92, 1., uCloud));
+        if (uDay > .001 && uGold < .999) {
+          // the clear dome is a dusty grey-blue all the way up: deepen it away from the horizon
+          day *= mix(vec3(1.), vec3(.70, .90, 1.24), smoothstep(.04, .7, ray.y));
+          if (ray.y > .004) {
+            // one flat layer of cumulus a kilometre or two up; it packs together toward the horizon
+            vec2 cp = ray.xz / (ray.y + .11) * .82 + uCloudDrift;
+            float shape = cFbm(cp), puff = cFbm(cp * 3.3 + 5.);
+            float edge = mix(.63, .36, uCloud);
+            float dens = shape + (puff - .5) * .34;
+            cloudCover = smoothstep(edge, edge + .2, dens) * smoothstep(.004, .06, ray.y) * (1. - uGold);
+            if (cloudCover > 0.) {
+              // thick middles are shaded from below, thin edges and the side facing the sun are bright
+              vec2 toSun = normalize(uSun.xz + vec2(1e-4, 0.));
+              float behind = smoothstep(edge, edge + .34, cFbm(cp + toSun * .16));
+              float thick = smoothstep(edge + .05, edge + .42, dens);
+              float glow = pow(max(0., dot(ray, normalize(uSun))), 6.);
+              vec3 lit = mix(uCloudSun, vec3(dot(uCloudSun, vec3(.34))), .5) * (1.12 + .5 * glow);
+              vec3 shade = mix(day, vec3(dot(day, vec3(.33))), .6) * 1.05 + uCloudSun * .16;
+              vec3 cloud = mix(lit, shade, clamp(thick * .62 + behind * .38, 0., 1.) * mix(.72, .95, uCloud));
+              day = mix(day, cloud, cloudCover * mix(.92, 1., uCloud));
+            }
           }
         }
         if (uGold > .999) light = texture2D(duskSky,uv).rgb;

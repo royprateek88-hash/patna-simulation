@@ -1,10 +1,6 @@
 // A few filtered resonances and bursts, rendered once per variation on first use.
 // [body Hz, grit Hz, seconds, gain, number of mechanical contacts]
 const events = {
-  step: [126, 1570, .14, .32, 2],
-  pavers: [185, 2330, .12, .29, 2],
-  sand: [84, 1160, .20, .29, 4],
-  grass: [96, 2700, .19, .27, 5],
   land: [67, 880, .26, .43, 2],
   handle: [390, 2680, .09, .35, 3],
   hinge: [335, 1250, .32, .22, 6],
@@ -21,8 +17,41 @@ const events = {
   kitchen: [490, 2890, .28, .21, 5],
 };
 
+// Sole contact followed by a quieter toe scuff. Loose surfaces spread
+// the contact over more time and soften the initial tap.
+const footsteps = {
+  step:   { cutoff: 1450, heel: .012, scuff: .019, texture: .24 },
+  pavers: { cutoff: 2200, heel: .009, scuff: .015, texture: .21 },
+  sand:   { cutoff: 920,  heel: .021, scuff: .032, texture: .76 },
+  grass:  { cutoff: 1740, heel: .018, scuff: .030, texture: .65 },
+};
+
+function footstep(surface, context, variation) {
+  const rate = 24000;
+  const buffer = context.createBuffer(1, Math.ceil(rate * .19), rate);
+  const samples = buffer.getChannelData(0);
+  const cutoff = surface.cutoff * (.90 + variation * .07);
+  const filter = -Math.expm1(-2 * Math.PI * cutoff / rate);
+  const bassFilter = -Math.expm1(-2 * Math.PI * 270 / rate);
+  const toeDelay = .027 + variation * .004;
+  let seed = 9741 * (variation + 1), filtered = 0, bass = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate;
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+    filtered += (seed / 2147483648 - filtered) * filter;
+    bass += (filtered - bass) * bassFilter;
+    const heel = Math.min(1, t / .003) * Math.exp(-t / surface.heel);
+    const toe = Math.max(0, t - toeDelay);
+    const scuff = Math.min(1, toe / .010) * Math.exp(-toe / surface.scuff);
+    samples[i] = .36 * (filtered - bass) * (heel + surface.texture * scuff)
+      * Math.min(1, (samples.length - 1 - i) / 120);
+  }
+  return buffer;
+}
+
 export function foley(event, context, variation) {
-  const [body, detail, duration, volume, ticks] = events[event] || events.step;
+  if (footsteps[event]) return footstep(footsteps[event], context, variation);
+  const [body, detail, duration, volume, ticks] = events[event] || events.land;
   const rate = 24000, n = Math.round(duration * rate);
   const buffer = context.createBuffer(1, n, rate), a = buffer.getChannelData(0);
   let random = 9741 * (variation + 1), fast = 0, slow = 0;

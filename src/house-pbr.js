@@ -99,6 +99,8 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
         vec2 fW = vec2(dot(vPW, fT), dot(vPW, fB));          // metres: along, up
         vec2 fUV = vec2(fW.x, -fW.y);                         // texture space (images are not flipped)
         vec2 fDX = dFdx(fUV), fDY = dFdy(fUV);
+        float fMpp = length(fDX) + length(fDY);
+        float fFine = 1. - smoothstep(.008, .03, fMpp);
         float fHy = vPW.y - uFGround;
         float fArea = fNoise(vPW.xz * .017 + 7.3);           // how grimy this bit of town is
         vec3 fTN = vec3(0., 0., 1.); float fRg = roughness, fAO = 1.;
@@ -109,73 +111,80 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
         #endif
         ${wall ? `vec4 fAtl = texture2D(map, vMapUv); vec4 fSw = texture2D(uSurf, vMapUv);` : far ? `vec4 fAtl = texture2D(map, vMapUv); vec4 fSw = vec4(1., 0., 0., 0.);` : `vec4 fAtl = vec4(1., 1., 1., 0.); vec4 fSw = vec4(1., 0., 0., 0.);`}
         // ---- plaster loss: faded chalky paint, grey cement render, spalled patches showing brick
-        float fBn = fNoise(fW * vec2(.8, 1.1) + fNF.xz * 23.) * .7 + fNoise(fW * 3.7 + 5.) * .3;
+        float fBn = ${far ? '0.5' : 'fMpp < .07 ? fNoise(fW * vec2(.8, 1.1) + fNF.xz * 23.) * .7 + fNoise(fW * 3.7 + 5.) * .3 : 0.5'};
         float fLow = 1. - smoothstep(.6, 4.5, fHy);
         float fOld = smoothstep(.32, .7, fNoise(vPW.xz * .045 + 1.7));   // only some houses are in bad repair
         float fTh = 1.02 - (.12 + .1 * fLow) * fOld - .04 * fLow;
-        float fSp = ${far ? '0.' : 'smoothstep(fTh, fTh + .012, fBn) * (1. - fHz)'};
-        float fRim = ${far ? '0.' : 'smoothstep(fTh - .035, fTh, fBn) * (1. - fSp) * (1. - fHz)'};
-        float fFn = fNoise(fW * vec2(.3, .45) + fNF.xz * 9.) * .7 + fNoise(fW * 1.9) * .3;
+        float fSp = ${far ? '0.' : 'fMpp < .07 ? smoothstep(fTh, fTh + .012, fBn) * (1. - fHz) : 0.'};
+        float fRim = ${far ? '0.' : 'fMpp < .07 ? smoothstep(fTh - .035, fTh, fBn) * (1. - fSp) * (1. - fHz) : 0.'};
+        float fFn = fNoise(fW * vec2(.3, .45) + fNF.xz * 9.) * .7 + (fMpp < .06 ? fNoise(fW * 1.9) : .5) * .3;
         float fFade = smoothstep(.48, .74, fFn) * (.5 + .5 * fArea);
         float wP = fSw.r * (1. - fSp), wB = fSw.g + fSw.r * fSp, wC = fSw.b, wS = fSw.a;
         float wR = clamp(1. - fSw.r - fSw.g - fSw.b - fSw.a, 0., 1.);
         vec3 fCol = vec3(0.); vec3 fTn = vec3(0.); float fR = 0., fA = 0.;
         if (wP > .001) {
-          vec4 a = fSA(0, fUV, fDX, fDY), a2 = fSA(0, fUV * .29 + vec2(.37, .61), fDX * .29, fDY * .29);
-          vec3 det = mix(a.rgb, a2.rgb, .45) / uFMean[0];
-          vec3 pc = fPaint * mix(vec3(1.), det, .8);
+          vec3 pc;
+          if (fMpp < .07) {
+            vec4 a = fSA(0, fUV, fDX, fDY), a2 = fSA(0, fUV * .29 + vec2(.37, .61), fDX * .29, fDY * .29);
+            vec3 det = mix(a.rgb, a2.rgb, .45) / uFMean[0];
+            pc = fPaint * mix(vec3(1.), det, .8);
+            fR += mix(a.a, .92, .55) * wP;
+          } else {
+            pc = fPaint;
+            fR += .88 * wP;
+          }
           pc = mix(pc, mix(vec3(dot(pc, vec3(.3, .59, .11))), vec3(.80, .78, .74), .3) * 1.05, fFade * .6);
-          ${far ? '' : `vec4 g = fSA(1, fUV, fDX, fDY);
+          ${far ? '' : `if (fMpp < .08) {
+          vec4 g = fSA(1, fUV, fDX, fDY);
           vec3 cem = g.rgb / uFMean[1] * vec3(.42, .40, .36);
           pc *= mix(vec3(1.), g.rgb / uFMean[1], .22);   // trowel marks and patchy render under the paint
           float bare = max(fRim, smoothstep(.70, .86, fFn) * fArea * .8);
-          pc = mix(pc, cem, bare) * (1. - .45 * smoothstep(fTh - .012, fTh, fBn) * (1. - fSp));`}
+          pc = mix(pc, cem, bare) * (1. - .45 * smoothstep(fTh - .012, fTh, fBn) * (1. - fSp)); }`}
           pc *= fAtl.rgb;
           // dust film: Patna plaster is never clean, the pastel sits under a warm grey haze
           pc = mix(pc, vec3(dot(pc, vec3(.3, .59, .11))) * vec3(1.02, .97, .88), .18 + .14 * fArea) * (.84 - .08 * fArea);
-          fCol += pc * wP; fR += mix(a.a, .92, .55) * wP;
-          ${nmap ? `vec4 n = fSN(0, fUV, fDX, fDY); fTn += (n.xyz * 2. - 1.) * wP; fA += mix(1., n.a, .6) * wP;` : 'fA += wP;'}
+          fCol += pc * wP;
+          ${nmap ? `if (fMpp < .055) { vec4 n = fSN(0, fUV, fDX, fDY); fTn += (n.xyz * 2. - 1.) * wP; fA += mix(1., n.a, .6) * wP; } else { fTn.z += wP; fA += .94 * wP; }` : 'fA += wP;'}
         }
         ${far ? '' : `
         if (wB > .001) {
           vec4 a = fSA(2, fUV, fDX, fDY);
           fCol += a.rgb * mix(1.05, .82, fArea) * wB; fR += mix(a.a, .95, .4) * wB;
-          ${nmap ? `vec4 n = fSN(2, fUV, fDX, fDY); fTn += (n.xyz * 2. - 1.) * vec3(1.6, 1.6, 1.) * wB; fA += mix(1., n.a, .8) * wB;` : 'fA += wB;'}
+          ${nmap ? `if (fMpp < .055) { vec4 n = fSN(2, fUV, fDX, fDY); fTn += (n.xyz * 2. - 1.) * vec3(1.6, 1.6, 1.) * wB; fA += mix(1., n.a, .8) * wB; } else { fTn.z += wB; fA += .9 * wB; }` : 'fA += wB;'}
         }
         if (wC > .001) {
           vec4 a = fSA(3, fUV, fDX, fDY);
           vec3 cc = mix(vec3(dot(a.rgb, vec3(.33))), a.rgb, .5) / dot(uFMean[3], vec3(.33));
           fCol += cc * fAtl.rgb * fPaint * wC; fR += mix(a.a, .92, .4) * wC;
-          ${nmap ? `vec4 n = fSN(3, fUV, fDX, fDY); fTn += (n.xyz * 2. - 1.) * wC; fA += mix(1., n.a, .7) * wC;` : 'fA += wC;'}
+          ${nmap ? `if (fMpp < .055) { vec4 n = fSN(3, fUV, fDX, fDY); fTn += (n.xyz * 2. - 1.) * wC; fA += mix(1., n.a, .7) * wC; } else { fTn.z += wC; fA += .92 * wC; }` : 'fA += wC;'}
         }
         if (wS > .001) {
           vec4 a = fSA(4, fUV, fDX, fDY);
           fCol += a.rgb / uFMean[4] * fAtl.rgb * wS; fR += mix(a.a, .45, .4) * wS;
-          ${nmap ? `vec4 n = fSN(4, fUV, fDX, fDY); fTn += (n.xyz * 2. - 1.) * vec3(1.4, 1.4, 1.) * wS; fA += mix(1., n.a, .8) * wS;` : 'fA += wS;'}
+          ${nmap ? `if (fMpp < .055) { vec4 n = fSN(4, fUV, fDX, fDY); fTn += (n.xyz * 2. - 1.) * vec3(1.4, 1.4, 1.) * wS; fA += mix(1., n.a, .8) * wS; } else { fTn.z += wS; fA += .92 * wS; }` : 'fA += wS;'}
         }`}
         fCol += fAtl.rgb ${far ? '* fPaint' : ''} * wR; fTn += vec3(0., 0., 1.) * wR; fR += roughness * wR; fA += wR;
         ${far ? `if (fHz > .5) {   // far roofs: flat cement terraces, each house its own shade, with a few damp stains
-          vec4 a = fSA(3, fW * .5, fDX * .5, fDY * .5);
           float tone = fNoise(vPW.xz * .031 + 4.1);
           vec3 slab = mix(vec3(.10, .097, .09), vec3(.24, .23, .21), tone);
           slab = mix(slab, fPaint * .32, .25 * step(.7, fNoise(vPW.xz * .019 + 8.)));   // some terraces are painted
-          float stain = smoothstep(.4, .85, fNoise(vPW.xz * .09 + 9.)) + .5 * smoothstep(.55, .9, fNoise(vPW.xz * .4 + 2.));
+          float stain = smoothstep(.4, .85, fNoise(vPW.xz * .09 + 9.)) + (fMpp < .08 ? .5 * smoothstep(.55, .9, fNoise(vPW.xz * .4 + 2.)) : .1);
           // black Sintex tanks and stair rooms read as dark dots from the air
           vec2 tc = vPW.xz / 7.; vec2 ti = floor(tc); float th = fHash(ti * 1.7 + 3.1);
           vec2 to = vec2(.3) + .4 * vec2(fHash(ti + 9.2), fHash(ti + 4.7));
           float tank = step(.55, th) * (1. - smoothstep(.07, .1, length(fract(tc) - to)));
           slab *= 1. - .85 * tank;
-          fCol = slab * mix(vec3(1.), a.rgb / max(vec3(.05), uFMean[3]), .3 * (1. - smoothstep(.02, .12, length(fDX) + length(fDY)))) * mix(1., .7, clamp(stain, 0., 1.));
+          float detS = 1. - smoothstep(.02, .12, fMpp);
+          vec3 roofAlb = detS > .01 ? fSA(3, fW * .5, fDX * .5, fDY * .5).rgb / max(vec3(.05), uFMean[3]) : vec3(1.);
+          fCol = slab * mix(vec3(1.), roofAlb, .3 * detS) * mix(1., .7, clamp(stain, 0., 1.));
         }` : ''}
         fTN = normalize(fTn); fRg = fR; fAO = fA;
         // ---- monsoon algae: black streaks hanging from every slab line and window sill
         float fG = 1. - wR * .7;
         float fS = (fHy - ${F(plinth)}) / ${F(storey)};
         float fBelow = (ceil(fS) - fS) * ${F(storey)};
-        float fAx = fW.x + .05 * sin(fHy * 2.1 + fW.x * .7);
-        float fMpp = length(fDX) + length(fDY);                // metres per pixel: fine runs fade out with distance
-        float fFine = 1. - smoothstep(.008, .03, fMpp);
-        float fN1 = fNoise(vec2(fAx * 5.2, floor(fS) * 7.1 + fNF.x * 3. + fNF.z * 5.));
+        float fAx = fW.x + (fFine > .01 ? .05 * sin(fHy * 2.1 + fW.x * .7) : 0.);
+        float fN1 = fFine > .005 ${wall ? '|| fAtl.a > .01' : ''} ? fNoise(vec2(fAx * 5.2, floor(fS) * 7.1 + fNF.x * 3. + fNF.z * 5.)) : .5;
         float fN2 = fNoise(vec2(fAx * 1.05, floor(fS) * 3.3 + 11.));
         float fN3 = fNoise(vec2(fAx * .55 + fNF.z * 4., floor(fS) * 5.3 + 2.));
         float fLen = mix(.25, 2.4, fN2 * fN2) * (.6 + fArea * .8);
@@ -186,11 +195,15 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
         ${wall ? 'fAlg += fAtl.a * (.55 + .45 * fN1);' : ''}
         fAlg *= (1. - fHz) * fG * (.6 + .8 * fArea);
         // flat roofs and slab tops: black algae and dust patches
-        fAlg += fHz * step(0., fNw.y) * (smoothstep(.38, .92, fNoise(vPW.xz * .2 + 3.)) * ${far ? '.2' : '.55'}
-          + smoothstep(.45, .85, fNoise(vPW.xz * .06 + 6.)) * .35 + smoothstep(.6, .95, fNoise(vPW.xz * .9 + 1.)) * .2);
+        if (fHz * step(0., fNw.y) > .01) {
+          float rfN = fNoise(vPW.xz * .2 + 3.) * ${far ? '.2' : '.55'};
+          float rfC = smoothstep(.45, .85, fNoise(vPW.xz * .06 + 6.)) * .35;
+          float rfF = fMpp < .08 ? smoothstep(.6, .95, fNoise(vPW.xz * .9 + 1.)) * .2 : 0.;
+          fAlg += fHz * step(0., fNw.y) * (smoothstep(.38, .92, rfN / ${far ? '.2' : '.55'}) * ${far ? '.2' : '.55'} + rfC + rfF);
+        }
         fCol = mix(fCol, fCol * vec3(.2, .21, .18), clamp(fAlg, 0., .85));
         // ---- rising damp with a salt tide line, mud splashed at the foot
-        float fDh = .35 + .5 * fNoise(vec2(fW.x * .55, 3.7)) + .12 * fNoise(vec2(fW.x * 3., 1.1));
+        float fDh = .35 + .5 * fNoise(vec2(fW.x * .55, 3.7)) + (fMpp < .07 ? .12 * fNoise(vec2(fW.x * 3., 1.1)) : .06);
         float fDamp = (1. - smoothstep(fDh - .3, fDh, fHy)) * (1. - fHz) * fG;
         float fTide = smoothstep(.07, 0., abs(fHy - fDh)) * (1. - fHz) * fG;
         fCol *= mix(vec3(1.), vec3(.56, .54, .48), fDamp);

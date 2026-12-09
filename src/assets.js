@@ -696,7 +696,15 @@ export async function loadAll(renderer, quality = { high: true }, hero, real = f
   progress('Loading Patna');
   const people = loadPeople();
   const shadows = loader.loadAsync(ROOT + 'assets/models/traffic-shadows.glb').then(({ scene }) => {
-    A.shadows = new Map(scene.children.map(mesh => [mesh.name.slice(7), mesh.geometry]));
+    A.shadows = new Map();
+    scene.traverse((mesh) => {
+      if (!mesh.isMesh) return;
+      const nm = mesh.name.startsWith('shadow_') ? mesh.name : mesh.parent?.name?.startsWith('shadow_') ? mesh.parent.name : '';
+      if (nm) A.shadows.set(nm.slice(7), mesh.geometry);
+    });
+    if (!A.shadows.has('Motorbike_02') && A.shadows.has('Activa')) A.shadows.set('Motorbike_02', A.shadows.get('Activa'));
+    if (!A.shadows.has('Roxx') && A.shadows.has('Thar')) A.shadows.set('Roxx', A.shadows.get('Thar'));
+    if (!A.shadows.has(SCORPIO_S11) && A.shadows.has('Scorpio')) A.shadows.set(SCORPIO_S11, A.shadows.get('Scorpio'));
   });
   await Promise.all([roadside, loadVehicles(quality, hero), loadTrees(), loadStreetKit(people), shadows, loadRoadFonts() /* rx-road */, loadFacadePBR(quality) /* rx-houses */]);
   progress('Unpacking models');

@@ -493,15 +493,21 @@ export function shrubLook(base = {}) {
     uniforms: {},
     color: /* glsl */`
       vec3 sn = normalize(rxWN);
-      vec2 sp = abs(sn.y) > .6 ? rxPW.xz : abs(sn.x) > abs(sn.z) ? rxPW.zy : rxPW.xy;
-      vec2 lid; float le = rxCell(sp * 34. + (rxN(sp * 6.) - .5) * 2., lid);
-      vec2 lid2; float le2 = rxCell(sp * 47. + 4.1, lid2);
-      float lh = rxH(lid), lh2 = rxH(lid2);
-      float gap = (1. - smoothstep(.0, .12, le)) * (.5 + .5 * rxN(sp * 9.));
       float rxDist = length(vViewPosition);
       float near = 1. - smoothstep(25., 80., rxDist);
+      vec2 sp = abs(sn.y) > .6 ? rxPW.xz : abs(sn.x) > abs(sn.z) ? rxPW.zy : rxPW.xy;
+      vec2 lid = vec2(0.); float lh = .5, lh2 = .5, gap = 0.;
+      if (rxDist < 130.) {
+        float le = rxCell(sp * 34. + (rxN(sp * 6.) - .5) * 2., lid);
+        lh = rxH(lid);
+        gap = (1. - smoothstep(.0, .12, le)) * (.5 + .5 * rxN(sp * 9.));
+        if (near > .001) {
+          vec2 lid2; rxCell(sp * 47. + 4.1, lid2);
+          lh2 = rxH(lid2);
+        }
+      }
       vec3 col = diffuseColor.rgb * mix(.7, 1.22, lh) * mix(.88, 1.1, lh2 * near + (1. - near) * .5);
-      col = mix(col, col * vec3(1.15, 1.08, .7), smoothstep(.75, .95, lh2) * .5 * near);   // a few yellowed leaves
+      if (near > .001) col = mix(col, col * vec3(1.15, 1.08, .7), smoothstep(.75, .95, lh2) * .5 * near);   // a few yellowed leaves
       col *= 1. - gap * .45 * near - gap * .2 * (1. - near);
       col *= mix(.7, 1.12, rxF(sp * 2.2));                                                  // clumps in and out of the light
       float hb = smoothstep(.2, 1.1, rxPW.y);
@@ -510,8 +516,10 @@ export function shrubLook(base = {}) {
       diffuseColor.rgb = col;
     `,
     normal: /* glsl */`
-      { vec3 tilt = (vec3(rxH(lid + 1.), rxH(lid + 2.), rxH(lid + 3.)) - .5) * .9 * near;
-        normal = normalize(normal + (viewMatrix * vec4(tilt, 0.)).xyz); }
+      if (near > .001) {
+        vec3 tilt = (vec3(rxH(lid + 1.), rxH(lid + 2.), rxH(lid + 3.)) - .5) * .9 * near;
+        normal = normalize(normal + (viewMatrix * vec4(tilt, 0.)).xyz);
+      }
     `,
     ao: 'reflectedLight.indirectDiffuse *= mix(.35, 1., hb) * (1. - gap * .5);',
   });

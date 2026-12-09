@@ -313,6 +313,7 @@ export class Traffic {
       meshes: seatedPerson(Math.floor(id / 2), id % 2 ? 'drive' : 'sitC').map((person) => {
         const mesh = new THREE.InstancedMesh(person.geometry, person.material, n);
         mesh.frustumCulled = false; mesh.count = 0;
+        mesh.userData.noReflect = true;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         scene.add(mesh);
         return mesh;
@@ -330,12 +331,12 @@ export class Traffic {
     const trailMat = new THREE.MeshBasicMaterial({ map:streakTexture(),color:0xf73722,
       blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,opacity:0 });
     this.trails = new THREE.InstancedMesh(trailGeo,trailMat,this.vehicles.length);
-    this.trails.frustumCulled = false; this.trails.renderOrder = 4; scene.add(this.trails);
-    this.contacts.frustumCulled = false; this.contacts.count = 0;
+    this.trails.frustumCulled = false; this.trails.renderOrder = 4; this.trails.userData.noReflect = true; scene.add(this.trails);
+    this.contacts.frustumCulled = false; this.contacts.count = 0; this.contacts.userData.noReflect = true;
     this.contacts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(this.contacts);
     this.beams.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.beams.frustumCulled = false; this.beams.renderOrder = 4;
+    this.beams.frustumCulled = false; this.beams.renderOrder = 4; this.beams.userData.noReflect = true;
     scene.add(this.beams);
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(1, 1, 1);
     this._o = {};
@@ -841,12 +842,15 @@ export class Traffic {
   laneClear(v, nl, obstacles, squeeze = false) {
     const lx = C.LANE_X[nl] * Math.sign(v.x || 1);
     const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
-    for (const b of [...this.near(lx, v.z, 24), ...obstacles]) {
-      if (b === v || Math.abs(b.y - v.y) > 2.5) continue;
-      if (Math.abs(b.x - lx) > 2.2) continue;
+    const check = (b) => {
+      if (b === v || Math.abs(b.y - v.y) > 2.5) return false;
+      if (Math.abs(b.x - lx) > 2.2) return false;
       const d = (b.x - v.x) * fx + (b.z - v.z) * fz;
-      if (squeeze ? d > -5 - (b.speed || 0) * 0.8 && d < 9 : d > -14 && d < 22) return false;   // a blocked driver takes a much smaller gap
-    }
+      return squeeze ? d > -5 - (b.speed || 0) * 0.8 && d < 9 : d > -14 && d < 22;   // a blocked driver takes a much smaller gap
+    };
+    const near = this.near(lx, v.z, 24, this._lcNear ||= []);
+    for (let i = 0; i < near.length; i++) if (check(near[i])) return false;
+    for (let i = 0; i < obstacles.length; i++) if (check(obstacles[i])) return false;
     return true;
   }
 
@@ -905,16 +909,23 @@ export class Traffic {
     if (!this.quality.high || this.age < this.nextDetailScan) return;
     this.nextDetailScan = this.age + 0.17;
     const focalPixels = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov * .5)));
-    const selected = candidates.map(([v, distance]) => {
+    const minPx = this.quality.ultra ? 64 : 104;
+    const maxN = this.quality.ultra ? 8 : Math.max(0, 5 - (this.quality.budget || 0));
+    const scored = (this._detailScored ||= []);
+    scored.length = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i], v = c.v;
       const span = Math.max(v.dims.H, .73 * v.dims.L);
       const radius = this.details.has(v) ? 1.22 : 1;
-      return { v, pixels: focalPixels * span * radius / Math.max(1,distance) };
-    }).filter(entry => entry.pixels > (this.quality.ultra ? 64 : 104))
-      .sort((a,b) => b.pixels - a.pixels)
-      .slice(0, this.quality.ultra ? 8 : 5 - (this.quality.budget || 0))
-      .map(entry => entry.v);
+      const pixels = focalPixels * span * radius / Math.max(1, c.d);
+      if (pixels > minPx) scored.push({ v, pixels });
+    }
+    if (scored.length > 1) scored.sort((a, b) => b.pixels - a.pixels);
+    const selected = (this._detailSelected ||= new Set());
+    selected.clear();
+    for (let i = 0; i < scored.length && i < maxN; i++) selected.add(scored[i].v);
     for (const [v, model] of this.details) {
-      if (selected.includes(v)) continue;
+      if (selected.has(v)) continue;
       model.group.visible = false;
       model.group.removeFromParent();
       let list = this.detailPool.get(v.variant);
@@ -925,23 +936,28 @@ export class Traffic {
     for (const v of selected) {
       if (this.details.has(v)) continue;
       const vd = A.veh[v.variant];
-      if (hasHighModel(v.variant) && !vd.hi) {
+      if (hasHighModel(v.variant) && (!vd.hi || !vd.hiReady)) {
         if (this.detailLoads.size < 1 && !this.detailLoads.has(v.variant)) {
           this.detailLoads.add(v.variant);
           loadHi(v.variant).then(async () => {
-            if (vd.hi && this.warmModel) {
-              await this.warmModel(vd.hi);
-            }
+            if (vd.hi && this.warmModel) await this.warmModel(vd.hi);
+            if (vd.hi) vd.hiReady = true;
           }).catch(error => console.warn('Vehicle warm-up', error))
             .finally(() => { this.detailLoads.delete(v.variant); });
         }
         continue;
       }
       if (this.detailLoads.has(v.variant)) continue;
-      const model = this.detailPool.get(v.variant)?.pop()
-        || new PlayerVehicle(this.scene, v.type, v.variant, { traffic: true });
+      let model = this.detailPool.get(v.variant)?.pop();
+      if (!model) {
+        model = new PlayerVehicle(this.scene, v.type, v.variant, { traffic: true });
+        if (this.warmModel) {
+          model.group.visible = false;
+          this.warmModel(model.group).then(() => { model._warmed = true; }).catch(() => { model._warmed = true; });
+        } else model._warmed = true;
+      } else model._warmed = true;
       if (!model.group.parent) this.scene.add(model.group);
-      model.group.visible = true;
+      model.group.visible = !!model._warmed;
       this.details.set(v, model);
     }
   }
@@ -960,17 +976,31 @@ export class Traffic {
     const blinkPhase = this.age * BLINK_HZ;
     for (const g of this.groups) { g.n = 0; g.nearShadow = false; if (g.caster) g.caster.count = 0; }
     for (const g of this.occupantGroups) if (g) g.n = 0;
-    const candidates = [];
-    for (const v of [...this.near(cx, cz, 440), ...this.parking]) {
-      const dx = v.x - cx, dz = v.z - cz, d = Math.hypot(dx, dz);
-      if (d > 400) continue;
-      bounds.center.set(v.x,v.y+v.dims.H*.5,v.z);
-      bounds.radius = Math.max(v.dims.L*.63,v.dims.H*.82) + .45;
-      if (d <= 23 || view.intersectsSphere(bounds)) candidates.push([v,d]);
-    }
+    const candidates = this._candidates ||= [];
+    const candPool = this._candPool ||= [];
+    candidates.length = 0;
+    let poolIdx = 0;
+    const consider = (v) => {
+      const dx = v.x - cx, dz = v.z - cz, d2 = dx * dx + dz * dz;
+      if (d2 > 160000) return;
+      const d = Math.sqrt(d2);
+      bounds.center.set(v.x, v.y + v.dims.H * .5, v.z);
+      bounds.radius = Math.max(v.dims.L * .63, v.dims.H * .82) + .45;
+      if (d <= 23 || view.intersectsSphere(bounds)) {
+        let entry = candPool[poolIdx];
+        if (!entry) entry = candPool[poolIdx] = { v: null, d: 0 };
+        entry.v = v; entry.d = d;
+        candidates.push(entry);
+        poolIdx++;
+      }
+    };
+    const nearList = this.near(cx, cz, 405, this._nearBuf ||= []);
+    for (let i = 0; i < nearList.length; i++) consider(nearList[i]);
+    for (let i = 0; i < this.parking.length; i++) consider(this.parking[i]);
     this.selectDetails(candidates);
     for (const detail of this.details.values()) detail.group.visible = false;
-    for (const [v, d] of candidates) {
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const { v, d } = candidates[ci];
       const simX = v.x, simY = v.y, simZ = v.z, simYaw = v.yaw, simPitch = v.pitch, simRoll = v.roll, simRot = v.wrot;
       const blend = alpha < 1 && v.wasSet && v.active && (simX - v.wasX) ** 2 + (simZ - v.wasZ) ** 2 < 25;
       if (blend) {
@@ -979,8 +1009,9 @@ export class Traffic {
         v.roll = v.wasRoll + ((simRoll || 0) - v.wasRoll) * alpha; v.wrot = turn(v.wasRot, simRot || 0, alpha);
       }
       const detail = this.details.get(v);
+      const useDetail = detail && detail._warmed;
       const cutoff = this.quality.ultra ? 205 : this.quality.high ? 145 : this.quality.low ? 58 : 118;
-      const far = !detail && v.renderFar && d > cutoff + (v.wasFar ? -12 : 12);
+      const far = !useDetail && v.renderFar && d > cutoff + (v.wasFar ? -12 : 12);
       v.wasFar = Boolean(far);
       const group = far ? v.renderFar : v.renderNear;
       e.set((v.pitch || 0) - (v.accel || 0) * 0.0024, v.yaw,
@@ -993,7 +1024,7 @@ export class Traffic {
       const sig = v.hazard ? 2 : v.sig, blinkOn = sig && !v.parked && (blinkPhase + (v.hazard ? 0 : v.id * 0.37)) % 1 < 0.5;
       const ind = blinkOn ? 4 + night : 0, fogOn = fogLamp > 0.05 && !v.parked && v.type !== 'bike' ? 0.6 + 1.6 * fogLamp : 0;
       const sigL = blinkOn && (sig === 2 || sig > 0) ? ind : 0, sigR = blinkOn && (sig === 2 || sig < 0) ? ind : 0;
-      if (detail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night); }
+      if (useDetail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night); }
       else {
         const slot = group.n++;
         group.nearShadow ||= d < 52;
@@ -1044,35 +1075,35 @@ export class Traffic {
       }
       if (blend) { v.x = simX; v.y = simY; v.z = simZ; v.yaw = simYaw; v.pitch = simPitch; v.roll = simRoll; v.wrot = simRot; }
     }
+    const upload = (attr, count) => {
+      if (!attr || !count) return;
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, count * attr.itemSize);
+      attr.needsUpdate = true;
+    };
     for (const group of this.groups) if (group.caster) {
       group.caster.visible = group.caster.count > 0;
-      if (group.caster.count) group.caster.instanceMatrix.needsUpdate = true;
+      upload(group.caster.instanceMatrix, group.caster.count);
     }
     for (const { parts, n, nearShadow, caster } of this.groups) for (const mesh of parts) {
       mesh.count = n;
       mesh.visible = n > 0;
       mesh.castShadow = !caster && !!mesh.userData.shadowAllowed && nearShadow;
       if (!n) continue;
-      const upload = (attr, n) => {
-        if (!attr) return;
-        attr.clearUpdateRanges();
-        attr.addUpdateRange(0, n * attr.itemSize);
-        attr.needsUpdate = true;
-      };
       upload(mesh.instanceMatrix, n);
       upload(mesh.geometry.attributes.wspin, n);
       upload(mesh.instanceColor, n);
     }
     for (const g of this.occupantGroups) if (g) for (const mesh of g.meshes) {
       mesh.count = g.n; mesh.visible = g.n > 0;
-      if (g.n) mesh.instanceMatrix.needsUpdate = true;
+      upload(mesh.instanceMatrix, g.n);
     }
-    this.trails.count = tails; if (tails) this.trails.instanceMatrix.needsUpdate = true;
+    this.trails.count = tails; this.trails.visible = tails > 0; upload(this.trails.instanceMatrix, tails);
     this.trails.material.opacity = night * .19;
-    this.contacts.count = contacts;
-    if (contacts) this.contacts.instanceMatrix.needsUpdate = true;
+    this.contacts.count = contacts; this.contacts.visible = contacts > 0;
+    upload(this.contacts.instanceMatrix, contacts);
     this.beams.count = bi;
-    if (bi) { this.beams.instanceMatrix.needsUpdate = true; this.beams.instanceColor.needsUpdate = true; }
+    if (bi) { upload(this.beams.instanceMatrix, bi); upload(this.beams.instanceColor, bi); }
     this.beamMat.opacity = Math.min(1, night * 1.2);
     this.beams.visible = bi > 0;
   }

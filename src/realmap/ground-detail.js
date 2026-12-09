@@ -52,16 +52,15 @@ export class NearField {
   }
 }
 
-// GLSL shared by the instanced detail: toroidal placement around uCenter and near-field lookups.
+// GLSL shared by the instanced detail: world-lattice placement around quantized uCenter and near-field lookups.
 const PLACE = `
   uniform sampler2D uNear; uniform vec2 uCenter; uniform float uTime, uWin, uFar, uNearR;
   attribute vec2 aCell;
   varying float vTint; varying float vAO;
   float dHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   vec4 nearAt(vec2 xz) { return texture2D(uNear, vec2(xz.y, xz.x) / ${WIN.toFixed(1)}); }
-  // world position of this instance: its grid cell repeated every uWin metres, nearest to the centre
   vec2 placeXZ(float spacing) {
-    vec2 c = aCell + uWin * floor((uCenter - aCell) / uWin + .5);
+    vec2 c = uCenter + aCell;
     vec2 j = vec2(dHash(c), dHash(c + 17.31)) - .5;
     return c + j * spacing;
   }`;
@@ -73,14 +72,16 @@ function makeMat(opts, { vertexBody, fragColor = '', key }) {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n' + PLACE)
       .replace('#include <begin_vertex>', vertexBody)
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 1., 0.);');
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 1., 0.);')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        if (_gSkip > .5) { gl_Position = vec4(2., 2., 2., 1.); }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vTint; varying float vAO;')
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + fragColor);
     // thin blades and flakes: light them like the ground they lie on (no dark back faces)
     if (!opts.flatShading) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
   };
-  m.customProgramCacheKey = () => 'gdetail:' + key;
+  m.customProgramCacheKey = () => 'gdetail:' + key + ':q';
   return m;
 }
 
@@ -112,13 +113,26 @@ function grassClump(R, blades, wide) {
   g.setIndex(I);
   return g;
 }
-function cells(g, spacing, win) {
-  const n = Math.round(win / spacing), a = new Float32Array(n * n * 2);
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { a[(i * n + j) * 2] = (i + 0.5) * spacing; a[(i * n + j) * 2 + 1] = (j + 0.5) * spacing; }
-  g.setAttribute('aCell', new THREE.InstancedBufferAttribute(a, 2));
-  g.instanceCount = n * n;
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
-  return n * n;
+function makeQuadrants(baseGeo, spacing, win) {
+  const n = Math.round(win / spacing), halfN = Math.floor(n / 2);
+  const ranges = [[-halfN, 0], [0, n - halfN]];
+  const qSpan = (n * spacing) * 0.25 + spacing;
+  const radius = Math.hypot(qSpan, 24, qSpan);
+  const quads = [];
+  for (const [ix0, ix1] of ranges) for (const [iz0, iz1] of ranges) {
+    const g = baseGeo.clone();
+    const nx = ix1 - ix0, nz = iz1 - iz0, a = new Float32Array(nx * nz * 2);
+    let k = 0;
+    for (let i = ix0; i < ix1; i++) for (let j = iz0; j < iz1; j++) {
+      a[k++] = (i + 0.5) * spacing;
+      a[k++] = (j + 0.5) * spacing;
+    }
+    g.setAttribute('aCell', new THREE.InstancedBufferAttribute(a, 2));
+    g.instanceCount = nx * nz;
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius);
+    quads.push({ geo: g, ox: ((ix0 + ix1) * 0.5) * spacing, oz: ((iz0 + iz1) * 0.5) * spacing, count: nx * nz });
+  }
+  return quads;
 }
 
 export function buildGroundDetail(scene, { sample, quality = {}, R }) {
@@ -126,14 +140,23 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
   const field = new NearField(sample);
   // the ground splat reads the same near field (litter / brick dust round houses, see gNearAt)
   { const S = groundSet(); S.near.tex = field.tex; S.near.size.value = WIN; S.near.on.value = 1; }
-  const U = { uNear: { value: field.tex }, uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 } };
-  const meshes = [];
+  const U = { uNear: { value: field.tex }, uTime: { value: 0 } };
+  const meshes = [], layers = [];
   const mk = (geo, spacing, win, mat, name, nearR, far) => {
-    const n = cells(geo, spacing, win);
-    mat.userData.u = { ...U, uWin: { value: win }, uFar: { value: far }, uNearR: { value: nearR } };
-    const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.receiveShadow = true; m.name = name;
-    scene.add(m); meshes.push(m);
-    return n;
+    const uCenter = new THREE.Vector2();
+    mat.userData.u = { ...U, uCenter: { value: uCenter }, uWin: { value: win }, uFar: { value: far }, uNearR: { value: nearR } };
+    const quads = makeQuadrants(geo, spacing, win);
+    let total = 0;
+    const spheres = [];
+    for (const q of quads) {
+      const m = new THREE.Mesh(q.geo, mat);
+      m.frustumCulled = true; m.receiveShadow = true; m.userData.noReflect = true; m.name = name;
+      scene.add(m); meshes.push(m);
+      spheres.push([q.geo.boundingSphere, q.ox, q.oz]);
+      total += q.count;
+    }
+    layers.push({ spacing, uCenter, spheres });
+    return total;
   };
 
   // ---------- grass: a dense inner patch and a sparse outer ring ----------
@@ -146,17 +169,23 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
     float dens = smoothstep(.3, .65, nf.g);   // the splat shows grass once it is a near-equal share
     float keep = dens * (1. - smoothstep(uFar * .55, uFar, d));
     ${inner ? '' : 'keep *= smoothstep(uNearR - 4., uNearR, d);'}
-    float s = (r < keep ? 1. : 0.) * (.75 + .6 * dHash(c + 9.1)) * (.55 + .45 * dens);
-    s *= 1. - smoothstep(uFar * .8, uFar, d);
-    float a = dHash(c + 1.3) * 6.2832, ca = cos(a), sa = sin(a);
-    vec3 transformed = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca) * s;
-    transformed.y *= (.8 + .5 * dHash(c + 5.5)) * (.6 + .9 * dens);
-    // wind: slow sway plus gusts travelling across the field
-    float gust = sin(uTime * .9 + c.x * .05 + c.y * .03) * .5 + .5;
-    float sway = sin(uTime * 2.1 + c.x * .7 + c.y * .4) * (.05 + .1 * gust) * aH * aH;
-    transformed.xz += vec2(.8, .6) * sway * s;
-    transformed += vec3(c.x, nf.r - .02, c.y);
-    vTint = dHash(c + 11.) * .4 + gust * .1; vAO = aH;`;
+    float _gSkip = r < keep ? 0. : 1.;
+    vec3 transformed = position;
+    if (_gSkip < .5) {
+      float s = (.75 + .6 * dHash(c + 9.1)) * (.55 + .45 * dens) * (1. - smoothstep(uFar * .8, uFar, d));
+      if (s <= .002) { _gSkip = 1.; }
+      else {
+        float a = dHash(c + 1.3) * 6.2832, ca = cos(a), sa = sin(a);
+        transformed = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca) * s;
+        transformed.y *= (.8 + .5 * dHash(c + 5.5)) * (.6 + .9 * dens);
+        // wind: slow sway plus gusts travelling across the field
+        float gust = sin(uTime * .9 + c.x * .05 + c.y * .03) * .5 + .5;
+        float sway = sin(uTime * 2.1 + c.x * .7 + c.y * .4) * (.05 + .1 * gust) * aH * aH;
+        transformed.xz += vec2(.8, .6) * sway * s;
+        transformed += vec3(c.x, nf.r - .02, c.y);
+        vTint = dHash(c + 11.) * .4 + gust * .1; vAO = aH;
+      }
+    }`;
   const grassFS = `
     diffuseColor.rgb *= mix(vec3(1.06, 1.0, .86), vec3(.92, .95, .82), vTint) * (.55 + .45 * vAO);`;
   const grassMat = (spacing, inner) => {
@@ -180,15 +209,21 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
     float d = distance(c, cameraPosition.xz);
     float r = dHash(c + ${(kind * 7.7 + 2.1).toFixed(1)});
     float want = nf.b * ${thr.toFixed(2)} * ${kind === 0 ? '1.' : kind === 3 ? 'nf.a' : '(.35 + .65 * nf.a)'};
-    float s = (r < want ? 1. : 0.) * (1. - smoothstep(uFar * .7, uFar, d));
-    s *= .6 + .8 * dHash(c + 4.4);
-    float a = dHash(c + 1.9) * 6.2832, ca = cos(a), sa = sin(a);
-    vec3 p = position * s;
-    float tilt = (dHash(c + 6.6) - .5) * .5;
-    p.yz = vec2(p.y * cos(tilt) - p.z * sin(tilt), p.y * sin(tilt) + p.z * cos(tilt));
-    vec3 transformed = vec3(p.x * ca - p.z * sa, p.y, p.x * sa + p.z * ca);
-    transformed += vec3(c.x, nf.r - ${sink.toFixed(3)}, c.y);
-    vTint = dHash(c + 8.8); vAO = 1.;`;
+    float _gSkip = r < want ? 0. : 1.;
+    vec3 transformed = position;
+    if (_gSkip < .5) {
+      float s = (1. - smoothstep(uFar * .7, uFar, d)) * (.6 + .8 * dHash(c + 4.4));
+      if (s <= .002) { _gSkip = 1.; }
+      else {
+        float a = dHash(c + 1.9) * 6.2832, ca = cos(a), sa = sin(a);
+        vec3 p = position * s;
+        float tilt = (dHash(c + 6.6) - .5) * .5;
+        p.yz = vec2(p.y * cos(tilt) - p.z * sin(tilt), p.y * sin(tilt) + p.z * cos(tilt));
+        transformed = vec3(p.x * ca - p.z * sa, p.y, p.x * sa + p.z * ca);
+        transformed += vec3(c.x, nf.r - ${sink.toFixed(3)}, c.y);
+        vTint = dHash(c + 8.8); vAO = 1.;
+      }
+    }`;
   const dMat = (spacing, thr, sink, kind, fs, opts = {}) => makeMat({ vertexColors: true, roughness: 0.9, ...opts }, { key: 'debris' + kind, vertexBody: debrisVS(spacing, thr, sink, kind), fragColor: fs });
   const dwin = low ? 32 : 44;
   // stones: jittered octahedra in grey / buff / brown
@@ -255,7 +290,16 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
     update(camera, t) {
       camera.getWorldPosition(camPos);
       field.update(camPos.x, camPos.z, first ? N * N : low ? 400 : 900); first = false;
-      U.uCenter.value.set(camPos.x, camPos.z); U.uTime.value = t;
+      U.uTime.value = t;
+      for (let i = 0; i < layers.length; i++) {
+        const L = layers[i], sp = L.spacing;
+        const cx = Math.round(camPos.x / sp) * sp, cz = Math.round(camPos.z / sp) * sp;
+        L.uCenter.set(cx, cz);
+        for (let q = 0; q < L.spheres.length; q++) {
+          const s = L.spheres[q];
+          s[0].center.set(cx + s[1], camPos.y - 2, cz + s[2]);
+        }
+      }
     },
   };
 }

@@ -12,7 +12,10 @@ export class FortunerEngine {
   constructor(rate) {
     this.rate = rate;
     this.rpm = MIN_RPM;
-    this.load = this.gain = this.phase = 0;
+    this.load = this.gain = this.phase = this.toneState = 0;
+    this.roadLevel = this.roadLow = this.roadHigh = 0;
+    this.noiseSeed = 47563;
+    this.treadFilter = -Math.expm1(-2 * Math.PI * 370 / rate);
     this.mixSmoothing = 1 - Math.exp(-1 / (.072 * rate));
   }
 
@@ -28,10 +31,8 @@ export class FortunerEngine {
       weight: 0, target: 0,
     }));
     const idle = this.loops[0];
-    const high = this.loops.at(-1);
-    const upperCruise = this.loops.find(loop => loop.mode === 'cruise' && loop.rpm > 2300);
-    this.coast = [idle, ...this.loops.filter(loop => loop.mode === 'coast'), upperCruise, high];
-    this.cruise = [idle, ...this.loops.filter(loop => loop.mode === 'cruise'), high];
+    this.coast = [idle, ...this.loops.filter(loop => loop.mode === 'coast')];
+    this.cruise = [idle, ...this.loops.filter(loop => loop.mode === 'cruise')];
     this.pull = [idle, ...this.loops.filter(loop => loop.mode === 'pull' || loop.mode === 'rev')]
       .sort((a, b) => a.rpm - b.rpm);
   }
@@ -70,6 +71,8 @@ export class FortunerEngine {
 
     // Keep the firing phase coherent across RPM and load layers. The PCM
     // already has phase-matched, overlapped seams. No carrier is synthesized.
+    // Independent recordings lose level at the midpoint of a linear fade.
+    for (const loop of this.loops) loop.target = Math.sqrt(loop.target);
     const rpmToPhase = 1 / (IGNITION_ORDERS_PER_MINUTE * this.rate);
     const initialStep = previousRpm * rpmToPhase;
     const stepChange = (this.rpm - previousRpm) * rpmToPhase / out.length;
@@ -92,10 +95,25 @@ export class FortunerEngine {
         if (cycle >= loop.cycles) cycle -= loop.cycles;
       }
     }
+    // A lift closes down the bright mechanical clatter while the crank is
+    // still spinning. Keep the cutoff continuous through shifts and re-entry.
+    const cutoff = 1800 + 5800 * pull + 1700 * (1 - coast - pull);
+    const tone = -Math.expm1(-2 * Math.PI * cutoff / this.rate);
+    const rolling = clamp(target.speed / 30, 0, 1);
+    const road = rolling * (.085 + target.rough * .12 + target.skid * .18);
+    const spray = .06 + target.wet * .40 + target.skid * .25;
+    const hissFilter = -Math.expm1(-2 * Math.PI * (1200 + rolling * 1400) / this.rate);
     const gain = target.gain * (1 - .32 * coast);
     for (let i = 0; i < out.length; i++) {
       this.gain = mix(this.gain, gain, this.mixSmoothing);
-      out[i] *= this.gain;
+      this.toneState += (out[i] - this.toneState) * tone;
+      this.noiseSeed = (Math.imul(1664525, this.noiseSeed) + 1013904223) | 0;
+      const noise = this.noiseSeed / 2147483648;
+      this.roadLow += (noise - this.roadLow) * this.treadFilter;
+      this.roadHigh += (noise - this.roadHigh) * hissFilter;
+      this.roadLevel = mix(this.roadLevel, road, this.mixSmoothing);
+      const tires = this.roadLevel * (this.roadLow + spray * (this.roadHigh - this.roadLow));
+      out[i] = (this.toneState + tires) * this.gain;
     }
   }
 }

@@ -63,7 +63,7 @@ export function createWeather(scene, quality) {
       }`,
   });
   const lines = new THREE.LineSegments(geometry, material);
-  lines.name = 'Monsoon rain'; lines.frustumCulled = false; lines.renderOrder = 5; lines.visible = false;
+  lines.name = 'Monsoon rain'; lines.frustumCulled = false; lines.renderOrder = 5; lines.visible = false; lines.userData.noReflect = true;
   scene.add(lines);
   let presetIndex = 0, onCycle = null, time = 0, cam = null;
   const spray = createSpray(scene, quality);

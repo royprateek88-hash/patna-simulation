@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import * as C from './config.js';
 import { buildDiara } from './diara.js';
+import { FADE_MATS } from './realmap/batch.js';
 import { buildWorld } from './world.js';
 import { makeSky, loadSkyLighting, skyReflection, installAtmosphericDepth, bakeDayEnvironment, SUN_DAY, FOG_SUN_DIR } from './sky.js';
 import { ENV } from './env/env.js';
@@ -34,6 +35,7 @@ import { FORTUNER_CABIN } from './car-interior.js';
 import { createCityLife } from './env/city-life.js';
 import { remember, blendIn, blendOut } from './interp.js';
 import { chooseLocation, loadLocation, COMPACT } from './locations/index.js';
+import { buildPlayerHome } from './player-home.js';
 import { createLocationPicker } from './location-picker.js';
 
 const Q = new URLSearchParams(location.search);
@@ -158,7 +160,7 @@ const weather = createWeather(scene,quality);
 // ultra (ultra with 12 samples instead of 8), off on balanced/low. Full-resolution GTAO cost about as much
 // as the whole scene and the depth-aware upsample hides the difference. ?ao=0|1|full overrides.
 const aoMode = Q.get('ao') === '0' ? false : Q.get('ao') === '1' ? 'half' : Q.get('ao') === 'full' ? 'full' : quality.high ? 'half' : false;
-const post = usePost ? screenEffects(renderer,!REAL,quality.ultra || Q.get('fx') === '1',{ ao: aoMode, samples: quality.high ? 4 : 2, aoSamples: quality.ultra ? 12 : undefined }) : null;
+const post = usePost ? screenEffects(renderer,!REAL,quality.ultra || Q.get('fx') === '1',{ ao: aoMode, samples: Number(Q.get('samples')) || 2, aoSamples: quality.ultra ? 12 : undefined }) : null;
 if (post && renderScale < pixelLimit()) post.setScale(renderScale / pixelLimit());
 if (!REAL) buildDiara(scene, world);
 // real lights borrowed from the nearest street lamps (fixed count, so no shader recompiles)
@@ -222,7 +224,7 @@ function compileForScene(object, into = scene) {
   renderer.setRenderTarget(post ? sceneTarget : null);
   try { return renderer.compileAsync(object, camera, into); } finally { renderer.setRenderTarget(previous); }
 }
-// Upload streamed textures between presentation frames while the instanced car stays visible.
+// Upload streamed textures smoothly across presentation frames while the instanced car stays visible.
 traffic.warmModel = async (model) => {
   const maps = new Set();
   model.traverse(object => {
@@ -233,12 +235,14 @@ traffic.warmModel = async (model) => {
     }
   });
   await compileForScene(model, scene);
-  let start = performance.now();
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  let smallCount = 0;
   for (const texture of maps) {
     renderer.initTexture(texture);
-    if (performance.now() - start > 2) {
+    const w = texture.image?.width || 0;
+    if (w >= 256 || ++smallCount >= 2) {
+      smallCount = 0;
       await new Promise(resolve => requestAnimationFrame(resolve));
-      start = performance.now();
     }
   }
 };
@@ -394,16 +398,19 @@ const requestedZ = Q.has('z') ? Number(Q.get('z')) : defaultZ;
 car.x = C.LANE_X[1] + 3.1;   // parked on the paved shoulder, not blocking the kerb lane
 car.z = Number.isFinite(requestedZ) ? requestedZ : defaultZ;
 car.yaw = 0;
+world.playerHome = buildPlayerHome(scene, world, LOC.id);
+const shortcut = Q.get('start') === 'drive' || Q.has('at') || Q.has('s') || Q.has('z') || Q.get('cam') === 'drone';
+const startHome = !shortcut ? world.playerHome : null;
 const spawnPose = REAL ? world.spawn(Q) : null;
-const startOnFoot = Boolean(world.playerParking);
-if (spawnPose) Object.assign(car, world.playerParking || spawnPose);
+const startOnFoot = Boolean(startHome || world.playerParking);
+Object.assign(car, startHome?.parking || world.playerParking || spawnPose);
 car.setDriven(!startOnFoot);
 car.render(0, traffic.lights ?? traffic.night);
 parked.push(car);
 const walker = new Walker(scene);
 let mode = startOnFoot ? 'foot' : 'car';
 if (startOnFoot) {
-  Object.assign(walker, spawnPose);
+  Object.assign(walker, startHome?.foot || spawnPose);
   walker.y = world.walkAt(walker.x, walker.z, walker.y);
   walker.group.position.set(walker.x, walker.y, walker.z);
   walker.group.rotation.y = walker.yaw;
@@ -430,7 +437,7 @@ const menu = createMenu({ settings, save: saveSettings, apply: applySettings, qu
 const touch = createTouch({
   enabled: hasCoarsePointer(),
   press: (code) => { if (code === 'Pause') menu.toggle(); else if (started) once.add(code); },
-  onFirstTouch: () => { document.querySelector('#start .go').textContent = 'Tap to drive'; },
+  onFirstTouch: () => { document.querySelector('#start .go').textContent = startOnFoot ? 'Tap to start' : 'Tap to drive'; },
 });
 // leaving the game (Esc out of mouse look, another window) pauses it
 document.addEventListener('pointerlockchange', () => {
@@ -553,7 +560,8 @@ function updateCamera(dt) {
   const fx = Math.sin(yaw), fz = Math.cos(yaw);
   const spd = mode === 'car' ? car.speed : walker.speed;
   let fov = 55;
-  const m = mode === 'car' ? camS.mode : (camS.mode === 2 ? 0 : camS.mode);
+  const indoors = mode === 'foot' && world.playerHome?.indoors(px, pz, py);
+  const m = mode === 'car' ? camS.mode : (camS.mode === 2 || (indoors && camS.mode !== 5) ? 0 : camS.mode);
   const first = m === 5;
   car.driver.visible = false;
   walker.group.visible = !first && !walker.av.faded;
@@ -578,8 +586,9 @@ function updateCamera(dt) {
     const big = mode === 'car' ? Math.max(car.dims.L, 3.6) : 1.2;
     const boomLoad=mode==='car' ? motionAmount * THREE.MathUtils.clamp((car.accelLong || 0)*.043,-.32,.24) : 0;
     camS.boomLoad=THREE.MathUtils.damp(camS.boomLoad||0,boomLoad,6,dt);
-    const dist = (mode === 'car' ? (m === 1 ? 2.1 : 1.15) * big + 2.4 + spd * 0.04 : 4.2) * camS.zoom + camS.boomLoad;
-    const h = (mode === 'car' ? (m === 1 ? 3.6 : 1.45) + car.dims.H * 0.41 : 1.9) + camS.uPitch * dist * 0.9;
+    const onFootDistance = indoors ? Math.min(2.45 * camS.zoom, 2.65) : 4.2 * camS.zoom;
+    const dist = (mode === 'car' ? ((m === 1 ? 2.1 : 1.15) * big + 2.4 + spd * 0.04) * camS.zoom : onFootDistance) + camS.boomLoad;
+    const h = (mode === 'car' ? (m === 1 ? 3.6 : 1.45) + car.dims.H * 0.41 : indoors ? 1.45 : 1.9) + camS.uPitch * dist * 0.9;
     const shoulder = mode === 'car' && m === 0 ? .72 * camS.zoom : 0;
     const footRise=mode==='foot' && !inTransfer ? Math.sin(walker.phase*4*Math.PI)*Math.min(.027,spd*.009)*motionAmount : 0;
     v3.set(px - fx * dist + fz * shoulder, py + h + footRise, pz - fz * dist - fx * shoulder);
@@ -806,8 +815,21 @@ function completeInteraction(v, exiting) {
 
 const interactions = new VehicleInteractions({
   world, walker, traffic, crowd, message: (message) => hud.toast(message),
-  obstacles: (v,x,z) => [...parked, ...world.parked, ...(police?.active ?? []), ...traffic.near(x,z,8)]
-    .filter(q => q !== v && sameLevel(v.y,1.6,q)),
+  obstacles: (() => {
+    const obsOut = [], obsNear = [];
+    return (v, x, z) => {
+      obsOut.length = 0;
+      const pushIf = (q) => { if (q !== v && sameLevel(v.y, 1.6, q)) obsOut.push(q); };
+      for (let i = 0; i < parked.length; i++) pushIf(parked[i]);
+      const wp = world.parked;
+      for (let i = 0; i < wp.length; i++) pushIf(wp[i]);
+      const pa = police?.active;
+      if (pa) for (let i = 0; i < pa.length; i++) pushIf(pa[i]);
+      const tn = traffic.near(x, z, 8, obsNear);
+      for (let i = 0; i < tn.length; i++) pushIf(tn[i]);
+      return obsOut;
+    };
+  })(),
   promote: promoteTraffic,
   adopt: adoptParked,
   seated: (v, dt) => poseOccupant(v, dt),
@@ -840,9 +862,14 @@ function footSurface(pos) {
   if (Math.abs(pos.x) > C.SLOPE_R + 1) return 'sand';
   return Math.abs(pos.x) > 12.7 ? 'pavers' : 'step';
 }
-walker.onStep = (pos, _side, event) => { if (sound.on) sound.contact(event || footSurface(pos), pos); };
+walker.onStep = (pos, _side, event) => {
+  if (!sound.on) return;
+  if (event) { sound.contact(event, pos); return; }
+  const strength = .22 + .26 * Math.min(1, walker.speed / 5);
+  sound.play(footSurface(pos), pos, strength);
+};
 crowd.pool.onStep = pos => {
-  if (sound.on && sound.ears?.distanceToSquared(pos) < 90) sound.play(footSurface(pos), pos, .48);
+  if (sound.on && sound.ears?.distanceToSquared(pos) < 90) sound.play(footSurface(pos), pos, .18);
 };
 function resetCar() {
   if (mode !== 'car' || interactions.active) return;
@@ -855,7 +882,15 @@ function resetCar() {
 
 // ---------- loop ----------
 const inputCache = { up: 0, down: 0, steer: 0, hand: false, mx: 0, mz: 0, run: false, jump: false };
-const sceneCars = [], solidCars = [], obstacles = [], walkerObstacles = [], threats = [], threatPool = [], threatNear = [];
+const sceneCars = [], solidCars = [], obstacles = [], walkerObstacles = [], threats = [], threatPool = [], threatNear = [], _walkerCars = [], _walkerNear = [], _hudParked = [];
+let shadowCamX = 1e9, shadowCamZ = 1e9, shadowCamYaw = 0;
+function walkerNearCars() {
+  _walkerCars.length = 0;
+  for (let i = 0; i < solidCars.length; i++) _walkerCars.push(solidCars[i]);
+  const tn = traffic.near(walker.x, walker.z, 8, _walkerNear);
+  for (let i = 0; i < tn.length; i++) _walkerCars.push(tn[i]);
+  return _walkerCars;
+}
 let crashAt = -1, crashPeak = 0;
 let started = false, t = 0, last = performance.now(), hornCd = 0, mapClock = 0;
 let hp = 100, wasted = 0, flash = 0, punchCd = 0, punchAt = 0, punchSide = 1;
@@ -1002,7 +1037,7 @@ function step(dt, draw = true) {
     if (punchAt > 0) {
       punchAt -= dt;
       if (punchAt <= 0) {
-        const hit = crowd.playerPunch(walker, [...solidCars, ...traffic.near(walker.x, walker.z, 8)]);
+        const hit = crowd.playerPunch(walker, walkerNearCars());
         if (hit) { police?.report('fight'); sound.crash(2); if (hit.mode === 'down') hud.toast('Knocked out'); }
       }
     }
@@ -1028,7 +1063,7 @@ function step(dt, draw = true) {
     if (e.type === 'hitPlayer') {
       hp -= e.dmg; sound.crash(2.4); flash = 0.35; walker.flinch = 1;
       const dx = walker.x - e.from.x, dz = walker.z - e.from.z, d = Math.hypot(dx, dz) || 1; walker.x += dx / d * 0.11; walker.z += dz / d * 0.11;
-      separatePedestrian(walker, [...solidCars, ...traffic.near(walker.x, walker.z, 8)], walker.r);
+      separatePedestrian(walker, walkerNearCars(), walker.r);
       if (hp <= 0) { wasted = 3.2; hud.toast('WASTED', 3); for (const p of crowd.people) if (p.mode === 'fight') { p.mode = 'stand'; p.timer = 4; p.angry = 0; } }
     } else if (e.type === 'runover') { police?.report('pedestrian',2); hud.toast('Pedestrian down!', 1.5); sound.crash(2); }
   }
@@ -1071,12 +1106,14 @@ function step(dt, draw = true) {
   mapClock -= dt;
   if (mapClock <= 0) {
     mapClock = 1 / 20;
-    hud.minimap(focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw, traffic, parked.filter((p) => p !== car || mode === 'foot'), walker, police?.active);
+    _hudParked.length = 0;
+    for (let i = 0; i < parked.length; i++) if (parked[i] !== car || mode === 'foot') _hudParked.push(parked[i]);
+    hud.minimap(focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw, traffic, _hudParked, walker, police?.active);
     fullmap.hudTick(hud.mg, hud.mapSize, focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw);
   }
   if (t >= shadowAt && nightShadows) {
     renderer.shadowMap.needsUpdate = true;
-    shadowAt = t + (quality.low ? 1/30 : 1/60) - .001;
+    shadowAt = t + 1/30 - .001;
   }
   if (inspector.enabled) inspector.update(performance.now()-cpuStart);
   if (draw) drawFrame(dt);
@@ -1112,9 +1149,15 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   if (live) {
     blendSubjects(alpha);
     updateCamera(Math.max(.001, dt));
-    // Limit background shadow refreshes on fast displays.
+    // Refresh shadows promptly when camera moves or orbits; throttle completely stationary ambient updates to ~30 Hz.
     const ms = performance.now();
-    if (!quality.low && nightShadows && ms - shadowDrawn > 13.5) { renderer.shadowMap.needsUpdate = true; shadowDrawn = ms; }
+    if (!quality.low && nightShadows) {
+      const moved = (camera.position.x - shadowCamX) ** 2 + (camera.position.z - shadowCamZ) ** 2 > 0.04 || Math.abs(camS.yaw - shadowCamYaw) > 0.015;
+      if (moved ? ms - shadowDrawn > 13.5 : ms - shadowDrawn > 32) {
+        shadowCamX = camera.position.x; shadowCamZ = camera.position.z; shadowCamYaw = camS.yaw;
+        renderer.shadowMap.needsUpdate = true; shadowDrawn = ms;
+      }
+    }
   }
   // Match the shadow caster to the interpolated car pose. A simulation-timed shadow
   // can otherwise stick to the road for several displayed frames, then jump ahead.
@@ -1236,6 +1279,7 @@ function playFrame(now) {
 
 // ---------- start screen ----------
 const startEl = document.getElementById('start');
+if (startOnFoot) startEl.querySelector('.go').textContent = 'Click to start';
 new ResizeObserver(() => {
   const { width, height } = viewportSize();
   if (width === 0 || height === 0 || (width === viewWidth && height === viewHeight)) return;
@@ -1293,6 +1337,16 @@ async function prewarm() {
   const previous = renderer.getRenderTarget();
   try {
     await compileForScene(scene);
+    if (FADE_MATS.size) {
+      const dummyGeo = new THREE.BufferGeometry();
+      dummyGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
+      const fadeGrp = new THREE.Group();
+      for (const fm of FADE_MATS) fadeGrp.add(new THREE.Mesh(dummyGeo, fm));
+      scene.add(fadeGrp);
+      await compileForScene(fadeGrp, scene);
+      scene.remove(fadeGrp);
+      dummyGeo.dispose();
+    }
     renderer.setRenderTarget(sceneTarget);
     renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);

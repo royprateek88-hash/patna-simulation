@@ -41,8 +41,8 @@ export class DrivetrainSound {
   update(vehicle, p, dt) {
     const speed = Math.abs(vehicle.vf ?? vehicle.speed ?? 0);
     const accel = vehicle.accelLong ?? vehicle.accel ?? 0;
-    const brake = vehicle.braking ? clamp(.30 - accel / 13) : 0;
-    const pedal = clamp(vehicle.pedal ?? (.27 + accel * .24 + speed * .012));
+    const brake = vehicle.braking && !vehicle.reversing ? clamp(.30 - accel / 13) : 0;
+    const pedal = vehicle.reversing ? .42 : clamp(vehicle.pedal ?? (.27 + accel * .24 + speed * .012));
     const recordedDiesel = p.recording === 'fortuner-diesel';
     const load = clamp(.10 + pedal * .70 + accel * .040 + speed * .005 - brake * .42);
     const base = speed * p.rpmPerMetre;
@@ -64,7 +64,9 @@ export class DrivetrainSound {
       }
       // Slip in the clutch/converter fades as wheel torque catches up.
       const slip = pedal * p.limit * (.18 * clamp(1 - speed / 5) + .035);
-      rpm = Math.max(p.idle + slip, base * ratios[this.gear] + pedal * 210);
+      rpm = recordedDiesel
+        ? Math.max(p.idle + pedal * 560, base * ratios[this.gear] + pedal * 150)
+        : Math.max(p.idle + slip, base * ratios[this.gear] + pedal * 210);
     } else if (ratios === 'cvt') {
       rpm = p.idle + Math.min(base * .94 + pedal * Math.min(speed * 240, 2200), p.limit - p.idle);
     } else rpm = base;

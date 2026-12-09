@@ -71,7 +71,7 @@ export function streetContacts(scene, world, quality) {
   const mat = new THREE.MeshBasicMaterial({ color:0x251f1a,map:contactTexture(),transparent:true,depthWrite:false,
     polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-3 });
   const mesh = new THREE.InstancedMesh(quad,mat,cap), pose=new THREE.Object3D();
-  mesh.count=0;mesh.name='Street contact occlusion';mesh.frustumCulled=false;
+  mesh.count=0;mesh.name='Street contact occlusion';mesh.frustumCulled=false;mesh.userData.noReflect=true;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(mesh);
   const visibleAt=(p,cam,d)=>Math.abs(p.x-cam.x)<d&&Math.abs(p.z-cam.z)<d&&Math.abs(p.y-cam.y)<d;
   const place=(i,x,y,z,w,l,yaw=0)=>{
