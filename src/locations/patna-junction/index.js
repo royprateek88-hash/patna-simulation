@@ -201,7 +201,11 @@ export async function build(scene, ctx = {}) {
     return best;
   };
   const houses = realHouses(city, { buildings: raw, groundAt: () => GROUND, streets: grade, streetCls, onNight, quality });
-  const pois = M.poi.filter((p) => !/^Platform|Patna Junction$/.test(p.n) && p.k !== 'railway' && p.k !== 'public_transport');
+  // POIs inside the station building or on the forecourt (banks, food plaza, ATMs in the concourse) would get a
+  // stand-in shop box of their own: the landmark model and the forecourt stand there instead
+  const inStation = (x, z) => { const st = PLACES.station, c = Math.cos(st.yaw), s2 = Math.sin(st.yaw), dx = x - st.x, dz = z - st.z; return Math.abs(dx * c - dz * s2) < 120 && Math.abs(dx * s2 + dz * c) < 36; };
+  const fcPoly = forecourtPoly();
+  const pois = M.poi.filter((p) => !/^Platform|Patna Junction$/.test(p.n) && p.k !== 'railway' && p.k !== 'public_transport' && !inStation(p.x, p.z) && !pointIn(fcPoly, p.x, p.z));
   const { signs, extra } = placeSigns(pois, raw, streetGrid, R);
   for (const b of extra) specFor(b);
   buildBuildings(extra, cityT, R, () => GROUND, 0);
@@ -216,11 +220,17 @@ export async function build(scene, ctx = {}) {
   const bColl = new SpatialGrid(40);
   for (const b of allB) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } bColl.addBox(x0, z0, x1, z1, b); }
   const polys = [];   // extra solid polygons from the landmark / rail modules
-  const addCollider = (c) => {
-    if (c.pts) { const b = { pts: c.pts, y0: c.y0 ?? -1, y1: c.y1 ?? 99, foot: c.foot !== false, car: c.car !== false }; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } bColl.addBox(x0, z0, x1, z1, b); polys.push(b); }
-    else if (c.hw !== undefined) W.addOBB(c.x, c.z, c.hw, c.hl, c.yaw || 0);
-    else if (c.r !== undefined) W.circles.push(c);
+  // colliders from the landmark / rail modules, all kept here with their height range (player.js' OBB list has
+  // no heights: a foot-overbridge parapet 9 m up must not stop anyone at track level)
+  const obbPts = (x, z, hw, hl, yaw) => { const sx = Math.sin(yaw), cz = Math.cos(yaw), ax = cz, az = -sx; return [[x + sx * hl + ax * hw, z + cz * hl + az * hw], [x + sx * hl - ax * hw, z + cz * hl - az * hw], [x - sx * hl - ax * hw, z - cz * hl - az * hw], [x - sx * hl + ax * hw, z - cz * hl + az * hw]]; };
+  const addCollider = (c, y0 = -1) => {
+    const pts = c.pts || (c.hw !== undefined ? obbPts(c.x, c.z, c.hw, c.hl, c.yaw || 0) : c.r !== undefined ? Array.from({ length: 8 }, (_, k) => [c.x + Math.cos(k * Math.PI / 4) * c.r, c.z + Math.sin(k * Math.PI / 4) * c.r]) : null);
+    if (!pts) return;
+    const b = { pts, y0: c.y0 ?? y0, y1: c.y1 ?? c.top ?? 99, foot: c.foot !== false, car: c.car !== false, name: c.name };
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    bColl.addBox(x0, z0, x1, z1, b); polys.push(b);
   };
+
 
   await stage('Building the station', 3);
   // ---------- landmarks: the station building and Mahavir Mandir ----------
@@ -232,24 +242,36 @@ export async function build(scene, ctx = {}) {
   };
   W.near = (z) => W.grid.get(Math.floor(z / 20)) || [];
   const updaters = [];
+  const surfaces = [];   // heightAt(x, z, y) -> number | null
+  let inCorridor = () => false;
   if (landmarks?.loadLandmarks) {
     try {
       const L = await landmarks.loadLandmarks(scene, { place: (n) => PLACES[n], quality, onNight, toLocal });
       for (const c of L?.colliders || []) addCollider(c);
       if (L?.update) updaters.push(L.update);
+      // the way in: from the porch steps through the booking hall onto platform 1 (the model is solid; a
+      // walking corridor behind the main door climbs to platform level, walled on both sides)
+      const st = L?.placement?.station || PLACES.station, cy = Math.cos(st.yaw), sy = Math.sin(st.yaw);
+      const toModel = (x, z) => { const dx = x - st.x, dz = z - st.z; return [dx * cy - dz * sy, dx * sy + dz * cy]; };
+      const toWorld = (lx, lz) => [st.x + lx * cy + lz * sy, st.z - lx * sy + lz * cy];
+      const CX0 = -6, CX1 = 2, CZ0 = -36, CZ1 = -1, PLAT = 1.12;
+      inCorridor = (x, z) => { const [lx, lz] = toModel(x, z); return lx > CX0 && lx < CX1 && lz > CZ0 && lz < CZ1; };
+      surfaces.push((x, z) => { const [lx, lz] = toModel(x, z); if (lx <= CX0 || lx >= CX1 || lz <= CZ0 || lz >= CZ1) return null; return Math.max(0, Math.min(1, (-11 - lz) / 9)) * PLAT; });
+      for (const lx of [CX0 - 0.15, CX1 + 0.15]) { const [a, b2] = toWorld(lx, -27); addCollider({ x: a, z: b2, hw: 0.15, hl: 7.2, yaw: st.yaw, y1: 7 }); }
+      W.stationDoor = toWorld((CX0 + CX1) / 2, -9);
       if (L?.lampPos) W.lampPos.push(...L.lampPos);
       stats.landmarks = true;
     } catch (e) { console.warn('[patna-junction] landmarks', e); }
   }
 
   // ---------- rail: tracks, platforms, FOB, OHE, trains ----------
-  const surfaces = [];   // heightAt(x, z, y) -> number | null
   const railMod = await optional('./rail.js');
   let rail = null;
   if (railMod?.buildRail) {
     try {
       rail = await railMod.buildRail(scene, { toLocal, groundAt: () => 0, onNight, env: ctx.env, quality, map: M, lat0: LAT0, lon0: LON0 });
-      for (const c of rail?.colliders || []) addCollider(c);
+      const DECK = rail.heights?.DECK ?? 8.9;
+      for (const c of rail?.colliders || []) addCollider(c, c.top > DECK ? DECK - 0.5 : -1);
       if (rail?.walkSurfaces) surfaces.push(rail.walkSurfaces.heightAt || rail.walkSurfaces);
       if (rail?.lampPos) W.lampPos.push(...rail.lampPos);
       stats.rail = true;
@@ -337,6 +359,7 @@ export async function build(scene, ctx = {}) {
     let px = 0, pz = 0;
     for (const b of bColl.around(x, z, r + 1)) {
       if (b.y0 !== undefined && (y < b.y0 - 0.3 || y > b.y1 || (foot ? !b.foot : !b.car))) continue;
+      if (b.name === 'station' && inCorridor(x, z)) continue;
       const pts = b.pts, n = pts.length;
       let inside = false, bd = 1e9, bx = 0, bz = 0;
       for (let i = 0, j = n - 1; i < n; j = i++) {
@@ -367,8 +390,18 @@ export async function build(scene, ctx = {}) {
     // platforms are 0.84 m high: a vehicle cannot climb one (people step up)
     if (!foot && !rail) for (const p of platforms) if (p.closed && pointIn(p.pts, x, z) && y < 0.6) { const [cx, cz] = centroid(p.pts); const [d] = [Math.hypot(x - cx, z - cz)]; return { x: (x - cx) / (d || 1) * 0.5, z: (z - cz) / (d || 1) * 0.5 }; }
     if (rail?.bounds) { const b = rail.bounds(x, z, r, foot, y); if (b) return b; }
+    { // a platform face (or any raised walking surface) taller than a step: back off to where it can be stood on
+      const top = surfaceAt(x, z, y + 3.9);
+      if (top !== null && top > y + (foot ? 0.62 : 0.3) && top < y + 4) {
+        for (const d of [0.4, 0.9, 1.6]) for (let k = 0; k < 8; k++) {
+          const ax = x + Math.cos(k * Math.PI / 4) * d, az = z + Math.sin(k * Math.PI / 4) * d, h = surfaceAt(ax, az, 99);
+          if (h === null || h <= y + 0.62) return { x: ax - x, z: az - z };
+        }
+      }
+    }
     return pushOut(x, z, r, y, foot);
   };
+  W.collidersAt = (x, z) => [...bColl.around(x, z, 1)].filter((b) => pointIn(b.pts, x, z)).map((b) => ({ name: b.name, y0: b.y0, y1: b.y1, type: b.type, tag: b.tag, n: b.pts.length, p0: b.pts[0] }));
   W.trafficSurfaceAt = (x, z) => streetCls(x, z, 0.5) >= 0;
   W.offRoad = (x, z) => streetCls(x, z, 1) < 0 && W.deckAt(x, z) === null;
 

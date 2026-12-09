@@ -149,7 +149,7 @@ sun.castShadow = true;
 // rx-light: one camera-following sun shadow, pushed ahead of the view (most of the box is in
 // front of the camera) and snapped to its own texel grid so edges don't crawl. ~5-7 cm texels.
 const shadowSize = quality.ultra ? 4096 : quality.high ? 2048 : quality.low ? 1024 : 1536;
-const shadowHalf = quality.ultra ? 80 : quality.high ? 70 : quality.low ? 45 : 58;
+let shadowHalf = quality.ultra ? 80 : quality.high ? 70 : quality.low ? 45 : 58;
 sun.shadow.mapSize.set(shadowSize, shadowSize);
 Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf, near: 1, far: 560 });
 sun.shadow.bias = -0.00012; sun.shadow.normalBias = 0.04;
@@ -158,6 +158,8 @@ scene.fog = new THREE.FogExp2(0x0b1018, 0.002);
 
 loadProgress(FILES, 'Building the road');
 const world = REAL ? await realmap.build(scene, quality, { progress: (label, phase) => loadProgress(FILES + (1 - FILES) * .92 * phase / 6, label), osm: realmap.osm, infill: Q.get('fill') !== '0', forceInfill: Q.get('fill') === '1', sky: skyU }).catch(startupFailed) : buildWorld(scene, quality, skyU);
+// a location may ask for a wider sun shadow (Patna Junction: the 237 m station frontage over the forecourt)
+if (world.shadowHalf > shadowHalf) { shadowHalf = world.shadowHalf; Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf }); sun.shadow.camera.updateProjectionMatrix(); }
 const weather = createWeather(scene,quality);
 // rx-light: the grade runs on every preset except low; GTAO runs at half the scene resolution on high and
 // ultra (ultra with 12 samples instead of 8), off on balanced/low. Full-resolution GTAO cost about as much
