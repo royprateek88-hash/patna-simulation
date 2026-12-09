@@ -414,18 +414,18 @@ def build_station(lod):
     TU = -2.0 - left.x
     # ---- murals (gold on white), as on the 2018-19 facade: left of the tower Bodhi tree, Buddha, heritage panel;
     # right of it a second Bodhi tree and the sun-ray spiral on the corner
-    fdecal('bodhiB', TU + 20.5, 5.6, 0.03, 20, 10)
+    fdecal('bodhiB', TU + 22.0, 5.8, 0.03, 24, 11.4)
     fdecal('spiral', flen - 5.2, 5.6, 0.03, 9.6, 11.0)
-    fdecal('bodhiA', TU - 22.0, 5.6, 0.03, 20, 10)
-    fdecal('buddha', TU - 38.0, 5.4, 0.03, 8.2, 10.2)
-    fdecal('heritage', TU - 55.0, 5.5, 0.03, 22, 11)
+    fdecal('bodhiA', TU - 23.5, 5.8, 0.03, 24, 11.4)
+    fdecal('buddha', TU - 40.0, 5.6, 0.03, 8.8, 10.8)
+    fdecal('heritage', TU - 58.0, 5.7, 0.03, 24, 11.2)
     fdecal('bodhiB', TU - 80.0, 5.6, 0.03, 20, 10, flip=True)
     # ground-floor openings along the front: dark recessed doorways and shuttered rooms
     for u in list(range(4, int(TU - 13), 8)) + list(range(int(TU + 14), int(flen) - 12, 8)):
         fbox('interior_dark', u - 1.4, u + 1.4, 0, 3.2, -0.05, 0.02, skip='-y')
         fquad('steel_frame', u - 1.6, u + 1.6, 3.2, 3.45, 0.05)
         fdecal('resv' if u % 2 else 'enquiry', u, 3.85, 0.06, 2.6, 0.65)
-    fdecal('gate1', TU - 38.0, 3.85, 0.07, 3.6, 0.9)
+    fdecal('gate1', TU - 40.0, 3.85, 0.07, 3.6, 0.9)
     # windows on the upper floor of the far (east) part where the cladding stops
     for u in range(3, 24, 4):
         fquad('window_glass', u - 1.0, u + 1.0, 6.2, 8.2, 0.04)
@@ -598,7 +598,7 @@ def build_temple(lod):
     PL = 1.05                         # plinth height (six steps)
     box('concrete', -hx, hx, 0, PL, -hz, hz)
     # south base block under the big shikhara (X -hx .. -5), 2 storeys + parapet
-    BH = 10.6
+    BH = 9.0
     xs0, xs1 = -hx, -4.5
     box('marble_cream', xs0, xs1, PL, PL + 4.6, -hz + 0.6, hz - 0.6)                    # ground floor (recessed)
     box('marble', xs0 - 0.2, xs1 + 0.2, PL + 4.6, PL + 5.1, -hz, hz)                    # first-floor slab/ledge
@@ -631,6 +631,19 @@ def build_temple(lod):
                 break
             quad('window_lit_warm' if (k + fl) % 3 else 'window_glass', [(x - 0.6, y, hz - 0.17), (x + 0.6, y, hz - 0.17), (x + 0.6, y + 1.6, hz - 0.17), (x - 0.6, y + 1.6, hz - 0.17)])
             box('marble', x - 0.75, x + 0.75, y - 0.12, y, hz - 0.2, hz + 0.05)
+    # west (back) faces: annexe windows and upper jaali panels so the lane side is not blank
+    for fl in range(3):
+        y = PL + 1.0 + fl * 3.4
+        for k in range(int((xn1 - xn0 - 2) / 2.6)):
+            x = xn0 + 2.0 + k * 2.6
+            if x > xn1 - 1.5:
+                break
+            quad('window_lit_warm' if (k + 2 * fl) % 4 == 0 else 'window_glass', [(x + 0.6, y, -hz + 0.17), (x - 0.6, y, -hz + 0.17), (x - 0.6, y + 1.6, -hz + 0.17), (x + 0.6, y + 1.6, -hz + 0.17)])
+            box('marble', x - 0.75, x + 0.75, y - 0.12, y, -hz - 0.05, -hz + 0.2)
+    for k in range(6):
+        x0 = xs0 + 1.5 + k * (xs1 - xs0 - 3) / 6 + 0.35; x1 = xs0 + 1.5 + (k + 1) * (xs1 - xs0 - 3) / 6 - 0.35
+        quad('decal_temple', [(x1, PL + 5.6, -hz + 0.28), (x0, PL + 5.6, -hz + 0.28), (x0, BH - 1.0, -hz + 0.28), (x1, BH - 1.0, -hz + 0.28)], atlas_uv('temple', 'jaali'))
+        quad('window_glass', [(x1, PL + 1.2, -hz + 0.58), (x0, PL + 1.2, -hz + 0.58), (x0, PL + 3.4, -hz + 0.58), (x1, PL + 3.4, -hz + 0.58)])
     # roof terrace slab + parapet over the south block
     box('marble', xs0, xs1, BH, BH + 0.25, -hz + 0.1, hz - 0.1)
     for side in (-1, 1):
@@ -668,10 +681,10 @@ def build_temple(lod):
         flag_tri(cx + 0.3, cz, y + 6.4, 2.6, 1.6, tag)
         return y + 4.2
 
-    top_big = shikhara(-16.0, 0.0, 14.0, 10, 2.15, 1.12, BH + 0.25, 'big')
-    top_small = shikhara(-0.5, -0.5, 10.0, 8, 1.95, 0.98, BH + 1.9, 'small')
+    top_big = shikhara(-15.5, 0.0, 15.5, 11, 2.1, 1.15, BH + 0.25, 'big')
+    top_small = shikhara(0.5, -0.5, 11.0, 9, 1.95, 1.0, BH + 1.9, 'small')
     # chhatri pavilion on the north-east of the roof
-    cx, cz = 9.5, 4.5; y0 = BH + 1.9
+    cx, cz = 11.5, 5.0; y0 = BH + 1.9
     box('marble', cx - 2.4, cx + 2.4, y0, y0 + 0.4, cz - 2.4, cz + 2.4)
     for k in range(8):
         a = k / 8 * TAU
@@ -781,7 +794,7 @@ def make_materials(aux, lod):
         'jali': dict(color=srgb(0xebe8e1), rough=0.8, tex=T(pp, 'Color'), normal=os.path.join(SRC, 'jali_normal.png'), nstrength=1.6),
         'porch_cream': dict(color=srgb(0xeee3cd), rough=0.85, tex=T(pl, 'Color'), normal=T(pl, 'NormalGL') if big else None, nstrength=0.6),
         'brown_paint': dict(color=srgb(0x6b3a22), rough=0.7),
-        'interior_dark': dict(color=srgb(0x25211c), rough=0.9),
+        'interior_dark': dict(color=srgb(0x3b352d), rough=0.9),
         'interior_wall': dict(color=srgb(0xcfc6b2), rough=0.9, tex=T(pl, 'Color')),
         'ceiling': dict(color=srgb(0xe6e1d6), rough=0.9),
         'stone_floor': dict(tex=aux['floor'], rough=0.45),
@@ -808,7 +821,7 @@ def make_materials(aux, lod):
         'flag': dict(tex=os.path.join(SRC, 'tricolour.png'), rough=0.7, cull=False),
         'flag_saffron': dict(color=srgb(0xff6a00), rough=0.7, cull=False),
         'marble': dict(color=srgb(0xf2ead8), rough=0.4, tex=tp_marble(tp), normal=T(pl, 'NormalGL') if big else None, nstrength=0.25),
-        'marble_cream': dict(color=srgb(0xe8d9b8), rough=0.5, tex=tp_marble(tp)),
+        'marble_cream': dict(color=srgb(0xf0dcb4), rough=0.5, tex=tp_marble(tp)),
         'maroon': dict(color=srgb(0x8a2626), rough=0.7, tex=T(pp, 'Color'), normal=T(pp, 'NormalGL') if big else None, nstrength=0.5),
         'shikhara_white': dict(color=srgb(0xf4efe4), rough=0.75, tex=T(pp, 'Color')),
         'gold': dict(color=srgb(0xd4a52c), rough=0.25, metal=1.0),

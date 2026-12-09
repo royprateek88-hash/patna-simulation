@@ -17,7 +17,7 @@ const LOD_FAR = { station: 320, 'mahavir-mandir': 200 };
 
 // emissive response per material: [day, night] intensity (setNight blends)
 const GLOW = {
-  sign_lit: [0, 1.4], screen: [0.55, 0.9], window_lit: [0.15, 1.1], window_lit_warm: [0, 1.3], platform_glow: [0.35, 1.0],
+  sign_lit: [0, 2.6], screen: [0.55, 1.2], window_lit: [0.15, 1.1], window_lit_warm: [0, 1.3], platform_glow: [0.35, 1.0],
   interior_glow: [0.25, 1.4], lamp: [0.2, 2.2], led_yellow: [0, 3], led_purple: [0, 3], led_white: [0, 2.5],
 };
 
