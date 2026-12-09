@@ -19,6 +19,7 @@ export function createLocationPicker({ current, query, remember }) {
     // the URL carries the choice too, so it holds without site storage (private mode)
     next.searchParams.delete('map');
     next.searchParams.set('loc', entry.id);
+    next.searchParams.set('autostart', '1');
     location.href = next.href;
     return true;
   };
