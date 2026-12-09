@@ -28,7 +28,7 @@ const RE = 6371008.8, D2R = Math.PI / 180, KX = RE * D2R, KZ = RE * D2R * Math.c
 const proj = (lat, lon) => [(lat - LOC.lat0) * KX, (lon - LOC.lon0) * KZ];
 const dm = (v) => Math.round(v * 10);
 const hash = (n) => { let h = (n * 2654435761) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h ^= h >>> 13; return (h >>> 0) / 4294967296; };
-const [S, W, N, E] = LOC.bbox, [X0, Z0] = proj(S, W), [X1, Z1] = proj(N, E);
+const [S, W, N, E] = LOC.gameBbox || LOC.bbox, [X0, Z0] = proj(S, W), [X1, Z1] = proj(N, E);
 const inBox = (x, z, pad = 0) => x > X0 - pad && x < X1 + pad && z > Z0 - pad && z < Z1 + pad;
 const flatOf = (pts) => { const f = []; let px = 0, pz = 0; for (const [x, z] of pts) { const qx = dm(x), qz = dm(z); f.push(qx - px, qz - pz); px = qx; pz = qz; } return f; };
 const area = (r) => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
@@ -231,7 +231,7 @@ for (const e of load('land')) {
   for (const r of outerRings(e)) if (r.length > 2 && r.some(([x, z]) => inBox(x, z))) land.push([kind, flatOf(r)]);
 }
 
-const meta = { src: 'OpenStreetMap contributors, ODbL 1.0; Microsoft Global ML Building Footprints, ODbL 1.0', lat0: LOC.lat0, lon0: LOC.lon0, bbox: LOC.bbox, frame: [X0, Z0, X1, Z1].map((v) => Math.round(v)), axes: 'x = metres north, z = metres east, y = up', built: new Date().toISOString().slice(0, 10) };
+const meta = { src: 'OpenStreetMap contributors, ODbL 1.0; Microsoft Global ML Building Footprints, ODbL 1.0', lat0: LOC.lat0, lon0: LOC.lon0, bbox: LOC.gameBbox || LOC.bbox, frame: [X0, Z0, X1, Z1].map((v) => Math.round(v)), axes: 'x = metres north, z = metres east, y = up', built: new Date().toISOString().slice(0, 10) };
 const out = { meta, streets, streetY, oneway, buildings: bout, rail: { lines, platforms, stations: stationNodes }, poi, land };
 const s = JSON.stringify(out);
 fs.writeFileSync(path.join(OUT, 'map.json'), s);

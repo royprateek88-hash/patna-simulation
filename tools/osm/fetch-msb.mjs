@@ -1,21 +1,20 @@
 // OSM building coverage in Patna is partial, so footprints are completed from the Microsoft
 // Global ML Building Footprints (ODbL 1.0, https://github.com/microsoft/GlobalMLBuildingFootprints).
 // Downloads the two quadkey tiles that cover the corridor and keeps the footprints inside BBOX:
-//   node tools/osm/fetch-msb.mjs   ->  tools/osm/cache/msbuildings.json
+//   node tools/osm/fetch-msb.mjs [--loc id]   ->  <location cache>/msbuildings.json
 // build.mjs merges them under the OSM buildings (an OSM footprint always wins where both exist).
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
 import readline from 'readline';
 import { Readable } from 'stream';
+import { locationFromArgs } from './locations.mjs';
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
-// node tools/osm/fetch-msb.mjs <location-id>: only that location's bbox, into cache/<id>/msbuildings.json
-const LOC = process.argv[2];
-const CACHE = LOC ? path.join(HERE, 'cache', LOC) : path.join(HERE, 'cache');
+const LOC = locationFromArgs();   // --loc <id>, default marine-drive
+const CACHE = LOC.cacheDir;
 fs.mkdirSync(CACHE, { recursive: true });
 const UA = 'ganga-sim-dev/1.0';
-const BBOX = LOC ? (await import('./locations.mjs')).LOCATIONS[LOC].bbox : [25.555, 85.06, 25.668, 85.28];
+const BBOX = LOC.bbox;
 const LINKS = 'https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv';
 
 function quadkey(lat, lon, z) {

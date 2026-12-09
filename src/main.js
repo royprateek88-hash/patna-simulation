@@ -33,18 +33,15 @@ import { loadAll, loadHi, A, VARIANTS, seatedPerson, bikeRider, wearHelmet } fro
 import { FORTUNER_CABIN } from './car-interior.js';
 import { createCityLife } from './env/city-life.js';
 import { remember, blendIn, blendOut } from './interp.js';
+import { chooseLocation, loadLocation, COMPACT } from './locations/index.js';
+import { createLocationPicker } from './location-picker.js';
 
 const Q = new URLSearchParams(location.search);
-// real-roads: the real-scale OSM corridor (src/realmap/) is the default; ?map=compact = the compressed 3 km world
-// ?loc=<id>: a playable place from src/locations/<id>/ instead of the Ganga Path corridor
-const LOC = /^[a-z0-9-]+$/.test(Q.get('loc') || '') ? Q.get('loc') : null;
-const REAL = LOC ? true : Q.has('map') ? Q.get('map') !== 'compact' : !isIOS;
-const mapSwitch = document.getElementById('mapSwitch');
-if (!REAL) {
-  mapSwitch.href = '?map=real';
-  mapSwitch.textContent = 'Open full 21 km map';
-}
-mapSwitch.addEventListener('click', event => event.stopPropagation());
+// The location for this visit (src/locations/): ?loc=<id>, else the title-screen choice saved last time,
+// else Marine Drive (the compact 3 km world on iPhone/iPad). ?map=compact still opens the compact world.
+const LOC = chooseLocation(Q, settings.location, isIOS);
+const REAL = LOC !== COMPACT;
+const picker = createLocationPicker({ current: LOC, query: Q, remember: (id) => { settings.location = id; saveSettings(); } });
 installAtmosphericDepth();
 const canvas = document.getElementById('c');
 // the preset: named in the URL for this visit, else the saved choice, else one that suits the device
@@ -52,7 +49,7 @@ const profile = Q.get('q') ?? (settings.quality === 'auto' ? autoQuality() : set
 const qualityName = ['low', 'balanced', 'ultra'].includes(profile) ? profile : 'high';
 let lookGain = settings.sensitivity, bloomGain = settings.bloom;
 const quality = { high: profile !== 'balanced' && profile !== 'low', low: profile === 'low', ultra: profile === 'ultra' };
-const requestedTraffic = Number(Q.get('traffic') ?? (REAL ? (quality.low ? 44 : 76) : quality.low ? 38 : 62));
+const requestedTraffic = Number(Q.get('traffic') ?? (REAL ? (quality.low ? LOC.traffic?.perLaneLow ?? 44 : LOC.traffic?.perLane ?? 76) : quality.low ? 38 : 62));
 const perLane = Number.isFinite(requestedTraffic) ? Math.max(0, Math.min(144, Math.round(requestedTraffic))) : 58;
 // The loading bar: files first, then the phases of building the city. It only ever moves forward.
 const loadUI = { fill: document.getElementById('loadFill'), stage: document.getElementById('loadStage'), value: 0 };
@@ -62,7 +59,7 @@ function loadProgress(fraction, label) {
   if (label && loadUI.stage?.isConnected && loadUI.stage.textContent !== label) loadUI.stage.textContent = label;
 }
 const FILES = 0.55;   // share of the bar given to downloads
-THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => loadProgress(FILES * loaded / Math.max(total, 90), 'Loading Patna');
+THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => loadProgress(FILES * loaded / Math.max(total, 90), 'Loading ' + LOC.name);
 function startupFailed(error, kind) {
   // the page shell (index.html) shows the message: a download problem, an unsupported GPU, or a crash
   if (window.__gpFatal) {
@@ -127,13 +124,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(56, viewWidth / viewHeight, 0.38, 6200);
 
 // ---------- sky, env, lights ----------
-const mapSource = LOC ? import(`./locations/${LOC}/index.js`).then(async module => ({
-  build: (scene, quality, opts) => module.build(scene, { quality, progress: opts.progress, data: opts.osm, sky: opts.sky }),
-  osm: await module.loadData(),
-})) : REAL ? import('./realmap/index.js').then(async module => ({
-  build: module.buildRealWorld,
-  osm: await module.loadRealMap(),
-})) : null;
+const mapSource = REAL ? loadLocation(LOC).then(async location => ({ location, data: await location.loadData() })) : null;
 const [{ sky, uniforms: skyU }, lighting, realmap] = await Promise.all([
   makeSky(), loadSkyLighting(), mapSource, loadAll(renderer, quality, Q.get('car'), REAL),
 ]).catch(startupFailed);
@@ -157,7 +148,8 @@ scene.add(sun, sun.target);
 scene.fog = new THREE.FogExp2(0x0b1018, 0.002);
 
 loadProgress(FILES, 'Building the road');
-const world = REAL ? await realmap.build(scene, quality, { progress: (label, phase) => loadProgress(FILES + (1 - FILES) * .92 * phase / 6, label), osm: realmap.osm, infill: Q.get('fill') !== '0', forceInfill: Q.get('fill') === '1', sky: skyU }).catch(startupFailed) : buildWorld(scene, quality, skyU);
+const world = REAL ? await realmap.location.build(scene, { quality, data: realmap.data, sky: skyU, query: Q, progress: (label, phase) => loadProgress(FILES + (1 - FILES) * .92 * phase / 6, label) }).catch(startupFailed) : buildWorld(scene, quality, skyU);
+if (REAL) world.location = realmap.location;
 // a location may ask for a wider sun shadow (Patna Junction: the 237 m station frontage over the forecourt)
 if (world.shadowHalf > shadowHalf) { shadowHalf = world.shadowHalf; Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf }); sun.shadow.camera.updateProjectionMatrix(); }
 const weather = createWeather(scene,quality);
@@ -204,11 +196,18 @@ function updateLampLights(fx, fz, dt) {
   }
 }
 const traffic = new Traffic(scene, perLane, quality, world.parked, REAL);
-// abutment walls closing the Ganga Path embankment at each viaduct end (src/realmap/abutments.js)
-if (REAL && !LOC) for (const m of (await import('./realmap/abutments.js')).buildAbutments(world.cws).meshes) scene.add(m);
-if (REAL) (world.adoptTraffic || (await import('./realmap/traffic-bridge.js')).adoptTraffic)(traffic, world);
-// the crowd and roadside life: real-map placement in src/realmap/life.js, compressed world as before
-const realLife = world.life ? await world.life(scene, world, quality) : REAL ? (await import('./realmap/life.js')).realLife(scene, world, quality) : null;
+// the location hands traffic its lanes and builds its crowd (src/locations/<id>/index.js attach); a
+// location without attach() gets the shared ones: its lane paths and src/realmap/life.js
+async function attachLocation() {
+  const location = realmap.location;
+  const own = location.attach ? await location.attach({ scene, world, traffic, quality }) : null;
+  if (own?.crowd) return own;
+  if (!location.attach) (await import('./realmap/traffic-bridge.js')).adoptTraffic(traffic, world);
+  // the shared roadside crowd walks a dual carriageway's verges; a place without one brings its own crowd
+  if (!(world.cws?.length >= 2)) throw new Error(`location ${location.id}: attach() must return { crowd, life } when the world has no carriageways`);
+  return (await import('./realmap/life.js')).realLife(scene, world, quality);
+}
+const realLife = REAL ? await attachLocation().catch(startupFailed) : null;
 const crowd = REAL ? realLife.crowd : new Crowd(scene, world.stallSpots, world, quality);
 const life = REAL ? realLife.life : new LifeFX(scene, world, quality);
 const updateContacts = REAL ? null : streetContacts(scene,world,quality);
@@ -243,7 +242,7 @@ traffic.warmModel = async (model) => {
   }
 };
 const hud = new HUD();
-if (world.placeName) hud.place = world.placeName;
+hud.place = REAL ? LOC.hudLine || `${LOC.subtitle} · Patna` : 'J.P. Ganga Path · Patna';
 const police = REAL ? null : new Police(scene,traffic);
 if (REAL) hud.minimap = (px, pz, heading, tr, pk) => world.drawMinimap(hud.mg, hud.mapSize, px, pz, heading, tr, pk);
 const sound = new Sound();
