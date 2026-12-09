@@ -4,25 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0b1018">
-<title>Ganga Path: drive Patna’s Marine Drive</title>
+<title>Patna Simulation</title>
 <meta name="description" content="Drive Patna’s J.P. Ganga Path in your browser: the real 21 km riverside road from OpenStreetMap, with live Patna weather, traffic, chai stalls at the ghats and day-to-night lighting.">
-<meta name="application-name" content="Ganga Path">
-<meta name="apple-mobile-web-app-title" content="Ganga Path">
+<meta name="application-name" content="Patna Simulation">
+<meta name="apple-mobile-web-app-title" content="Patna Simulation">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Ganga Path">
-<meta property="og:title" content="Ganga Path: drive Patna’s Marine Drive">
+<meta property="og:site_name" content="Patna Simulation">
+<meta property="og:title" content="Patna Simulation">
 <meta property="og:description" content="The real J.P. Ganga Path from Digha toward Didarganj, with live Patna weather, traffic and the ghats along the river. Runs in the browser.">
-<meta property="og:url" content="https://ganga-path.vercel.app/">
-<meta property="og:image" content="https://ganga-path.vercel.app/og-image.jpg">
+<meta property="og:url" content="https://patnasimulation.site/">
+<meta property="og:image" content="https://patnasimulation.site/og-image.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="A black SUV on J.P. Ganga Path beside the Ganga promenade in Patna">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Ganga Path: drive Patna’s Marine Drive">
+<meta name="twitter:title" content="Patna Simulation">
 <meta name="twitter:description" content="The real J.P. Ganga Path with live Patna weather, traffic and the ghats along the river. Runs in the browser.">
-<meta name="twitter:image" content="https://ganga-path.vercel.app/og-image.jpg">
+<meta name="twitter:image" content="https://patnasimulation.site/og-image.jpg">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -52,9 +52,9 @@
     if (document.pointerLockElement) document.exitPointerLock?.();
   }
   const reasons = {
-    webgl: ['Your browser can’t run Ganga Path', 'It needs WebGL 2 with hardware acceleration. Try the latest Chrome, Edge, Firefox or Safari, and check that graphics acceleration is turned on in the browser settings.'],
-    old: ['Please update your browser', 'Ganga Path needs a recent browser (Chrome or Edge 89+, Firefox 108+, Safari 16.4+).'],
-    load: ['Couldn’t load Ganga Path', 'Part of the game didn’t download. Check your connection and try again.'],
+    webgl: ['Your browser can’t run Patna Simulation', 'It needs WebGL 2 with hardware acceleration. Try the latest Chrome, Edge, Firefox or Safari, and check that graphics acceleration is turned on in the browser settings.'],
+    old: ['Please update your browser', 'Patna Simulation needs a recent browser (Chrome or Edge 89+, Firefox 108+, Safari 16.4+).'],
+    load: ['Couldn’t load Patna Simulation', 'Part of the game didn’t download. Check your connection and try again.'],
     crash: ['Something went wrong', 'The drive stopped because of an unexpected error. Reloading the page usually fixes it.'],
   };
   window.__gpFatal = (error, kind = 'crash') => {
@@ -123,35 +123,30 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #loading button{margin-top:10px;padding:9px 18px;border:1px solid #87979b;background:#172228;color:#f4f8f7;font:inherit;cursor:pointer}
 #loading button:focus-visible{outline:2px solid #f4f8f7;outline-offset:3px}
 
-#start{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:flex-end;--start-x:calc(var(--game-width) * .06);--start-y:calc(var(--game-height) * .06);padding:calc(var(--start-y) + var(--safe-top)) calc(var(--start-x) + var(--safe-right)) calc(var(--start-y) + var(--safe-bottom)) calc(var(--start-x) + var(--safe-left));cursor:pointer;
-  background:linear-gradient(180deg,rgba(5,7,11,.15) 0%,rgba(5,7,11,.25) 45%,rgba(5,7,11,.92) 100%)}
-#start .kick{font:700 12px var(--body);letter-spacing:.42em;color:var(--acc);text-transform:uppercase}
-#start h1{font:900 italic clamp(48px,calc(var(--game-width) * .09),128px)/.9 var(--disp);margin:.12em 0 .1em;letter-spacing:-.02em;
-  text-shadow:0 4px 0 #000,0 0 40px rgba(0,0,0,.6)}
-#start h1 span{color:var(--acc)}
-#start p{max-width:560px;margin:0 0 22px;color:#cfd6df;font-size:15px;line-height:1.55}
-#start .go{display:inline-flex;gap:12px;align-items:center;font:800 15px var(--body);letter-spacing:.2em;text-transform:uppercase;
-  background:#fff;color:#000;padding:14px 22px;border-radius:2px;width:max-content}
-#places{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 20px;max-width:900px}
-#places .place{position:relative;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto auto;column-gap:12px;align-items:baseline;min-width:220px;padding:12px 16px 12px 14px;
-  border:1px solid rgba(244,248,247,.22);border-radius:3px;background:rgba(8,12,18,.62);color:#f4f8f7;text-align:left;cursor:pointer;font:inherit;
-  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);transition:border-color .15s,background .15s}
-#places .place:hover,#places .place:focus-visible{border-color:rgba(244,248,247,.6);background:rgba(16,22,30,.78);outline:0}
-#places .place.here{border-color:var(--acc);box-shadow:inset 3px 0 0 var(--acc)}
-#places .place .num{grid-row:1/4;font:900 italic 22px/1 var(--disp);color:#7d8894}
-#places .place.here .num{color:var(--acc)}
-#places .place .nm{font:900 italic 18px/1.1 var(--disp);letter-spacing:.01em}
-#places .place .sb{font:600 12.5px/1.4 var(--body);color:#aab3bf}
-#places .place .tag{margin-top:6px;font:700 10.5px var(--body);letter-spacing:.18em;text-transform:uppercase;color:#7d8894}
-#places .place.here .tag{color:var(--acc)}
-#places .place.soon{cursor:default;opacity:.55}
-#places .place.soon:hover{border-color:rgba(244,248,247,.22);background:rgba(8,12,18,.62)}
-#places .place.small{min-width:0;align-self:stretch;grid-template-columns:auto;padding:12px 14px}
-#places .place.small .num{display:none}
-#places .place.small .nm{font:800 13px/1.2 var(--body);letter-spacing:.04em}
-.devNotice{color:#b8c7c6;font:500 14px/1.4 var(--body);letter-spacing:normal}
-#loading .place{margin-top:10px;font:600 12.5px var(--body);letter-spacing:.14em;text-transform:uppercase;color:#aab3bf}
-#start .go:after{content:"";width:0;height:0;border-left:9px solid #000;border-top:6px solid transparent;border-bottom:6px solid transparent}
+#openingArt{position:fixed;inset:0;z-index:19;background:#101b21 url("assets/intro/riverfront.jpg") center/cover no-repeat;pointer-events:none}
+#openingArt video{width:100%;height:100%;object-fit:cover}
+#start,#loading{background:linear-gradient(90deg,rgba(6,13,17,.94),rgba(6,13,17,.76) 32%,rgba(6,13,17,.06) 80%),linear-gradient(0deg,rgba(6,13,17,.76),transparent 46%)}
+#loading~#start{visibility:hidden}
+#start,#loading{position:fixed;inset:0;padding:calc(var(--safe-top) + 5%) calc(var(--safe-right) + 6%) calc(var(--safe-bottom) + 4%) calc(var(--safe-left) + 6%);overflow:auto}
+#start{z-index:20;display:flex;flex-direction:column;align-items:flex-start}
+#loading{place-items:center start}
+#loading>div{text-align:left}
+#loading .load{width:min(390px,80%)}
+#loading .mark,#start h1{font:900 clamp(38px,calc(var(--game-height) * .105),100px)/.86 var(--disp);letter-spacing:-.065em;color:#fff;margin:0}
+#loading .mark span,#start h1 span{display:block;font-size:.54em;line-height:1.4;letter-spacing:.08em;color:var(--acc)}
+#start h1{margin:auto 0 0;text-transform:uppercase}
+#start .menu{margin:auto 0 0;width:min(680px,100%);padding-top:20px}
+#start h2,#loading .place{font:700 12px/1.4 var(--body);letter-spacing:.14em;text-transform:uppercase;color:#e6e6df;margin:0 0 8px}
+#places{display:flex;flex-wrap:wrap;gap:6px}
+#places .place{display:grid;text-align:left;gap:4px;padding:9px 14px;background:#10191de0;border:1px solid #657073;border-radius:3px;color:#fff;cursor:pointer;font:inherit}
+#places .here{border-color:var(--acc);box-shadow:inset 0 -2px var(--acc)}
+#places .nm{font-weight:750}
+#places .sb{font-size:12px;color:#c7cfd1}
+#places .place:hover,#places .place:focus-visible{background:#324145;outline:2px solid white;outline-offset:1px}
+#start .go{margin-top:14px;cursor:pointer;color:#151410;background:var(--acc);border:0;border-radius:2px;padding:11px 24px;font:800 15px var(--body)}
+#start .go:after{content:" ▸"}
+.devNotice{color:#d8dada;font:500 13px/1.4 var(--body);letter-spacing:normal;margin-top:14px}
+#loading .place{margin-top:18px}
 .keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 18px;margin-top:26px;max-width:900px;font-size:12.5px;color:#aab3bf}
 .keys b{display:inline-block;min-width:22px;padding:2px 6px;margin-right:8px;border:1px solid #4a5564;border-radius:4px;color:#fff;font:700 11px var(--body);text-align:center}
 
@@ -280,11 +275,6 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
 #help,.envPanel{top:72px}
 .envPanel{max-height:calc(100vh - 210px)}
 @media (max-height:560px){
-  #start{padding:4vh 5vw}
-  #start h1{font-size:clamp(40px,11vh,96px)}
-  #start p{font-size:13.5px;margin-bottom:14px}
-  #start .go{padding:11px 18px}
-  #start .keys{display:none}
   #pause .sheet{padding:16px 20px}
   #pause .head{margin-bottom:10px}
   #pause h2{font-size:28px}
@@ -298,39 +288,29 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="openingArt" aria-hidden="true"><video muted playsinline poster="assets/intro/riverfront.jpg"></video></div>
+<script>
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData) {
+    const film = document.querySelector('#openingArt video');
+    film.muted = true;
+    film.src = 'assets/intro/patna-opening.mp4';
+    film.play().catch(() => film.hidden = true);
+  }
+</script>
 <div id="loading"><div class="load">
-  <div class="mark">GANGA <span>PATH</span></div>
+  <div class="mark">PATNA <span>SIMULATION</span></div>
   <div class="place" id="loadPlace"></div>
   <div class="bar"><i id="loadFill"></i></div>
   <div id="loadStage">Loading</div>
-  <div class="devNotice">We’re still working on Ganga Path. You can play while we make improvements.</div>
+  <div class="devNotice">We’re still working on Patna Simulation. You can play while we make improvements.</div>
 </div></div>
-
 <div id="start">
-  <div class="kick">Patna, Bihar</div>
-  <h1>GANGA <span>PATH</span></h1>
-  <p class="blurb">Drive Patna’s J.P. Ganga Path from Digha toward Didarganj. Pull over by the chai stalls at LCT Ghat or switch to the drone for a view over the Ganga.</p>
-  <div class="devNotice">We’re still working on Ganga Path. You can play while we make improvements.</div>
-  <div id="places" role="group" aria-label="Choose where to drive"></div>
-  <div class="go">Click to drive</div>
-
-  <div class="keys">
-    <div><b>W</b><b>S</b>accelerate / brake</div>
-    <div><b>A</b><b>D</b>steer</div>
-    <div><b>␣</b>handbrake · jump</div>
-    <div><b>F</b>get in / out</div>
-    <div><b>⇧</b>sprint · <b>Alt</b>jog</div>
-    <div><b>Ctrl</b>crouch</div>
-    <div><b>C</b>chase · drone · cinematic</div>
-    <div><b>V</b>first person</div>
-    <div><b>T</b>day · sunset · night</div>
-    <div><b>Y</b>clear · monsoon · fog</div>
-    <div><b>G</b>environment: live · custom · time-lapse</div>
-    <div><b>H</b>horn · <b>N</b>sound</div>
-    <div><b>Q</b>/<b>E</b>indicate · <b>X</b>hazards</div>
-    <div><b>M</b>map · set waypoint</div>
-    <div><b>R</b>reset to road</div>
-    <div><b>Mouse</b>look around</div>
+  <h1>Patna <span>Simulation</span></h1>
+  <div class="menu">
+    <h2 id="locationLabel">Choose your location</h2>
+    <div id="places" role="group" aria-labelledby="locationLabel"></div>
+    <button class="go" type="button">Play</button>
+    <div class="devNotice">We’re still working on Patna Simulation. You can play while we make improvements.</div>
   </div>
 </div>
 
@@ -356,7 +336,7 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
     <div><b>Tab</b> controls</div><div><b>F3</b> inspect movement</div>
   </div>
 </div>
-<noscript><div style="position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#05070b;color:#cfd6df;font:15px system-ui;padding:24px;text-align:center">Ganga Path needs JavaScript and WebGL 2 to run.</div></noscript>
+<noscript><div style="position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#05070b;color:#cfd6df;font:15px system-ui;padding:24px;text-align:center">Patna Simulation needs JavaScript and WebGL 2 to run.</div></noscript>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

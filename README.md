@@ -1,4 +1,4 @@
-# Patna Marine Drive
+# Patna Simulation
 
 A browser-based Three.js simulation of Patna’s J.P. Ganga Path. The source includes the driving and pedestrian simulation, OpenStreetMap geometry pipeline, weather and lighting, traffic, vehicle interactions, and Blender asset tooling.
 
