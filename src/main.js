@@ -61,8 +61,11 @@ const perLane = Number.isFinite(requestedTraffic) ? Math.max(0, Math.min(144, Ma
 // The loading bar: files first, then the phases of building the city. It only ever moves forward.
 const loadUI = { fill: document.getElementById('loadFill'), stage: document.getElementById('loadStage'), value: 0 };
 function loadProgress(fraction, label) {
+  if (fraction < loadUI.value) return;
   loadUI.value = Math.max(loadUI.value, Math.min(1, fraction));
   if (loadUI.fill?.isConnected) loadUI.fill.style.transform = `scaleX(${loadUI.value.toFixed(3)})`;
+  const percent = document.getElementById('loadPercent');
+  if (percent) percent.textContent = Math.round(loadUI.value * 100) + '%';
   if (label && loadUI.stage?.isConnected && loadUI.stage.textContent !== label) loadUI.stage.textContent = label;
 }
 const FILES = 0.55;   // share of the bar given to downloads
@@ -1354,12 +1357,7 @@ new ResizeObserver(() => {
 function begin(event) {
   if (started && startEl.classList.contains('hidden')) return;
   started = true; startEl.classList.add('hidden');
-  const opening = document.getElementById('openingArt');
-  if (opening) {
-    const video = opening.querySelector('video');
-    video.pause(); video.removeAttribute('src'); video.load();
-    opening.remove();
-  }
+  document.getElementById('openingArt')?.remove();
   touch.show(true);
   document.getElementById('hud').classList.remove('hidden');
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
@@ -1379,8 +1377,8 @@ if (Q.has('autostart') && !Q.has('capture')) {
 }
 
 applySettings(settings);
-addEventListener('keydown', (e) => { if (!started && (e.code === 'Enter' || e.code === 'Space')) { begin(e); keys.clear(); once.clear(); } });
-if (Q.has('autostart') || Q.has('capture')) begin();
+addEventListener('keydown', (e) => { if (!started && boot.ready && (e.code === 'Enter' || e.code === 'Space')) { begin(e); keys.clear(); once.clear(); } });
+
 
 if (Q.get('cam')) camS.mode = Math.max(0, MODES.findIndex((m) => m.toLowerCase().startsWith(Q.get('cam'))));
 
@@ -1470,5 +1468,7 @@ if (!Q.has('capture')) {
   last = performance.now();
   requestAnimationFrame(frame);
 }
+loadProgress(1, 'Ready');
 bootMark('ready');
+if (Q.has('autostart') || Q.has('capture')) begin();
 document.getElementById('loading')?.remove();

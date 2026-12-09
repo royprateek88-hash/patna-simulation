@@ -69,7 +69,7 @@
     else document.getElementById('gpMsg')?.remove();
   };
   // can this browser run it at all?
-  const gl2 = (() => { try { const c = document.createElement('canvas'); const gl = window.WebGL2RenderingContext && c.getContext('webgl2'); gl?.getExtension('WEBGL_lose_context')?.loseContext(); return !!gl; } catch { return false; } })();
+  const gl2 = !!window.WebGL2RenderingContext;
   if (!HTMLScriptElement.supports?.('importmap')) { addEventListener('DOMContentLoaded', () => window.__gpFatal(null, 'old')); window.__gpBlocked = true; }
   else if (!gl2) { addEventListener('DOMContentLoaded', () => window.__gpFatal(null, 'webgl')); window.__gpBlocked = true; }
   // errors while loading: a script that fails to download is fatal at once; any other uncaught error is
@@ -124,7 +124,8 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #loading button:focus-visible{outline:2px solid #f4f8f7;outline-offset:3px}
 
 #openingArt{position:fixed;inset:0;z-index:19;background:#101b21 url("assets/intro/riverfront.jpg") center/cover no-repeat;pointer-events:none}
-#openingArt video{width:100%;height:100%;object-fit:cover}
+#loadPercent{float:right;font-variant-numeric:tabular-nums;color:#fff}
+#loading .bar{height:4px;margin:24px 0 10px}
 #start,#loading{background:linear-gradient(90deg,rgba(6,13,17,.94),rgba(6,13,17,.76) 32%,rgba(6,13,17,.06) 80%),linear-gradient(0deg,rgba(6,13,17,.76),transparent 46%)}
 #loading~#start{visibility:hidden}
 #start,#loading{position:fixed;inset:0;padding:calc(var(--safe-top) + 5%) calc(var(--safe-right) + 6%) calc(var(--safe-bottom) + 4%) calc(var(--safe-left) + 6%);overflow:auto}
@@ -288,20 +289,12 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="openingArt" aria-hidden="true"><video muted playsinline poster="assets/intro/riverfront.jpg"></video></div>
-<script>
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData) {
-    const film = document.querySelector('#openingArt video');
-    film.muted = true;
-    film.src = 'assets/intro/patna-opening.mp4';
-    film.play().catch(() => film.hidden = true);
-  }
-</script>
+<div id="openingArt" aria-hidden="true"></div>
 <div id="loading"><div class="load">
   <div class="mark">PATNA <span>SIMULATION</span></div>
   <div class="place" id="loadPlace"></div>
   <div class="bar"><i id="loadFill"></i></div>
-  <div id="loadStage">Loading</div>
+  <output id="loadPercent">0%</output><div id="loadStage" role="status">Opening the game</div>
   <div class="devNotice">We’re still working on Patna Simulation. You can play while we make improvements.</div>
 </div></div>
 <div id="start">
