@@ -120,7 +120,7 @@ export function riverRoadOptions(sites) {
 }
 
 // ------------------------------------------------------------------------------------------------
-export function buildRiverside(scene, { land, terrain, eb, sites, stream, quality = {}, R = rng(20251205) }) {
+export function buildRiverside(scene, { land, terrain, eb, sites, stream, quality = {}, R = rng(20251205), band = {} }) {
   const t0 = performance.now();
   const M = new RiverModel(land, eb);
   const { NX, NZ, H, D } = M;
@@ -223,13 +223,17 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     const L = Math.hypot(dx, dz) || 1; return [dx / L, dz / L];
   };
   const PER = 50;   // 20 m cells per 1 km tile
+  const FP_KEEP = band.floodplain ?? 3200, FP_FINE = band.floodplainFine ?? 1400;   // metres from the road (location band)
   let fpTris = 0;
   for (let TI = 0; TI * PER < TNX - 1; TI++) for (let TJ = 0; TJ * PER < TNZ - 1; TJ++) {
     const I0 = TI * PER, J0 = TJ * PER, I1 = Math.min(TNX - 1, I0 + PER), J1 = Math.min(TNZ - 1, J0 + PER);
     // only tiles near the road corridor (the far bank beyond ~3.5 km is lost in the haze anyway)
-    let near = false;
-    for (const [a, b] of [[I0, J0], [I1, J0], [I0, J1], [I1, J1], [(I0 + I1) >> 1, (J0 + J1) >> 1]]) if (M.dRoad[Math.min(NX - 1, 2 * a) * NZ + Math.min(NZ - 1, 2 * b)] < 3600) near = true;
-    if (!near) continue;
+    // trim: a tile whose nearest sample is over FP_FINE from the road is built on the 20 m grid (a quarter of the
+    // vertices; at that distance the 10 m relief is below a pixel), and tiles past FP_KEEP are not built at all
+    let dNear = Infinity;
+    for (const [a, b] of [[I0, J0], [I1, J0], [I0, J1], [I1, J1], [(I0 + I1) >> 1, (J0 + J1) >> 1], [I0, (J0 + J1) >> 1], [I1, (J0 + J1) >> 1], [(I0 + I1) >> 1, J0], [(I0 + I1) >> 1, J1]]) dNear = Math.min(dNear, M.dRoad[Math.min(NX - 1, 2 * a) * NZ + Math.min(NZ - 1, 2 * b)]);
+    if (dNear >= FP_KEEP) continue;
+    const coarse = dNear > FP_FINE;
     const i0 = 2 * I0, j0 = 2 * J0, i1 = Math.min(NX - 1, 2 * I1), j1 = Math.min(NZ - 1, 2 * J1), Wd = j1 - j0 + 1;
     const remap = new Int32Array((i1 - i0 + 1) * Wd).fill(-1), pos = [], col = [], fld = [], idx = [];
     const vert = (i, j) => {
@@ -245,6 +249,12 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     };
     for (let I = I0; I < I1; I++) for (let J = J0; J < J1; J++) {
       if (!mine[I * TNZ + J]) continue;
+      if (coarse) {
+        const i = 2 * I, j = 2 * J, i2 = Math.min(i1, i + 2), j2 = Math.min(j1, j + 2);
+        const p = vert(i, j), q = vert(i2, j), r = vert(i, j2), s = vert(i2, j2);
+        idx.push(p, r, q, s, q, r);
+        continue;
+      }
       for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
         const i = 2 * I + a, j = 2 * J + b;
         const p = vert(i, j), q = vert(i + 1, j), r = vert(i, j + 1), s = vert(i + 1, j + 1);
@@ -259,7 +269,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     g.setIndex(pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
     g.computeVertexNormals(); g.computeBoundingSphere();
     const m = new THREE.Mesh(g, fieldMat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'floodplain ' + TI + ':' + TJ;
-    add(m, 3600); fpTris += idx.length / 3;
+    add(m, FP_KEEP); fpTris += idx.length / 3;
   }
 
   // ---------- stone-pitched embankment slope on the river side ----------

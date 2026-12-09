@@ -63,6 +63,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const add = (m) => { scene.add(m); return m; };
   const stream = new Streamer();
   const stats = W.stats = {};
+  // how far from the road the map is built and drawn (the location's band, src/locations/<id>/index.js)
+  const band = { ground: 3200, city: 2400, buildings: Infinity, ...opts.band };
 
   await stage('Reading the map');
   // ---------- road model ----------
@@ -135,17 +137,17 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       }
     }
   }
-  const river = W.river = buildRiverside(scene, { land, terrain, eb, sites: riverSites, stream, quality });
+  const river = W.river = buildRiverside(scene, { land, terrain, eb, sites: riverSites, stream, quality, band });
   const groundMat = terrainMaterial(land, riverSeam(terrain, river.skipCell));   // [polish3] seam blend   // [rx-ground] PBR splat ground on the land classes (terrain.js)
   const jpLanding = (x, z) => osm.jpRail?.length && x > 4200 && z > -6100 && z < 300;
   // ground under every mapped street too, so a street the map shows never hangs over the void
   const streetTiles = new Set(), tileKey = (x, z) => Math.floor((x - terrain.x0) / 1000) + ':' + Math.floor((z - terrain.z0) / 1000);
   for (const [, , flat] of osm.streets) { let x = 0, z = 0; for (let i = 0; i < flat.length; i += 2) { x += flat[i]; z += flat[i + 1]; streetTiles.add(tileKey(x / 10, z / 10)); } }
-  const keepTile = (x, z) => jpLanding(x, z) || index.about(x, z) < 3200 || streetTiles.has(tileKey(x, z));
+  const keepTile = (x, z) => jpLanding(x, z) || index.about(x, z) < band.ground || streetTiles.has(tileKey(x, z));
   const groundMeshes = terrain.meshes(groundMat, 1000, keepTile, river.skipCell);
   for (const m of groundMeshes) {
     const { x, z } = m.geometry.boundingSphere.center;
-    add(m); stream.add(m, jpLanding(x, z) ? 5600 : 3200);
+    add(m); stream.add(m, jpLanding(x, z) ? 5600 : band.ground);
   }
   const water = buildWater(osm.land, A.tex.roadside.waterNormal, opts.sky, river.model, (x, z) => land.classAt(x, z));   // [rx-water] depth from the river grid
   add(water.mesh); if (water.ponds) add(water.ponds);   // [wet] river side rises with the season, city ponds stay
@@ -164,8 +166,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     return !(r && r.i > 2 && r.i < eb.n - 3 && r.u > CW_OUT);
   };
   const osmB0 = decodeBuildings(osm.buildings).filter((b, k) => osm.buildings[k][2] < 2 || land.classAt(b.pts[0][0], b.pts[0][1]) !== 1);
-  const osmB = osmB0.filter(landSide);
-  stats.riverSideBuildingsDropped = osmB0.length - osmB.length;
+  const osmB1 = osmB0.filter(landSide), osmB = osmB1.filter((b) => index.about(b.pts[0][0], b.pts[0][1]) < band.buildings);
+  stats.buildingsPastBand = osmB1.length - osmB.length;
+  stats.riverSideBuildingsDropped = osmB0.length - osmB1.length;
   { const r = clearLanes(osmB, streets); stats.lanesFootprintsMoved = r.moved; stats.lanesFootprintsDropped = r.dropped; stats.lanesFootprintsSplit = r.split; stats.lanesFootprintsTrimmed = r.trimmed; }
   const cityT = new Tiles(500);
   // one unioned street surface when the bake is present; the per-way ribbons are the fallback
@@ -210,7 +213,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const shopMat = new THREE.MeshStandardMaterial({ map: shopTex.map, roughness: 0.8, emissive: 0xffffff, emissiveMap: shopTex.emissive, emissiveIntensity: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   onNight((n) => { shopMat.emissiveIntensity = n * 1.1; }); waveMaterial(shopMat);
   const cityMeshes = [...cityT.meshes({ bld: bldMat, street: streetMat, shop: shopMat }, { shadow: { bld: true } }), ...ghatT.meshes({ ghat: ghatMat })];
-  for (const m of cityMeshes) { add(m); stream.add(m, 2400, m.material === streetMat); }
+  for (const m of cityMeshes) { add(m); stream.add(m, band.city, m.material === streetMat); }
   const tankMesh = add(buildTanks(tanks));
   const signMeshes = buildSignMeshes(signs);
   for (const m of signMeshes) { add(m); onNight((n) => { m.material.emissiveIntensity = n * 0.55; }); }
