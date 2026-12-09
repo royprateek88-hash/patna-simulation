@@ -59,6 +59,9 @@ function loadProgress(fraction, label) {
   if (label && loadUI.stage?.isConnected && loadUI.stage.textContent !== label) loadUI.stage.textContent = label;
 }
 const FILES = 0.55;   // share of the bar given to downloads
+// boot timeline (ms since navigation) for the load budgets in tools/: window.__boot
+const boot = window.__boot = {};
+const bootMark = (name) => { boot[name] = Math.round(performance.now()); };
 THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => loadProgress(FILES * loaded / Math.max(total, 90), 'Loading ' + LOC.name);
 function startupFailed(error, kind) {
   // the page shell (index.html) shows the message: a download problem, an unsupported GPU, or a crash
@@ -128,6 +131,7 @@ const mapSource = REAL ? loadLocation(LOC).then(async location => ({ location, d
 const [{ sky, uniforms: skyU }, lighting, realmap] = await Promise.all([
   makeSky(), loadSkyLighting(), mapSource, loadAll(renderer, quality, Q.get('car'), REAL),
 ]).catch(startupFailed);
+bootMark('downloaded');
 scene.add(sky);
 // rx-light: the day IBL is baked from the visible sky and a sunlit dusty ground
 lighting.day = bakeDayEnvironment(renderer, sky, skyU, new THREE.Color(0.34, 0.30, 0.25));
@@ -150,6 +154,7 @@ scene.fog = new THREE.FogExp2(0x0b1018, 0.002);
 
 loadProgress(FILES, 'Building the road');
 const world = REAL ? await realmap.location.build(scene, { quality, data: realmap.data, sky: skyU, query: Q, progress: (label, phase) => loadProgress(FILES + (1 - FILES) * .92 * phase / 6, label) }).catch(startupFailed) : buildWorld(scene, quality, skyU);
+bootMark('built');
 if (REAL) world.location = realmap.location;
 // a location may ask for a wider sun shadow (Patna Junction: the 237 m station frontage over the forecourt)
 if (world.shadowHalf > shadowHalf) { shadowHalf = world.shadowHalf; shadowTexel = 2 * shadowHalf / shadowSize; Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf }); sun.shadow.camera.updateProjectionMatrix(); }
@@ -209,6 +214,7 @@ async function attachLocation() {
   return (await import('./realmap/life.js')).realLife(scene, world, quality);
 }
 const realLife = REAL ? await attachLocation().catch(startupFailed) : null;
+bootMark('attached');
 const crowd = REAL ? realLife.crowd : new Crowd(scene, world.stallSpots, world, quality);
 const life = REAL ? realLife.life : new LifeFX(scene, world, quality);
 const updateContacts = REAL ? null : streetContacts(scene,world,quality);
@@ -1279,6 +1285,7 @@ updateCamera(.016);
 world.treeFocus(camera.position.x, camera.position.z);
 world.updateScenery(camera, 0);
 if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) { loadProgress(.97, 'Preparing the city'); await prewarm().catch(startupFailed); }
+bootMark('prewarmed');
 if (Q.has('capture') || Q.has('debug')) {
   // deterministic stepping for headless checks (?debug exposes the same handles during normal play)
   window.__step = (dt, keysDown = [], draw = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); step(dt,draw); };
@@ -1298,4 +1305,5 @@ if (!Q.has('capture')) {
   last = performance.now();
   requestAnimationFrame(frame);
 }
+bootMark('ready');
 document.getElementById('loading')?.remove();
