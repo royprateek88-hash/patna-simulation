@@ -27,7 +27,7 @@ import { buildForecourt, forecourtPoly, forecourtAt, FC_FRONT } from './forecour
 
 export const id = 'patna-junction';
 export const name = 'Patna Junction';
-export const subtitle = 'पटना जंक्शन · the station, Station Road and the golambar';
+export const subtitle = 'Railway Station';
 export const credit = 'Map data © OpenStreetMap contributors (ODbL); Microsoft Global ML Building Footprints (ODbL)';
 const BASE = new URL('../../../assets/locations/patna-junction/', import.meta.url).href;
 
