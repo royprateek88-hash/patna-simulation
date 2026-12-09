@@ -527,6 +527,11 @@ export function buildChowpati(scene, W, layout, quality = {}) {
     S.add([im], list.map((s) => locOf(s)), 0, near);
   }
   for (const type of Object.keys(KIT)) if (!kit[type]) kit[type] = KIT[type]();
+  const audioStoves = W.stallAudio ||= [];
+  for (const st of stalls) {
+    const stove = kit[st.model]?.steam;
+    if (stove) audioStoves.push(new THREE.Vector3(...stove).applyMatrix4(st.M));
+  }
   // ---- far LOD (all stalls incl. GLB thelas get none: those stream themselves) ----
   {
     const im = new THREE.InstancedMesh(farGeo(), bodyMat, stalls.length);

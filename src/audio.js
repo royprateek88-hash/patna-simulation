@@ -1,174 +1,385 @@
-// Browser-synthesized vehicle and street sound. N toggles audio.
-// env-audio: the ENV-driven spatial ambience (rain, thunder, wind, birds, river, traffic, crowd) lives in
-// src/env/audio-ambience.js and is created here on the first user gesture (the N key).
+import * as THREE from 'three';
 import { Ambience } from './env/audio-ambience.js';
+import { ENV } from './env/env.js';
+import { LIGHT } from './env/city-life.js';
+import { cabinIR } from './env/audio-synth.js';
+import { EngineVoice, obstruction, place, positional, smooth } from './audio/spatial.js';
+import { clamp, powertrain } from './audio/powertrains.js';
+import { foley } from './audio/foley.js';
+
+const FILES = ['diesel', 'petrol', 'single', 'diesel-start', 'petrol-start', 'door', 'door-alt', 'handle', 'fortuner-diesel', 'fortuner-diesel-start'];
+const CONTROL_INTERVAL = 1 / 30;
+
+function reflections(ctx) {
+  const length = Math.round(ctx.sampleRate * .48);
+  const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+  for (let channel = 0; channel < 2; channel++) {
+    const data = buffer.getChannelData(channel);
+    const start = Math.round((.015 + channel * .006) * ctx.sampleRate);
+    for (let i = start; i < length; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-(i - start) / (ctx.sampleRate * .082));
+    for (const [delay, strength] of [[.037, .6], [.058, -.4], [.098, .28]]) {
+      data[Math.round((delay + channel * .004) * ctx.sampleRate)] += strength;
+    }
+  }
+  return buffer;
+}
+
 export class Sound {
-  constructor() { this.ctx = null; this.on = false; this.paused = false; this.amb = null; this.sleepTimer = 0; }
-  init() {
-    if (this.ctx) return;
-    const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
-    const c = this.ctx = new A();
-    this.master = c.createGain(); this.master.gain.value = 0; this.master.connect(c.destination);
-    // engine: two detuned saws through a lowpass
-    this.eGain = c.createGain(); this.eGain.gain.value = 0.0;
-    this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 600;
-    this.o1 = c.createOscillator(); this.o1.type = 'sawtooth';
-    this.o2 = c.createOscillator(); this.o2.type = 'square';
-    const g2 = c.createGain(); g2.gain.value = 0.35;
-    this.o1.connect(this.lp); this.o2.connect(g2).connect(this.lp); this.lp.connect(this.eGain).connect(this.master);
-    this.o1.start(); this.o2.start();
-    // noise (tyres / wind)
-    const buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    this.noise = c.createBufferSource(); this.noise.buffer = buf; this.noise.loop = true;
-    this.bp = c.createBiquadFilter(); this.bp.type = 'bandpass'; this.bp.frequency.value = 1800; this.bp.Q.value = 2;
-    this.nGain = c.createGain(); this.nGain.gain.value = 0;
-    this.noise.connect(this.bp).connect(this.nGain).connect(this.master);
-    const bus = (type, frequency, q) => {
-      const filter = c.createBiquadFilter(), level = c.createGain(), pan = c.createStereoPanner();
-      filter.type = type; filter.frequency.value = frequency; filter.Q.value = q; level.gain.value = 0;
-      this.noise.connect(filter).connect(level).connect(pan).connect(this.master);
-      return { filter, level:level.gain, pan:pan.pan };
-    };
-    this.breeze = bus('lowpass', 435,.7);
-    this.murmur = bus('bandpass', 390,.92);
-    this.griddle = bus('bandpass', 2600,.72);
-    this.roadNoise = bus('bandpass', 164,.88);
-    this.hornAt = c.currentTime + 9;
-    this.lastAmbience = -1;
-    this.noise.start();
-    try { this.amb = new Ambience(c, this.master); } catch (e) { console.warn('ambience disabled', e); this.amb = null; }
-    // a hidden tab costs nothing: suspend the context, resume on return (if sound is on and not paused)
+  constructor(camera, world, quality) {
+    this.camera = camera; this.world = world; this.quality = quality;
+    this.on = false; this.paused = false; this.disposed = false;
+    this.voices = []; this.samples = new Map(); this.generated = new Map(); this.shots = new Set();
+    this.abort = new AbortController();
+    this.stats = { backend: 'uninitialized', samples: 0, engines: 0, trafficVoices: 0, shots: 0, events: {} };
+    this.acc = 0; this.scan = 0;
+    this.config = { player: true, inside: false, occlusion: 0, wet: 0, rough: 0, teleported: false };
+    this.lastEars = new THREE.Vector3();
+    this.point = new THREE.Vector3();
     this.onVis = () => this.wake();
+    this.onPageHide = event => { if (!event.persisted) this.dispose(); };
+  }
+
+  init() {
+    if (this.ctx || this.disposed) return;
+    if (!window.AudioContext && !window.webkitAudioContext) return;
+    this.listener = new THREE.AudioListener();
+    const c = this.ctx = this.listener.context;
+    this.camera.add(this.listener);
+    this.listener.setMasterVolume(0);
+    this.master = c.createDynamicsCompressor();
+    this.master.threshold.value = -13; this.master.knee.value = 14;
+    this.master.ratio.value = 3; this.master.attack.value = .006; this.master.release.value = .16;
+    this.master.connect(this.listener.getInput());
+    this.outside = c.createGain();
+    this.cabin = c.createGain();
+    this.earFilter = c.createBiquadFilter(); this.earFilter.type = 'lowpass'; this.earFilter.frequency.value = 16000;
+    this.outside.connect(this.earFilter).connect(this.master);
+    this.cabin.connect(this.master);
+    this.outsideRoom = c.createGain(); this.outsideRoom.gain.value = .025;
+    this.cabinRoom = c.createGain(); this.cabinRoom.gain.value = 0;
+    for (const [bus, send, impulse] of [[this.earFilter, this.outsideRoom, reflections(c)], [this.cabin, this.cabinRoom, cabinIR(c)]]) {
+      const room = c.createConvolver(); room.buffer = impulse;
+      bus.connect(send).connect(room).connect(this.master);
+    }
     document.addEventListener('visibilitychange', this.onVis);
+    window.addEventListener('pagehide', this.onPageHide);
+    this.startEngines();
+    setTimeout(() => {
+      if (this.disposed) return;
+      try {
+        this.amb = new Ambience(c, this.master);
+        this.makeVendor();
+      } catch (error) { console.warn('Environmental audio unavailable', error); }
+    }, 0);
+    for (const file of FILES) this.load(file);
   }
-  // run the context only while it can be heard (sound on, map closed, tab visible)
+
+  async startEngines() {
+    const c = this.ctx;
+    let worklet = Boolean(c.audioWorklet && window.AudioWorkletNode);
+    if (worklet) {
+      try { await c.audioWorklet.addModule(new URL('./audio/engine-worklet.js', import.meta.url)); }
+      catch (error) {
+        worklet = false;
+        if (!this.disposed) console.warn('Using Web Audio engine fallback', error);
+      }
+    }
+    if (this.disposed) return;
+    const count = this.quality.low || !worklet ? 3 : 5;
+    try {
+      for (let i = 0; i < count; i++) this.voices.push(new EngineVoice(this, worklet, i === 0));
+      this.stats.backend = worklet ? 'worklet' : 'script-processor';
+      this.stats.engines = this.voices.length;
+    } catch (error) { console.warn('Engine audio unavailable', error); }
+  }
+
+  async load(file) {
+    try {
+      const response = await fetch(new URL('../assets/audio/' + file + '.wav', import.meta.url), { signal: this.abort.signal });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const data = await response.arrayBuffer();
+      if (this.disposed) return;
+      const buffer = await this.ctx.decodeAudioData(data);
+      if (this.disposed) return;
+      this.samples.set(file, buffer);
+      this.stats.samples = this.samples.size;
+    } catch (error) { if (!this.disposed) console.warn('Audio recording unavailable', file, error.message); }
+  }
+
   wake() {
-    if (!this.ctx) return;
-    clearTimeout(this.sleepTimer); this.sleepTimer = 0;
-    const audible = this.on && !this.paused && !document.hidden;
-    const g = audible ? 0.625 * (this.volume ?? 0.8) : 0;
-    this.master.gain.setTargetAtTime(g, this.ctx.currentTime, audible ? 0.1 : 0.05);
-    if (audible) this.ctx.resume();
-    else this.sleepTimer = setTimeout(() => { this.sleepTimer = 0; if (!(this.on && !this.paused && !document.hidden)) this.ctx.suspend(); }, 350);
-  }
-  toggle() { this.init(); if (!this.ctx) return false; this.on = !this.on; this.wake(); return this.on; }
-  pause(p) { this.paused = !!p; this.wake(); }
-  // ENV ambience; s = { inCar, speed, world, traffic, people, focus, scene }
-  envUpdate(dt, camera, s) { if (this.amb && this.on && !this.paused) this.amb.update(dt, camera, s); }
-  dispose() {
+    if (!this.ctx || this.disposed) return;
     clearTimeout(this.sleepTimer);
-    if (this.onVis) document.removeEventListener('visibilitychange', this.onVis);
-    this.amb?.dispose(); this.ctx?.close();
+    const audible = this.on && !this.paused && !document.hidden;
+    smooth(this.listener.gain.gain, audible ? .84 * (this.volume ?? .8) : 0, this.ctx.currentTime, audible ? .08 : .045);
+    if (audible) this.ctx.resume().catch(() => {});
+    else this.sleepTimer = setTimeout(() => {
+      if (!this.disposed && (!this.on || this.paused || document.hidden)) this.ctx.suspend().catch(() => {});
+    }, 300);
   }
-  engine(rpm, load, slip, active) {
-    if (!this.ctx || !this.on) return;
-    const t = this.ctx.currentTime, f = 38 + rpm * 120;
-    this.o1.frequency.setTargetAtTime(f, t, 0.05); this.o2.frequency.setTargetAtTime(f * 0.5, t, 0.05);
-    this.lp.frequency.setTargetAtTime(400 + load * 1400 + rpm * 500, t, 0.08);
-    this.eGain.gain.setTargetAtTime(active ? 0.08 + load * 0.08 : 0, t, 0.1);
-    this.nGain.gain.setTargetAtTime(active ? Math.min(0.25, slip * 0.03) : 0, t, 0.05);
+
+  toggle() {
+    if (this.disposed) return false;
+    try { this.init(); } catch (error) { console.warn('Audio initialization failed', error); return false; }
+    if (!this.ctx) return false;
+    this.on = !this.on;
+    this.wake();
+    return this.on;
   }
-  ambience(listener, yaw, inCar, stalls, traffic) {
-    if (!this.ctx || !this.on) return;
-    const time = this.ctx.currentTime;
-    if (time - this.lastAmbience < .052) return;
-    this.lastAmbience = time;
-    const rightX = -Math.cos(yaw), rightZ = Math.sin(yaw);
-    let vendor = null, vendorD = 68;
-    for (const p of stalls) {
-      const d = Math.hypot(p.x - listener.x,p.z - listener.z);
-      if (d < vendorD) { vendor = p; vendorD = d; }
+  pause(value) { this.paused = Boolean(value); this.wake(); }
+
+  makeVendor() {
+    const c = this.ctx;
+    const node = c.createBufferSource(), tone = c.createBiquadFilter(), gain = c.createGain();
+    const emitter = positional(this.listener, this.outside, 2.7, 35);
+    node.buffer = this.amb.noise.pink; node.loop = true;
+    tone.type = 'bandpass'; tone.frequency.value = 3100;
+    gain.gain.value = 0;
+    node.connect(tone).connect(gain); emitter.setNodeSource(gain);
+    node.start();
+    this.vendor = { node, tone, gain, emitter, tapAt: 0 };
+  }
+
+  update(dt, state) {
+    if (!this.on || this.paused || !this.ctx || this.ctx.state !== 'running') return;
+    // The chase camera sits metres behind the car. Listen from the actual player's head,
+    // with the view orientation, so environmental cues make sense in both chase and cockpit.
+    const { focus, vehicle, inside, traffic } = state;
+    this.camera.updateMatrixWorld();
+    const offset = this.point.set(focus.x, focus.y + (inside ? 1.25 : 1.60), focus.z);
+    this.camera.worldToLocal(offset);
+    this.listener.position.copy(offset);
+    this.listener.updateMatrixWorld(true);
+    this.acc += dt;
+    if (this.acc < CONTROL_INTERVAL) return;
+    const step = this.acc; this.acc = 0;
+    const now = this.ctx.currentTime;
+    const ears = this.listener.getWorldPosition(this.ears ||= new THREE.Vector3());
+    state.ears = ears;
+    const closed = Boolean(inside && vehicle && ![...vehicle.doors.values()].some(door => door.angle > .15));
+    state.inside = closed;
+    this.amb?.update(step, this.camera, state);
+    const config = this.config;
+    config.teleported = ears.distanceToSquared(this.lastEars) > 64;
+    this.lastEars.copy(ears);
+    config.wet = ENV.wetness || 0;
+    if (this.player !== vehicle) {
+      if (this.player && this.player.variant !== 'Fortuner') this.play('shutdown', this.player, .54);
+      this.player = vehicle;
+      if (vehicle) {
+        const p = powertrain(vehicle);
+        const start = this.samples.get(p.recording + '-start');
+        if (p.recording !== 'fortuner-diesel' || start) {
+          this.play(p.cylinders ? 'ignition' : 'electric', vehicle, .7, p.cylinders >= 3 && start);
+        }
+      }
     }
-    const panAt = (p,d) => p ? ((p.x-listener.x)*rightX + (p.z-listener.z)*rightZ) / Math.max(1,d) : 0;
-    const outside = inCar ? .38 : 1;
-    const pan = panAt(vendor,vendorD);
-    const crowd = vendor ? Math.exp(-vendorD/23) : 0;
-    const sizzle = vendor ? Math.exp(-vendorD/5.5) : 0;
-    this.murmur.level.setTargetAtTime(crowd * (.070 + Math.sin(time*1.64)*.017) * outside,time,.17);
-    this.murmur.filter.frequency.setTargetAtTime(320 + 90*Math.sin(time*2.9) + 45*Math.cos(time*5.3),time,.12);
-    this.murmur.pan.setTargetAtTime(pan,time,.15);
-    this.griddle.level.setTargetAtTime(sizzle*.125*outside,time,.10);
-    this.griddle.pan.setTargetAtTime(pan,time,.10);
-    // env-audio: wind and distant horns now come from the ENV ambience (Ambience.update)
-    const breeze = this.amb ? 0 : (.018+.006*Math.sin(time*.48)) * (listener.x>14?1.3:.6) + Math.min(.044,(listener.speed||0)*.0013);
-    this.breeze.level.setTargetAtTime(breeze,time,.26);
-    this.breeze.pan.setTargetAtTime(-Math.cos(yaw)*.48,time,.21);
-    let passing = null, passingD = 45, distant = null;
-    for (const v of traffic) {
-      if (v.speed < 3) continue;
-      const d = Math.hypot(v.x-listener.x,v.z-listener.z);
-      if (d<passingD) { passing=v; passingD=d; }
-      if (d>22 && d<95 && !distant) distant=v;
+    const own = this.voices[0];
+    if (own && vehicle) {
+      if (own.vehicle !== vehicle) own.assign(vehicle, now);
+      const recorded = this.samples.get(own.profile.recording);
+      if (recorded) own.setSample(recorded);
+      config.player = true; config.inside = closed;
+      config.occlusion = 0;
+      config.rough = vehicle.offRoad ? 1 : 0;
+      const drive = own.update(vehicle, ears, step, config);
+      this.stats.rpm = Math.round(drive.rpm); this.stats.gear = drive.reverse ? -1 : drive.gear + 1;
+      if (drive.changedGear && own.profile.recording !== 'fortuner-diesel') this.play('shift', vehicle, .40);
+      const slope = vehicle.slope || 0;
+      if (!config.teleported && vehicle === this.lastSuspensionCar && drive.speed > 2 &&
+          (Math.abs(slope - this.lastSlope) > .013 || (config.rough && Math.abs(vehicle.y - this.lastHeight) > .052)) &&
+          now > (this.shockAt || 0)) {
+        this.play('shock', vehicle, .35 + clamp(drive.speed / 24) * .45);
+        this.shockAt = now + .18;
+      }
+      this.lastSuspensionCar = vehicle; this.lastSlope = slope; this.lastHeight = vehicle.y;
+    } else {
+      if (own?.vehicle) { own.fade(); own.vehicle = null; }
+      this.stats.rpm = 0; this.stats.gear = 0;
     }
-    this.roadNoise.level.setTargetAtTime(passing ? Math.exp(-passingD/13)*.14*outside : 0,time,.17);
-    this.roadNoise.pan.setTargetAtTime(panAt(passing,passingD),time,.15);
-    if (!this.amb && time > this.hornAt) {
-      this.hornAt = time + 9 + Math.random()*17;
-      if (distant) this.horn(panAt(distant,Math.hypot(distant.x-listener.x,distant.z-listener.z)),.05);
+
+    this.scan -= step;
+    const scan = this.scan <= 0 || config.teleported;
+    if (scan) {
+      this.scan = .14;
+      this.selectTraffic(traffic, ears);
+      this.sheltered = Boolean(this.world.overheadAt?.(focus.x, focus.z) > focus.y + 2);
+      this.updateVendor(state.stalls, ears, now);
+    }
+    let voices = 0;
+    config.player = false; config.inside = false; config.rough = 0;
+    for (let i = 1; i < this.voices.length; i++) {
+      const voice = this.voices[i], car = voice.vehicle;
+      if (!car) continue;
+      if (scan) {
+        const v = this.point.set(car.x, car.y + .9, car.z);
+        voice.occlusion = obstruction(this.world, ears, v);
+      }
+      config.occlusion = voice.occlusion || 0;
+      const recorded = this.samples.get(voice.profile.recording);
+      if (recorded) voice.setSample(recorded);
+      voice.update(car, ears, step, config); voices++;
+    }
+    this.stats.trafficVoices = voices;
+    smooth(this.earFilter.frequency, closed ? 1330 : 16000, now, .16);
+    smooth(this.outsideRoom.gain, this.sheltered && !closed ? .22 : .025, now, .25);
+    smooth(this.cabinRoom.gain, closed ? .23 : .03, now, .25);
+    this.stats.cabin = closed;
+  }
+
+  selectTraffic(traffic, ears) {
+    const count = this.voices.length - 1;
+    if (count <= 0) return;
+    const candidates = this.candidates ||= [];
+    candidates.length = 0;
+    for (const car of traffic.near(ears.x, ears.z, 90, this.nearby ||= [])) {
+      if (!car.active || car.parked) continue;
+      const d = (car.x - ears.x) ** 2 + (car.y - ears.y) ** 2 + (car.z - ears.z) ** 2;
+      const score = this.voices.some(voice => voice.vehicle === car) ? d * .65 : d;
+      let slot = candidates.length;
+      while (slot && score < candidates[slot - 1].score) slot--;
+      if (slot >= count) continue;
+      candidates.splice(slot, 0, { car, score });
+      if (candidates.length > count) candidates.pop();
+    }
+    const now = this.ctx.currentTime;
+    for (let i = 1; i < this.voices.length; i++) {
+      const voice = this.voices[i];
+      if (voice.vehicle && !candidates.some(entry => entry.car === voice.vehicle)) {
+        voice.fade(); voice.vehicle = null; voice.reuseAt = now + .145;
+      }
+    }
+    for (const { car } of candidates) {
+      if (this.voices.some(voice => voice.vehicle === car)) continue;
+      for (let i = 1; i < this.voices.length; i++) {
+        const voice = this.voices[i];
+        if (voice.vehicle || voice.reuseAt > now) continue;
+        voice.assign(car, now);
+        break;
+      }
     }
   }
 
-  siren(unit, focus, yaw, time) {
-    if (!this.ctx || !this.on) return;
-    if (!unit && !this.policeTone) return;
-    const c=this.ctx;
-    if (!this.policeTone) {
-      const osc=c.createOscillator(), pan=c.createStereoPanner(), gain=c.createGain();
-      osc.type='triangle'; gain.gain.value=0;
-      osc.connect(gain).connect(pan).connect(this.master); osc.start();
-      this.policeTone={osc,pan,gain};
+  updateVendor(stalls, ears, time) {
+    const v = this.vendor;
+    if (!v) return;
+    let nearest = null, distance = 22;
+    for (const stall of stalls) {
+      const d = Math.hypot(stall.x - ears.x, (stall.y ?? 0) - ears.y, stall.z - ears.z);
+      if (d < distance) { distance = d; nearest = stall; }
     }
-    const {osc,pan,gain}=this.policeTone;
-    const dx=(unit?.x ?? focus.x)-focus.x, dz=(unit?.z ?? focus.z)-focus.z;
-    const d=Math.hypot(dx,dz);
-    gain.gain.setTargetAtTime(unit ? .17/(1+(d/28)**2) : 0,c.currentTime,.10);
-    pan.pan.setTargetAtTime(Math.max(-1,Math.min(1,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/Math.max(1,d))),c.currentTime,.08);
-    osc.frequency.setTargetAtTime(705+192*Math.sin(time*9.4),c.currentTime,.034);
+    const activity = LIGHT.open.value;
+    if (nearest && activity > .08) {
+      place(v.emitter, nearest.x, nearest.y ?? 0, nearest.z);
+      if (distance < 12 && time > v.tapAt) {
+        this.play('kitchen', nearest, .36);
+        v.tapAt = time + 2 + Math.random() * 6;
+      }
+    }
+    smooth(v.gain.gain, nearest ? activity * .33 * clamp(1 - distance / 22) * (.83 + Math.sin(time * 3.1) * .13) : 0, time, .19);
   }
 
-  horn(pan = 0, loudness = .16) {
-    if (!this.ctx || !this.on) return;
-    const c = this.ctx, t = c.currentTime, g = c.createGain(), stereo = c.createStereoPanner();
-    stereo.pan.value = pan;
-    g.gain.setValueAtTime(0.0, t); g.gain.linearRampToValueAtTime(loudness, t + 0.035);
-    g.gain.setValueAtTime(loudness * .84, t + 0.27); g.gain.linearRampToValueAtTime(0, t + 0.37);
-    g.connect(stereo).connect(this.master);
-    for (const f of [397, 486]) {
-      const o = c.createOscillator(), lp = c.createBiquadFilter();
-      o.type = 'triangle'; o.frequency.value = f; lp.type = 'lowpass'; lp.frequency.value = 1450;
-      o.connect(lp).connect(g); o.start(t); o.stop(t + 0.39);
-    }
+  play(event, point, strength = 1, recording = null) {
+    if (!this.on || this.paused || this.ctx?.state !== 'running') return;
+    if (this.shots.size >= 24 || (point && this.ears && this.ears.distanceTo(point) > 45)) return;
+    const c = this.ctx, now = c.currentTime;
+    const counter = this.stats.events[event] || 0;
+    this.stats.events[event] = counter + 1;
+    const variant = counter % 4, key = event + variant;
+    let buffer = recording || this.generated.get(key);
+    if (!buffer) { buffer = foley(event, c, variant); this.generated.set(key, buffer); }
+    const source = c.createBufferSource(), gain = c.createGain();
+    const spatial = point ? positional(this.listener, this.outside, event === 'crash' ? 6 : 2.8, 55) : null;
+    source.buffer = buffer;
+    source.playbackRate.value = .97 + Math.random() * .065;
+    const level = strength * (recording ? .64 : 1);
+    gain.gain.value = level;
+    source.connect(gain);
+    if (spatial) {
+      spatial.panner.panningModel = 'equalpower';
+      spatial.setNodeSource(gain);
+      place(spatial, point.x, point.y ?? 0, point.z);
+    } else gain.connect(this.cabin);
+    this.track([source], () => { source.disconnect(); spatial?.disconnect(); gain.disconnect(); spatial?.gain.disconnect(); });
+    source.start(now);
   }
-  contact(event, point, listener, yaw) {
-    if (!this.ctx || !this.on) return;
-    const profiles = {
-      step:[420,.104,.13], pavers:[690,.092,.12], sand:[900,.145,.09], land:[175,.23,.18],
-      handle:[1850,.07,.16], hinge:[1180,.32,.07], close:[245,.21,.24],
-      mount:[710,.18,.12], seat:[540,.16,.075], shock:[175,.22,.14], startle:[730,.19,.09],
+
+  track(nodes, cleanup) {
+    const shot = { nodes, cleanup };
+    this.shots.add(shot);
+    this.stats.shots = this.shots.size;
+    let left = nodes.length;
+    for (const n of nodes) n.onended = () => {
+      if (--left > 0 || !this.shots.delete(shot)) return;
+      this.stats.shots = this.shots.size; cleanup();
     };
-    const [frequency,duration,volume] = profiles[event] || profiles.step;
-    const dx=point.x-listener.x, dz=point.z-listener.z;
-    const distance=Math.hypot(dx,dz), attenuation=1/(1+(distance/4)**2);
-    if (attenuation < .015) return;
-    const c=this.ctx, now=c.currentTime;
-    const source=c.createBufferSource(), filter=c.createBiquadFilter(), level=c.createGain(), pan=c.createStereoPanner();
-    source.buffer=this.noise.buffer;
-    filter.type=event === 'close' || event === 'land' ? 'lowpass' : 'bandpass';
-    filter.frequency.value=frequency*(.84+Math.random()*.33); filter.Q.value=event === 'hinge' ? 5.1 : 1.1;
-    pan.pan.value=Math.max(-1,Math.min(1,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/Math.max(1,distance)));
-    level.gain.setValueAtTime(.0001,now);
-    level.gain.exponentialRampToValueAtTime(volume*attenuation,now+.012);
-    level.gain.exponentialRampToValueAtTime(.0001,now+duration);
-    source.connect(filter).connect(level).connect(pan).connect(this.master);
-    source.start(now,Math.random()); source.stop(now+duration+.02);
-    source.onended=()=>{ source.disconnect(); filter.disconnect(); level.disconnect(); pan.disconnect(); };
   }
-  crash(k) {
-    if (!this.ctx || !this.on || k < 2) return;
-    const c = this.ctx, t = c.currentTime, g = c.createGain();
-    g.gain.setValueAtTime(Math.min(0.5, k * 0.05), t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
-    const s = c.createBufferSource(); s.buffer = this.noise.buffer; const lp = c.createBiquadFilter(); lp.frequency.value = 500;
-    s.connect(lp).connect(g).connect(this.master); s.start(t); s.stop(t + 0.4);
+
+  contact(event, point) {
+    const next = (this.stats.events[event] || 0) % 2;
+    const sample = this.samples.get(event === 'close' ? next ? 'door-alt' : 'door' : 'handle');
+    this.play(event, point, event === 'close' ? .95 : .80, event === 'close' || event === 'handle' ? sample : null);
+  }
+  crash(impact, point) { if (impact >= 2) this.play('crash', point, Math.min(1, impact * .126)); }
+
+  horn(vehicle) {
+    if (!this.on || this.paused || this.ctx?.state !== 'running' || this.shots.size >= 24) return;
+    const { horn } = powertrain(vehicle), c = this.ctx, now = c.currentTime;
+    const spatial = positional(this.listener, this.outside, 7);
+    place(spatial, vehicle.x + Math.sin(vehicle.yaw) * 1.5, vehicle.y + .65, vehicle.z + Math.cos(vehicle.yaw) * 1.5);
+    const gain = c.createGain(), tone = c.createBiquadFilter();
+    tone.type = 'lowpass'; tone.frequency.value = 2200;
+    tone.connect(gain); spatial.setNodeSource(gain);
+    const end = now + (vehicle.type === 'bike' ? .16 : .28);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(.35 / horn.length, now + .025);
+    gain.gain.setTargetAtTime(0, end - .032, .027);
+    const nodes = horn.map(freq => {
+      const osc = c.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = freq;
+      osc.connect(tone); osc.start(now); osc.stop(end + .11); return osc;
+    });
+    this.track(nodes, () => {
+      for (const node of nodes) node.disconnect();
+      tone.disconnect(); spatial.disconnect(); gain.disconnect(); spatial.gain.disconnect();
+    });
+    this.stats.events.horn = (this.stats.events.horn || 0) + 1;
+  }
+
+  siren(unit, _focus, _yaw, time) {
+    if (!this.on || this.paused || this.ctx?.state !== 'running' || (!unit && !this.policeTone)) return;
+    const c = this.ctx;
+    if (!this.policeTone) {
+      const osc = c.createOscillator(), gain = c.createGain();
+      const spatial = positional(this.listener, this.outside, 14, 220);
+      osc.type = 'triangle'; gain.gain.value = 0;
+      osc.connect(gain); spatial.setNodeSource(gain); osc.start();
+      this.policeTone = { osc, gain, spatial };
+    }
+    const { osc, gain, spatial } = this.policeTone;
+    if (unit) place(spatial, unit.x, (unit.y ?? 0) + 1.5, unit.z);
+    smooth(gain.gain, unit ? .21 : 0, c.currentTime);
+    smooth(osc.frequency, 705 + 192 * Math.sin(time * 9.4), c.currentTime, .034);
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.abort.abort();
+    clearTimeout(this.sleepTimer);
+    document.removeEventListener('visibilitychange', this.onVis);
+    window.removeEventListener('pagehide', this.onPageHide);
+    for (const shot of this.shots) {
+      for (const node of shot.nodes) { node.onended = null; try { node.stop(); } catch {} }
+      shot.cleanup();
+    }
+    this.shots.clear(); this.stats.shots = 0;
+    this.amb?.dispose(); this.amb = null;
+    for (const voice of this.voices) voice.dispose();
+    this.voices.length = 0; this.stats.engines = this.stats.trafficVoices = 0;
+    this.generated.clear(); this.samples.clear();
+    this.vendor?.node.stop(); this.vendor?.emitter.disconnect(); this.vendor = null;
+    this.policeTone?.osc.stop(); this.policeTone?.spatial.disconnect(); this.policeTone = null;
+    for (const bus of [this.master, this.outside, this.cabin, this.earFilter, this.outsideRoom, this.cabinRoom]) bus?.disconnect();
+    this.listener?.removeFromParent();
+    this.ctx?.close().catch(() => {});
   }
 }

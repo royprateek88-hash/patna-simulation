@@ -15,7 +15,7 @@ import { Tiles, Streamer } from '../../realmap/batch.js';
 import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets, buildMedianShrubs, roadStudPoints } from '../../realmap/road.js';
 import * as RX from '../../realmap/road-look.js';   // [rx-road]
 import { buildRealBridges } from '../../realmap/bridges-real.js';   // real-roads
-import { decodeBuildings, decodeStreets, buildStreets, buildStreetSurface, infill, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid, shopTextures } from '../../realmap/city.js';
+import { decodeBuildings, decodeStreets, buildStreets, buildStreetSurface, infill, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid, insideFootprint, shopTextures } from '../../realmap/city.js';
 import { Terrain, landTexture, buildWater, buildGhats, ghatHeight, terrainMaterial, riverSeam, terrainGrass } from '../../realmap/terrain.js';
 import { groundSet, soilMaterial, soilGrass, stoneTextures } from '../../ground-pbr.js';   // [rx-ground]
 import { buildGroundDetail } from '../../realmap/ground-detail.js';   // [rx-ground]
@@ -393,6 +393,12 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // buildings are solid at street level
   const bColl = new SpatialGrid(40);
   for (const b of allB) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } bColl.addBox(x0, z0, x1, z1, b); }
+  W.audioBlockedAt = (x, y, z) => {
+    const tile = bColl.map.get(bColl.k(Math.floor(x / bColl.cell), Math.floor(z / bColl.cell)));
+    if (!tile?.length) return false;
+    const ground = terrain.at(x, z);
+    return tile.some(b => y >= ground && y <= ground + b.h && insideFootprint(b.pts, x, z));
+  };
   const pushOutOfBuildings = (x, z, r) => {
     let px = 0, pz = 0;
     for (const b of bColl.around(x, z, r + 1)) {

@@ -31,7 +31,7 @@ export class SpatialGrid {
   }
 }
 
-const inside = (pts, x, z) => {
+export const insideFootprint = (pts, x, z) => {
   let c = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const [xi, zi] = pts[i], [xj, zj] = pts[j];
@@ -236,7 +236,7 @@ class Occ {
   mark(x, z) { this.s.add(this.k(x, z)); }
   markPoly(pts, pad = 0) {
     const [x0, z0, x1, z1] = bbox(pts);
-    for (let x = Math.floor((x0 - pad) / 4) * 4 + 2; x < x1 + pad; x += 4) for (let z = Math.floor((z0 - pad) / 4) * 4 + 2; z < z1 + pad; z += 4) if (pad > 0 || inside(pts, x, z)) this.mark(x, z);
+    for (let x = Math.floor((x0 - pad) / 4) * 4 + 2; x < x1 + pad; x += 4) for (let z = Math.floor((z0 - pad) / 4) * 4 + 2; z < z1 + pad; z += 4) if (pad > 0 || insideFootprint(pts, x, z)) this.mark(x, z);
   }
   markSeg(ax, az, bx, bz, w) {
     const L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 2);
@@ -244,7 +244,7 @@ class Occ {
   }
   free(pts) {
     const [x0, z0, x1, z1] = bbox(pts);
-    for (let x = Math.floor(x0 / 4) * 4 + 2; x < x1; x += 4) for (let z = Math.floor(z0 / 4) * 4 + 2; z < z1; z += 4) if (inside(pts, x, z) && this.has(x, z)) return false;
+    for (let x = Math.floor(x0 / 4) * 4 + 2; x < x1; x += 4) for (let z = Math.floor(z0 / 4) * 4 + 2; z < z1; z += 4) if (insideFootprint(pts, x, z) && this.has(x, z)) return false;
     return true;
   }
 }
@@ -338,7 +338,7 @@ export function buildBuildings(list, T, R, groundAt = null, inset = 0) {
     b.seed = Math.floor(R() * 4);
     let base = GROUND - 0.4; if (groundAt) for (const [x, z] of b.pts) base = Math.min(base, groundAt(x, z) - 0.4);
     const [cx, cz] = extrude(T, b, col, base, b.noDetail ? 0 : inset);
-    if ((b.noDetail || !inset) && (b.type === 0 || b.type === 1 || b.type === 2) && R() < 0.62 && inside(b.pts, cx, cz)) tanks.push([cx + (R() - 0.5) * 2, GROUND + b.h, cz + (R() - 0.5) * 2]);
+    if ((b.noDetail || !inset) && (b.type === 0 || b.type === 1 || b.type === 2) && R() < 0.62 && insideFootprint(b.pts, cx, cz)) tanks.push([cx + (R() - 0.5) * 2, GROUND + b.h, cz + (R() - 0.5) * 2]);
   }
   return tanks;
 }
