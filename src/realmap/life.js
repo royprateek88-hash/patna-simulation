@@ -17,6 +17,7 @@ import { circleOBB } from '../collision.js';
 import { Land, CW_IN, PARAPET, WATER_Y } from './data.js';
 import { buildPromenade, RoadFrame, PU0, PU1, PY, LEDGE, STAIR_END, STAIR_W } from './promenade.js';
 import { layoutChowpati, buildChowpati, chowDensity, stallLocal } from './chowpati.js';   // digha2
+import { StateStore } from '../stream/state.js';   // sim14: persistent entity state
 
 const CH = 100;                 // crowd chunk length along the road (m)
 const SEAT = 0.46;              // hip-to-seat height of the sitting clip (crowd.js)
@@ -41,6 +42,7 @@ const yawX = (dx, dz) => Math.atan2(-dz, dx);
 const local = (st, lx, lz) => ({ x: st.x + lx * Math.cos(st.th) + lz * Math.sin(st.th), z: st.z - lx * Math.sin(st.th) + lz * Math.cos(st.th) });
 
 export function realLife(scene, world, quality = {}) {
+  world.state ||= new StateStore();   // sim14: the world's StateStore (stream14 owns it; made here if not yet)
   const W = world, prom = buildPromenade(scene, W, quality, { benchAt: (s) => chowDensity(s) < 0.5 }), F = prom.F;
   const eb = W.cws[0], wb = W.cws[1], Fw = new RoadFrame(wb, W.index, 1);
   const land = new Land(W.osm.land);
@@ -220,7 +222,11 @@ export function realLife(scene, world, quality = {}) {
         if (R() > prob || nearCp(s)) continue;
         const variant = carNames[(R() * carNames.length) | 0], vd = A.veh[variant], p = F.at(s + rr(-0.4, 0.4), 5.45 + rr(-0.1, 0.12));
         const type = Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(variant)) || 'hatch';
-        parked.push({ variant, type, parked: true, x: p.x, y: 0, z: p.z, yaw: Math.atan2(p.tx, p.tz) + rr(-0.03, 0.03), speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, rl: true });
+        const yaw = Math.atan2(p.tx, p.tz) + rr(-0.03, 0.03);
+        // sim14: a stable key per row slot; a car the player took stays gone when its stretch is rebuilt
+        const key = 'parked:' + Math.round(p.x) + ':' + Math.round(p.z);
+        if (W.state.get(key)?.gone) continue;
+        parked.push({ variant, type, parked: true, x: p.x, y: 0, z: p.z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, rl: true, key });
       }
     };
     if (carNames.length) { cars(300, 1640, 0.34); cars(3060, 3300, 0.25); cars(5150, 5500, 0.25); }
