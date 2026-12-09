@@ -21,6 +21,7 @@ import { PlayerVehicle, Walker } from './player.js';
 import { CarReflections } from './car-reflections.js';
 import { circleOBB, sameLevel, vehicleBox, separatePedestrian } from './collision.js';
 import { TYPES } from './vehicles.js';
+import { CHUNK_SIZE } from './stream/api.js';   // sim14: vehicles left behind are filed per chunk
 import { Avatar, PUNCH_CONTACT, PUNCH_LENGTH } from './people.js';
 import { HUD } from './hud.js';
 import { Police } from './police.js';
@@ -37,6 +38,10 @@ import { remember, blendIn, blendOut } from './interp.js';
 import { chooseLocation, loadLocation, COMPACT } from './locations/index.js';
 import { buildPlayerHome } from './player-home.js';
 import { createLocationPicker } from './location-picker.js';
+import { ChunkManager } from './stream/chunks.js';
+import { StateStore } from './stream/state.js';
+import { ColdStore } from './stream/cold.js';
+import { Streamer } from './realmap/batch.js';
 
 const Q = new URLSearchParams(location.search);
 // The location for this visit (src/locations/): ?loc=<id>, else the title-screen choice saved last time,
@@ -61,6 +66,9 @@ function loadProgress(fraction, label) {
   if (label && loadUI.stage?.isConnected && loadUI.stage.textContent !== label) loadUI.stage.textContent = label;
 }
 const FILES = 0.55;   // share of the bar given to downloads
+// boot timeline (ms since navigation) for the load budgets in tools/: window.__boot
+const boot = window.__boot = {};
+const bootMark = (name) => { boot[name] = Math.round(performance.now()); };
 THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => loadProgress(FILES * loaded / Math.max(total, 90), 'Loading ' + LOC.name);
 function startupFailed(error, kind) {
   // the page shell (index.html) shows the message: a download problem, an unsupported GPU, or a crash
@@ -130,6 +138,7 @@ const mapSource = REAL ? loadLocation(LOC).then(async location => ({ location, d
 const [{ sky, uniforms: skyU }, lighting, realmap] = await Promise.all([
   makeSky(), loadSkyLighting(), mapSource, loadAll(renderer, quality, Q.get('car'), REAL),
 ]).catch(startupFailed);
+bootMark('downloaded');
 scene.add(sky);
 // rx-light: the day IBL is baked from the visible sky and a sunlit dusty ground
 lighting.day = bakeDayEnvironment(renderer, sky, skyU, new THREE.Color(0.34, 0.30, 0.25));
@@ -152,7 +161,16 @@ scene.fog = new THREE.FogExp2(0x0b1018, 0.002);
 
 loadProgress(FILES, 'Building the road');
 const world = REAL ? await realmap.location.build(scene, { quality, data: realmap.data, sky: skyU, query: Q, progress: (label, phase) => loadProgress(FILES + (1 - FILES) * .92 * phase / 6, label) }).catch(startupFailed) : buildWorld(scene, quality, skyU);
+bootMark('built');
 if (REAL) world.location = realmap.location;
+// streaming: GPU residency + predictive preload of the streamed tiles, chunk events and persistent entity
+// state (src/stream/). It switches itself on only when the streamed tiles outgrow the memory budget (decided
+// once they are adopted, below): today's Patna world (~225 MB) fits, and measured, uploading everything at
+// the loading screen (the old behaviour) gives fewer hitches on teleports than streaming does.
+// ?stream=1 forces it on, ?stream=0 off; ?streamMB=<n> sets the budget (to try it on this world); ?cold=0 keeps released tiles' arrays uncompressed.
+let streaming = false;
+const chunks = world.chunks = new ChunkManager({ renderer, scene, budgetMB: +Q.get('streamMB') || (quality.low ? 400 : quality.ultra ? 1400 : 900) });
+world.state = new StateStore();
 // a location may ask for a wider sun shadow (Patna Junction: the 237 m station frontage over the forecourt)
 if (world.shadowHalf > shadowHalf) { shadowHalf = world.shadowHalf; shadowTexel = 2 * shadowHalf / shadowSize; Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf }); sun.shadow.camera.updateProjectionMatrix(); }
 const weather = createWeather(scene,quality);
@@ -211,10 +229,16 @@ async function attachLocation() {
   return (await import('./realmap/life.js')).realLife(scene, world, quality);
 }
 const realLife = REAL ? await attachLocation().catch(startupFailed) : null;
+chunks.adopt(Streamer.instances);
+if (world.streetTiles) world.streetTiles.prewarm = mesh => chunks.prewarmMesh(mesh);
+streaming = !!world.streetTiles || Q.get('stream') === '1' || (Q.get('stream') !== '0' && chunks.total > chunks.budget);
+if (streaming && Q.get('cold') !== '0') chunks.cold = new ColdStore();
+bootMark('attached');
 const crowd = REAL ? realLife.crowd : new Crowd(scene, world.stallSpots, world, quality);
 const life = REAL ? realLife.life : new LifeFX(scene, world, quality);
 const updateContacts = REAL ? null : streetContacts(scene,world,quality);
 traffic.cam = camera;
+traffic.chunks = world.chunks ?? null;   // sim14: streaming LOD tiers for the traffic simulation rate (when the world streams)
 // Programs are keyed by where they draw: with post-processing the world goes into a linear HDR target, so
 // compiling against the canvas (sRGB + tone mapping) would build variants that are never used and leave
 // the real ones to compile on first sight. Compile against a target of the same kind instead.
@@ -740,6 +764,7 @@ const takeLabel = (n) => {
 // map, a scenery row slot on the real map) and its collision box go, a PlayerVehicle takes its place.
 function adoptParked(v) {
   v.gone = true;
+  if (v.key) world.state?.set(v.key, { gone: true }, v);   // sim14: stays taken across chunk unload / reload
   for (const list of [world.parked, traffic.parking]) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); }
   if (v.obb) {
     const k = world.obbs.indexOf(v.obb); if (k >= 0) world.obbs.splice(k, 1);
@@ -758,10 +783,36 @@ function trimParked(keep) {
   while (parked.length > 6) {
     const old = parked.find(v => v !== car && v !== keep && !v.interaction);
     if (!old) break;
+    rememberVehicle(old);
     old.npc?.avatar.dispose(); old.dispose();
     parked.splice(parked.indexOf(old), 1);
   }
 }
+
+// sim14: a car the player drove and left somewhere is not thrown away when the pool of player vehicles is
+// trimmed: its pose goes into the world's StateStore (filed under its chunk) and it is parked there again
+// when the player comes back within VEH_RESTORE m, out of view, so it is where it was left.
+const VEH_RESTORE = 140;
+let vehSeq = 0, vehScan = 0;
+function rememberVehicle(v) {
+  if (!world.state || v.npc || !v.variant || v.wrecked) return;
+  world.state.set('veh:' + (vehSeq++), { type: v.type, variant: v.variant, x: v.x, y: v.y, z: v.z, yaw: v.yaw, paint: v.paintColor?.getHex?.() ?? null, taken: !!v.taken }, v);
+}
+function restoreVehicles(focus) {
+  if (!world.state || (vehScan -= 1) > 0) return;
+  vehScan = 30;   // twice a second
+  const cx = Math.floor(focus.x / CHUNK_SIZE), cz = Math.floor(focus.z / CHUNK_SIZE);
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [key, s] of world.state.inChunk(cx + a, cz + b, 'veh:')) {
+    if (parked.length >= 6 || Math.hypot(s.x - focus.x, s.z - focus.z) > VEH_RESTORE || !A.veh[s.variant] || !TYPES[s.type]) continue;
+    const dx = s.x - camera.position.x, dz = s.z - camera.position.z, d = Math.hypot(dx, dz), f = camera.getWorldDirection(vehDir);
+    if (d > 25 && (dx * f.x + dz * f.z) > d * 0.3) continue;   // in front of the camera: wait until it is not looked at
+    world.state.delete(key);
+    const pv = new PlayerVehicle(scene, s.type, s.variant, { paint: s.paint == null ? undefined : new THREE.Color(s.paint), detailed: !quality.low });
+    Object.assign(pv, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, taken: s.taken });
+    parked.push(pv); pv.render(0, traffic.night);
+  }
+}
+const vehDir = new THREE.Vector3();
 
 function promoteTraffic(v) {
   const pv = new PlayerVehicle(scene,v.type,v.variant,{paint:v.pcol,detailed:!quality.low});
@@ -1021,6 +1072,7 @@ function step(dt, draw = true) {
     obstacles.push(o);
   }
   traffic.update(dt, obstacles, focus);
+  restoreVehicles(focus);
   weather.splash(dt, { car, carActive: mode === 'car', walker, traffic, renderer });   // [wet] tyre spray
   for (const p of parked) p.update(dt, inputCache, world, traffic, solidCars, traffic.lights ?? traffic.night);
   // one crash per hit: a car scraping along a wall reports an impact every tick
@@ -1152,7 +1204,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
     const ms = performance.now();
     if (!quality.low && nightShadows) {
       const moved = (camera.position.x - shadowCamX) ** 2 + (camera.position.z - shadowCamZ) ** 2 > 0.04 || Math.abs(camS.yaw - shadowCamYaw) > 0.015;
-      if (moved ? ms - shadowDrawn > 13.5 : ms - shadowDrawn > 32) {
+      if (moved ? ms - shadowDrawn > 13.5 : ms - shadowDrawn > 32 * (1 + quality.budget)) {
         shadowCamX = camera.position.x; shadowCamZ = camera.position.z; shadowCamYaw = camS.yaw;
         renderer.shadowMap.needsUpdate = true; shadowDrawn = ms;
       }
@@ -1170,11 +1222,22 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   traffic.writeMatrices(live ? alpha : 1);
   world.treeFocus(camera.position.x, camera.position.z);
   world.updateScenery(camera, dt);
+  if (streaming) {
+    if (world.streetTiles) {
+      world.streetTiles.focalPixels = renderer.domElement.height * camera.projectionMatrix.elements[5] * .5;
+      world.streetTiles.pressure = quality.budget;
+    }
+    chunks.framePressure = quality.budget;
+    chunks.update(camera, dt);
+    world.streetTiles?.update(chunks.focus, mode === 'car' ? car : walker);
+  }
   updateContacts?.(camera, crowd.pool.active, mode === 'foot' ? walker : null);
   if (carProbe && mode === 'car' && dt > 0) {
     carProbe.attach(car);
-    carProbe.update(scene, dt);
+    carProbe.update(scene, dt, quality.budget);
   }
+  // after a teleport into cold tiles: keep the last image for a few frames rather than draw a gap
+  if (streaming && chunks.hold()) { if (live) releaseSubjects(); return; }
   const refreshShadow = renderer.shadowMap.needsUpdate;
   inspector.renderStart();
   if (post) post(scene,camera,weather.wetness,quality.budget);
@@ -1238,7 +1301,7 @@ function playFrame(now) {
   if (start && !padStart && started && !fullmap.open) menu.toggle();
   padStart = start;
   // paused: the last frame stays on screen and nothing is simulated or drawn
-  if (raw === 0 || menu.open || contextLost) { requestAnimationFrame(frame); return; }
+  if (!started || raw === 0 || menu.open || contextLost) { requestAnimationFrame(frame); return; }
   // A display faster than the machine can feed at full detail is driven at half its rate, evenly.
   if (halfRate && (frameIndex++ & 1)) { last -= raw * 1000; requestAnimationFrame(frame); return; }
   const dt = Math.min(.055, raw);
@@ -1246,7 +1309,7 @@ function playFrame(now) {
   if (raw < .30 && !document.hidden) {
     if (!sampleStart) sampleStart = now;
     sampleCount++;
-    if (raw > (halfRate ? refresh * 2 : refresh) * 1.5 + .001) lateFrames++;
+    if (raw > Math.max(1/60, halfRate ? refresh * 2 : refresh) + .001) lateFrames++;
     // ultra reacts faster (1 s windows) and only trades resolution, never detail
     const windowMs = quality.ultra ? 1000 : 2000;
     if (now - sampleStart >= windowMs && sampleCount >= 12) {
@@ -1321,11 +1384,7 @@ if (Q.has('autostart') || Q.has('capture')) begin();
 
 if (Q.get('cam')) camS.mode = Math.max(0, MODES.findIndex((m) => m.toLowerCase().startsWith(Q.get('cam'))));
 
-// Everything the drive can stream into view is compiled and uploaded while the loading screen is up:
-// hidden tiles, pooled people and parked props are switched on for one pass, their programs are built
-// for the target the world is really drawn into (the HDR scene target when post-processing runs), and one
-// draw of the whole scene into a tiny target uploads every buffer, texture and shadow program. Without it
-// those first appearances cost 100-1700 ms frames while driving.
+// Compile shared programs once and let the district queue upload other geometry on approach.
 async function prewarm() {
   const shown = [], unculled = [];
   // the crowd's avatar templates (pooled clones share their materials) stand in front of the camera for
@@ -1334,8 +1393,11 @@ async function prewarm() {
   const homes = A.people.map((p) => p.root.position.clone());
   A.people.forEach((p, i) => { p.root.position.set((i - A.people.length / 2) * 1.2, -1.5, -6); guests.add(p.root); });
   camera.add(guests); scene.add(camera);
+  // streamed tiles: one per material is enough for its programs; the rest upload ahead of the camera
+  const keepHidden = streaming ? chunks.representatives(camera.position) : null;
   scene.traverse((o) => {
-    if (!o.visible) { o.visible = true; shown.push(o); }
+    if (o.userData.districtProxy) return;
+    if (!o.visible && !(keepHidden && chunks.managed(o) && !keepHidden.has(o))) { o.visible = true; shown.push(o); }
     if (o.frustumCulled && (o.isMesh || o.isPoints || o.isLine)) { o.frustumCulled = false; unculled.push(o); }
   });
   const previous = renderer.getRenderTarget();
@@ -1353,7 +1415,7 @@ async function prewarm() {
     }
     renderer.setRenderTarget(sceneTarget);
     renderer.shadowMap.needsUpdate = true;
-    renderer.render(scene, camera);
+    await chunks.quietly(() => renderer.render(scene, camera));
   } finally {
     renderer.setRenderTarget(previous);
     for (const o of shown) o.visible = false;
@@ -1365,7 +1427,30 @@ async function prewarm() {
 updateCamera(.016);
 world.treeFocus(camera.position.x, camera.position.z);
 world.updateScenery(camera, 0);
-if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) { loadProgress(.97, 'Preparing the city'); await prewarm().catch(startupFailed); }
+if (world.streetTiles) {
+  const actor = mode === 'car' ? car : walker;
+  loadProgress(.96, 'Loading nearby streets');
+  const deadline = performance.now() + 3500;
+  do {
+    chunks.update(camera, 0);
+    world.streetTiles.update(chunks.focus, actor);
+    if (world.streetTiles.coreReady(camera.position, actor)) break;
+    await new Promise(resolve => setTimeout(resolve, 12));
+  } while (performance.now() < deadline);
+}
+if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) {
+  loadProgress(.97, 'Preparing the city');
+  await prewarm().catch(startupFailed);
+  if (carProbe) {
+    carProbe.attach(car);
+    for (let face = 0; face < 6; face++) {
+      carProbe.update(scene, .1);
+      await new Promise(requestAnimationFrame);
+    }
+  }
+  drawFrame(0);
+}
+bootMark('prewarmed');
 if (Q.has('capture') || Q.has('debug')) {
   // deterministic stepping for headless checks (?debug exposes the same handles during normal play)
   window.__step = (dt, keysDown = [], draw = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); step(dt,draw); };
@@ -1385,4 +1470,5 @@ if (!Q.has('capture')) {
   last = performance.now();
   requestAnimationFrame(frame);
 }
+bootMark('ready');
 document.getElementById('loading')?.remove();

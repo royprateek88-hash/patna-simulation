@@ -1,0 +1,36 @@
+// Exercise the two anchors independently while district requests stall and fail.
+import assert from 'node:assert/strict';
+import {launch, openPage} from './headless.mjs';
+const {browser,context}=await launch({width:960,height:540});
+try {
+  const {page,errors}=await openPage(context,'?capture&start=drive&s=640&q=low&live=0');
+  await page.waitForFunction(()=>window.__game,null,{timeout:120000});
+  let injected=0, delayed=0;
+  await page.route('**/osm/chunks/*.gz',async route=>{
+    if(!injected++){await route.fulfill({status:503,body:'Retry'});return}
+    delayed++; await new Promise(resolve=>setTimeout(resolve,250));await route.fallback();
+  });
+  const stops=await page.evaluate(async()=>{
+    const {world,camera,car}=window.__game, streamer=world.streetTiles;
+    const road=world.cws[0], stops=[];
+    for(const [actorS,camS] of [[640,20500],[20500,20500],[6500,6500],[640,640]]){
+      function pose(s){const i=Math.round(s/road.len*(road.n-1));return world.poseAt(road.x[i],road.z[i],0,0)}
+      Object.assign(car,pose(actorS));const view=pose(camS);
+      camera.position.set(view.x,view.y+(camS!==actorS?150:4),view.z);
+      const start=performance.now(); let frames=0,gaps=0;
+      do {
+        world.chunks.update(camera,1/60);streamer.update(world.chunks.focus,car);
+        if(!Number.isFinite(world.walkAt(car.x,car.z,car.y))) gaps++;
+        camera.rotation.y+=.4;frames++;
+        await new Promise(requestAnimationFrame);
+      } while(performance.now()-start<11000 && !(frames>45 && streamer.coreReady(camera.position,car) && !streamer.running.size && !streamer.ready.length && !streamer.warming && !streamer.tiles.some(t=>t.wanted&&!t.published)));
+      stops.push({actorS,camS,frames,gaps,waitMs:Math.round(performance.now()-start),core:streamer.coreReady(camera.position,car),bytes:streamer.bytes,budget:streamer.budget,evictions:streamer.evictions,failed:streamer.failed});
+    }
+    return stops;
+  });
+  console.log(JSON.stringify({stops,delayed,errors},null,2));
+  assert(delayed>0 && stops.some(s=>s.failed>0),'Network fault must reach the worker');
+  assert(stops.every(s=>s.core && !s.gaps && s.bytes<=s.budget));
+  assert(stops.at(-1).evictions>0);
+  assert(!errors.some(e=>e.startsWith('pageerror') || e.includes('THREE.WebGLProgram')));
+} finally {await browser.close()}

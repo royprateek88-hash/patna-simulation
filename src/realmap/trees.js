@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { GROUND } from './data.js';
 import { STREET_W } from './city.js';
 import { loader } from '../assets.js';
+import { treeImpostor } from './tree-impostor.js';
 import { BOTANY, barkMaterial } from './botany.js';
 
 const ROOT = new URL('../../', import.meta.url).href;
@@ -160,7 +161,7 @@ export function preloadTrees() {
 
 // extra: [x, z, scale, y?] spots from the city side (slope, slope-foot row, gaps between houses);
 // built(x, z): footprint occupancy so no tree grows out of a house
-export function buildTrees({ land, streets, index, R, quality, extra = [], built = null, groundAt = null }) {
+function treeSpots({ land, streets, index, R, quality, extra, built }) {
   const spots = [];
   const max = quality.low ? 9000 : 26000;
   const ok = (x, z) => { const q = index.query(x, z, 26); return !q && !(built && built(x, z)); };
@@ -192,6 +193,11 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     for (const s of spots) s[4] = index.about(s[0], s[1]);
     spots.sort((a, b) => a[4] - b[4]); spots.length = cap | 0;
   }
+  return spots;
+}
+
+export function buildTrees({ land, streets, index, R, quality, extra = [], built = null, groundAt = null, streamed = false }) {
+  const spots = streamed ? [] : treeSpots({ land, streets, index, R, quality, extra, built });
   // ---------- species ----------
   // kind 0 = neem (jacaranda-derived impostor + real limbs and leaf-cluster canopy); 1.. = procedural botany.js
   // trees (peepal, ashoka, eucalyptus, palm) with impostors rendered from the same meshes. Street lines lean to
@@ -209,6 +215,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
   const zero = new THREE.Matrix4().makeScale(0, 0, 0), cc = new THREE.Color();
   const tl = new THREE.TextureLoader();
   const kinds = KINDS.map((name, k) => ({ name, k, list: [], M: [], tint: [] }));
+  const atlas = streamed ? treeImpostor(kinds, tl.load(ROOT + 'assets/tex/trees/oct-trees.webp')) : null;
   const kindOf = new Uint8Array(n), slotOf = new Int32Array(n), cardOf = new Int32Array(n), meshOf = new Array(n);
   spots.forEach(([x, z, s, y, , street], i) => {
     const k = pickKind(street, land.classAt(x, z) === 4), K_ = kinds[k];
@@ -227,9 +234,10 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
   });
   const meshes = [];
   for (const kd of kinds) {
-    if (!kd.list.length) continue;
+    if (!streamed && !kd.list.length) continue;
     let card, mat;
-    if (kd.k === 0) { card = impostorCard(); mat = impostorMaterial('real', 0xb4c29a); }
+    if (streamed) { card = new THREE.PlaneGeometry(); mat = atlas; }
+    else if (kd.k === 0) { card = impostorCard(); mat = impostorMaterial('real', 0xb4c29a); }
     else {
       const meta = SPECIES_IMP[kd.name], tex = tl.load(ROOT + 'assets/tex/trees/imp_' + kd.name + '.webp');
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
@@ -238,7 +246,8 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     }
     // Far cards in spatial chunks, each its own instanced draw with a bounding sphere, so the renderer
     // skips the chunks behind and beside the camera instead of drawing all of the map's trees every frame.
-    card.computeBoundingSphere();
+    kd.card = card; kd.material = mat;
+    if (!card.boundingSphere) card.computeBoundingSphere();
     const reach = card.boundingSphere.center.length() + card.boundingSphere.radius;
     // balanced chunks (median splits along the longer side): few enough draws that the culling pays
     const cells = [], split = (js) => {
@@ -249,7 +258,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       js.sort((a, b) => kd.M[a].elements[c] - kd.M[b].elements[c]);
       const h = js.length >> 1; split(js.slice(0, h)); split(js.slice(h));
     };
-    split(kd.list.map((_, j) => j));
+    if (kd.list.length) split(kd.list.map((_, j) => j));
     for (const js of cells) {
       const mesh = new THREE.InstancedMesh(card, mat, js.length);
       mesh.name = 'tree impostors ' + kd.name;
@@ -272,15 +281,16 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       canopy.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: treeTextures().cards, alphaTest: 0.45 });
       kd.leaf = canopy;
       loadWood().then((parts) => {
-        for (const p of parts) { const w = new THREE.InstancedMesh(p.geo, p.mat, K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; group.add(w); kd.near.push(w); }
+        for (const p of parts) { const w = new THREE.InstancedMesh(p.geo, p.mat, K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; w.userData.species = kd.name; group.add(w); kd.near.push(w); }
         kd.dirty = true;
       });
     } else {
       const geo = BOTANY[kd.name].build(BOTANY[kd.name].seed);
       kd.leaf = new THREE.InstancedMesh(geo.leaves, cardFoliageMaterial('tree' + kd.name, { vertexColors: true, fade: true, wind: kd.k === 4 ? 1.4 : 1, alphaTest: 0.45 }), K);
       kd.leaf.customDepthMaterial = cardDepthMaterial(0.45);
-      const w = new THREE.InstancedMesh(geo.wood, barkMaterial(), K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; group.add(w); kd.near.push(w);
+      const w = new THREE.InstancedMesh(geo.wood, barkMaterial(), K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; w.userData.species = kd.name; group.add(w); kd.near.push(w);
     }
+    kd.leaf.userData.species = kd.name;
     kd.leaf.geometry.setAttribute('fade', kd.fade);
     // The per-instance tint must exist before the first frame. If setColorAt() first creates it between a
     // shadow pass and the next render, three r170 skips that frame's upload (the shadow pass already marked
@@ -293,20 +303,30 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
   const mesh = new THREE.Group(); mesh.name = 'tree impostors'; meshes.forEach((m) => mesh.add(m));
   // 50 m buckets for the nearest search
   const B = new Map(), bk = (x, z) => Math.floor(x / 50) * 100003 + Math.floor(z / 50);
-  spots.forEach(([x, z], i) => { const k = bk(x, z); let a = B.get(k); if (!a) B.set(k, a = []); a.push(i); });
-  const Mi = (i) => kinds[kindOf[i]].M[slotOf[i]];
-  // A tree that becomes one of the nearest gets its real geometry, which dissolves in over the impostor card;
-  // the card is removed once the canopy is solid. Only the instances that change are uploaded.
+  const register = tree => {
+    const e = tree.matrix.elements, cell = bk(e[12], e[14]);
+    let bucket = B.get(cell);
+    if (!bucket) B.set(cell, bucket = new Set());
+    bucket.add(tree); tree.cell = cell;
+  };
+  spots.forEach((_, i) => {
+    const kd = kinds[kindOf[i]], slot = slotOf[i];
+    register({ kd, matrix: kd.M[slot], tint: kd.tint[slot], mesh: meshOf[i], slot: cardOf[i] });
+  });
   const born = new Map(), carded = new Set();
-  const card = (i, matrix) => { const m = meshOf[i], j = cardOf[i]; m.setMatrixAt(j, matrix); m.instanceMatrix.addUpdateRange(j * 16, 16); m.instanceMatrix.needsUpdate = true; };
+  const card = (tree, matrix) => {
+    tree.mesh.setMatrixAt(tree.slot, matrix);
+    tree.mesh.instanceMatrix.addUpdateRange(tree.slot * 16, 16);
+    tree.mesh.instanceMatrix.needsUpdate = true;
+  };
   let last = null, lastF = [1e9, 1e9];
   const place = () => {
     const now = performance.now() / 1000, used = kinds.map(() => 0);
     for (const i of last) {
-      const kd = kinds[kindOf[i]], j = used[kd.k]++;
-      kd.leaf.setMatrixAt(j, Mi(i)); kd.leaf.setColorAt(j, kd.tint[slotOf[i]]);
+      const kd = i.kd, j = used[kd.k]++;
+      kd.leaf.setMatrixAt(j, i.matrix); kd.leaf.setColorAt(j, i.tint);
       kd.fade.array[j] = Math.min(1, (now - born.get(i)) / 0.5); kd.slot = kd.slot || []; kd.slot[j] = i;
-      for (const w of kd.near) w.setMatrixAt(j, Mi(i));
+      for (const w of kd.near) w.setMatrixAt(j, i.matrix);
     }
     for (const kd of kinds) {
       if (!kd.leaf) continue;
@@ -338,18 +358,47 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     lastF = [fx, fz];
     const cand = [];
     for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (const i of B.get(bk(fx + a * 50, fz + b * 50)) || []) {
-      const e = Mi(i).elements, d = Math.hypot(e[12] - fx, e[14] - fz); if (d < NEAR) cand.push([d - (born.has(i) ? 8 : 0), i]);
+      const e = i.matrix.elements, d = Math.hypot(e[12] - fx, e[14] - fz); if (d < NEAR) cand.push([d - (born.has(i) ? 8 : 0), i]);
     }
     cand.sort((p, q) => p[0] - q[0]);
     // at most K per species (each species has K near slots), K overall
     const per = kinds.map(() => 0), next = [];
-    for (const [, i] of cand) { if (next.length >= K) break; if (per[kindOf[i]] < K) { per[kindOf[i]]++; next.push(i); } }
-    for (const i of last || []) if (!next.includes(i)) { born.delete(i); if (carded.delete(i)) card(i, Mi(i)); }
+    for (const [, i] of cand) { if (next.length >= K) break; if (per[i.kd.k] < K) { per[i.kd.k]++; next.push(i); } }
+    for (const i of last || []) if (!next.includes(i)) { born.delete(i); if (carded.delete(i)) card(i, i.matrix); }
     for (const i of next) if (!born.has(i)) born.set(i, arrived ? -1e9 : now);
     last = next;
     place();
   };
-  return { mesh, group, count: n, focus };
+  function mount(data) {
+    const rows = data.filter(row => row[0] < kinds.length);
+    if (!rows.length) return () => {};
+    const geometry = new THREE.PlaneGeometry();
+    geometry.setAttribute('treeKind',new THREE.InstancedBufferAttribute(Float32Array.from(rows,row=>row[0]),1));
+    // Cards rotate around the baked model centre, which can be above or beside its base.
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(),32);
+    const draw = new THREE.InstancedMesh(geometry,atlas,rows.length);
+    draw.name = 'District tree impostors';
+    const members = rows.map((row,slot) => {
+      const matrix = new THREE.Matrix4().fromArray(row,1), tint = new THREE.Color().fromArray(row,17);
+      const tree = { kd:kinds[row[0]], matrix, tint, mesh:draw, slot };
+      register(tree); draw.setMatrixAt(slot,matrix); draw.setColorAt(slot,tint);
+      return tree;
+    });
+    draw.computeBoundingSphere(); mesh.add(draw);
+    lastF[0] = Infinity;
+    return () => {
+      for (const tree of members) {
+        const bucket = B.get(tree.cell); bucket.delete(tree);
+        if (!bucket.size) B.delete(tree.cell);
+        born.delete(tree); carded.delete(tree);
+      }
+      last = (last || []).filter(tree => born.has(tree));
+      place(); lastF[0] = Infinity;
+      draw.removeFromParent(); draw.dispose(); geometry.dispose();
+    };
+  }
+  const bake = () => kinds.flatMap(kd => kd.M.map((m,i) => [kd.k, ...m.elements, ...kd.tint[i].toArray()]));
+  return { mesh, group, count: n, focus, mount, bake };
 }
 // far impostors of the botany.js species (metres: card width, height, bottom), rendered from their meshes
 const SPECIES_IMP = { peepal: { W: 15.46, H: 12.79, y0: -0.45 }, ashoka: { W: 3.44, H: 12.52, y0: -0.45 }, eucalyptus: { W: 11.23, H: 19.55, y0: -0.45 }, palm: { W: 8.93, H: 11.67, y0: -0.45 } };

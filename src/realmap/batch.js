@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '../../lib/three.module.min.js';
 
 // Geometry accumulator keyed by (tile, material). Quads get a flat normal and are wound to face `want`.
 export class Batch {
@@ -67,7 +67,8 @@ export class Tiles {
 export const FADE_MATS = new Set();
 
 export class Streamer {
-  constructor() { this.items = []; this.fadeMats = new Map(); this.last = new THREE.Vector3(1e9, 0, 1e9); }
+  static instances = [];
+  constructor() { Streamer.instances.push(this); this.items = []; this.fadeMats = new Map(); this.last = new THREE.Vector3(1e9, 0, 1e9); }
   _fadeMat(mat, range) {
     let byRange = this.fadeMats.get(mat);
     if (!byRange) this.fadeMats.set(mat, byRange = new Map());
@@ -98,7 +99,7 @@ export class Streamer {
       const dx = it.c.x - cam.x, dz = it.c.z - cam.z, d2 = dx * dx + dz * dz, R = it.range + it.r;
       // a little slack on the way out, so a tile on the boundary does not flip with every small move
       const far = it.mesh.visible ? R + 25 : R;
-      const vis = d2 < far * far;
+      const vis = d2 < far * far && !it.rec?.cold && !it.mesh.userData.coveredByDetail;
       it.mesh.visible = vis;
       if (vis && it.fadeMat) {
         const th = Math.max(0, it.fadeStart - it.r);

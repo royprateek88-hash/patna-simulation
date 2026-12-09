@@ -149,7 +149,7 @@ export function buildCitySide(scene, W, { cws, index, land, terrain, allB, stree
     for (let x = Math.floor(x0 / 4) * 4; x <= x1 + 2; x += 4) for (let z = Math.floor(z0 / 4) * 4; z <= z1 + 2; z += 4) occ.add(ok4(x, z));
   }
   const onStreet = (x, z) => streetCls && streetCls(x, z, 1.2) >= 0;
-  const built = (x, z) => occ.has(ok4(x, z)) || onStreet(x, z);
+  const built = (x, z) => (W.overview ? W.overview.contains(x,z,2) : occ.has(ok4(x,z))) || onStreet(x,z);
   const groundAt = (x, z) => terrain.at(x, z);
   const q = {};
   const onRoad = (x, z, pad) => { const r = index.query(x, z, 40, -1, q); return r && r.c.b[r.i] !== 1 ? Math.abs(r.u) < PARAPET + pad : r && Math.abs(r.u) < PARAPET + 2; };
@@ -175,6 +175,7 @@ export function buildCitySide(scene, W, { cws, index, land, terrain, allB, stree
     const bx = c.P[(k0 + ACROSS + 1) * 3] - c.P[k0 * 3], bz = c.P[(k0 + ACROSS + 1) * 3 + 2] - c.P[k0 * 3 + 2];
     const up = az * bx - ax * bz > 0;
     for (let a = 0; a < ACROSS; a++) { const p = k0 + a, qq = k0 + ACROSS + 1 + a; if (up) c.I.push(p, p + 1, qq, p + 1, qq + 1, qq); else c.I.push(p, qq, p + 1, p + 1, qq, qq + 1); }
+    if (W.streetTiles) continue;
     // shrubs and small trees on the slope, dense (the slope is planted and gone wild)
     const segL = wb.s[j] - wb.s[i];
     for (let t = 0; t < segL; t += 0.12 + R() * 0.25) {
@@ -211,6 +212,23 @@ export function buildCitySide(scene, W, { cws, index, land, terrain, allB, stree
     scene.add(m); stream.add(m, 2600);
   }
 
+  if (W.streetTiles) {
+    // The same placement pass below runs in the offline bake. Only the shared
+    // leaf mesh and material are needed here until the first district arrives.
+    const geometry = shrubGeometry(rng(9051)), material = foliageMaterial('shrub', .6);
+    const mountShrubs = rows => {
+      if (!rows.length) return null;
+      const mesh = new THREE.InstancedMesh(geometry, material, rows.length);
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(rows.length * 3),3);
+      rows.forEach((row, i) => {
+        mesh.instanceMatrix.array.set(row.subarray(1,17), i*16);
+        mesh.instanceColor.array.set(row.subarray(17,20), i*3);
+      });
+      mesh.computeBoundingSphere(); scene.add(mesh);
+      return () => { mesh.removeFromParent(); mesh.dispose(); };
+    };
+    return { treeSpots, stats, built, mountShrubs };
+  }
   // ---------- open ground and the gaps between houses (city side, up to ~700 m inland) ----------
   const frontRow = new Float32Array(Math.ceil(wb.len / 40) + 1).fill(260);
   for (const b of allB) {
@@ -277,15 +295,20 @@ export function cityLandmarks(scene, W, { allB, index, land, terrain }) {
   const stats = {}, q = {};
   addGolghar(scene, W, GOLGHAR, terrain.at(GOLGHAR.x, GOLGHAR.z) + 0.045);
   gandhiMaidan(scene, W, land, terrain);
-  let nObb = 0;
+  const nObb = W.streetTiles ? 0 : addHouseColliders(W, allB, index).length;
+  stats.obbs = nObb;
+  return stats;
+}
+
+export function addHouseColliders(W, allB, index) {
+  const colliders = [], q = {};
   for (const b of allB) {
     const [cx, cz] = centroid(b.pts), r = index.query(cx, cz, 160, -1, q);
     if (!r) continue;
     const o = minRect(b.pts); if (!o) continue;
-    const ob = W.addOBB(o.x, o.z, o.hw, o.hl, o.yaw); ob.top = GROUND + b.h + 1; nObb++;
+    const ob = W.addOBB(o.x, o.z, o.hw, o.hl, o.yaw); ob.top = GROUND + b.h + 1; colliders.push(ob);
   }
-  stats.obbs = nObb;
-  return stats;
+  return colliders;
 }
 
 // minimum-area rectangle over the footprint's edge directions -> OBB for W.addOBB / circleOBB

@@ -451,11 +451,66 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
   const { wallMat, detailMat, grillMat, night } = houseMaterials(GROUND, { low });
   const aoMat = new THREE.MeshBasicMaterial({ color: 0x000000, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   onNight(night);
+  // sim14: a new tile's detail dissolves in over the far facade (screen-door, as the near trees do) instead
+  // of popping (?dissolve=0 turns it off). The discard lives behind #ifdef DISSOLVE, so the shared materials
+  // every settled tile draws with keep a discard-free program (early depth test intact). A fading mesh steps
+  // through a fixed ladder of LEVELS pre-made fade materials per base material (one extra compiled program
+  // per base, created once, no per-tile clones); each step holds its own constant uDissolve.
+  const DISSOLVE = typeof location === 'undefined' || new URLSearchParams(location.search).get('dissolve') !== '0';
+  const LEVELS = 6, FADE = 0.7;   // steps, seconds
+  const dissolvable = (mat) => {
+    const prev = mat.onBeforeCompile;
+    mat.onBeforeCompile = (sh, r) => {
+      prev.call(mat, sh, r);
+      sh.uniforms.uDissolve = mat.fadeU || { value: 1 };
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDissolve;')
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n#ifdef DISSOLVE\nif (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > uDissolve) discard;\n#endif');
+    };
+  };
+  const ladders = new Map();   // base material -> [fade materials, faintest first]
+  const ladderFor = (base) => {
+    let L = ladders.get(base);
+    if (L) return L;
+    L = [];
+    for (let i = 0; i < LEVELS; i++) {
+      const v = (i + 1) / (LEVELS + 1);
+      let c;
+      if (base === aoMat) { c = aoMat.clone(); c.opacity = v * aoMat.opacity; }
+      else {
+        const ud = base.userData; base.userData = {};   // Material.copy deep-copies userData through JSON: keep the shared uniforms out
+        c = base.clone(); base.userData = ud; c.userData = ud;
+        c.onBeforeCompile = base.onBeforeCompile; c.customProgramCacheKey = base.customProgramCacheKey;
+        c.defines = { ...(base.defines || {}), DISSOLVE: '' };
+        const shared = base.onBeforeCompile, U = { value: v };
+        c.onBeforeCompile = (sh, r) => { shared.call(base, sh, r); sh.uniforms.uDissolve = U; };
+      }
+      c.base = base; L.push(c);
+    }
+    ladders.set(base, L);
+    return L;
+  };
+  if (DISSOLVE) for (const m of [wallMat, detailMat, grillMat]) dissolvable(m);
+  const fading = [];   // { m, base, t0 }
+  const startFade = (m) => {
+    if (!DISSOLVE) return;
+    const base = m.material;
+    m.material = ladderFor(base)[0]; fading.push({ m, base, t0: performance.now() / 1000 });
+  };
+  const stepFades = () => {
+    if (!fading.length) return;
+    const now = performance.now() / 1000;
+    for (const [base, L] of ladders) if (base !== aoMat) for (const c of L) c.emissiveIntensity = base.emissiveIntensity;
+    for (let i = fading.length - 1; i >= 0; i--) {
+      const f = fading[i], k = (now - f.t0) / FADE;
+      if (k >= 1 || !f.m.parent) { f.m.material = f.base; fading.splice(i, 1); }
+      else f.m.material = ladders.get(f.base)[Math.min(LEVELS - 1, Math.floor(k * LEVELS))];
+    }
+  };
 
   // bucket footprints into tiles; spatial grid for party-wall tests
   const tiles = new Map(), grid = new Map(), G = 24;
   const gk = (i, j) => i * 100003 + j;
-  buildings.forEach((b) => {
+  const insert = (b) => {
     if (b.noDetail) return;
     const [cx, cz] = centroid(b.pts);
     const k = Math.floor(cx / TILE) + ':' + Math.floor(cz / TILE);
@@ -464,7 +519,9 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
     let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     b.bb = [x0, z0, x1, z1];
     for (let i = Math.floor(x0 / G); i <= Math.floor(x1 / G); i++) for (let j = Math.floor(z0 / G); j <= Math.floor(z1 / G); j++) { const q = gk(i, j); let a = grid.get(q); if (!a) grid.set(q, a = []); a.push(b); }
-  });
+    return t;
+  };
+  buildings.forEach(insert);
   const party = (x, z, self) => {
     for (const b of grid.get(gk(Math.floor(x / G), Math.floor(z / G))) || []) {
       if (b === self) continue; const bb = b.bb;
@@ -565,6 +622,43 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
   const BUDGET = 2.5;   // ms of house building per frame
   return {
     stats, tiles: list,
+    addBuildings(records) {
+      const touched = new Set(records.map(insert));
+      for (const tile of touched) {
+        if (!tile) continue;
+        if (tile.meshes) { drop(tile); stats.live--; }
+        if (K.job?.t === tile) { for (const m of K.job.out) m.geometry.dispose(); K.job = null; }
+      }
+      list.length = 0;
+      for (const tile of tiles.values()) list.push(tile);
+      last.x = Infinity;
+    },
+    removeBuildings(records) {
+      const removed = new Set(records), affected = new Set();
+      for (const b of records) {
+        if (!b.bb) continue;
+        const [cx, cz] = centroid(b.pts);
+        affected.add(Math.floor(cx / TILE) + ':' + Math.floor(cz / TILE));
+        const [x0,z0,x1,z1] = b.bb;
+        for (let i = Math.floor(x0/G); i <= Math.floor(x1/G); i++) for (let j = Math.floor(z0/G); j <= Math.floor(z1/G); j++) {
+          const k = gk(i,j), cell = grid.get(k);
+          if (!cell) continue;
+          const at = cell.indexOf(b);
+          if (at >= 0) cell.splice(at,1);
+          if (!cell.length) grid.delete(k);
+        }
+      }
+      for (const key of affected) {
+        const tile = tiles.get(key);
+        if (tile.meshes) { drop(tile); stats.live--; }
+        if (K.job?.t === tile) { for (const m of K.job.out) m.geometry.dispose(); K.job = null; }
+        tile.list = tile.list.filter(b => !removed.has(b));
+        if (!tile.list.length) tiles.delete(key);
+      }
+      list.length = 0;
+      for (const tile of tiles.values()) list.push(tile);
+      last.x = Infinity;
+    },
     update(cam, force = false) {
       if (force || (cam.x - last.x) ** 2 + (cam.z - last.z) ** 2 > 9) {
         last.copy(cam); pending.length = 0; cursor = 0;
@@ -578,8 +672,9 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
         if (K.job && Math.hypot(K.job.t.x - cam.x, K.job.t.z - cam.z) > DROP) K.job = null;
       }
       const start = performance.now();
+      stepFades();
       if (force) { for (const [, m] of show) scene.add(m); show.length = 0; }
-      else if (show.length) { const [, m] = show.shift(); scene.add(m); }
+      else if (show.length) { const [, m] = show.shift(); startFade(m); scene.add(m); }
       const until = force ? Infinity : start + BUDGET;
       while (K.job || cursor < pending.length) {
         if (!K.job) begin(pending[cursor++][1]);

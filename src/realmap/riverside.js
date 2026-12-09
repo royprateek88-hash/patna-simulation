@@ -829,7 +829,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     const [sd, , gr] = gwAt(x, z, D[k], M.dRoad[k], M.main[k]);
     return gr / (sd + gr + 1e-3);
   };
-  return { model: M, zones, paintMinimap, buildPitching, skipCell: (i, j) => mine[i * TNZ + j] === 1, ghatAt, gateAt, update, stats, wet, grassAt };
+  return { model: M, zones, paintMinimap, buildPitching, cellMask: mine, skipCell: (i, j) => mine[i * TNZ + j] === 1, ghatAt, gateAt, update, stats, wet, grassAt };
 }
 
 // [polish3] Ghat steps and walls: old plastered concrete and brick, sun-bleached and stained, the nosings worn

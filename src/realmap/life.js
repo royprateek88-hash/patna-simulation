@@ -18,6 +18,7 @@ import { vehicleCaster } from '../vehicle-shadows.js';
 import { Land, CW_IN, PARAPET, WATER_Y } from './data.js';
 import { buildPromenade, RoadFrame, PU0, PU1, PY, LEDGE, STAIR_END, STAIR_W } from './promenade.js';
 import { layoutChowpati, buildChowpati, chowDensity, stallLocal } from './chowpati.js';   // digha2
+import { StateStore } from '../stream/state.js';   // sim14: persistent entity state
 
 const CH = 100;                 // crowd chunk length along the road (m)
 const SEAT = 0.46;              // hip-to-seat height of the sitting clip (crowd.js)
@@ -42,6 +43,7 @@ const yawX = (dx, dz) => Math.atan2(-dz, dx);
 const local = (st, lx, lz) => ({ x: st.x + lx * Math.cos(st.th) + lz * Math.sin(st.th), z: st.z - lx * Math.sin(st.th) + lz * Math.cos(st.th) });
 
 export function realLife(scene, world, quality = {}) {
+  world.state ||= new StateStore();   // sim14: the world's StateStore (stream14 owns it; made here if not yet)
   const W = world, prom = buildPromenade(scene, W, quality, { benchAt: (s) => chowDensity(s) < 0.5 }), F = prom.F;
   const eb = W.cws[0], wb = W.cws[1], Fw = new RoadFrame(wb, W.index, 1);
   const land = new Land(W.osm.land);
@@ -64,8 +66,8 @@ export function realLife(scene, world, quality = {}) {
     for (let i = Math.floor(x0 / HC); i <= Math.floor(x1 / HC); i++) for (let j = Math.floor(z0 / HC); j <= Math.floor(z1 / HC); j++) { const k = hk(i, j); let a = HG.get(k); if (!a) HG.set(k, a = []); a.push([x0, z0, x1, z1, b.pts]); }
   }
   const inPoly = (pts, x, z) => { let r = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, zi] = pts[i], [xj, zj] = pts[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) r = !r; } return r; };
-  const inHouse = (x, z, pad = 1.2) => (HG.get(hk(Math.floor(x / HC), Math.floor(z / HC))) || []).some(([x0, z0, x1, z1, pts]) =>
-    x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad && (inPoly(pts, x, z) || inPoly(pts, x + pad, z) || inPoly(pts, x - pad, z) || inPoly(pts, x, z + pad) || inPoly(pts, x, z - pad)));
+  const inHouse = W.containsBuilding || ((x, z, pad = 1.2) => (HG.get(hk(Math.floor(x / HC), Math.floor(z / HC))) || []).some(([x0, z0, x1, z1, pts]) =>
+    x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad && (inPoly(pts, x, z) || inPoly(pts, x + pad, z) || inPoly(pts, x - pad, z) || inPoly(pts, x, z + pad) || inPoly(pts, x, z - pad))));
   W.inHouse = inHouse;
   const blocked = (x, z) => inHouse(x, z) || !!W.bounds(x, z, 0.8, true, x, -10);
   const bands = [];
@@ -221,7 +223,11 @@ export function realLife(scene, world, quality = {}) {
         if (R() > prob || nearCp(s)) continue;
         const variant = carNames[(R() * carNames.length) | 0], vd = A.veh[variant], p = F.at(s + rr(-0.4, 0.4), 5.45 + rr(-0.1, 0.12));
         const type = Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(variant)) || 'hatch';
-        parked.push({ variant, type, parked: true, x: p.x, y: 0, z: p.z, yaw: Math.atan2(p.tx, p.tz) + rr(-0.03, 0.03), speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, rl: true });
+        const yaw = Math.atan2(p.tx, p.tz) + rr(-0.03, 0.03);
+        // sim14: a stable key per row slot; a car the player took stays gone when its stretch is rebuilt
+        const key = 'parked:' + Math.round(p.x) + ':' + Math.round(p.z);
+        if (W.state.get(key)?.gone) continue;
+        parked.push({ variant, type, parked: true, x: p.x, y: 0, z: p.z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, rl: true, key });
       }
     };
     if (carNames.length) { cars(300, 1640, 0.34); cars(3060, 3300, 0.25); cars(5150, 5500, 0.25); }
@@ -354,6 +360,11 @@ export class RealCrowdLayout {
   drop(k) {
     const c = this.crowd, ch = this.active.get(k); this.active.delete(k);
     if (!ch) return;
+    for (const p of [...c.people, ...(c.away || [])]) {
+      if (p.chunk === k && p.stateKey && p.hp < 3) {
+        this.W.state.set(p.stateKey, { hp: p.hp, x: p.x, y: p.y, z: p.z, yaw: p.yaw, down: p.mode === 'down' }, p);
+      }
+    }
     c.people = c.people.filter((p) => p.chunk !== k);
     if (c.away) c.away = c.away.filter((p) => p.chunk !== k);
     for (const s of this.shelters) if (s.chunk === k) s.used = 0;
@@ -512,7 +523,10 @@ export class RealCrowdLayout {
     }
 
     // ---- finish: defaults, then nudge people off furniture and off each other ----
-    for (const p of list) c.initPerson(p, W);
+    for (const p of list) {
+      p.stateKey = 'person:' + k + ':' + p.zone + ':' + Math.round(p.x*10) + ':' + Math.round(p.z*10);
+      c.initPerson(p, W);
+    }
     const placed = [];
     for (const p of [...list].sort((a, b) => (a.mode === 'sit' ? 0 : 1) - (b.mode === 'sit' ? 0 : 1))) {
       if (p.mode !== 'sit' && p.zone !== 'follow') {
@@ -528,6 +542,12 @@ export class RealCrowdLayout {
         if (p.x !== x0 || p.z !== z0) p.y = W.heightAt(p.x, p.z, p.y);
       }
       placed.push(p);
+    }
+    for (const p of list) {
+      const saved = W.state.get(p.stateKey);
+      if (!saved) continue;
+      p.hp = saved.hp; p.x = saved.x; p.y = saved.y; p.z = saved.z; p.yaw = saved.yaw;
+      if (saved.down) { p.mode = 'down'; p.timer = 2; }
     }
     c.people.push(...list); c.groups.push(...groups);
     c.envFresh = true;   // env-life: crowd.envTick decides who of them is out at this hour before they are drawn

@@ -33,3 +33,6 @@
 /manifest.webmanifest
   Content-Type: application/manifest+json
   Cache-Control: no-cache
+
+/assets/osm/chunks/index.json
+  Cache-Control: no-cache
