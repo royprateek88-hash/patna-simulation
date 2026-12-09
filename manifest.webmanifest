@@ -1,6 +1,6 @@
 {
-  "name": "Ganga Path",
-  "short_name": "Ganga Path",
+  "name": "Patna Simulation",
+  "short_name": "Patna Simulation",
   "description": "Drive Patna’s J.P. Ganga Path in the browser.",
   "start_url": "./",
   "scope": "./",

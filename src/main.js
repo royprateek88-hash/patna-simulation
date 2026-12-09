@@ -73,7 +73,7 @@ function startupFailed(error, kind) {
     loading.dataset.failed = 'true';
     const panel = document.createElement('div');
     const message = document.createElement('p'), retry = document.createElement('button');
-    message.textContent = 'Couldn’t load Ganga Path.';
+    message.textContent = 'Couldn’t load Patna Simulation.';
     retry.type = 'button'; retry.textContent = 'Retry';
     retry.addEventListener('click', () => location.reload(), { once: true });
     panel.append(message, retry); loading.replaceChildren(panel);
@@ -437,7 +437,6 @@ const menu = createMenu({ settings, save: saveSettings, apply: applySettings, qu
 const touch = createTouch({
   enabled: hasCoarsePointer(),
   press: (code) => { if (code === 'Pause') menu.toggle(); else if (started) once.add(code); },
-  onFirstTouch: () => { document.querySelector('#start .go').textContent = startOnFoot ? 'Tap to start' : 'Tap to drive'; },
 });
 // leaving the game (Esc out of mouse look, another window) pauses it
 document.addEventListener('pointerlockchange', () => {
@@ -1279,7 +1278,6 @@ function playFrame(now) {
 
 // ---------- start screen ----------
 const startEl = document.getElementById('start');
-if (startOnFoot) startEl.querySelector('.go').textContent = 'Click to start';
 new ResizeObserver(() => {
   const { width, height } = viewportSize();
   if (width === 0 || height === 0 || (width === viewWidth && height === viewHeight)) return;
@@ -1293,6 +1291,12 @@ new ResizeObserver(() => {
 function begin(event) {
   if (started && startEl.classList.contains('hidden')) return;
   started = true; startEl.classList.add('hidden');
+  const opening = document.getElementById('openingArt');
+  if (opening) {
+    const video = opening.querySelector('video');
+    video.pause(); video.removeAttribute('src'); video.load();
+    opening.remove();
+  }
   touch.show(true);
   document.getElementById('hud').classList.remove('hidden');
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
@@ -1302,7 +1306,7 @@ function begin(event) {
     hud.toast(touch.state.active ? 'Left thumb moves · drag to look around' : controls, 4);
   }
 }
-startEl.addEventListener('click', begin);
+startEl.addEventListener('click', event => { if (event.target.closest('.go, .place.here')) begin(event); });
 if (Q.has('autostart') && !Q.has('capture')) {
   const unlock = () => {
     if (settings.sound && !sound.on) sound.toggle();

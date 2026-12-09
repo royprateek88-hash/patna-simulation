@@ -9,10 +9,6 @@ export function createLocationPicker({ current, query, remember }) {
   // the loading screen names the place being built
   const where = document.getElementById('loadPlace');
   if (where) where.textContent = current === COMPACT ? 'Compact drive · Marine Drive' : `${current.name} · ${current.subtitle}`;
-  if (current.blurb && start) {
-    const p = start.querySelector('p.blurb');
-    if (p) p.textContent = current.blurb;
-  }
   if (!start || !list) return { cards: [] };
 
   const go = (entry) => {
@@ -28,16 +24,16 @@ export function createLocationPicker({ current, query, remember }) {
   };
 
   const cards = [];
-  const make = (entry, i, small) => {
+  const make = (entry) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'place' + (small ? ' small' : '');
+    b.className = 'place';
     b.dataset.loc = entry.id;
     const here = entry.id === current.id, soon = !entry.ready;
     if (here) b.classList.add('here');
     if (soon) { b.classList.add('soon'); b.setAttribute('aria-disabled', 'true'); }
-    const tag = here ? 'Ready' : soon ? 'Coming soon' : small ? 'Switch' : 'Load';
-    b.innerHTML = `<span class="num">${small ? '' : String(i + 1).padStart(2, '0')}</span><span class="nm"></span><span class="sb"></span><span class="tag">${tag}</span>`;
+    if (here) b.setAttribute('aria-current', 'location');
+    b.innerHTML = '<span class="nm"></span><span class="sb"></span>';
     b.querySelector('.nm').textContent = entry.name;
     b.querySelector('.sb').textContent = entry.subtitle;
     b.setAttribute('aria-label', `${entry.name}, ${entry.subtitle}${here ? ' (loaded, press to start)' : soon ? ' (coming soon)' : ''}`);
@@ -48,8 +44,8 @@ export function createLocationPicker({ current, query, remember }) {
     cards.push(b);
     return b;
   };
-  LOCATIONS.forEach((entry, i) => list.append(make(entry, i, false)));
-  list.append(make(COMPACT, LOCATIONS.length, true));
+  LOCATIONS.forEach(entry => list.append(make(entry)));
+  list.append(make(COMPACT));
 
   // keyboard: arrows move focus between the cards; Enter / Space on another place switches to it
   addEventListener('keydown', (e) => {
