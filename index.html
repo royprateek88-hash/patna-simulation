@@ -101,7 +101,9 @@
 })();
 </script>
 <script nomodule>document.addEventListener('DOMContentLoaded', function () { window.__gpFatal && window.__gpFatal(null, 'old'); });</script>
-<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+<!-- [webgpu] experimental: ?renderer=webgpu maps 'three' to the r170 WebGPU build (core + TSL in one file, so
+     there is one THREE); without it the game loads the WebGL build exactly as before -->
+<script>{const gpu=new URLSearchParams(location.search).get('renderer')==='webgpu';window.__webgpu=gpu;const m=document.createElement('script');m.type='importmap';m.textContent=JSON.stringify({imports:{three:gpu?'./lib/three-webgpu.js':'./lib/three.module.min.js'}});document.currentScript.after(m);}</script>
 <style>
 :root{ --disp:"Arial Black",Impact,"Helvetica Neue",sans-serif; --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --acc:#ffb04a; }
 *{box-sizing:border-box}

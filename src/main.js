@@ -81,10 +81,19 @@ const boot = window.__boot = {};
 const bootMark = (name) => { boot[name] = Math.round(performance.now()); };
 THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => loadProgress(FILES * loaded / Math.max(total, 90), 'Loading ' + LOC.name);
 // with post-processing the scene is multisampled in its own target, so the canvas itself is not
-const usePost = Q.get('fx') !== '0' && (!quality.low || Q.get('fx') === '1');
+// [webgpu] experimental WebGPU renderer (index.html picks the build): the GLSL post chain does not run on it
+const WEBGPU = !!(window.__webgpu && THREE.WebGPURenderer);
+const usePost = !WEBGPU && Q.get('fx') !== '0' && (!quality.low || Q.get('fx') === '1');
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: !usePost, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('capture') });
+  if (WEBGPU) {
+    // falls back to its own WebGL 2 backend where navigator.gpu is missing
+    renderer = new THREE.WebGPURenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    await renderer.init();
+    window.__renderBackend = renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl2 (WebGPURenderer fallback)';
+    // the parts of WebGLRenderer's surface the game calls, mapped onto WebGPURenderer
+    renderer.capabilities ||= { isWebGL2: true, getMaxAnisotropy: () => renderer.getMaxAnisotropy?.() ?? 16, maxTextureSize: renderer.backend?.device?.limits?.maxTextureDimension2D ?? 8192, maxSamples: 4, precision: 'highp' };
+  } else renderer = new THREE.WebGLRenderer({ canvas, antialias: !usePost, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('capture') });
 } catch (error) {
   startupFailed(error, 'webgl');
 }
