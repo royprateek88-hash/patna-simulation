@@ -1,4 +1,4 @@
-// Shared headless-browser plumbing for the tools: serves the checkout from disk at http://game.local/
+// Shared headless-browser plumbing for the tools: serves the checkout from disk at https://game.local/
 // (no local server) and opens pages in a GPU-backed Chromium. Needs `npm install` in tools/ once, and a
 // Chromium that playwright-core can find (`npx playwright-core install chromium`).
 import { createRequire } from 'node:module';
@@ -15,7 +15,7 @@ const TYPES = {
 
 export async function launch({ width = 1280, height = 720 } = {}) {
   const { chromium } = require('playwright-core');
-  const browser = await chromium.launch({ headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
+  const browser = await chromium.launch({ headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--enable-unsafe-webgpu'] });
   const context = await browser.newContext({ viewport: { width, height } });
   return { browser, context };
 }
@@ -24,7 +24,7 @@ export async function launch({ width = 1280, height = 720 } = {}) {
 export async function openPage(context, target, { blockWeather = true } = {}) {
   const page = await context.newPage();
   const net = { bytes: 0, requests: 0, files: [] }, errors = [], info = [];
-  await page.route('http://game.local/**', (route) => {
+  await page.route('https://game.local/**', (route) => {
     let file = path.join(ROOT, decodeURIComponent(new URL(route.request().url()).pathname));
     if (file.startsWith(ROOT) && fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
     if (!file.startsWith(ROOT) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: 'not found' });
@@ -39,6 +39,6 @@ export async function openPage(context, target, { blockWeather = true } = {}) {
     if (message.type() === 'error' && !/open-meteo|ERR_FAILED/.test(text)) errors.push('console ' + text.slice(0, 400));
     else if (text.startsWith('[')) info.push(text.slice(0, 2000));
   });
-  await page.goto('http://game.local/' + target);
+  await page.goto('https://game.local/' + target);
   return { page, net, errors, info };
 }
