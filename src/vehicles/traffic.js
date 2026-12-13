@@ -759,10 +759,19 @@ export class Traffic {
     // rush-hour platoons: respawns come in pulses per lane, so cars travel in bunches with gaps between
     const pulse = E && E.platoon > 0.05 ? E.platoon : 0;
     this.dens += (dens - this.dens) * Math.min(1, dt * 0.4);
-    const L = this.byLane;
-    for (const l of L) l.length = 0;
-    for (const v of V) if (v.active) L[v.lane].push(v);
-    for (const l of L) { l.sort((a, b) => a.s - b.s); for (let i = 0; i < l.length; i++) l[i].idx = i; }
+    // The unified map has many more street segments than active vehicles.
+    const occupied = this._occupied ||= [];
+    for (const lane of occupied) lane.length = 0;
+    occupied.length = 0;
+    for (const v of V) if (v.active) {
+      const lane = this.byLane[v.lane];
+      if (!lane.length) occupied.push(lane);
+      lane.push(v);
+    }
+    for (const lane of occupied) {
+      if (lane.length > 1) lane.sort((a, b) => a.s - b.s);
+      for (let i = 0; i < lane.length; i++) lane[i].idx = i;
+    }
     // sim14: distance-tiered simulation. A car out of view and past SIM_MID m from the player is driven every
     // 2nd frame, past SIM_FAR m every 4th, with the time it skipped; nothing it does there can be seen, and it
     // is back on every frame as soon as it is in view or close (so in-view motion stays exactly as smooth).
@@ -995,7 +1004,12 @@ export class Traffic {
     for (let tries = 0; tries < 32; tries++) {
       if (local) {
         if (feedTo <= feedFrom) break;
-        v.s = feedFrom + R() * (feedTo - feedFrom);
+        // Seed busy streets close to the focus first. Fall back to the whole
+        // window if these slots are blocked, retaining all clearance checks.
+        if (local.filling && local.busy && tries < 6) {
+          const lo = Math.max(feedFrom, local.s - 108), hi = Math.min(feedTo, local.s + 85);
+          v.s = lo + R() * (hi - lo);
+        } else v.s = feedFrom + R() * (feedTo - feedFrom);
       } else if (tries === 0 && !focus) { /* keep the constructor's platoon spot */ }
       else if (list.length && R() < 0.65 && !bubble?.dress) {
         const b = list[(R() * list.length) | 0];
@@ -1014,7 +1028,7 @@ export class Traffic {
       // never where it can be seen arriving, unless the whole stretch is being dressed at once
       if (focus && !local?.filling && !bubble?.dress && (local || bubble || tries < 28) && this.inView(v)) continue;
       if (!this.roomAt(v, obstacles, 2.5) || (local && !this.local.clearAt(v))) continue;
-      v.speed = local ? Math.min(v.des, path.localSpeed) * .55 : v.des * .7; v.active = true; v.stuck = 0; v.ghost = 0; v.plan = null; v.sig = 0; v.steer = 0; v.kp = 0; v.pullOut = false;
+      v.speed = local ? Math.min(v.des, path.localSpeed) * .55 : v.des * .7; v.active = true; v.stuck = 0; v.ghost = 0; v.plan = null; v.sig = 0; v.steer = 0; v.kp = 0; v.bendTimer = 0; v.pullOut = false;
       this.reindex(v);
       return;
     }
@@ -1028,6 +1042,9 @@ export class Traffic {
   followBubble(bubble, focus, obstacles) {
     const jumped = !bubble.at || Math.hypot(focus.x - bubble.at.x, focus.z - bubble.at.z) > 250;
     (bubble.at ||= { x: 0, z: 0 }).x = focus.x; bubble.at.z = focus.z;
+    // Lane anchors are used only at respawn, never for steering.
+    if (!jumped && (focus.x - bubble.anchorX) ** 2 + (focus.z - bubble.anchorZ) ** 2 < 9) return;
+    bubble.anchorX = focus.x; bubble.anchorZ = focus.z;
     for (let lane = 0; lane < bubble.lanes; lane++) {
       const path = this.paths[lane];
       bubble.s[lane] = path.nearest(focus.x, focus.z, jumped ? path.len / 2 : bubble.s[lane], jumped ? path.n : 40);

@@ -344,13 +344,18 @@ export function shopTextures() {
   ge.fillStyle = '#000'; ge.fillRect(0, 0, W, H);
   const goods = ['#8a7860', '#6d583d', '#968f80', '#743e35', '#445a47', '#384c5e', '#a18248', '#5e4d41'];
   const signs = [['#962b2b', '#f2ece0'], ['#244d7a', '#f2ece0'], ['#265c3e', '#f2ece0'], ['#b9932f', '#221810']];
+  const names = ['पटना साइकिल स्टोर', 'मगध लिट्टी चोखा', 'गंगा मेडिकल हॉल', 'बिहार चाय भंडार'];
   for (let k = 0; k < 4; k++) {
     const X = k * 256;
     g.fillStyle = '#756f64'; g.fillRect(X, 0, 256, H);              // pillars / lintel
     g.fillStyle = '#4c4740'; g.fillRect(X, 0, 256, 30);
     const [bg, fg] = signs[k];
     g.fillStyle = bg; g.fillRect(X + 10, 4, 236, 22);
-    g.fillStyle = fg; for (let w = 0; w < 6; w++) g.fillRect(X + 24 + w * 34, 12, 22, 5);
+    g.fillStyle = fg;
+    g.font = 'bold 17px "Kohinoor Devanagari", "Noto Sans Devanagari", sans-serif';
+    g.textAlign = 'center';
+    g.fillText(names[k], X + 128, 21, 218);
+    for (const x of [16, 237]) g.fillRect(X + x, 9, 3, 12);
     g.fillStyle = 'rgba(70,58,42,.24)'; g.fillRect(X + 10, 21, 236, 5);
     const open = k === 1 || k === 3;
     if (!open) {
@@ -370,6 +375,16 @@ export function shopTextures() {
       g.fillStyle = '#2e383b'; g.fillRect(X + 16, 198, 224, 24);
       g.fillStyle = '#756654'; g.fillRect(X + 12, 184, 232, 6);
       g.fillStyle = '#6f7370'; g.fillRect(X + 12, 34, 232, 22);
+      // Brass tea urn or a steel griddle, with terracotta cups along the ledge.
+      g.fillStyle = '#292623'; g.fillRect(X + 28, 177, 72, 7);
+      g.fillStyle = k === 3 ? '#b68a54' : '#79736d';
+      g.fillRect(X + 36, k === 3 ? 135 : 168, 55, k === 3 ? 42 : 9);
+      g.fillStyle = '#e3d2b0'; g.fillRect(X + 39, k === 3 ? 135 : 168, 4, k === 3 ? 40 : 8);
+      for (let j = 0; j < 7; j++) {
+        const x = X + 124 + j * 15;
+        g.fillStyle = '#b86539'; g.fillRect(x, 173, 9, 11);
+        g.fillStyle = '#eda878'; g.fillRect(x - 1, 172, 11, 2);
+      }
       ge.fillStyle = '#3b2d1c'; ge.fillRect(X + 16, 56, 224, 128);
       ge.fillStyle = '#ffdfb0'; ge.fillRect(X + 34, 58, 188, 7);
     }

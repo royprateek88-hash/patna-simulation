@@ -260,6 +260,13 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
   const eligible = traffic.vehicles.filter(v => !v.parked && v.lane < traffic.bubble.lanes &&
     (v.type === 'bike' || v.type === 'auto' || COMPACT.test(v.variant)));
   let due = 0, mix = 0, lastX, lastZ;
+  const sample = {};
+  const idle = [], spare = [];
+  const available = v => !borrowed.has(v);
+  const take = type => {
+    const match = v => v.type === type && available(v);
+    return idle.find(match) || spare.find(match) || idle.find(available) || spare.find(available);
+  };
 
   const release = (v, home) => {
     traffic.hide(v);
@@ -288,15 +295,18 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
       for (const id of index.around(focus.x, focus.z, REACH + 20, nearby)) {
         const lane = traffic.paths[id];
         const s = lane.nearest(focus.x, focus.z, lane.len * .5, lane.n);
-        const point = lane.sample(s, {});
+        const point = lane.sample(s, sample);
         const dist = Math.hypot(point.x - focus.x, point.z - focus.z);
         if (dist > REACH) continue;
         const lo = Math.max(5, s - BEHIND), hi = Math.min(lane.len - 8, s + AHEAD);
         if (hi - lo < 44) continue;
         const rank = dist + (lane.curbLane ? 0 : 9);
         const spacing = traffic.quality.low ? 32 : lane.general ? 29 : lane.curbLane ? 21 : 24;
-        const target = Math.min(12, Math.round((hi - lo) / spacing));
-        windows.set(id, { s, lo, hi, rank, target: Math.max(2, Math.round(target * traffic.dens)), count: 0, filling: false });
+        // Concentrate autos and two-wheelers on the nearest busy streets.
+        // Retain the pool cap and back off when the renderer is under pressure.
+        const busy = !traffic.quality.low && !traffic.quality.budget && dist < 95 && traffic.dens > .55;
+        const target = Math.min(busy ? 16 : 12, Math.round((hi - lo) / (busy ? spacing * .74 : spacing)));
+        windows.set(id, { s, lo, hi, rank, busy, target: Math.max(2, Math.round(target * traffic.dens)), count: 0, filling: false });
       }
       for (const [v, home] of borrowed) {
         const win = windows.get(v.lane);
@@ -306,6 +316,14 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
           continue;
         }
         release(v, home);
+      }
+      if (!windows.size || borrowed.size >= cap) return;
+      // Classify once per refresh instead of repeating visibility tests for every vacancy.
+      idle.length = spare.length = 0;
+      for (const v of eligible) {
+        if (borrowed.has(v) || v.wreck || v.jacked || v.rank > traffic.densFor(v)) continue;
+        if (!v.active) idle.push(v);
+        else if ((v.x - focus.x) ** 2 + (v.z - focus.z) ** 2 > 90000 && !traffic.inView(v)) spare.push(v);
       }
       const ordered = [...windows].sort(([, a], [, b]) => a.rank - b.rank);
       // Seed a little traffic on both approaches first. Otherwise the closest
@@ -317,12 +335,7 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
         while (win.count < limit && borrowed.size < cap) {
           // Take cars that are not being simulated first; a running one only from well away from the player, so
           // the corridor the player drives along (the Ganga Path beside a side street) keeps its own traffic.
-          const free = v => !borrowed.has(v) && !v.wreck && !v.jacked && v.rank <= traffic.densFor(v);
-          const idle = v => free(v) && !v.active;
-          const spare = v => free(v) && !traffic.inView(v) && Math.hypot(v.x - focus.x, v.z - focus.z) > 300;
-          const type = MIX[mix++ % MIX.length];
-          const v = eligible.find(v => v.type === type && idle(v)) || eligible.find(v => v.type === type && spare(v)) ||
-            eligible.find(idle) || eligible.find(spare);
+          const v = take(MIX[mix++ % MIX.length]);
           if (!v) break;
           const home = { lane: v.lane, offset: v.latOff, base: v.latBase };
           borrowed.set(v, home);
