@@ -60,7 +60,9 @@ export function buildRoad(cws, mats, tileSize = 500, opts = {}) {
           const paved = open.median[i];
           const my = paved ? 0.012 : c.dir > 0 ? 0.22 : 0.217;   // [rx-road] the two halves meet at the middle: no z-fighting
           const surface = paved ? T.get(mx, mz, 'junction') : med;
-          surface.quad(P(c, i, CW_IN - 0.18, my), P(c, i, -g0 - 0.2, my), P(c, j, -g1 - 0.2, my), P(c, j, CW_IN - 0.18, my), UP, null, paved ? null : cGrass);
+          // An opening has no 18 cm kerb. Join the carriageway vertices directly.
+          const start = paved ? CW_IN : CW_IN - .18, lip = paved ? .02 : my;
+          surface.quad(P(c, i, start, lip), P(c, i, -g0 - 0.2, my), P(c, j, -g1 - 0.2, my), P(c, j, start, lip), UP, null, paved ? null : cGrass);
           if (!paved) {
           const kuv = [[2, c.s[i]], [2, c.s[j]], [2, c.s[j]], [2, c.s[i]]], K = T.get(mx, mz, 'conc');
           K.quad(P(c, i, CW_IN, 0), P(c, j, CW_IN, 0), P(c, j, CW_IN, 0.24), P(c, i, CW_IN, 0.24), out, kuv, cKerbY);
@@ -157,10 +159,20 @@ export function buildParapets(cws, openings, ghatGap, tileSize = 500) {
       else if (c.b[i]) {
         const edge = (j, y) => [c.x[j] + c.nx[j] * (PARAPET + 0.15),
           c.elevation(j) + y, c.z[j] + c.nz[j] * (PARAPET + 0.15)];
-        tiles.get(c.x[i], c.z[i], 'conc').quad(edge(i, 0.01), edge(i + 1, 0.01),
+        const inner = j => [c.x[j]+c.nx[j]*CW_OUT,c.elevation(j)+.02,c.z[j]+c.nz[j]*CW_OUT];
+        const slab = tiles.get(c.x[i], c.z[i], 'conc');
+        slab.quad(inner(i),inner(i+1),edge(i+1,.01),edge(i,.01),UP,null,concrete);
+        slab.quad(edge(i, 0.01), edge(i + 1, 0.01),
           edge(i + 1, -1), edge(i, -1), [c.nx[i], 0, c.nz[i]], null, concrete);
       }
-      if (c.gap[i] > MEDIAN_MAX && !open.inner[i]) parapet(tiles, c, i, i + 1, -1);
+      if (c.gap[i] > MEDIAN_MAX) {
+        if (!open.inner[i]) parapet(tiles,c,i,i+1,-1);
+        else {
+          const rim=(j,u,y)=>[c.x[j]+c.nx[j]*u,c.elevation(j)+y,c.z[j]+c.nz[j]*u];
+          tiles.get(c.x[i],c.z[i],'conc').quad(rim(i,CW_IN,.02),rim(i+1,CW_IN,.02),
+            rim(i+1,CW_IN-.5,.01),rim(i,CW_IN-.5,.01),UP,null,concrete);
+        }
+      }
     }
   }
   return tiles;
