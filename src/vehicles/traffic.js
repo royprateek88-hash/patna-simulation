@@ -751,6 +751,7 @@ export class Traffic {
     const bubble = focus && this.bubble;
     if (bubble) this.followBubble(bubble, focus, obstacles);
     if (focus) this.local?.update(focus, obstacles);
+    if (focus) this.signals?.update(this.age, focus);
     // Time of day: sunset is rush hour on Marine Drive, afternoons are steady, late night thins right out.
     // env-life: when the living city drives traffic (this.env), density follows ENV.trafficLevel (rush hours x weather)
     const E = this.env, nt = this.night;
@@ -847,6 +848,32 @@ export class Traffic {
         v.bendLimit = turn < .06 ? Infinity : Math.max(3, Math.sqrt(grip * ahead / turn));
       }
       target = Math.min(target, v.bendLimit * (1 - .19 * WET.wet));
+      let signalGap = Infinity;
+      if (path.signals) for (const stop of path.signals) {
+        const d = stop.s - v.s - v.dims.L / 2;
+        if (stop.phase === 2 || d < -.3 || d > 55) continue;
+        if (stop.phase === 1 && d < v.speed * .65 + v.speed ** 2 / 7) continue;
+        signalGap = Math.min(signalGap, Math.max(0, d - .8));
+        // Reserve reaction distance while acceleration ramps down.
+        const room = Math.max(0, signalGap - .65 * v.speed);
+        target = Math.min(target, Math.sqrt(4 * room), room * 1.35);
+      }
+      if (path.checks) for (const s of path.checks) {
+        const ahead = s - v.s;
+        if (ahead < -10 || ahead > 145) continue;
+        // Ease down before the cones, with room for buses to brake in rain.
+        const distance = Math.max(0, ahead - 24);
+        target = Math.min(target, Math.sqrt(path.checkSpeed ** 2 + 4.2 * eSpeed * distance));
+      }
+      // Only a patrol approaching from behind on this carriageway gets priority.
+      let yieldLane = false;
+      if (path.mainline && path.adjacent >= 0 && this.patrols?.length) {
+        for (const unit of this.patrols) {
+          if (unit.path !== path || unit.s >= v.s || v.s - unit.s > 52 || Math.abs(unit.y - v.y) > 2.5) continue;
+          yieldLane = true;
+          break;
+        }
+      }
       // dense fog: some drivers crawl with their hazards on
       v.hazard = !!E && E.hazard > 0.05 && v.rank < 0.15 * E.hazard && !v.parked;
       // autos stop at the roadside for passengers
@@ -899,10 +926,11 @@ export class Traffic {
       const jerk = v.gap < Math.max(5, v.speed * 0.49) ? 20 : 5.5;
       const a0 = v.accel || 0;
       v.accel = a0 + THREE.MathUtils.clamp(wantedAccel - a0, -jerk * dt, jerk * dt);
-      const nextSpeed = Math.max(0, v.speed + v.accel * dt);
-      const ds = (v.speed + nextSpeed) * dt * 0.5;
+      const waitingForGreen = signalGap < Infinity;
+      const nextSpeed = Math.min(Math.sqrt(9 * signalGap), Math.max(0, v.speed + v.accel * dt));
+      const ds = Math.min(signalGap, (v.speed + nextSpeed) * dt * 0.5);
       v.speed = nextSpeed;
-      v.braking = v.accel < -0.72 || v.gap < 4.6;
+      v.braking = v.accel < -0.72 || v.gap < 4.6 || (waitingForGreen && v.speed < 1);
       if (path.open && v.s + ds >= path.len - 1) { this.hide(v); continue; }
       v.s = path.wrap(v.s + ds);
       // lane changes on straights: overtaking, getting round something stopped, drifting back left
@@ -913,6 +941,11 @@ export class Traffic {
           if (Math.abs(v.lat) < 0.5 && (!onRing || v.plan.sq) && this.laneClear(v, v.plan.nl, obstacles, v.plan.sq)) { this.changeLane(v, v.plan.nl, ds); v.pullOut = v.plan.sq; v.pullFrom = v.plan.sq ? v.lead : null; v.plan = null; }
           else if (v.plan.t < -2.5) { v.plan = null; v.sig = 0; }
         }
+      } else if (yieldLane && !onRing && !v.stopT && !v.pull && v.change >= 1 &&
+                 Math.abs(v.lat) < .3 && this.laneClear(v, path.adjacent, obstacles)) {
+        v.plan = { nl: path.adjacent, t: .55, sq: false };
+        v.sig = Math.sign(path.adjacent - v.lane);
+        v.cool = 5;
       } else if (v.cool < 0 && Math.abs(v.lat) < 0.32 && (!path.open || path.mainline) && !(v.stopT > 0)) {
         // Stuck behind something that isn't moving (a parked car, an auto loading up, the player's car): edge out,
         // even on the chowk approach as long as the road is still straight there.
@@ -955,9 +988,9 @@ export class Traffic {
         v.speed = 0; v.accel = -Math.min(5.5, oldSpeed / dt); v.braking = true;
         v.leadKind ||= 'room';
       } else this.reindex(v);
-      // Stuck watchdog. Nothing on this road has a signal, so a long stop is a bug, not traffic:
+      // Preserve queues during a red phase. For other prolonged stops,
       // out of sight it quietly respawns, in sight a junction standoff gets nudged through.
-      if (v.speed < 0.4 && !(v.stopT > 0)) v.stuck += dt; else v.stuck = 0;
+      if (!waitingForGreen && v.speed < 0.4 && !(v.stopT > 0)) v.stuck += dt; else v.stuck = 0;
       if (v.stuck > 6 && !this.inView(v)) { this.hide(v); v.respawn = 0.5 + R(); this.stats.watchdog++; continue; }
       if (v.leadKind === 'zone' && v.speed < 1.5) v.wait += dt; else if (v.speed > 3) v.wait = 0;
       if (v.stuck > STUCK_GHOST && v.leadKind === 'zone') { v.wait += 4; v.stuck = STUCK_GHOST - 3; }

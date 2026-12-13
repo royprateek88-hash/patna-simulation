@@ -214,6 +214,70 @@ export async function runEngineChecks(win, scenario) {
       }
     }
     notes.push('Both tracks, continuous approaches, full crossing, moving train, and coach cleanup');
+  } else if (scenario === 'simulation-checkpost') {
+    const police = g.police, sites = world.checkpoints;
+    assert(sites?.length >= 4 && world.lanePaths.every(p => p.checks?.length), 'Checkpoint lanes missing');
+    const site = sites[0], yaw = Math.atan2(site.tx, site.tz);
+    const driver = { x: site.x, z: site.z, y: site.y, yaw, speed: 8 };
+    police.checkDriving(driver, sites, 30);
+    assert(!police.level && police.approach === site, 'Legal pass incorrectly penalised');
+    driver.y += 9; driver.speed = 18;
+    police.checkDriving(driver, sites, 30);
+    assert(!police.level && !police.approach, 'Checkpoint affected another road level');
+    driver.y = site.y;
+    police.checkDriving(driver, sites, 30);
+    for (let i = 0; i < 240; i++) {
+      police.checkDriving(driver, sites, 30);
+      police.update(1 / 60, driver, true, [], g.camera);
+    }
+    assert(police.level === 1 && police.active.length === 1, 'Expected exactly one speeding report and a patrol');
+    assert(police.active[0].path.checks && finitePose(police.active[0].model.group), 'Incorrect patrol road');
+    const unit = police.active[0], canvas = win.document.createElement('canvas');
+    canvas.width = canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+    world.drawMinimap(ctx, 180, unit.x + 50, unit.z, 0, traffic, []);
+    const pixels = ctx.getImageData(114, 84, 12, 12).data;
+    assert(pixels.some((r,i) => i%4 === 0 && r === 255 && pixels[i+1] === 73), 'Missing patrol marker');
+    police.report('patrol', 5);
+    step(1);
+    assert(win.document.querySelectorAll('#wantedStars .lit').length === 5, 'HUD did not show five stars');
+    police.clear();
+    step(1);
+    assert(!traffic.patrols.length && !police.level, 'Patrol cleanup failed');
+    const signals = traffic.signals;
+    const stop = signals?.approaches.find(p => p.head && p.s > 40 &&
+      traffic.paths.some(path => path.signals?.includes(p) && path.len - p.s > 65));
+    assert(stop, 'No city signals');
+    const t = 72 - stop.offset;
+    const cross = time => {
+      signals.update(time, stop);
+      const vehicle = { yaw:stop.yaw, speed:6, y:stop.y, dims:{ L:4 } };
+      const at = d => signals.crossing({ ...vehicle, x:stop.x - d * stop.sn, z:stop.z - d * stop.cs });
+      signals.crossing(null);
+      assert(!at(2.2), 'Approaching a line triggered a report');
+      const report = at(1.9);
+      assert(!at(1.8), 'Single crossing reported twice');
+      return report;
+    };
+    assert(!cross(t) && stop.phase === 2, 'Green crossing failed');
+    assert(!cross(t + 15) && stop.phase === 1, 'Amber crossing failed');
+    assert(cross(t + 19) && stop.phase === 0, 'Red crossing not detected');
+    // Isolate one actual driver on the mapped approach through a full red.
+    for (const v of traffic.vehicles) {
+      traffic.hide(v);
+      v.respawn = 60;
+    }
+    const v = traffic.vehicles.find(v => !v.parked);
+    Object.assign(v, { lane:traffic.paths.findIndex(p => p.signals?.includes(stop)),
+      s:stop.s - 18, speed:6, rank:0, active:true, lat:0, latOff:0, latBase:0, accel:0 });
+    traffic.place(v); v.yaw = v.pyaw; traffic.reindex(v);
+    for (let n = 0; n < 720; n++) traffic.update(1/60, [], null);
+    const gap = stop.s - v.s - v.dims.L/2;
+    assert(v.active && v.speed < .1 && gap >= 0 && gap < 3, 'Failed red stop, gap ' + gap + ', speed ' + v.speed);
+    signals.update(t + 36, stop);
+    for (let n = 0; n < 240; n++) traffic.update(1/60, [], null);
+    assert(v.active && v.s > stop.s, 'Driver did not cross the stop line on green');
+    notes.push('Speed report, mapped patrol, minimap, HUD, signal rules and queue restart');
   } else if (scenario === 'simulation-police') {
     const police = g.police;
     assert(police, 'Police system is absent in compact mode');

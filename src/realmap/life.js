@@ -7,6 +7,7 @@
 //  - the crowd (src/people/crowd.js with a layout provider): people are spawned in 100 m chunks along the road
 //    around the player and dropped behind, with the same zones and behaviours as the compressed world.
 import * as THREE from 'three';
+import { buildCheckpoints } from './checkpoints.js';
 import { A, VARIANTS, tyreMat } from '../core/assets.js';
 import { rng, merge } from '../core/geo.js';
 import * as TX from '../core/tex.js';
@@ -206,8 +207,9 @@ export function realLife(scene, world, quality = {}) {
   const spS = sp ? F.near(sp.x, sp.z, -1, {}).s : -1e9;
 
   // ---------- Bihar Police checkpoints (both carriageways) ----------
-  const items = [], jeeps = [], cpS = [];
+  const items = [], jeeps = [], cpS = [], sites = [];
   const checkpoint = (Fc, s0) => {
+    sites.push({ frame: Fc, s: s0 });
     const yawT = (p) => Math.atan2(p.tx, p.tz);
     for (let k = 0; k < 4; k++) { const p = Fc.at(s0 - k * 2.6, 6.3 - k * 0.12); items.push({ kind: 'bar', x: p.x, z: p.z, y: 0, yaw: yawT(p) + 0.18 + (R() - 0.5) * 0.12 }); }
     for (let k = 0; k < 9; k++) { const p = Fc.at(s0 - 12 - k * 3, 4.3); items.push({ kind: 'cone', x: p.x, z: p.z, y: 0, yaw: 0 }); }
@@ -220,6 +222,8 @@ export function realLife(scene, world, quality = {}) {
     const p = F.at(s, 0), f = Fw.near(p.x, p.z, -1, {});
     if (f.i >= 0) checkpoint(Fw, f.s);
   }
+
+  buildCheckpoints(scene, W, sites);
 
   // ---------- parked cars on the shoulder, bikes along the kerb ----------
   const parked = [];

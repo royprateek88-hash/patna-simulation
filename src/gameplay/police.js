@@ -4,6 +4,11 @@ import { occupants, seatedPerson } from '../core/assets.js';
 import { signTexture } from '../core/tex.js';
 
 const UNITS = [0, 1, 2, 2, 3, 4];
+const REASONS = {
+  checkpoint: 'Checkpoint damage', speeding: 'Checkpoint speeding', collision: 'Dangerous collision',
+  vehicle: 'Vehicle theft', patrol: 'Patrol collision', pedestrian: 'Pedestrian hit', fight: 'Assault',
+  pursuit: 'Prolonged pursuit', red: 'Red light violation',
+};
 const STOP_SECONDS = 3.8;
 const LABELS = ['', 'Dispatch', 'Pursuit', 'Pursuit', 'Priority pursuit', 'Priority pursuit'];
 
@@ -19,6 +24,9 @@ export class Police {
     this.status = '';
     this.releaseAt = 0;
     this.active = [];
+    traffic.patrols = this.active;
+    this.reason = '';
+    this.chaseTime = 0;
   }
 
   get detained() { return this.time < this.releaseAt; }
@@ -35,6 +43,8 @@ export class Police {
     this.events.set(reason, this.time + (reason === 'checkpoint' ? 5 : 2.3));
     const before = this.level;
     this.level = Math.min(5, Math.max(minimum, this.level + 1));
+    this.reason = REASONS[reason] || 'Police alert';
+    this.chaseTime = 0;
     this.lastReport = this.time;
     this.charge = 0;
     this.hold = 0;
@@ -44,11 +54,26 @@ export class Police {
 
   closestRoute(target, yaw) {
     let best = null, score = 88 ** 2;
-    for (const path of this.traffic.paths) {
-      const step = Math.max(1, Math.round(10 / path.spacing));
-      for (let i = 0; i < path.n; i += step) {
-        const dy = (path.y?.[i] ?? 0) - target.y;
-        if (Math.abs(dy) > 3.8) continue;
+    // Index sampled centre lines once. Repeated dispatch queries only inspect
+    // the nine surrounding cells, even on the full city network.
+    if (!this.grid) {
+      this.grid = new Map();
+      for (const path of this.traffic.paths) {
+        const step = Math.max(1, Math.round(10 / path.spacing));
+        for (let i = 0; i < path.n; i += step) {
+          const key = Math.floor(path.x[i] / 96) * 65536 + Math.floor(path.z[i] / 96);
+          if (!this.grid.has(key)) this.grid.set(key, []);
+          this.grid.get(key).push(path, i);
+        }
+      }
+    }
+    const cx = Math.floor(target.x / 96), cz = Math.floor(target.z / 96);
+    for (let x = cx - 1; x <= cx + 1; x++) for (let z = cz - 1; z <= cz + 1; z++) {
+      const cell = this.grid.get(x * 65536 + z);
+      if (!cell) continue;
+      for (let k = 0; k < cell.length; k += 2) {
+        const path = cell[k], i = cell[k+1];
+        if (Math.abs((path.y?.[i] ?? 0) - target.y) > 3.8) continue;
         const d = (path.x[i]-target.x)**2 + (path.z[i]-target.z)**2;
         if (d >= score) continue;
         const facing = yaw === undefined ? 0 : (1-Math.cos(yaw-path.yaw[i]))*90;
@@ -130,6 +155,24 @@ export class Police {
     this.active.splice(this.active.indexOf(unit),1);
   }
 
+  checkDriving(car, sites, limit) {
+    this.approach = null;
+    for (const site of sites || []) {
+      const dx = site.x - car.x, dz = site.z - car.z;
+      const ahead = dx * site.tx + dz * site.tz;
+      if (ahead < -8 || ahead > 105 || Math.abs(dx * site.nx + dz * site.nz) > 4.1 ||
+          Math.abs(site.y - car.y) > 2.5) continue;
+      if (Math.cos(car.yaw - Math.atan2(site.tx, site.tz)) < .55) continue;
+      this.approach = site;
+      if (ahead <= 2 && this.lastSite !== site) {
+        this.lastSite = site;
+        if (car.speed * 3.6 > limit + 5) this.report('speeding');
+      }
+      return;
+    }
+    this.lastSite = null;
+  }
+
   update(dt, focus, carMode, solids, camera) {
     this.time += dt;
     if (!this.level) {
@@ -186,6 +229,10 @@ export class Police {
     }
 
     const inContact = nearest < 53+9*this.level;
+    if (inContact && carMode && focus.speed > 8 && this.level < 5) {
+      this.chaseTime += dt;
+      if (this.chaseTime >= 18 + this.level * 6) this.report('pursuit');
+    } else this.chaseTime = Math.max(0, this.chaseTime - dt);
     if (nearest < (carMode ? 14 : 19) && focus.speed < (carMode ? 1.75 : .75)) {
       this.hold = (this.hold ?? 0)+dt;
       this.status = 'Police stop';
@@ -219,6 +266,7 @@ export class Police {
 
   clear() {
     while (this.active.length) this.retire(this.active.at(-1));
+    this.reason=''; this.chaseTime=0; this.events.clear();
     this.level=0; this.charge=0; this.hold=0; this.status=''; this.routeAt=0; this.nearest=null;
   }
 }

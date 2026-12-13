@@ -291,7 +291,12 @@ body.touch #wpDist{left:calc(12px + var(--safe-left));top:calc(clamp(84px,calc(v
 #wanted{position:absolute;right:26px;top:72px;text-align:right;padding:7px 10px 8px;background:#0b111ae8;border-right:3px solid #e0a954;border-radius:3px}
 #wantedStars{display:flex;gap:2px;justify-content:flex-end;font-size:19px;line-height:1.15}
 #wantedStars span{color:#647182}
-#wantedStars .lit{color:#ffce7c}
+#wantedStars .lit{color:#ffce7c;text-shadow:0 0 9px #ffb34466}
+#wantedReason,#checkWarning{display:block;font:600 11px var(--body);margin-top:4px;color:#ffcf83}
+#wantedReason:empty,#checkWarning:empty,#wanted[data-alert="off"] #wantedStars{display:none}
+#wanted[data-alert="off"] #checkWarning{margin-top:0}
+#wanted[data-state="Searching"]{border-color:#8fbcdf}
+#wanted[data-state="Police stop"]{border-color:#ff715f}
 #wantedState{display:block;margin-top:3px;font:650 10px var(--body);letter-spacing:.09em;text-transform:uppercase;color:#d7e0e8}
 #wanted[data-state="Searching"] #wantedStars .lit{color:#b5c8dd}
 #wantedProgress{display:block;width:100%;height:4px;margin-top:5px;accent-color:#b5c8dd}
@@ -397,7 +402,7 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
   <div id="zoneBox"><div id="zone"></div><div id="zoneSub"></div></div>
   <div id="speedo"><span id="spd">0</span><small>KM/H</small><div id="barWrap"><div id="spdBar"></div></div><div id="vehName">SUV</div></div>
   <div id="clock"><span id="clockTime"></span><button id="envBtn" data-state="sim" title="Environment (G)">…</button></div>
-  <div id="wanted" class="hidden" role="status" aria-live="polite"><div id="wantedStars" aria-hidden="true"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div><span id="wantedState"></span><progress id="wantedProgress" max="100" value="0" aria-hidden="true" hidden></progress></div>
+  <div id="wanted" class="hidden" role="status" aria-live="polite"><div id="wantedStars" aria-hidden="true"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div><span id="wantedState"></span><span id="wantedReason"></span><span id="checkWarning"></span><progress id="wantedProgress" max="100" value="0" aria-hidden="true" hidden></progress></div>
   <div id="tip">Tab · controls</div>
   <div id="prompt"></div>
   <div id="toast"></div>
