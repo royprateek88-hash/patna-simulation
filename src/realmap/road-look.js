@@ -597,6 +597,12 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
           col *= mix(vec3(1.), mix(vec3(.77,.49,.36), vec3(1.09,1.04,.98), smoothstep(.1,.59,tint))
             * (1. - .54 * joint), fade);
           finish = joint * fade * .1;
+        } else if (isFoot > .5) {
+          // Faded kerb paint on vertical faces only. Keep the worn concrete grain.
+          float alongKerb = abs(rxWN.x) > abs(rxWN.z) ? P.y : P.x;
+          float stripe = smoothstep(-.09,.09,sin(alongKerb * 3.14159) + grit * .36);
+          vec3 kerb = mix(vec3(.035),vec3(.62,.43,.095),stripe);
+          col = mix(col,kerb * (.7 + macros + grit * .23),detail * .78);
         } else if (isFoot + isDirt + isShoulder < .5) {
           vec2 grid = mat2(.96,.28,-.28,.96) * P / 5.;
           vec2 id = floor(grid);
@@ -610,6 +616,21 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
           col = mix(col, roadCol * .65, repairMask * .82);
           col *= 1. - seam * .48;
           finish = -.11 * repairMask - .13 * seam;
+          // Flush utility covers with an iron rim, diamond tread and two lifting slots.
+          // World-space masks keep the cover intact across streamed tile boundaries.
+          vec2 cellP = floor(P / 16.);
+          vec2 localP = mod(P,16.) - 4. - vec2(rxH(cellP),rxH(cellP+7.)) * 8.;
+          float radius = length(localP);
+          if (radius < .52 && isPaint < .5) {
+            float lid = detail * (1. - smoothstep(.344-pixel,.344+pixel,radius));
+            float edgeRing = rxCov(radius-.322,.011,pixel);
+            vec2 hatch = abs(fract(vec2(localP.x+localP.y,localP.x-localP.y)*18.)-.5);
+            float raised = smoothstep(.32,.42,max(hatch.x,hatch.y))*(1.-smoothstep(.009,.032,pixel));
+            float slot = rxCov(abs(localP.x)-.201,.042,pixel)*rxCov(localP.y,.014,pixel);
+            vec3 iron = vec3(.078,.069,.061) * (1. + .32*raised + grit*.21 - .69*edgeRing - .86*slot);
+            col = mix(col,iron,lid);
+            finish = mix(finish,-.19,lid);
+          }
           // Expose aggregate through flaking paint only at close range.
           float chips = isPaint * (1. - smoothstep(.008,.045,pixel)) * smoothstep(.18,.46,grit);
           col = mix(col, roadCol, chips * .86);
