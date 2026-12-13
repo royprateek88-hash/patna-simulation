@@ -1,3 +1,4 @@
+import { trade } from './localities.js';
 // Nehru Path traffic follows the baked OSM centerlines and the renderer's deck elevations.
 // Some through lanes and surface connectors have missing or inconsistent OSM names.
 import { rng } from '../core/geo.js';
@@ -111,6 +112,18 @@ export function cityStreetActivity(world) {
     atal.get(lanes).push({ ends: [points[0], points.at(-1)], points });
   };
   for (const deck of world.bridges.decks) {
+    if (deck.kind === 'fly' && !deck.foot && !deck.slip && deck.len > 120 &&
+        !/^Bailey Road Flyover$/i.test(deck.name)) {
+      const begin = routes.length;
+      const points = polyPoints(deck, 0, deck.len);
+      const name = deck.tier ? 'Ashok Rajpath ' + (deck.tier === 2 ? 'Science College' : 'BN College') : deck.name || 'Flyover';
+      const directions = deck.oneway ? [points] : [points, points.slice().reverse()];
+      for (const line of directions) {
+        const offsets = deck.oneway && deck.lanes > 1 ? [1.55,-1.55] : [deck.oneway ? 0 : 1.55];
+        appendRuns(routes, [{ends:[line[0],line.at(-1)],points:line}], name, 9.5, offsets);
+      }
+      for (let i=begin;i<routes.length;i++) routes[i].general=true;
+    }
     if (deck.kind === 'atal' && deck.oneway && !deck.foot) addAtal(deck.p.map(([x, z], i) => [x, z, deck.y[i]]), deck.lanes);
   }
   for (const link of world.bridges.links) {
@@ -310,7 +323,9 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
           windows.set(id, { s, lo, hi, rank:dist+24, busy:false, target:traffic.dens>.55?2:1, count:0, filling:false });
           continue;
         }
-        const rank = dist + (lane.curbLane ? 0 : 9);
+        // Where decks overlap, fill the player's own level before the parallel road below.
+        const levelPenalty = Math.min(36, Math.max(0, Math.abs(point.y - focus.y) - 2) * 4);
+        const rank = dist + levelPenalty + (lane.curbLane ? 0 : 9);
         const spacing = traffic.quality.low ? 32 : lane.general ? 29 : lane.curbLane ? 21 : 24;
         // Concentrate autos and two-wheelers on the nearest busy streets.
         // Retain the pool cap and back off when the renderer is under pressure.
@@ -371,7 +386,7 @@ export function streetThelaSpots(W, roads, quality) {
   const labels = ['CHAI', 'LITTI CHOKHA', 'PAAN', 'GOLGAPPA', 'SATTU SHARBAT', 'FRUITS', 'SAMOSA', 'CHANA'];
   const cells = new Set(), spots = [];
   for (const road of roads) {
-    if (/^station road|flyover|underpass|overbridge|setu|bridge/i.test(road.name || '')) continue;
+    if (/flyover|underpass|overbridge|setu|bridge/i.test(road.name || '')) continue;
     const market = /^(fraser|dak ?bung|east |west |boring|bailey|ashok|kankarbagh|exhibition|rajendra)/i.test(road.name || '');
     const step = quality.low ? 65 : market ? 26 : 48;
     for (let i = 1; i < road.pts.length; i++) {
@@ -391,7 +406,7 @@ export function streetThelaSpots(W, roads, quality) {
                 || W.trafficSurfaceAt(x, z, y, .55) || W.containsBuilding?.(x, z, .75)
                 || W.landClassAt(x, z) === 1 || W.overheadAt(x, z) != null) continue;
             const th = Math.atan2(dx, dz);
-            spots.push({ x, z, y, th, side, dx, dz, kind: 'street', label: labels[spots.length % labels.length] });
+            spots.push({ x, z, y, th, side, dx, dz, trade:trade(road.name,x,z), kind: 'street', label: labels[spots.length % labels.length] });
             cells.add(key);
             placed = true;
             break;
@@ -516,7 +531,7 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
           };
           addPerson(keeper);
           // Keep shoppers facing merchandise and leave the seller room to work.
-          const shopping = st.model === 'cloth' || st.model === 'produce';
+          const shopping = !!st.model && st.model !== 'thela';
           const custCount = shopping && !quality.low ? 3 : R() < .68 ? 2 : 1;
           for (let ci = 0, added = 0; ci < 4 && added < custCount; ci++) {
             const side = shopping ? -1 : 1;

@@ -883,6 +883,15 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   W.spawn = (params) => {
     const at = params.get('at'), s = Number(params.get('s'));
     if (Number.isFinite(s) && params.has('s')) { const i = Math.max(4, Math.min(eb.n - 5, Math.round(s / (eb.len / eb.n)))); return W.poseAt(eb.x[i], eb.z[i], 1, 3.1); }
+    if (W.unifiedCity && (at === 'rajpath-upper' || at === 'rajpath-lower')) {
+      const deck = RB.decks.find(d => d.tier === (at === 'rajpath-upper' ? 2 : 1));
+      if (deck) {
+        const i = deck.s.findIndex(s => s >= 24);
+        const [x,z] = deck.p[i], [a,b] = deck.p[i+1];
+        const yaw = Math.atan2(a-x,b-z);
+        return {x:x+1.55*Math.cos(yaw),z:z-1.55*Math.sin(yaw),y:deck.y[i]+.03,yaw};
+      }
+    }
     if (at === 'hathwa-market' && W.unifiedCity) {
       const pose = marketSpawn(W);
       if (pose) return pose;

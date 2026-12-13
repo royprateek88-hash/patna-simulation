@@ -107,7 +107,7 @@ function chains(list) {
       }
     }
     out.push({
-      p, ends, foot:q.b.foot, width:q.b.width, raised:q.b.raised, ids:mem.map(m=>m.b.id), nodes:new Set(mem.flatMap(m=>m.b.nodes||[])),
+      p, ends, tier:q.b.tier, foot:q.b.foot, width:q.b.width, raised:q.b.raised, ids:mem.map(m=>m.b.id), nodes:new Set(mem.flatMap(m=>m.b.nodes||[])),
       grade:ends.map(id=>mem.map(m=>m.b.atGrade?.[m.b.ends?.indexOf(id)]).find(Boolean)||null), members: mem.map((m) => m.k), name: mem.map((m) => m.b.n).find((n) => n) || '',
       lanes: Math.max(...mem.map((m) => m.b.lanes || 2)), oneway: mem.every((m) => m.b.oneway), layer: Math.max(...mem.map((m) => m.b.layer || 1)),
     });
@@ -210,7 +210,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     // OSM tags each one-way deck of the Kacchi Dargah–Bidupur bridge lanes=6: the six lanes are the pair (3 + 3).
     // At 6 a deck was 24 m wide and swallowed the slip ramps that run beside it at Didarganj.
     const lanes = /Kacchi|Bidupur/i.test(ch.name || '') && ch.oneway && ch.lanes > 3 ? Math.ceil(ch.lanes / 2) : ch.lanes;
-    const d = { foot:ch.foot, raised:ch.raised, slip, p, kind, name: ch.name, layer: ch.layer, lanes, oneway: ch.oneway, open, members: ch.members, ids:ch.ids, nodes:ch.nodes, ends:ch.ends, grade:ch.grade, br: 1, ow: ch.oneway ? 1 : 0, id: 'osm-bridge-' + ch.members.join('-') };
+    const d = { tier:ch.tier, foot:ch.foot, raised:ch.raised, slip, p, kind, name: ch.name, layer: ch.layer, lanes, oneway: ch.oneway, open, members: ch.members, ids:ch.ids, nodes:ch.nodes, ends:ch.ends, grade:ch.grade, br: 1, ow: ch.oneway ? 1 : 0, id: 'osm-bridge-' + ch.members.join('-') };
     // the Kacchi Dargah-Bidupur bridge is a river bridge like the two over the Ganga Path: over the water its deck stands
     // at the Gandhi Setu's height (navigation clearance on National Waterway 1), not 7.5 m over the riverbed
     d.river = kind === 'fly' && !ch.foot && /Kacchi|Bidupur/i.test(ch.name || '') && len > 1200;
@@ -278,6 +278,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     const hits = [];
     for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
       const A = list[a], C = list[b], ba = B[a], bb = B[b];
+      if (A.tier && C.tier) continue; // fixed separation along the common alignment
       if (ba[1] < bb[0] || bb[1] < ba[0] || ba[3] < bb[2] || bb[3] < ba[2]) continue;
       const shared = new Set(A.nodes || []); if ([...(C.nodes || [])].some(n => shared.has(n))) continue;
       for (let i = 0; i + 1 < A.p.length; i++) for (let j = 0; j + 1 < C.p.length; j++) {
@@ -320,7 +321,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     if (d.slip) { d.y = Float64Array.from(d.p, ([x, z]) => mainHeight(x, z)); continue; }
     for (let i = 0; i < n; i++) {
       const [x, z] = d.p[i];
-      let t = d.kind === 'jp' ? JP_H : d.kind === 'gs' ? GS_H : tAt(x, z) + (d.layer >= 2 ? 9 : FLY);
+      let t = d.kind === 'jp' ? JP_H : d.kind === 'gs' ? GS_H : tAt(x, z) + (d.tier === 2 ? 15.8 : d.layer >= 2 ? 9 : FLY);
       if (overGP(x, z, 4)) t = Math.max(t, d.kind === 'jp' ? JP_H : CROSS);
       if (d.river && (water(x, z) || land.classAt(x, z) === 1 || land.classAt(x, z) === 2)) t = Math.max(t, GS_H);
       y[i] = t;
@@ -515,7 +516,8 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     if (d.slip && overGP(x, z, 0)) return true;
     return linkIndex.levelAt(x,z,q.y,-.1,d,.55,l=>sharesRoadNode(l,d));
   };
-  const underDeckLamps = [];
+  const underDeckLamps = [], ceilingLights = [];
+  const returnDeck = decks.find(d=>d.tier===1);
   const bearingColor = cPier.clone().multiplyScalar(FLYOVER_AO);
   const footSteel = new THREE.Color(0xd6d7d4), footRoof = new THREE.Color(0xe9e9e3);
   function dressFootbridge(d, F) {
@@ -686,6 +688,22 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       if (d.overDeck && d.overDeck.some(s => Math.abs(f.s - s) < 18)) continue;   // the deck below is in the way
       const g = tAt(f.x, f.z), top = f.y - (d.kind === 'jp' ? 2.4 : 2.2);
       if (top - g < 2.2) continue;
+      // Paired side columns bear on the lower deck edge beams. Keep the
+      // middle of both carriageways clear and put lights beneath the crosshead.
+      if(d.tier===2 && returnDeck && f.z>1320 && f.z<2380){
+        const q=deckNearest(returnDeck,f.x,f.z);
+        const floor=pointAt(returnDeck,q.s).y;
+        const C=T.get(f.x,f.z,'conc');
+        for(const sign of [-1,1]){
+          const u=sign*(hw+.18);
+          obox(C,f.x+u*f.lx,f.z+u*f.lz,f.tx,f.tz,.62,.4,floor-.58,top,cPier);
+          obox(C,f.x+u*f.lx,f.z+u*f.lz,f.tx,f.tz,.8,.57,floor-.58,floor+.26,cGird);
+        }
+        obox(C,f.x,f.z,f.tx,f.tz,.68,hw+.58,top-.44,top+.22,cGird);
+        ceilingLights.push(f);
+        underDeckLamps.push([f.x,top-.55,f.z,.55,floor]);
+        continue;
+      }
       const capWidth = hw * (d.kind === 'gs' ? 0.95 : 0.82);
       const cap = [-1, -0.5, 0, 0.5, 1].map(side => ({
         x: f.x + f.lx * side * capWidth, z: f.z + f.lz * side * capWidth,
@@ -958,6 +976,14 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   const meshes = T.meshes({ deck: deckMat, conc: concMat, steel: steelMat }, { shadow: { conc: true, steel: true } });
   // lamps: pole + single arm + head, instanced
   const lampPos = [...underDeckLamps];
+  if(ceilingLights.length){
+    const mat=new THREE.MeshStandardMaterial({color:0x969690,emissive:0xfff1d4});
+    onNight(n=>{mat.emissiveIntensity=.25+n*7;});
+    const panels=new THREE.InstancedMesh(new THREE.BoxGeometry(1.7,.1,.29),mat,ceilingLights.length);
+    const m=new THREE.Matrix4();
+    ceilingLights.forEach((f,i)=>panels.setMatrixAt(i,m.makeRotationY(Math.atan2(f.tx,f.tz)).setPosition(f.x,f.y-2.7,f.z)));
+    meshes.push(panels);
+  }
   if (lamps.length) {
     const pole = new THREE.CylinderGeometry(0.08, 0.13, 9, 6); pole.translate(0, 4.5, 0);
     const arm = new THREE.BoxGeometry(0.07, 0.07, 2.0); arm.translate(0, 8.95, 0.95);

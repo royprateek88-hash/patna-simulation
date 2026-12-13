@@ -19,8 +19,10 @@ try {
     }
     g.draw();
     const shoppers=g.crowd.people.filter(p=>p.sidewalk?.stall?.model==='cloth');
+    const count=model=>w.marketStalls.filter(p=>p.model===model).length;
     return {boards:w.boardStats,near:shoppers.filter(p=>p.av && Math.hypot(p.x-st.x,p.z-st.z)<15).length,
-      cloth:cloth.length,produce:w.marketStalls.length-cloth.length,shoppers:shoppers.length,
+      cloth:cloth.length,produce:count('produce'),books:count('books'),bags:count('bags'),
+      autos:w.autoStandVehicles,shoppers:shoppers.length,
       onRoad:w.marketStalls.filter(p=>w.streetCls(p.x,p.z,1)>=0).length,spot:st,
       inside:cloth.filter(p=>w.containsBuilding(p.x,p.z,.35)).length,zone:w.zoneAt(st.z,st.x)};
   });
@@ -47,6 +49,6 @@ try {
     return {eligible:traffic.stats.neighbourhoodRoads,results};
   });
   console.log(local);
-  if(errors.length || stats.onRoad || stats.inside || !stats.near || !stats.produce || !stats.boards.total ||
+  if(errors.length || stats.onRoad || stats.inside || !stats.near || !stats.produce || !stats.books || !stats.bags || !stats.autos || !stats.boards.total ||
     !local.results.some(row=>row.moving) || local.results.some(row=>row.slots>10 || row.misplaced))process.exitCode=1;
 }finally{await browser.close()}

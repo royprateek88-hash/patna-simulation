@@ -34,12 +34,12 @@ export function marketRoads(world, frontages) {
   for (const road of world.streets) {
     if (road.br || road.cls > 4) continue;
     if (road.pts.some(([x,z]) => inBazaar(x,z)) ||
-        /market road|guru govind path|bari path|patliputra colony|kurji road/i.test(road.name || '')) roads.add(road);
+        /station road|nala road|bhootnath|khazanchi|market road|guru govind path|bari path|patliputra colony|kurji road/i.test(road.name || '')) roads.add(road);
   }
   return [...roads];
 }
 
-function counter(textile, variant, low) {
+function counter(model, variant, low) {
   const parts = [], R = rng(213 + variant);
   const add = (g,c) => parts.push(paint(g,c));
   const cloth = [0x99313c,0xd78b29,0x306a86,0xa83365,0x3b8372,0xe6d8ae,0x494080];
@@ -78,7 +78,30 @@ function counter(textile, variant, low) {
     add(box(1.53,.04,.302).rotateZ(.14).translate(0,2.34,z),c);
     add(box(.03,.19,.302,-.74,2.14,z),c);
   }
-  if (textile) {
+  if (model==='books') {
+    // Paper edges, offset covers and upright exam guides on the rear shelf.
+    for (let j=0;j<2;j++) {
+      const y=.85+j*.48;
+      add(box(.32,.038,2.04,.34,y,0),steel);
+      for (let i=0;i<21;i++) {
+        const h=.27+.15*R(), z=(i-10)*.094;
+        add(box(.25,h,.087,.32,y+.02+h/2,z),pick());
+        if (!low) add(box(.01,.034,.073,.19,y+h-.06,z),0xeedbad);
+      }
+    }
+    for(let i=0;i<5;i++)for(let j=0,n=2+Math.floor(R()*4);j<n;j++){
+      const z=(i-2)*.38,y=.85+j*.058;
+      add(box(.45,.05,.31,-.24,y,z),0xf5eacc);
+      add(box(.46,.009,.32,-.24,y+.027,z),pick());
+    }
+  } else if(model==='bags'){
+    for(let i=0;i<4;i++){
+      const z=(i-1.5)*.5,h=.5+.24*R();
+      add(box(.34,h,.45,-.17,.83+h/2,z),pick());
+      add(box(.13,.055,.21,-.17,.87+h,z),0x2f2c28);
+      for(const side of [-1,1]) add(box(.018,h,.036,-.35,.83+h/2,z+side*.12),0x443934);
+    }
+  } else if (model==='cloth') {
     for (let i=0;i<7;i++) {
       const z = (i-3)*.27, h = .65 + R()*.49;
       drape(.35,2.2,z,.26,h,pick());
@@ -108,10 +131,10 @@ export function installMarket(scene,W,spots,quality) {
   const material = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.84});
   W.marketStalls = [];
   W.osm.poi.places.push({ ...centre, n:'Hathwa Market', k:'marketplace' });
-  for (const textile of [true,false]) for (let v=0;v<3;v++) {
-    const group = spots.filter(st => st.model === (textile?'cloth':'produce') && st.variant === v);
+  for (const model of ['cloth','produce','books','bags']) for (let v=0;v<3;v++) {
+    const group = spots.filter(st => st.model === model && st.variant === v);
     if (!group.length) continue;
-    const mesh = new THREE.InstancedMesh(counter(textile,v,quality.low),material,group.length);
+    const mesh = new THREE.InstancedMesh(counter(model,v,quality.low),material,group.length);
     const m = new THREE.Matrix4();
     group.forEach((st,i) => {
       m.makeRotationY(st.th + (st.side < 0 ? Math.PI : 0));
@@ -120,7 +143,7 @@ export function installMarket(scene,W,spots,quality) {
     });
     mesh.receiveShadow = true;
     mesh.castShadow = !quality.low;
-    mesh.name = textile ? 'Bari Path textiles' : 'Sabzi market';
+    mesh.name = 'Patna stall ' + model;
     scene.add(mesh);
     W.sceneryRow([mesh],group.map(st=>new THREE.Vector3(st.x,st.y+1,st.z)),quality.low?85:145);
     W.marketStalls.push(...group);
