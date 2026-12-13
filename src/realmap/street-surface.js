@@ -3,14 +3,14 @@ import * as THREE from '../../lib/three.module.min.js';
 // The baked street surface (tools/osm/streetmesh.mjs): every way buffered to its width and unioned, so
 // junctions are merged shapes instead of overlapping ribbons. Layers are disjoint and lie in one plane
 // just above the ground; triangles that span a fold in the terrain are split until they follow it.
-const STREET_LAYERS = [0x26282e, 0x2f3238, 0x393c43, 0x6e675c, 0xdedbd0, 0x8e8b84];   // arterial, street, lane, dusty edge, paint, footpath
+const STREET_LAYERS = [0x26282e, 0x2f3238, 0x393c43, 0x6e675c, 0xdedbd0, 0x8e8b84, 0xd4aa3c];   // asphalt grades, dusty edge, paint, footpath, yellow edge paint
 const FOOTPATH_LAYER = 5, KERB = 0.1;   // footpaths stand a kerb's height above the carriageway
 // soft(x, z): the ground there is sand, scrub or farmland, where a mapped way is an earth track, not asphalt
 export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift = 0.05) {
   const view = new DataView(buffer);
   if (String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3)) !== 'STM1') throw new Error('Unreadable street mesh');
   const size = view.getUint16(4, true), count = view.getUint32(8, true), colors = STREET_LAYERS.map(hex => new THREE.Color(hex));
-  const track = new THREE.Color(0xa08f70), shade = (i, x, z) => (i > 0 && i !== FOOTPATH_LAYER && soft(x, z) ? track : colors[i]);
+  const track = new THREE.Color(0xa08f70), shade = (i, x, z) => (i > 0 && i < 4 && soft(x, z) ? track : colors[i]);
   const kerbFace = new THREE.Color(0x77736b);
   let o = 12, triangles = 0, kerbs = 0;
   const walk = new Map();   // tile key -> the source triangles, for liftAt (what a foot stands on)
@@ -23,21 +23,21 @@ export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift
       Y[i] = groundAt(X[i], Z[i]);
     }
     const up = (i) => lift + (layer[i] === FOOTPATH_LAYER ? KERB : 0);
-    const wide = n > 65535, corner = (i) => (slot[i] >= 0 ? slot[i] : (slot[i] = batch.vert(X[i], Y[i] + up(i), Z[i], 0, 1, 0, 0, 0, shade(layer[i], X[i], Z[i]))));
+    const wide = n > 65535, corner = (i) => (slot[i] >= 0 ? slot[i] : (slot[i] = batch.vert(X[i], Y[i] + up(i), Z[i], 0, 1, 0, layer[i] + 1, 0, shade(layer[i], X[i], Z[i]))));
     const emit = (a, b, c) => { batch.idx.push(a, b, c); triangles++; };
     // split while the ground under an edge midpoint leaves the triangle's plane
-    const drape = (ax, ay, az, ia, bx, by, bz, ib, cx, cy, cz, ic, color, depth, lf) => {
+    const drape = (ax, ay, az, ia, bx, by, bz, ib, cx, cy, cz, ic, color, tag, depth, lf) => {
       const abx = (ax + bx) / 2, abz = (az + bz) / 2, bcx = (bx + cx) / 2, bcz = (bz + cz) / 2, cax = (cx + ax) / 2, caz = (cz + az) / 2;
       const ab = groundAt(abx, abz), bc = groundAt(bcx, bcz), ca = groundAt(cax, caz);
       if (depth === 0 || (Math.abs(ab - (ay + by) / 2) < 0.03 && Math.abs(bc - (by + cy) / 2) < 0.03 && Math.abs(ca - (cy + ay) / 2) < 0.03)) {
-        emit(ia < 0 ? batch.vert(ax, ay + lf, az, 0, 1, 0, 0, 0, color) : ia, ib < 0 ? batch.vert(bx, by + lf, bz, 0, 1, 0, 0, 0, color) : ib, ic < 0 ? batch.vert(cx, cy + lf, cz, 0, 1, 0, 0, 0, color) : ic);
+        emit(ia < 0 ? batch.vert(ax, ay + lf, az, 0, 1, 0, tag, 0, color) : ia, ib < 0 ? batch.vert(bx, by + lf, bz, 0, 1, 0, tag, 0, color) : ib, ic < 0 ? batch.vert(cx, cy + lf, cz, 0, 1, 0, tag, 0, color) : ic);
         return;
       }
-      const iab = batch.vert(abx, ab + lf, abz, 0, 1, 0, 0, 0, color), ibc = batch.vert(bcx, bc + lf, bcz, 0, 1, 0, 0, 0, color), ica = batch.vert(cax, ca + lf, caz, 0, 1, 0, 0, 0, color);
-      drape(ax, ay, az, ia, abx, ab, abz, iab, cax, ca, caz, ica, color, depth - 1, lf);
-      drape(abx, ab, abz, iab, bx, by, bz, ib, bcx, bc, bcz, ibc, color, depth - 1, lf);
-      drape(cax, ca, caz, ica, bcx, bc, bcz, ibc, cx, cy, cz, ic, color, depth - 1, lf);
-      drape(abx, ab, abz, iab, bcx, bc, bcz, ibc, cax, ca, caz, ica, color, depth - 1, lf);
+      const iab = batch.vert(abx, ab + lf, abz, 0, 1, 0, tag, 0, color), ibc = batch.vert(bcx, bc + lf, bcz, 0, 1, 0, tag, 0, color), ica = batch.vert(cax, ca + lf, caz, 0, 1, 0, tag, 0, color);
+      drape(ax, ay, az, ia, abx, ab, abz, iab, cax, ca, caz, ica, color, tag, depth - 1, lf);
+      drape(abx, ab, abz, iab, bx, by, bz, ib, bcx, bc, bcz, ibc, color, tag, depth - 1, lf);
+      drape(cax, ca, caz, ica, bcx, bc, bcz, ibc, cx, cy, cz, ic, color, tag, depth - 1, lf);
+      drape(abx, ab, abz, iab, bcx, bc, bcz, ibc, cax, ca, caz, ica, color, tag, depth - 1, lf);
     };
     const tris = new Uint32Array(ni);
     walk.set(Math.floor(x0 / size) + ':' + Math.floor(z0 / size), { x0, z0, X, Z, layer, tris, cells: null });
@@ -52,7 +52,7 @@ export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift
       if (layer[a] === FOOTPATH_LAYER) for (const [p, q] of [[a, b], [b, c], [c, a]]) { const key = p < q ? p * n + q : q * n + p; walkEdges.set(key, walkEdges.has(key) ? -1 : p * n + q); }
       const flat = Y[a] === Y[b] && Y[b] === Y[c] && Math.max(Math.abs(X[a] - X[b]), Math.abs(X[b] - X[c]), Math.abs(Z[a] - Z[b]), Math.abs(Z[b] - Z[c])) < 20;
       if (flat) emit(corner(a), corner(b), corner(c));
-      else drape(X[a], Y[a], Z[a], corner(a), X[b], Y[b], Z[b], corner(b), X[c], Y[c], Z[c], corner(c), shade(layer[a], X[a], Z[a]), 5, up(a));
+      else drape(X[a], Y[a], Z[a], corner(a), X[b], Y[b], Z[b], corner(b), X[c], Y[c], Z[c], corner(c), shade(layer[a], X[a], Z[a]), layer[a] + 1, 5, up(a));
     }
     // kerb faces down from the footpath to the carriageway, skipping the straight tile cuts
     const onCut = (i) => Math.abs(X[i] - x0) < 0.25 || Math.abs(X[i] - x0 - size) < 0.25 || Math.abs(Z[i] - z0) < 0.25 || Math.abs(Z[i] - z0 - size) < 0.25;
@@ -62,8 +62,8 @@ export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift
       if (onCut(p) && onCut(q) && (Math.abs(X[p] - X[q]) < 0.05 || Math.abs(Z[p] - Z[q]) < 0.05)) continue;
       const dx = X[q] - X[p], dz = Z[q] - Z[p], L = Math.hypot(dx, dz) || 1, nx = dz / L, nz = -dx / L;   // outward of a CCW-from-above ring
       const top = lift + KERB, bot = lift - 0.04;
-      const i0 = batch.vert(X[p], Y[p] + top, Z[p], nx, 0, nz, 0, 0, kerbFace), i1 = batch.vert(X[q], Y[q] + top, Z[q], nx, 0, nz, 0, 0, kerbFace);
-      const i2 = batch.vert(X[q], Y[q] + bot, Z[q], nx, 0, nz, 0, 0, kerbFace), i3 = batch.vert(X[p], Y[p] + bot, Z[p], nx, 0, nz, 0, 0, kerbFace);
+      const i0 = batch.vert(X[p], Y[p] + top, Z[p], nx, 0, nz, FOOTPATH_LAYER + 1, 0, kerbFace), i1 = batch.vert(X[q], Y[q] + top, Z[q], nx, 0, nz, FOOTPATH_LAYER + 1, 0, kerbFace);
+      const i2 = batch.vert(X[q], Y[q] + bot, Z[q], nx, 0, nz, FOOTPATH_LAYER + 1, 0, kerbFace), i3 = batch.vert(X[p], Y[p] + bot, Z[p], nx, 0, nz, FOOTPATH_LAYER + 1, 0, kerbFace);
       emit(i0, i2, i1); emit(i0, i3, i2); emit(i0, i1, i2); emit(i0, i2, i3); kerbs++;
     }
     o += ni * (wide ? 4 : 2); if (o % 4) o += 4 - o % 4;

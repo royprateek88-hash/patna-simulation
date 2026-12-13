@@ -81,7 +81,7 @@ const T = () => A.tex.rx || {};
 export function asphaltLook(opts = {}) {
   const { mode = 'gp', wet = { value: 0 }, low = false, base = {} } = opts;
   const { asphalt: pbr, macro } = T();
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04, envMapIntensity: 1.0, vertexColors: mode !== 'gp', ...base });
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04, envMapIntensity: 0.42, vertexColors: mode !== 'gp', ...base });
   const junctions = Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, 0, 0));
   const u = {
     rxAD: { value: pbr.map }, rxAN: { value: pbr.nor }, rxAR: { value: pbr.rough },
@@ -229,7 +229,7 @@ export function asphaltLook(opts = {}) {
 // and black-and-yellow crash barrier stripes/chevrons along ramps.
 export function concreteLook(base = {}, { formwork = 1, tint = 1 } = {}) {
   const pbr = T().concrete;
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.02, envMapIntensity: 0.72, ...base });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.02, envMapIntensity: 0.45, ...base });
   inject(mat, 'concrete2', {
     uniforms: { rxCD: { value: pbr.map }, rxCN: { value: pbr.nor }, rxCR: { value: pbr.rough }, uWetW: WU.uWetW },
     decl: `uniform sampler2D rxCD, rxCN, rxCR; uniform float uWetW;`,
@@ -298,7 +298,7 @@ export function concreteLook(base = {}, { formwork = 1, tint = 1 } = {}) {
 // 1.2 m blocks laid half-bond, each block's tone a little different), rain streaks down the walls and the wet darkening.
 export function stoneLook(base = {}, { ashlar = 0, grain = 0.5, streaks = 1 } = {}) {
   const pbr = T().concrete;
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.7, ...base });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.45, ...base });
   inject(mat, 'stone' + ashlar + '-' + streaks, {
     uniforms: { rxCD: { value: pbr.map }, rxCN: { value: pbr.nor }, rxCR: { value: pbr.rough }, uWetW: WU.uWetW },
     decl: `uniform sampler2D rxCD, rxCN, rxCR; uniform float uWetW;
@@ -378,7 +378,7 @@ export function medianLook(base = {}) {
 // Path promenade (Commons, "Marine drive, Patna, Bihar.jpg", CC0); the scan gives the grain, the tiles their tone
 export function paverLook(base = {}, { plaza = false, granite = false } = {}) {
   const pbr = A.tex.pavers;
-  const mat = new THREE.MeshStandardMaterial({ roughness: .81, metalness: 0, envMapIntensity: .85, ...base });
+  const mat = new THREE.MeshStandardMaterial({ roughness: .81, metalness: 0, envMapIntensity: .45, ...base });
   inject(mat, granite ? 'graniteScan' : plaza ? 'plazaScan' : 'paverScan', {
     uniforms: { rxPvD: { value: pbr.map }, rxPvN: { value: pbr.nor }, rxPvR: { value: pbr.rough }, ...WU },
     decl: 'uniform sampler2D rxPvD, rxPvN, rxPvR;\n' + WET_DECL + WET_GLSL,
@@ -540,33 +540,45 @@ export function shrubLook(base = {}) {
 // ---------------------------------------------------------------- urban street & footpath tarmac
 // Applies crisp anisotropic asphalt micro-grain on dark road layers and stone concrete grain on footpaths,
 // replacing the flat featureless dark street strips around Station Road & city blocks (0 extra draw calls).
-export function streetLook({ low = false, base = {} } = {}) {
+export function streetLook({ low = false, base = {}, coverage } = {}) {
   const { asphalt: asp, macro } = T(), conc = A.tex.concrete;
   const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.86, metalness: 0.03, envMapIntensity: 0.92,
+    vertexColors: true, roughness: 0.86, metalness: 0.03, envMapIntensity: 0.36,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...base,
   });
-  inject(mat, 'street2' + (low ? 'L' : ''), {
+  const maskUniforms = coverage ? {
+    rxRoadCoverage: { value: coverage.texture }, rxRoadOrigin: { value: coverage.origin },
+    rxRoadExtent: { value: coverage.extent }, rxRoadTile: { value: coverage.size },
+  } : {};
+  inject(mat, 'street3' + (low ? 'L' : '') + (coverage ? 'Fallback' : ''), {
     last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 1.85 + wPud : 1.0;',
-    uniforms: { rxAD: { value: asp.map }, rxAN: { value: asp.nor }, rxAR: { value: asp.rough }, rxCD: { value: conc.map }, rxCN: { value: conc.nor }, rxMD: { value: macro.map }, ...WU },
-    decl: `uniform sampler2D rxAD, rxAN, rxAR, rxCD, rxCN, rxMD;\n${WET_DECL}\n${WET_GLSL}`,
+    uniforms: { rxAD: { value: asp.map }, rxAN: { value: asp.nor }, rxAR: { value: asp.rough }, rxCD: { value: conc.map }, rxCN: { value: conc.nor }, rxMD: { value: macro.map }, ...WU, ...maskUniforms },
+    decl: `uniform sampler2D rxAD, rxAN, rxAR, rxCD, rxCN, rxMD;
+      ${coverage ? 'uniform sampler2D rxRoadCoverage; uniform vec2 rxRoadOrigin, rxRoadExtent; uniform float rxRoadTile;' : ''}
+      ${WET_DECL}\n${WET_GLSL}`,
     color: /* glsl */`
       float rxDist = length(vViewPosition);
       vec2 P = rxPW.xz, asphaltUV = P / 1.96, footUV = P / 2.6;
+      ${coverage ? `vec2 cell = floor(P / rxRoadTile) - rxRoadOrigin;
+        if (all(greaterThanEqual(cell, vec2(0.))) && all(lessThan(cell, rxRoadExtent)) &&
+            texture2D(rxRoadCoverage, (cell + .5) / rxRoadExtent).r > .5) discard;` : ''}
       float lum = dot(diffuseColor.rgb, vec3(.3, .59, .11));
-      // Separate carriageways (lum < 0.09) from dusty edges, lane paint & raised concrete footpaths
-      float isFoot = smoothstep(.07, .17, lum);
-      float isPaint = smoothstep(.42, .62, lum);
+      // The street bake carries the layer in uv.x. A dusty shoulder is still
+      // part of the road, while kerb faces use the same finish as the footpath.
+      float isFoot = step(5.5, rxUV.x) * (1. - step(6.5, rxUV.x));
+      float isPaint = step(4.5, rxUV.x) * (1. - isFoot);
+      float isShoulder = step(3.5, rxUV.x) * (1. - max(isPaint, isFoot));
+      float isDirt = step(.095, diffuseColor.r - diffuseColor.b) * (1. - max(isPaint, isFoot));
       vec3 aggregate = texture2D(rxAD, asphaltUV).rgb;
       float macros = dot(texture2D(rxMD, P / 27.).rgb, vec3(.25, .65, .10));
-      vec3 roadCol = mix(vec3(dot(aggregate, vec3(.25, .65, .10))), aggregate, .54)
-        * mix(.85, 1.37, smoothstep(.055, .23, macros));
-      roadCol *= mix(vec3(.92, .94, .98), vec3(1.14, 1.12, 1.08), smoothstep(.022, .055, lum));
-      float dustRim = smoothstep(.035, .078, lum) * (1. - isFoot);
-      roadCol = mix(roadCol, vec3(.22, .20, .17), dustRim * .45);
-      vec3 footCol = texture2D(rxCD, footUV).rgb * 1.22;
+      vec3 roadCol = mix(vec3(dot(aggregate, vec3(.25, .65, .10))), aggregate, .48)
+        * mix(.77, 1.28, smoothstep(.055, .23, macros));
+      roadCol *= mix(vec3(.89, .91, .94), vec3(1.12, 1.1, 1.07), smoothstep(.021, .056, lum));
+      vec3 dust = vec3(.22, .18, .13) * mix(.76, 1.16, smoothstep(.06, .23, macros));
+      roadCol = mix(roadCol, dust, max(isShoulder * .6, isDirt * .9));
+      vec3 footCol = texture2D(rxCD, footUV).rgb * vec3(1.02, .98, .91) * mix(.79, 1.11, smoothstep(.06, .23, macros));
       vec3 col = mix(roadCol, footCol, isFoot);
-      col = mix(col, diffuseColor.rgb * .92, isPaint);
+      col = mix(col, mix(roadCol, diffuseColor.rgb * .83, mix(.68, .91, smoothstep(.055, .22, macros))), isPaint);
       float wPud = 0., wHalo = 0.;
       if (uWetP > .02 && isFoot < .5) wetPuddle(P, -.06 + .08 * rxN(P * .15), wPud, wHalo);
       col *= 1. - uWetW * mix(.36, .24, isFoot) - wHalo * .14;
@@ -581,7 +593,7 @@ export function streetLook({ low = false, base = {} } = {}) {
     `,
     normal: low ? '' : /* glsl */`
       { vec3 tn = mix(texture2D(rxAN, asphaltUV).xyz, texture2D(rxCN, footUV).xyz, isFoot) * 2. - 1.;
-        float ns = .52 * (1. - isPaint * .5) * (1. - smoothstep(35., 140., rxDist) * .65);
+        float ns = .44 * (1. - isPaint * .5) * (1. - smoothstep(30., 135., rxDist));
         vec3 wn = normalize(vec3(tn.x * ns, 1., -tn.y * ns));
         vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
         normal = normalize(normal + (normalize((viewMatrix * vec4(wn, 0.)).xyz) - up)); }

@@ -728,6 +728,26 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
   boatMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(boatMesh);
   const moving = boats.filter((b) => !b.beached), sitters = boats.filter((b) => b.beached && R() < 0.4);
+  // One real country boat carries the opening shot’s practical lantern.
+  let cinemaBoat = null;
+  let boatDistance = Infinity;
+  for (const b of moving) {
+    const distance = Math.hypot(b.ox - 2407, b.oz + 1146);
+    if (distance < boatDistance) { boatDistance = distance; cinemaBoat = b; }
+  }
+  const lantern = new THREE.Group();
+  const lanternFrame = new THREE.MeshBasicMaterial({ color: 0x33201a });
+  const lanternGlass = new THREE.Mesh(
+    new THREE.CylinderGeometry(.12, .12, .26, 8).translate(0, 1.28, 1.45),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .51, .16).multiplyScalar(7), toneMapped: false }),
+  );
+  lantern.add(lanternGlass,
+    new THREE.Mesh(new THREE.CylinderGeometry(.15, .13, .07, 8).translate(0, 1.43, 1.45), lanternFrame),
+    new THREE.Mesh(new THREE.CylinderGeometry(.06, .09, .58, 8).translate(0, .87, 1.45), lanternFrame));
+  lantern.name = 'Cinematic boat lantern';
+  lantern.visible = false;
+  scene.add(lantern);
+
   const shirts = [0xe9e4d6, 0x8e9aa6, 0x6d4f3a, 0xc9b27a, 0x7c8c6a, 0xb8b0a2, 0x9b5a3c];
   const crewMat = tintPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), 'naav-crew');
   const crew = [[naavBoatman(true), moving], [naavBoatman(false), sitters]].map(([geo, list], k) => {
@@ -792,6 +812,10 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       const roll = afloat ? Math.sin(t * 1.1 + b.ph) * (b.beached ? 0.015 : 0.035) * chop : 0.03;
       bo.rotation.set(afloat ? Math.sin(t * 0.9 + b.ph) * 0.02 : -0.04, b.beached ? b.yaw : Math.atan2(b.dx, b.dz), roll);
       bo.updateMatrix(); boatMesh.setMatrixAt(bi++, bo.matrix);
+      if (lantern.visible && b === cinemaBoat) {
+        lantern.position.copy(bo.position);
+        lantern.rotation.copy(bo.rotation);
+      }
       if (b.crewKind !== undefined) {
         const ck = b.crewKind, idx = ci[ck]++;
         crew[ck].setMatrixAt(idx, bo.matrix);
@@ -849,7 +873,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     const [sd, , gr] = gwAt(x, z, D[k], M.dRoad[k], M.main[k]);
     return gr / (sd + gr + 1e-3);
   };
-  return { model: M, zones, paintMinimap, buildPitching, cellMask: mine, skipCell: (i, j) => mine[i * TNZ + j] === 1, ghatAt, gateAt, update, stats, wet, grassAt };
+  return { model: M, zones, cinematicBoat: () => cinemaBoat, cinemaLantern: visible => { lantern.visible = visible && !!cinemaBoat; }, paintMinimap, buildPitching, cellMask: mine, skipCell: (i, j) => mine[i * TNZ + j] === 1, ghatAt, gateAt, update, stats, wet, grassAt };
 }
 
 // [polish3] Ghat steps and walls: old plastered concrete and brick, sun-bleached and stained, the nosings worn

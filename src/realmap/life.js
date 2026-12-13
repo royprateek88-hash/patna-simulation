@@ -24,7 +24,7 @@ import { StateStore } from '../stream/state.js';   // sim14: persistent entity s
 
 const CH = 100;                 // crowd chunk length along the road (m)
 const SEAT = 0.46;              // hip-to-seat height of the sitting clip (crowd.js)
-const MEN = [0, 1, 3, 5, 6], WOMEN = [2, 4], TEEN = 7;
+const MEN = [0, 1, 3, 5, 6], WOMEN = [2, 4];
 const LANE0 = PU0 + 0.6, LANE1 = PU0 + 2.7;   // walking lanes on the promenade (planters sit further out)
 const RAIL_STAND = PU1 - LEDGE - 0.32;
 // busy stretches by distance from Digha: [s0, s1, busy]
@@ -157,6 +157,7 @@ export function realLife(scene, world, quality = {}) {
   }
   const streetFrontages = [...(W.baileyRoad?.footways ?? []), ...(W.cityStreetActivity?.footways ?? [])];
   const roadsideStalls = W.unifiedCity ? streetThelaSpots(W, streetFrontages, quality) : [];
+  if (roadsideStalls.length) W.stallSpots?.push(...roadsideStalls);
   const vendorStalls = [...stalls, ...roadsideStalls];
   for (const st of vendorStalls) if (!st.chow) W.addOBB(st.x, st.z, 0.82, 1.22, st.th);   // chowpati.js adds its own
   // the thela model (instanced, streamed) + its steam and lamps
@@ -247,14 +248,84 @@ export function realLife(scene, world, quality = {}) {
         bikes.push({ variant: bikeNames[(R() * bikeNames.length) | 0], x: p.x, y: PY, z: p.z, yaw: Math.atan2(p.tx, p.tz) - Math.PI / 2 - 0.5 + rr(-0.15, 0.15), seed: R() });
       }
     }
+    const footpathY = (x, z, baseY) => { const w = W.walkAt(x, z, baseY); return w > baseY + 0.03 ? w : baseY + 0.15; };
     for (const st of roadsideStalls) {
       if (!bikeNames.length) break;
       for (const meters of [-3.1, -4.8]) {
         const x = st.x + st.dx * meters, z = st.z + st.dz * meters;
-        if (W.streetCls(x, z, 1) >= 0 || W.containsBuilding?.(x, z, 1)) continue;
+        if (W.streetCls(x, z, 1.1) >= 0 || W.trafficSurfaceAt?.(x, z, st.y, 0.55) || W.containsBuilding?.(x, z, 1.0)) continue;
         if (bikes.some((bike) => Math.hypot(bike.x - x, bike.z - z) < 2)) continue;
         const yaw = Math.atan2(st.dx, st.dz) - st.side * 0.72;
-        bikes.push({ variant: bikeNames[(R() * bikeNames.length) | 0], x, y: W.walkAt(x, z, st.y), z, yaw, seed: R() });
+        bikes.push({ variant: bikeNames[(R() * bikeNames.length) | 0], x, y: footpathY(x, z, W.terrainAt(x, z)), z, yaw, seed: R() });
+      }
+    }
+    // Parked motorcycles along commercial Patna market strips and small corner auto/e-rick stands clear of lanes
+    if (W.unifiedCity && streetFrontages.length) {
+      const standCells = new Set(), autoStands = ['Auto', 'Erick'].filter((n) => A.veh[n]);
+      for (const road of streetFrontages) {
+        const commercial = /^(fraser|dak ?bung|east |west |boring|bailey|ashok|kankarbagh|exhibition|rajendra)/i.test(road.name || '');
+        if (!commercial || road.pts.length < 2) continue;
+        const curb = (W.streetWidths?.[road.cls] ?? 10) / 2;
+        for (let i = 1; i < road.pts.length; i++) {
+          const [ax, az] = road.pts[i - 1], [bx, bz] = road.pts[i];
+          const len = Math.hypot(bx - ax, bz - az);
+          if (len < 22) continue;
+          const dx = (bx - ax) / len, dz = (bz - az) / len;
+          for (let along = 14; along < len - 14; along += quality.low ? 56 : 36) {
+            const side = ((along + i) & 1) ? 1 : -1;
+            const bx0 = ax + dx * along + dz * side * (curb + 1.45), bz0 = az + dz * along - dx * side * (curb + 1.45);
+            const y0 = W.terrainAt(bx0, bz0);
+            const cell = Math.floor(bx0 / 35) + ':' + Math.floor(bz0 / 35);
+            if (!standCells.has(cell) && W.streetCls(bx0, bz0, 1.25) < 0
+                && !W.trafficSurfaceAt?.(bx0, bz0, y0, 0.6) && !W.containsBuilding?.(bx0, bz0, 0.85)
+                && !W.bounds?.(bx0, bz0, 0.9, true, bx0, y0)
+                && W.landClassAt(bx0, bz0) !== 1 && W.overheadAt(bx0, bz0) == null) {
+              standCells.add(cell);
+              if (autoStands.length && R() < 0.36) {
+                for (let a = 0; a < 2; a++) {
+                  const axp = ax + dx * (along + a * 3.4) + dz * side * (curb + 1.8);
+                  const azp = az + dz * (along + a * 3.4) - dx * side * (curb + 1.8);
+                  const ay = W.terrainAt(axp, azp);
+                  if (W.streetCls(axp, azp, 1.35) >= 0 || W.trafficSurfaceAt?.(axp, azp, ay, 0.7) || W.containsBuilding?.(axp, azp, 0.95) || W.bounds?.(axp, azp, 0.95, true, axp, ay)) continue;
+                  if (roadsideStalls.some((st) => Math.hypot(st.x - axp, st.z - azp) < 4)) continue;
+                  const vn = autoStands[(a + i) % autoStands.length], vd = A.veh[vn];
+                  const yaw = Math.atan2(dx, dz) + (R() - 0.5) * 0.14;
+                  const key = 'parked:stand:' + Math.round(axp) + ':' + Math.round(azp);
+                  if (!W.state.get(key)?.gone) parked.push({ variant: vn, type: 'car', parked: true, x: axp, y: footpathY(axp, azp, ay), z: azp, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, rl: true, key });
+                }
+              } else if (bikeNames.length) {
+                for (let b = 0; b < 2; b++) {
+                  const bxp = bx0 + dx * (b * 1.35), bzp = bz0 + dz * (b * 1.35);
+                  const by = W.terrainAt(bxp, bzp);
+                  if (W.streetCls(bxp, bzp, 1.1) >= 0 || W.trafficSurfaceAt?.(bxp, bzp, by, 0.55) || W.containsBuilding?.(bxp, bzp, 0.95)) continue;
+                  if (bikes.some((bk) => Math.hypot(bk.x - bxp, bk.z - bzp) < 1.8) || roadsideStalls.some((st) => Math.hypot(st.x - bxp, st.z - bzp) < 3)) continue;
+                  bikes.push({ variant: bikeNames[(R() * bikeNames.length) | 0], x: bxp, y: footpathY(bxp, bzp, by), z: bzp, yaw: Math.atan2(dx, dz) - side * 0.68, seed: R() });
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    // Warm arterial streetlamp pools along major city commercial corridors at dusk/night
+    if (W.unifiedCity && W.lampPos && streetFrontages.length) {
+      const lampCells = new Set();
+      for (const road of streetFrontages) {
+        if (road.cls > 2 || road.br || road.pts.length < 2) continue;
+        for (let i = 1; i < road.pts.length; i++) {
+          const [ax, az] = road.pts[i - 1], [bx, bz] = road.pts[i];
+          const len = Math.hypot(bx - ax, bz - az);
+          if (len < 24) continue;
+          const dx = (bx - ax) / len, dz = (bz - az) / len;
+          for (let s = 18; s < len - 12; s += 48) {
+            const lx = ax + dx * s, lz = az + dz * s;
+            const key = Math.floor(lx / 40) + ':' + Math.floor(lz / 40);
+            if (lampCells.has(key) || W.overheadAt?.(lx, lz) != null) continue;
+            lampCells.add(key);
+            const ly = W.terrainAt(lx, lz);
+            W.lampPos.push([lx, ly + 8.5, lz, 1.15, ly]);
+          }
+        }
       }
     }
     for (const b of bikes) W.addOBB(b.x, b.z, 0.42, 1.05, b.yaw);
@@ -276,7 +347,7 @@ export function realLife(scene, world, quality = {}) {
         for (const part of A.veh[vn].parts) {
           if (part.rider) continue;
           const im = new THREE.InstancedMesh(part.geo, part.wheel && part.geo.attributes.wc ? tyreMat(part.mat) : part.mat, l.length);
-          const tint = /body/i.test(part.mat.name) && !part.wheel;
+          const tint = /body/i.test(part.mat.name) && !part.wheel && !/^(auto|erk)_body$/i.test(part.mat.name);
           l.forEach((v, k) => {
             const r = v.seed ?? ((k * 0.618) % 1);
             if (tint) im.setColorAt(k, v.pcol ||= new THREE.Color([0x3a3a3c, 0x2a2a2e, 0xb02020, 0x2a50b0, 0x7a1a2a, 0x9a9ea2, 0xffffff, 0xffffff][(r * 8) | 0]));
@@ -460,8 +531,8 @@ export class RealCrowdLayout {
       for (let n = cnt(0.5 + 1.5 * b); n-- > 0 && budget();) if ((s = promS()) !== null) couple('rail', s, RAIL_STAND - 0.1, { yaw: this.riverYaw(s), timer: rr(10, 50), ...P });
       if (b > 0.5 && budget() && (s = promS()) !== null) {
         const ry = this.riverYaw(s);
-        add('rail', s, RAIL_STAND - 0.45, { yaw: ry - 1.12, look: ry - 1.12, tpl: TEEN, act: 'selfie', timer: rr(14, 36), ...P });
-        add('rail', s + 0.64, RAIL_STAND - 0.85, { yaw: ry - 0.95, look: ry - 0.95, tpl: TEEN, act: 'idle', timer: rr(15, 43), ...P });
+        add('rail', s, RAIL_STAND - 0.45, { yaw: ry - 1.12, look: ry - 1.12, tpl: woman(), act: 'selfie', timer: rr(14, 36), ...P });
+        add('rail', s + 0.64, RAIL_STAND - 0.85, { yaw: ry - 0.95, look: ry - 0.95, tpl: man(), act: 'idle', timer: rr(15, 43), ...P });
         add('rail', s - 0.65, RAIL_STAND - 0.8, { yaw: ry - 1.2, look: ry - 1.2, tpl: 4, act: 'idle', timer: rr(12, 40), ...P });
       }
       if (R() < 0.5 * D && budget() && (s = promS()) !== null) add('jog', s, rr(LANE0, LANE1), { v: rr(3.1, 3.7), mode: 'walk', ...P });
@@ -582,7 +653,12 @@ export class RealCrowdLayout {
       p.hp = saved.hp; p.x = saved.x; p.y = saved.y; p.z = saved.z; p.yaw = saved.yaw;
       if (saved.down) { p.mode = 'down'; p.timer = 2; }
     }
-    c.people.push(...list); c.groups.push(...groups);
+    const clear = new Set(list.filter(p => p.mode === 'down' || !W.pedestrianRoadAt?.(p.x, p.z, p.y)));
+    for (const p of list) if (clear.has(p) && (!p.lead || clear.has(p.lead))) c.people.push(p);
+    for (const g of groups) {
+      g.mem = g.mem.filter(p => clear.has(p));
+      if (g.mem.length) c.groups.push(g);
+    }
     c.envFresh = true;   // env-life: crowd.envTick decides who of them is out at this hour before they are drawn
   }
 

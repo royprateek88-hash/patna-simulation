@@ -14,11 +14,11 @@ const rr = (a, b) => a + R() * (b - a);
 const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const RIVER = Math.PI / 2;   // yaw that faces the Ganga (+x); avatars face +z at yaw 0
 // solo standing poses per zone (mocap + Quaternius UAL)
-const SOLO = { rail: ['rail', 'rail', 'railC', 'fold', 'idle'], prom: ['idle', 'fold', 'idle', 'no', 'idle'], sand: ['idle', 'fold', 'crouch', 'crouch', 'idle'], water: ['idle', 'crouch', 'fold'], watch: ['fold', 'idle', 'fold'], stall: ['eat', 'eat', 'talk', 'idle'], keeper: ['talkI', 'idle', 'fold'], city: ['idle', 'fold', 'idle'] };
+const SOLO = { rail: ['rail', 'rail', 'railC', 'fold', 'idle'], prom: ['idle', 'idle2', 'fold', 'no', 'idle'], sand: ['idle', 'fold', 'crouch', 'crouch', 'idle'], water: ['idle', 'crouch', 'fold'], watch: ['fold', 'idle', 'fold'], stall: ['eat', 'talk', 'talkI', 'fold', 'idle'], keeper: ['talkI', 'idle', 'fold'], city: ['idle', 'idle2', 'fold', 'phoneI', 'talkI'] };
 const SAND_X0 = C.SLOPE_R + 2, SAND_X1 = C.WATER_X - 1.2;
 const GHAT_FOOT = 22 + C.GHAT_N * C.GHAT_RUN;   // last step
 const SEAT = 0.46;                                // hip-to-seat height of the sitting clip
-const MEN = [0, 1, 3, 5, 6], WOMEN = [2, 4], TEEN = 7;   // AVATARS order in assets.js
+const MEN = [0, 1, 3, 5, 6], WOMEN = [2, 4];   // AVATARS order in assets.js
 // The UAL male walk (and its tired walkF) is a 0.9 m/s stroll: played at a 1.2-1.6 m/s cruise its step rate
 // nearly doubled and the crowd shuffled. Anyone cruising faster than 1.2x their clip's own pace takes the mocap
 // walk2 (~1.4 m/s) instead; slow strollers (couples, families) keep the stroll at its natural cadence.
@@ -117,8 +117,8 @@ export class Crowd {
     }
     for (const z of [-1338,-1224,-1085,-1044,-964,-873,-801,-732]) {
       if (inGhatZ(z, 2) || nearStall(z)) continue;
-      add('rail',20.65,z,{ yaw:RIVER-1.12,look:RIVER-1.12,tpl:TEEN,act:'selfie',timer:rr(14,36) });
-      add('rail',20.23,z+.64,{ yaw:RIVER-.95,look:RIVER-.95,tpl:TEEN,act:'idle',timer:rr(15,43) });
+      add('rail',20.65,z,{ yaw:RIVER-1.12,look:RIVER-1.12,tpl:woman(),act:'selfie',timer:rr(14,36) });
+      add('rail',20.23,z+.64,{ yaw:RIVER-.95,look:RIVER-.95,tpl:man(),act:'idle',timer:rr(15,43) });
       add('rail',20.27,z-.65,{ yaw:RIVER-1.2,look:RIVER-1.2,tpl:4,act:'idle',timer:rr(12,40) });
     }
     for (const p of world.vendorSteam || []) {
@@ -350,6 +350,7 @@ export class Crowd {
   hit(p, fromX, fromZ, power = 1) {
     const dx = p.x - fromX, dz = p.z - fromZ, d = Math.hypot(dx, dz) || 1;
     const impulse = power >= 3 ? 3.2 : 0.65;
+    p.escape = null; p.streetCrossing = null;
     p.hp -= power; p.angry = (p.angry || 0) + 1; p.act = "idle"; p.chat = false; p.body = null;
     // the blow that leaves him on his last legs rocks him back a full step
     p.heavy = power >= 3 || p.hp === 1;
@@ -367,7 +368,7 @@ export class Crowd {
   leaveVehicle(occupant, position, heading, y, falls = false, from = null) {
     const {x,z} = position;
     const p = { x, z, y:this.world.heightAt(x,z,y), yaw:occupant.avatar.root.rotation.y, look:heading,
-      zone:'road', tpl:occupant.who, s:occupant.scale, hp:3, path:[], mode:'stagger', timer:.42,
+      zone:'road', tpl:occupant.who, visualTpl:occupant.who, s:occupant.scale, hp:3, path:[], mode:'stagger', timer:.42,
       v:1.65, spd:0, act:'idle', kx:-Math.sin(heading)*1.4, kz:-Math.cos(heading)*1.4,
       flinch:.78, heavy:true, exDriver:true, tempo:1, phase:0, helmet:occupant.helmet };
     if (falls) Object.assign(p,{mode:'down',timer:from ? 1.5 : .74,fallClip:'knock',downT:0,fall:0,scram:true});
@@ -411,15 +412,93 @@ export class Crowd {
   }
   panic(x, z, r, except) {
     for (const q of this.people) {
-      if (q === except || q.mode === 'down' || q.mode === 'fight' || q.mode === 'dodge') continue;
+      if (q === except || ['down', 'getup', 'fight', 'dodge', 'stagger'].includes(q.mode)) continue;
+      if (except && Math.abs(q.y - except.y) > 1.2) continue;
       if (q.mode === 'watch' && r < 10) continue;   // onlookers came for the fight
       const dx = q.x - x, dz = q.z - z, d2 = dx * dx + dz * dz;
       if (d2 > r * r || Math.abs(dz) > r) continue;
-      if (R() < 0.25 && q.zone !== 'jog') { q.mode = 'stand'; q.timer = rr(3, 8); q.look = Math.atan2(-dx, -dz); continue; }   // stop and stare
+      if (R() < 0.25 && q.zone !== 'jog' && q.mode !== 'crossing' && q.mode !== 'flee') { q.mode = 'stand'; q.timer = rr(3, 8); q.look = Math.atan2(-dx, -dz); continue; }   // stop and stare
       const d = Math.sqrt(d2) || 1;
       q.mode = 'flee'; q.timer = rr(2.5, 5); q.fx = dx / d; q.fz = dz / d;
+      q.escape = null; q.streetCrossing = null; q.chat = false;
     }
   }
+  escapeRoute(p, road, traffic, parked, threats) {
+    const W = this.world, pad = Math.max(.37, .46 * p.s);
+    const cars = traffic.near(p.x, p.z, 22, this._escapeCars ||= []);
+    for (const v of parked) cars.push(v);
+    for (const v of threats) if (v.player && v.dims) cars.push(v);
+    const boxes = cars.filter(v => sameLevel(p.y, 1.6, v)).map(v => vehicleBox(v));
+    const clear = (x, z, allowRoad) => {
+      const y = W.walkAt(x, z, p.y);
+      return Math.abs(y - p.y) < .65 && (allowRoad || !W.pedestrianRoadAt(x, z, y))
+        && !W.bounds(x, z, pad, true, p.x, y)
+        && !boxes.some(box => circleOBB(x, z, pad + .12, box));
+    };
+    const route = (from, to, allowRoad) => {
+      const d = Math.hypot(to.x - from.x, to.z - from.z), n = Math.ceil(d / .55);
+      for (let i = 1; i <= n; i++) {
+        const u = i / n;
+        if (!clear(from.x + (to.x - from.x) * u, from.z + (to.z - from.z) * u, allowRoad)) return false;
+      }
+      return true;
+    };
+    const yaw = Math.hypot(p.fx || 0, p.fz || 0) > .01 ? Math.atan2(p.fx, p.fz) : p.yaw;
+    const point = (from, angle, distance) => ({ x: from.x + Math.sin(angle) * distance, z: from.z + Math.cos(angle) * distance });
+    const directions = [0, .42, -.42, .84, -.84, 1.3, -1.3, 1.75, -1.75, 2.3, -2.3, Math.PI];
+    const tangent = W.streetHeadingAt?.(p.x, p.z, p.y);
+    if (tangent !== undefined) {
+      const along = ang(tangent - yaw);
+      const other = ang(tangent + Math.PI - yaw);
+      directions.splice(1, 0, ...(Math.abs(along) < Math.abs(other) ? [along, other] : [other, along]));
+    }
+    if (road) {
+      // Clear the current traffic lane by the shortest reachable route to its edge.
+      const start = { x:p.x, z:p.z };
+      for (const distance of [1.5, 2.8, 4.2, 6, 8.5, 12, 17]) {
+        for (const offset of directions) {
+          const end = point(start, yaw + offset, distance);
+          if (clear(end.x, end.z, false) && route(start, end, true)) return [end];
+        }
+      }
+      // A stopped vehicle can block the direct path to the kerb.
+      for (const offset of directions) {
+        const bend = point(start, yaw + offset, 2.2);
+        if (!route(start, bend, true)) continue;
+        for (const angle of directions) {
+          const end = point(bend, yaw + angle, 7);
+          if (clear(end.x, end.z, false) && route(bend, end, true)) return [bend, end];
+        }
+      }
+      // A fenced carriageway may have no immediate exit. Keep moving toward
+      // the next opening while the route is checked again from closer range.
+      for (const distance of [8, 4, 1.6]) for (const offset of directions) {
+        const end = point(start, yaw + offset, distance);
+        if (route(start, end, true)) return [end];
+      }
+      return [];
+    }
+    // Once clear, stay outside live lanes. Prefer forward motion, then turn along
+    // the footpath or around the obstacle when the direct escape is blocked.
+    for (const distance of [7, 3.5, 1.55]) {
+      for (const offset of directions) {
+        const end = point(p, yaw + offset, distance);
+        if (route(p, end, false)) return [end];
+      }
+    }
+    return [];
+  }
+
+  clearRoad(p) {
+    p.mode = 'flee';
+    p.timer = Math.max(3, p.timer < 7 ? p.timer : 0);
+    p.streetCrossing = null;
+    p.path.length = 0;
+    p.escape = null;
+    p.escapeStuck = 0;
+    p.chat = false;
+  }
+
   // Use the animated fist to pick a target on the same level and inside reach.
   playerPunch(walker, obstacles) {
     const hand = walker.av.hand()?.getWorldPosition(this._fist ||= new THREE.Vector3());
@@ -584,6 +663,12 @@ export class Crowd {
           p.mode = 'flee'; p.timer = 1.4; p.fx = fx / l; p.fz = fz / l;
         }
       }
+      const mapped = !!W.pedestrianRoadAt;
+      const movingAcross = p.mode === 'crossing';
+      const calmInRoad = ['stand', 'watch', 'sit', 'follow', 'walk', 'crossWait'].includes(p.mode);
+      const inRoad = mapped && (calmInRoad || movingAcross || p.mode === 'flee') &&
+        ((p.x === p.safeX && p.z === p.safeZ && p.y === p.safeY) ? false : W.pedestrianRoadAt(p.x, p.z, p.y));
+      if (inRoad && (calmInRoad || movingAcross && (p.crossStuck || 0) > 1.1)) this.clearRoad(p);
       switch (p.mode) {
         case 'crossWait':
           if (p.streetCrossing) { [dir, want] = this.layout.cityWalkers.updateCrossing(p, dt, t, traffic, parked, threats); break; }
@@ -655,11 +740,30 @@ export class Crowd {
           }
           break;
         }
-        case 'flee':
+        case 'flee': {
           p.act = 'idle';
-          p.timer -= dt; dir = Math.atan2(p.fx, p.fz); want = 4.2;
-          if (p.timer <= 0) { p.mode = 'stand'; p.timer = rr(2, 6); p.look = ang(dir + Math.PI); p.dive = null; }
+          p.timer -= dt;
+          dir = Math.atan2(p.fx || 0, p.fz || 0);
+          if (mapped) {
+            if (p.escape?.length && Math.hypot(p.x - p.escape[0].x, p.z - p.escape[0].z) < .47) p.escape.shift();
+            const blocked = (p.escapeStuck || 0) > .5;
+            if ((!p.escape?.length || blocked) && (p.escapeRetry ?? 0) <= t && (inRoad || p.timer > 0)) {
+              p.escape = this.escapeRoute(p, inRoad, traffic, parked, threats);
+              p.escapeStuck = 0;
+              p.escapeRetry = t + .42;
+            }
+            const target = p.escape?.[0];
+            if (target) {
+              dir = Math.atan2(target.x - p.x, target.z - p.z);
+              want = Math.min(4.2, 1.1 + Math.hypot(target.x - p.x, target.z - p.z) * 2.3);
+            }
+          } else want = 4.2;
+          if (p.timer <= 0 && !inRoad) {
+            p.mode = 'stand'; p.timer = rr(2, 6); p.look = ang(dir + Math.PI); p.dive = null;
+            p.escape = null; p.streetCrossing = null; p.escapeStuck = 0; want = 0;
+          }
           break;
+        }
         case 'stagger':
           p.act = 'idle'; { const gy = W.heightAt(p.x, p.z, p.zone === 'road' || this.layout ? p.y : undefined); if (p.y < gy - 0.1) p.y = gy; }
           p.timer -= dt; want = 0;
@@ -832,9 +936,25 @@ export class Crowd {
         if (p.mode === 'sit') { p.mode = 'stand'; p.act = 'idle'; p.timer = 2; }
       }
       if ((p.x !== beforeX || p.z !== beforeZ) && p.mode !== 'sit') p.y = this.layout ? this.layout.standY(p) : W.heightAt(p.x, p.z, p.zone === 'road' ? p.y : undefined);
+      if (mapped && !['crossing', 'down', 'getup'].includes(p.mode) && (p.x !== p.safeX || p.z !== p.safeZ || p.y !== p.safeY)) {
+        const road = W.pedestrianRoadAt(p.x, p.z, p.y);
+        if (!road) { p.safeX = p.x; p.safeZ = p.z; p.safeY = p.y; }
+        else if (inRoad || p.safeX === undefined || p.mode === 'stagger' || W.pedestrianRoadAt(beforeX, beforeZ, p.y)) {
+          if (['stand', 'watch', 'sit', 'follow', 'walk', 'crossWait'].includes(p.mode)) this.clearRoad(p);
+        } else {
+          // Keep new incursions off the carriageway without teleporting to a stale
+          // sidewalk position from before a crossing or an impact.
+          p.x = beforeX; p.z = beforeZ;
+          p.y = W.walkAt(p.x, p.z, p.y);
+          if (p.mode === 'walk') p.path.length = 0;
+          p.spd = 0;
+        }
+      }
       const forward = Math.sin(p.yaw) * (p.x - beforeX) + Math.cos(p.yaw) * (p.z - beforeZ);
       const distance = normalMove ? Math.min(Math.max(0, forward), Math.hypot(stepX, stepZ)) : 0;
       p.animSpeed = distance / Math.max(dt, 0.001);
+      p.escapeStuck = p.mode === 'flee' && p.escape?.length && p.animSpeed < .18 ? (p.escapeStuck || 0) + dt : 0;
+      p.crossStuck = p.mode === 'crossing' && p.animSpeed < .18 ? (p.crossStuck || 0) + dt : 0;
       if (distance > 0) {
         const template = this.pool.templates[p.visualTpl ?? p.tpl];
         pacedGait(p, template);
@@ -847,7 +967,7 @@ export class Crowd {
     this.pool.midPose = 34 - load * 3;
     this.pool.farPose = 36 - load * 3;
     this.pool.budgetMs = 4 - load * .65;
-    const nearRange = this.quality.ultra ? 69 : this.quality.high ? 52 - load*6 : this.quality.low ? 25 : 40 - load*5;
+    const nearRange = this.quality.ultra ? 74 : this.quality.high ? 58 - load*6 : this.quality.low ? 30 : 48 - load*5;
     const activeRange = camera.position.y > 32 ? 0 : nearRange;
     const dir = camera.getWorldDirection(this._dir ||= new THREE.Vector3());
     const flat = Math.hypot(dir.x, dir.z);
@@ -858,7 +978,7 @@ export class Crowd {
     this.pool.update(this.people, cx, cz, dt, activeRange, (p) => {
       const dx = p.x - cx, dz = p.z - cz;
       return Math.abs(p.x - focus.x) < 220 && Math.abs(p.z - focus.z) < 230
-        && (Math.abs(dx) + Math.abs(dz) < 9 || dx * dir.x + dz * dir.z > Math.hypot(dx, dz) * flat * 0.20);
+        && (Math.abs(dx) + Math.abs(dz) < 12 || dx * dir.x + dz * dir.z > Math.hypot(dx, dz) * flat * 0.06);
     }, this.layout ? W.walkAt || W.heightAt : W.heightAt, !!this.layout, camera);
     if (this.helmeted?.size) this.syncHelmets();
     for (const p of contacts) {
@@ -947,7 +1067,13 @@ export class Crowd {
   }
   visibleTo(p, cx, cz, dir, flat) {
     const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz);
-    return d < 170 && (d < 16 || flat < 0.25 || dx * dir.x + dz * dir.z > d * flat * 0.15);
+    const visLim = (this.quality?.low ? 155 : 190) + 12;
+    return d < visLim && (d < 24 || flat < 0.25 || dx * dir.x + dz * dir.z > d * flat * 0.04);
+  }
+  shouldDefer(p) {
+    if (!this._camReady || (this._settleTicks || 0) < 25 || this._cx === undefined) return false;
+    const dx = p.x - this._cx, dz = p.z - this._cz, d = Math.hypot(dx, dz);
+    return d < 165 && (d < 20 || this._flat < 0.25 || dx * this._dir.x + dz * this._dir.z > d * this._flat * 0.08);
   }
   canAct(p) { return (p.mode === 'stand' || p.mode === 'walk' || p.mode === 'sit') && p.zone !== 'road' && p.zone !== 'follow' && !p.exDriver && !p.attention; }
   startLeave(p, cx, cz, run = false) {
@@ -1002,13 +1128,23 @@ export class Crowd {
   }
   hide(p) { p.away = true; p.leaving = false; this.freeShelter(p); if (p.v0 !== undefined) { p.v = p.v0; p.v0 = undefined; } p.mode = 'stand'; p.path.length = 0; p.umbO = 0; p.coverO = 0; }
   envTick(dt, focus, camera) {
+    if (camera) {
+      const ncx = camera.position.x, ncz = camera.position.z;
+      if (this._cx !== undefined && Math.hypot(ncx - this._cx, ncz - this._cz) > 60) this._settleTicks = 0;
+      else this._settleTicks = (this._settleTicks || 0) + 1;
+      this._cx = ncx; this._cz = ncz;
+      this._dir = camera.getWorldDirection(this._dir ||= new THREE.Vector3());
+      this._flat = Math.hypot(this._dir.x, this._dir.z);
+      this._camTicks = (this._camTicks || 0) + 1;
+      if (this._camTicks > 4) this._camReady = true;
+    }
     const E = this.env; if (!E) return;
     this.envT = (this.envT || 0) - dt;
     if (this.envFresh) { this.envFresh = false; this.envT = 0; }   // a chunk was just spawned: decide its people now
     if (this.envT > 0) return;
     this.envT = 0.4;
-    const cx = camera.position.x, cz = camera.position.z; this._cx = cx; this._cz = cz;
-    const dir = camera.getWorldDirection(this._dir ||= new THREE.Vector3()), flat = Math.hypot(dir.x, dir.z);
+    const cx = this._cx ?? camera.position.x, cz = this._cz ?? camera.position.z;
+    const dir = this._dir ?? camera.getWorldDirection(this._dir ||= new THREE.Vector3()), flat = this._flat ?? Math.hypot(dir.x, dir.z);
     // weather states with hysteresis
     this.raining = this.raining ? E.rain > 0.1 : E.rain > 0.22;
     this.hot = this.hot ? E.heat > 0.3 : E.heat > 0.55;
@@ -1019,10 +1155,13 @@ export class Crowd {
     const businessHours = hb(5.5, 7.5, 20.5, 23) * (1 - 0.65 * E.rain);
     const thrOf = (p) => {
       const k = this.kindOf(p);
-      // Pavement traffic stays active through the workday around markets and junctions.
-      if (p.ar === 'sidewalk') return k === 'keeper'
-        ? Math.max(openOf(), 0.85 * businessHours)
-        : Math.max(crowd * mix.walker, 0.58 * businessHours);
+      // Pavement traffic modulates by street busyness & daily commercial hours.
+      if (p.ar === 'sidewalk') {
+        const busy = p.busy ?? 0.72;
+        return k === 'keeper' ? Math.max(openOf(), 0.92 * businessHours)
+          : k === 'stall' ? Math.min(1, (0.65 + 0.40 * busy) * businessHours)
+          : Math.min(1, Math.max(crowd * (0.45 + 0.55 * mix.walker), 0.78 * businessHours) * (0.72 + 0.35 * busy));
+      }
       if (k === 'keeper') return openOf();
       // customers only at an open thela, more of them the busier it is
       if (k === 'stall') return p.keeper && p.keeper.away ? 0 : Math.min(1, crowd * 1.3) * (p.keeper ? 1 : E.open);
@@ -1124,7 +1263,7 @@ export class Crowd {
     const o = this._o, px = camera.position.x, pz = camera.position.z;
     const dir = camera.getWorldDirection(this._dir ||= new THREE.Vector3());
     const flat = Math.hypot(dir.x, dir.z);
-    const limit = this.quality.low ? 150 : 235;
+    const limit = this.quality.low ? 150 : 185;
     let n = 0;
     for (const p of this.people) {
       if (n >= this.capacity) break;

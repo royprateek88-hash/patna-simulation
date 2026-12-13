@@ -1,7 +1,7 @@
 // Every at-grade street in the streamed city, tile by tile: once a district's detail is published, nothing
 // solid stands on the carriageway centreline and no building footprint covers it.
 //   node tools/road-sweep.mjs [out.jsonl]
-// Samples every 10 m on main roads (classes 0-2) and every 20 m on mohalla streets (class 3), from the
+// Samples every 10 m on main roads (classes 0-2) and every 20 m on local streets and service lanes (classes 3–4), from the
 // streets exactly as the game decodes them. Exits 1 if any building stands on a street. Other solids are
 // listed but allowed: a two-way road's OSM centreline is its median, so median kerbs and flyover piers
 // legitimately sit on it.
@@ -18,7 +18,7 @@ try {
   const keys = await page.evaluate(() => {
     const W = window.__game.world, size = W.streetTiles.size, tiles = new Map();
     for (const s of W.streets) {
-      if (s.br || s.cls > 3 || !s.pts || s.pts.length < 2) continue;
+      if (s.br || s.cls > 4 || !s.pts || s.pts.length < 2) continue;
       const step = s.cls <= 2 ? 10 : 20;
       for (let i = 0; i + 1 < s.pts.length; i++) {
         const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1], n = Math.max(1, Math.floor(Math.hypot(bx - ax, bz - az) / step));

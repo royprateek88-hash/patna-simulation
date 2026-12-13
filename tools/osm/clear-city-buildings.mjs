@@ -18,7 +18,11 @@ import { bakeClusters } from './district-clusters.mjs';
 const chunks = path.join(ROOT, 'assets/osm/chunks'), out = path.join(ROOT, 'assets/osm/city/buildings');
 const md = JSON.parse(fs.readFileSync(path.join(chunks, 'index.json')));
 const city = JSON.parse(fs.readFileSync(path.join(out, 'index.json')));
-const augment = process.argv[2] ? JSON.parse(fs.readFileSync(process.argv[2])).districts : null;
+const augmentFile = process.argv.slice(2).find(arg => !arg.startsWith('--'));
+const augment = augmentFile ? JSON.parse(fs.readFileSync(augmentFile)).districts : null;
+const onlyAugment = process.argv.includes('--only-augment');
+const signsOnly = process.argv.includes('--signs-only');
+if (onlyAugment && !augment) throw Error('--only-augment requires a footprint file');
 const unpack = (dir, name) => JSON.parse(gunzipSync(fs.readFileSync(path.join(dir, name))));
 const pack = (stem, bytes) => {
   const bin = gzipSync(bytes, { level: 9 }), name = stem + '_' + createHash('sha256').update(bin).digest('hex').slice(0, 12) + '.gz';
@@ -30,6 +34,11 @@ const sources = new Map();
 for (const t of md.tiles) if (t.buildings) sources.set(t.x + ':' + t.z, { x: t.x, z: t.z, dir: chunks, file: t.buildings });
 for (const t of city.tiles) sources.set(t.x + ':' + t.z, t.buildings ? { x: t.x, z: t.z, dir: out, file: t.buildings, own: t } : null);
 
+for (const [key, entry] of Object.entries(augment || {})) if (!sources.get(key) && entry.add.length) {
+  const [x, z] = key.split(':').map(Number);
+  sources.set(key, { x, z, own: city.tiles.find(t => t.x === x && t.z === z) });
+}
+
 const { browser, context } = await launch({ width: 480, height: 320 });
 const changed = new Map(), totals = { moved: 0, split: 0, trimmed: 0, dropped: 0, onRoad: 0, heights: 0, added: 0, infillDropped: 0, authored: 0 };
 try {
@@ -39,7 +48,7 @@ try {
     const at = (p) => new URL(p, location.href).href;
     const [N, L, H] = await Promise.all(['src/realmap/network.js', 'src/realmap/landmark-patch.js', 'src/realmap/houses.js'].map((p) => import(at(p))));
     const W = window.__game.world;
-    const streets = W.streets.filter((s) => !s.br && s.pts?.length > 1).map((s) => ({ cls: s.cls, br: 0, pts: s.pts.map(([x, z]) => [x, z]) }));
+    const streets = W.streets.filter((s) => !s.br && s.pts?.length > 1);
     const links = W.osm?.road?.links || [];
     const area = (pts) => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return (x1 - x0) * (z1 - z0); };
     const cen = (pts) => pts.reduce(([x, z], [a, b]) => [x + a / pts.length, z + b / pts.length], [0, 0]);
@@ -89,7 +98,7 @@ try {
         if (a.pts.some(([x, z]) => authored(x, z)) || authored(cx, cz)) { stats.authored++; continue; }
         const area = Math.abs(a.pts.reduce((s, p, i) => { const q = a.pts[(i + 1) % a.pts.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
         const est = (area < 45 ? 1 + Math.floor(R() * 2) : 2 + Math.floor(R() * 3.2)) * 3.2 + 0.9;
-        const b = { type: 0, h: a.h ?? est, tagged: a.hsrc === 'recorded' ? 1 : 2, pts: a.pts, osm: a.src === 'OpenStreetMap', src: a.src, ovt: a.id, hsrc: a.hsrc };
+        const b = { type: 0, h: a.h ?? est, tagged: a.hsrc === 'recorded' ? 1 : 2, pts: a.pts, osm: a.src === 'OpenStreetMap', src: a.src, ovt: a.id, name: a.name, hsrc: a.hsrc };
         finish(b); rows.push(b); stats.added++;
       }
       stats.dropped = drop.size;
@@ -109,9 +118,9 @@ try {
       return { rows: list.filter((b) => !onRoad.has(b)).concat(whole), stats: { ...r, onRoad: onRoad.size } };
     };
   });
-  for (const [key, src] of sources) {
-    if (!src) continue;
-    const before = unpack(src.dir, src.file), aug = augment?.[key];
+  for (const [key, src] of signsOnly ? [] : sources) {
+    if (!src || onlyAugment && !augment[key]) continue;
+    const before = src.file ? unpack(src.dir, src.file) : [], aug = augment?.[key];
     const { rows, stats } = await page.evaluate(({ rows, aug }) => {
       let a = null; if (aug) { a = window.__augment(rows, aug); rows = a.rows; }
       const c = window.__clear(rows);
@@ -120,13 +129,51 @@ try {
     for (const k of Object.keys(totals)) totals[k] += stats[k] || 0;
     if (JSON.stringify(rows) !== JSON.stringify(before)) changed.set(key, { ...src, rows, stats });
   }
+  if (signsOnly) {
+    const info = unpack(out, city.city);
+    const places = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/osm/city/osm-additions.json'))).pois || [];
+    const owners = new Map();
+    for (const p of places) {
+      if (p.k !== 'shop' && !/^(cafe|restaurant|fast_food|bank|clinic|pharmacy|hospital)$/.test(p.v)) continue;
+      const key = Math.floor(p.x / md.size) + ':' + Math.floor(p.z / md.size);
+      if (!owners.has(key)) owners.set(key, []);
+      owners.get(key).push(p);
+    }
+    const added = [];
+    for (const [key, pois] of owners) {
+      const records = [];
+      const [x, z] = key.split(':').map(Number);
+      for (let i = x - 1; i <= x + 1; i++) for (let j = z - 1; j <= z + 1; j++) {
+        const source = sources.get(i + ':' + j);
+        if (source?.file) records.push(...unpack(source.dir, source.file));
+      }
+      const signs = await page.evaluate(async ({ pois, records }) => {
+        const { SpatialGrid, placeSigns } = await import('/src/realmap/city.js');
+        const grid = new SpatialGrid(60);
+        for (const s of __game.world.streets) for (let i = 1; i < s.pts.length; i++) {
+          const [ax, az] = s.pts[i - 1], [bx, bz] = s.pts[i];
+          grid.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz]);
+        }
+        return placeSigns(pois, records, grid, () => .25, { mappedOnly: true }).signs;
+      }, { pois, records });
+      added.push(...signs);
+    }
+    const sourceIds = new Set(places.map(p => p.id));
+    info.signs = info.signs.filter(s => !sourceIds.has(s.p.id)).concat(added);
+    const old = city.city;
+    city.city = pack('city', JSON.stringify(info));
+    fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify(city));
+    if (old !== city.city) fs.rmSync(path.join(out, old), { force: true });
+    console.log(added.length, 'mapped businesses matched to building facades');
+  }
 } finally { await browser.close(); }
 
 // write the changed districts, then the overview entries and clusters for them
+if (signsOnly) process.exit(0);
 const ids = new Set();
 for (const [key, c] of changed) {
   const name = pack('city_' + c.x + '_' + c.z, JSON.stringify(c.rows));
-  if (c.own) { if (c.own.buildings !== name) fs.rmSync(path.join(out, c.own.buildings), { force: true }); c.own.buildings = name; }
+  if (c.own) { if (c.own.buildings && c.own.buildings !== name) fs.rmSync(path.join(out, c.own.buildings), { force: true }); c.own.buildings = name; }
   else city.tiles.push({ x: c.x, z: c.z, buildings: name });
   ids.add(c.x << 16 | c.z & 65535);
   console.log(key, JSON.stringify(c.stats));

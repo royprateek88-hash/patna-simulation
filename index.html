@@ -124,7 +124,6 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #loading button{margin-top:10px;padding:9px 18px;border:1px solid #87979b;background:#172228;color:#f4f8f7;font:inherit;cursor:pointer}
 #loading button:focus-visible{outline:2px solid #f4f8f7;outline-offset:3px}
 
-#openingArt{position:fixed;inset:0;z-index:19;background:#0a1014;pointer-events:none;overflow:hidden}
 #loadPercent{float:right;font-variant-numeric:tabular-nums;color:#fff}
 #loading .bar{height:4px;margin:24px 0 10px}
 #start,#loading{background:linear-gradient(90deg,rgba(6,13,17,.94),rgba(6,13,17,.76) 32%,rgba(6,13,17,.06) 80%),linear-gradient(0deg,rgba(6,13,17,.76),transparent 46%)}
@@ -140,6 +139,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #start h1{margin:auto 0 0;text-transform:uppercase}
 #start .menu{margin:auto 0 0;width:min(680px,100%);padding-top:20px}
 #start h2,#loading .place{font:700 12px/1.4 var(--body);letter-spacing:.14em;text-transform:uppercase;color:#e6e6df;margin:0 0 8px}
+#places[hidden]{display:none}
 #places{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:560px}
 #places button.place{position:relative;padding:18px 32px 16px 16px;gap:6px;background:linear-gradient(120deg,#20343be8,#0b1419ed);border-radius:5px}
 #places button.here{background:linear-gradient(120deg,#463b29ed,#171b1dec);box-shadow:inset 3px 0 var(--acc)}
@@ -152,42 +152,19 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #places .sb{font-size:12px;color:#c7cfd1}
 #places .place:hover,#places .place:focus-visible{background:#324145;outline:2px solid white;outline-offset:1px}
 #start .go{margin-top:14px;cursor:pointer;color:#151410;background:var(--acc);border:0;border-radius:2px;padding:11px 24px;font:800 15px var(--body)}
-#start .go:after{content:" ▸"}
 .devNotice{color:#d8dada;font:500 13px/1.4 var(--body);letter-spacing:normal;margin-top:14px}
 #loading .place{margin-top:18px}
 .keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 18px;margin-top:26px;max-width:900px;font-size:12.5px;color:#aab3bf}
 .keys b{display:inline-block;min-width:22px;padding:2px 6px;margin-right:8px;border:1px solid #4a5564;border-radius:4px;color:#fff;font:700 11px var(--body);text-align:center}
 
-/* ---------- title and loading screens: full-bleed key art, slow camera drift, white type ---------- */
+/* ---------- title and loading ---------- */
 #start,#loading{--acc:#8fe3d6;--ink:#f5f2ea}
-#openingArt .slide{position:absolute;inset:-4%;background:center/cover no-repeat;opacity:0;transition:opacity 1.6s ease;will-change:opacity,transform}
-#openingArt .slide.on{opacity:1}
-#openingArt .slide video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#openingArt .slide.drift-a{animation:artDriftA 11s ease-out both}
-#openingArt .slide.drift-b{animation:artDriftB 11s ease-out both}
-@keyframes artDriftA{from{transform:scale(1.02) translate3d(-1%,.6%,0)}to{transform:scale(1.09) translate3d(1.2%,-.8%,0)}}
-@keyframes artDriftB{from{transform:scale(1.09) translate3d(1%,-.5%,0)}to{transform:scale(1.02) translate3d(-1%,.7%,0)}}
-#openingArt .shade{position:absolute;inset:0;background:radial-gradient(120% 90% at 62% 42%,transparent 40%,rgba(3,6,9,.55) 100%),linear-gradient(0deg,rgba(3,6,9,.82),rgba(3,6,9,0) 42%),linear-gradient(180deg,rgba(3,6,9,.55),rgba(3,6,9,0) 16%)}
-#openingArt .grain{position:absolute;inset:-50%;opacity:.07;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");animation:artGrain .9s steps(4) infinite}
-@keyframes artGrain{0%{transform:translate(0,0)}25%{transform:translate(-3%,2%)}50%{transform:translate(2%,-3%)}75%{transform:translate(-2%,-1%)}100%{transform:translate(0,0)}}
-#openingArt .caption{position:absolute;right:calc(var(--safe-right) + 4.5%);top:calc(var(--safe-top) + 6%);text-align:right;color:var(--ink,#f5f2ea);opacity:0;transition:opacity .9s ease;text-shadow:0 1px 12px rgba(0,0,0,.6)}
-#openingArt .caption.on{opacity:1}
-#openingArt .caption b{display:block;font:800 13px/1.3 var(--body);letter-spacing:.32em;text-transform:uppercase}
-#openingArt .caption span{display:block;margin-top:4px;font:500 12px/1.3 var(--body);letter-spacing:.18em;text-transform:uppercase;color:#cfd6d4}
-#openingArt .caption:before{content:"";display:block;width:34px;height:1px;margin:0 0 10px auto;background:#8fe3d6}
-#openingArt .dots{position:absolute;right:calc(var(--safe-right) + 4.5%);top:calc(var(--safe-top) + 6% + 60px);display:flex;gap:6px}
-#openingArt .dots i{width:16px;height:2px;background:rgba(255,255,255,.28);transition:background .6s,width .6s}
-#openingArt .dots i.on{width:28px;background:#f5f2ea}
-#start,#loading{background:linear-gradient(90deg,rgba(3,6,9,.78),rgba(3,6,9,.42) 34%,rgba(3,6,9,0) 66%)}
-#loading .mark,#start h1{color:var(--ink);text-shadow:0 2px 30px rgba(0,0,0,.45)}
-#loading .mark span,#start h1 span{font:600 .3em/1 var(--body);letter-spacing:.62em;margin-top:.55em;color:var(--ink);opacity:.86}
-#loading{place-items:end start}
 #loading .load{width:min(560px,86%)}
 #loading .place{margin-top:22px;color:#dfe6e4;letter-spacing:.26em;font-size:11.5px}
 #loading .place:empty{display:none}
 #loadTip{display:block;min-height:3.1em;margin-top:22px;max-width:520px;font:500 14.5px/1.55 var(--body);color:#e8ebe7;transition:opacity .5s ease;text-shadow:0 1px 10px rgba(0,0,0,.5)}
 #loadTip:before{content:"TIP";display:inline-block;margin-right:12px;padding:2px 7px;border:1px solid rgba(143,227,214,.6);border-radius:2px;color:var(--acc);font:800 10px/1.5 var(--body);letter-spacing:.22em;vertical-align:2px}
-#loadTip.fade{opacity:0}
+#loadTip:empty{display:none}
 #loading .bar{position:relative;height:2px;margin:26px 0 12px;background:rgba(255,255,255,.16);overflow:hidden;border-radius:2px}
 #loading .bar i{background:linear-gradient(90deg,#d9f6f0,#fff);box-shadow:0 0 12px rgba(190,245,236,.75)}
 #loading .bar:after{content:"";position:absolute;inset:0;width:30%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:barSheen 2.2s ease-in-out infinite}
@@ -202,16 +179,13 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #places button.place{background:rgba(10,18,22,.46);border:1px solid rgba(255,255,255,.22);border-radius:4px;backdrop-filter:blur(10px) saturate(1.2);-webkit-backdrop-filter:blur(10px) saturate(1.2)}
 #places button.here{background:rgba(143,227,214,.12);border-color:rgba(143,227,214,.75);box-shadow:inset 3px 0 var(--acc)}
 #places .place:hover,#places .place:focus-visible{background:rgba(255,255,255,.14);outline:2px solid #f5f2ea;outline-offset:1px}
+.starter-car{display:grid;gap:8px;width:min(340px,100%);margin:0 0 18px}
+#start .starter-car label{font:700 11.5px/1.4 var(--body);letter-spacing:.26em;text-transform:uppercase;color:#dfe6e4}
+.starter-car select{width:100%;min-height:44px;padding:9px 12px;border:1px solid #657073;border-radius:4px;background:#142126;color:#f5f2ea;color-scheme:dark;font:650 15px var(--body)}
+.starter-car select:focus-visible{outline:2px solid #f5f2ea;outline-offset:2px}
 #start .go{background:var(--ink);color:#0b1114}
-#start .play{display:inline-flex;align-items:center;gap:20px;margin:0;padding:19px 36px 19px 34px;background:rgba(245,242,234,.95);color:#0b1114;border:0;border-radius:3px;font:900 21px/1 var(--disp);letter-spacing:.3em;text-transform:uppercase;cursor:pointer;box-shadow:0 12px 44px rgba(0,0,0,.38);transition:transform .18s ease,background .18s ease,box-shadow .18s ease}
-#start .play:after{content:"";border-left:11px solid currentColor;border-top:7px solid transparent;border-bottom:7px solid transparent}
-#start .play:hover,#start .play:focus-visible{background:#fff;transform:translateY(-1px);box-shadow:0 16px 54px rgba(0,0,0,.45);outline:2px solid rgba(143,227,214,.9);outline-offset:5px}
-#start .play:disabled{opacity:.7;cursor:default}
-#start .press{margin-top:18px;font:600 11px var(--body);letter-spacing:.32em;text-transform:uppercase;color:#d6dcda;animation:pressPulse 2.6s ease-in-out infinite}
-@keyframes pressPulse{50%{opacity:.4}}
-@media (prefers-reduced-motion:reduce){#start .press{animation:none}}
-@media (prefers-reduced-motion:reduce){#openingArt .slide.drift-a,#openingArt .slide.drift-b,#openingArt .grain,#loading .bar:after{animation:none}#openingArt .slide{transition:opacity .4s}}
-@media (max-height:520px){#loadTip{display:none}#openingArt .caption,#openingArt .dots{display:none}}
+@media (prefers-reduced-motion:reduce){#loading .bar:after{animation:none}}
+@media (max-height:520px){#loadTip{display:none}}
 
 #pause{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:rgba(4,7,11,.62);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);padding:16px}
 #pause .sheet{width:min(820px,100%);max-height:100%;overflow:auto;background:rgba(9,13,19,.94);border:1px solid #263040;padding:26px 28px 24px;box-shadow:0 24px 80px rgba(0,0,0,.6)}
@@ -252,6 +226,9 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #touch .big{width:clamp(54px,calc(var(--game-width) * 0.17),80px);aspect-ratio:1;font-size:12px}
 #touch .mid{width:clamp(48px,calc(var(--game-width) * 0.14),65px);aspect-ratio:1;font-size:10px}
 #touch .small{width:48px;height:48px;font-size:8px;margin-bottom:61px;margin-right:-44px}
+#touch .signals{position:absolute;right:calc(12px + var(--safe-right));bottom:calc(150px + var(--safe-bottom));display:flex;gap:5px}
+#touch .signals[hidden]{display:none}
+#touch .signals button{width:42px;height:42px;font-size:17px}
 #touch .taps{position:absolute;right:calc(12px + var(--safe-right));top:calc(43px + var(--safe-top));display:flex;gap:4px}
 #touch .taps button{height:44px;padding:0 clamp(6px,calc(var(--game-width) * 0.024),12px);border-radius:22px;font-size:9px;border-width:1px}
 body.touch #mapWrap{left:calc(12px + var(--safe-left));top:calc(12px + var(--safe-top));bottom:auto;width:clamp(48px,calc(var(--game-width) * 0.18),96px);height:auto;aspect-ratio:1}
@@ -317,6 +294,8 @@ body.touch #wpDist{left:calc(12px + var(--safe-left));top:calc(clamp(84px,calc(v
 #wantedStars .lit{color:#ffce7c}
 #wantedState{display:block;margin-top:3px;font:650 10px var(--body);letter-spacing:.09em;text-transform:uppercase;color:#d7e0e8}
 #wanted[data-state="Searching"] #wantedStars .lit{color:#b5c8dd}
+#wantedProgress{display:block;width:100%;height:4px;margin-top:5px;accent-color:#b5c8dd}
+#wantedProgress[hidden]{display:none}
 #prompt{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);font:700 14px var(--body);letter-spacing:.14em;
   background:rgba(0,0,0,.65);padding:9px 16px;border-left:3px solid var(--acc);opacity:0;transition:opacity .2s;text-transform:uppercase}
 #toast{position:absolute;left:22px;top:20px;max-width:520px;font:600 14px/1.4 var(--body);background:rgba(0,0,0,.7);padding:10px 14px;
@@ -347,15 +326,50 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
   .envPanel{max-height:calc(100vh - 90px)}
 }
 @media (pointer:coarse){#start .keys{display:none}}
+
+#cinematic{position:fixed;inset:0;z-index:21;isolation:isolate;color:#fff3db;overflow:hidden}
+#cinematic[hidden],#cinematic [hidden]{display:none!important}
+#cineBlack{position:absolute;inset:0;background:#05080b;z-index:-1;pointer-events:none}
+#cinematic[data-mode="play"]::before,#cinematic[data-mode="play"]::after{content:"";position:absolute;left:0;right:0;height:clamp(12px,5.5vh,62px);background:#040609;pointer-events:none}
+#cinematic::before{top:0}#cinematic::after{bottom:0}
+#cineGate,#cineTitle{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;text-align:center}
+#cineGate{background:radial-gradient(ellipse at 50% 60%,#122b2b 0,#080e15 54%,#05080b 82%)}
+#cineGate p{font:600 21px/1.1 system-ui;margin:0 0 25px;color:#edb772}
+#cineGate h1,#cineTitle>div{font:900 clamp(50px,13vw,158px)/.78 var(--disp);letter-spacing:-.071em;text-transform:uppercase;margin:0}
+#cineGate h1 span,#cineTitle div span{display:block;font-size:.34em;line-height:1.55;letter-spacing:.19em;color:#f3be78;text-indent:.19em}
+#cineGate small,#cineTitle small{margin-top:18px;font:600 11px/1.5 var(--body);letter-spacing:.14em;text-transform:uppercase;color:#d6dedb}
+#cineGate button,#cineSkip{border:1px solid #eadab36e;color:#fff3db;background:#0a141bea;font:700 12px var(--body);text-transform:uppercase;letter-spacing:.16em;cursor:pointer}
+#cineGate button{margin-top:25px;min-width:160px;padding:14px}
+#cineSkip{position:absolute;bottom:calc(var(--safe-bottom) + 4vh + 35px);right:calc(var(--safe-right) + 24px);padding:10px;z-index:1}
+#cineSkip kbd{font:inherit;color:#e4b87a;margin-left:9px}
+#cinePlace{position:absolute;top:calc(var(--safe-top) + 5.5vh + 12px);left:calc(var(--safe-left) + 4vw);font:700 11px var(--body);letter-spacing:.16em;text-transform:uppercase;text-shadow:0 1px 10px #000}
+#cineTitle{background:radial-gradient(ellipse,#050d15a6,transparent 70%);--reveal:0;pointer-events:none;transition:opacity .38s ease}
+#cineTitle>div{opacity:var(--reveal);letter-spacing:calc(.05em - .12em * var(--reveal));filter:blur(calc(6px - 6px * var(--reveal)));text-shadow:0 0 34px #ffd08450,2px 0 #dc8c5e60,-2px 0 #5fcad275}
+#cineGrid{position:absolute;z-index:-1;width:min(75%,850px);opacity:calc(.47 * var(--reveal));mask-image:radial-gradient(ellipse,#000 18%,transparent 72%)}
+#cinematic[data-mode="menu"] #cineBlack{transition:opacity .18s ease}
+body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnReveal .42s ease-out both}
+@keyframes spawnReveal{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){#cineTitle>div{filter:none;letter-spacing:-.07em}#cineTitle{transition:none}body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:none}}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="openingArt" aria-hidden="true">
-  <div class="slide on drift-a" style="background-image:url(assets/intro/riverfront.jpg)"></div><div class="slide"></div>
-  <div class="shade"></div><div class="grain"></div>
-  <div class="caption on"><b>JP Ganga Path</b><span>Night</span></div><div class="dots"></div>
-</div>
+<section id="cinematic" aria-label="Patna Simulation opening" data-mode="gate" hidden>
+  <div id="cineBlack" aria-hidden="true"></div>
+  <div id="cineGate">
+    <p lang="hi">पटना</p>
+    <h1>Patna <span>Simulation</span></h1>
+    <button type="button">Begin</button>
+    <small>Click or press any key · Esc to skip</small>
+  </div>
+  <p id="cinePlace" aria-hidden="true"></p>
+  <div id="cineTitle" hidden aria-hidden="true">
+    <canvas id="cineGrid" width="600" height="260"></canvas>
+    <div>Patna <span>Simulation</span></div>
+    <small>Press Enter</small>
+  </div>
+  <button type="button" id="cineSkip" hidden>Skip intro <kbd>Esc</kbd></button>
+</section>
 <div id="loading"><div class="load">
   <div class="mark">PATNA <span>SIMULATION</span></div>
   <div class="place" id="loadPlace"></div>
@@ -367,7 +381,11 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
 <div id="start">
   <h1>Patna <span>Simulation</span></h1>
   <div class="menu">
-    <button type="button" class="play">Play</button><div class="press">Press Enter to start</div>
+    <div class="starter-car">
+      <label for="starterCar">Your car</label>
+      <select id="starterCar"></select>
+    </div>
+    <button id="playCity" type="button" class="go" hidden>Play</button>
     <h2 id="locationLabel" hidden>Choose your starting point</h2>
     <div id="places" role="group" aria-labelledby="locationLabel" hidden></div>
     <div class="devNotice">We’re still working on Patna Simulation. You can play while we make improvements.</div>
@@ -379,7 +397,7 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
   <div id="zoneBox"><div id="zone"></div><div id="zoneSub"></div></div>
   <div id="speedo"><span id="spd">0</span><small>KM/H</small><div id="barWrap"><div id="spdBar"></div></div><div id="vehName">SUV</div></div>
   <div id="clock"><span id="clockTime"></span><button id="envBtn" data-state="sim" title="Environment (G)">…</button></div>
-  <div id="wanted" class="hidden" role="status" aria-live="polite"><div id="wantedStars" aria-hidden="true"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div><span id="wantedState"></span></div>
+  <div id="wanted" class="hidden" role="status" aria-live="polite"><div id="wantedStars" aria-hidden="true"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div><span id="wantedState"></span><progress id="wantedProgress" max="100" value="0" aria-hidden="true" hidden></progress></div>
   <div id="tip">Tab · controls</div>
   <div id="prompt"></div>
   <div id="toast"></div>
@@ -397,90 +415,6 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
   </div>
 </div>
 <noscript><div style="position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#05070b;color:#cfd6df;font:15px system-ui;padding:24px;text-align:center">Patna Simulation needs JavaScript and WebGL 2 to run.</div></noscript>
-<script>
-// Title and loading art: assets/ui/loading/slides.json lists the images (crossfaded with a slow camera drift)
-// and the loading tips. Each image downloads only when it is next, so the slideshow never competes with the
-// game's own downloads, and everything stops once the drive starts (main.js removes #openingArt).
-(function () {
-  var art = document.getElementById('openingArt');
-  if (!art) return;
-  var layers = art.querySelectorAll('.slide'), caption = art.querySelector('.caption'), dots = art.querySelector('.dots');
-  var tip = document.getElementById('loadTip');
-  var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var slides = [], tips = [], at = 0, front = 0, drift = 0, timer = 0, tipAt = 0;
-  function label(s) {
-    caption.classList.remove('on');
-    setTimeout(function () {
-      caption.firstChild.textContent = s.place || '';
-      caption.lastChild.textContent = s.time || '';
-      caption.classList.add('on');
-    }, 450);
-    for (var i = 0; i < dots.children.length; i++) dots.children[i].classList.toggle('on', i === at);
-  }
-  // Images and short muted video loops (.mp4 / .webm) mix freely. A slide swaps in once it can play, and the
-  // layer it replaces stops its video after the crossfade.
-  function show(next) {
-    if (!art.isConnected) return stop();
-    var s = slides[next], back = layers[1 - front], old = layers[front];
-    var swap = function () {
-      if (!art.isConnected) return;
-      back.classList.remove('drift-a', 'drift-b');
-      void back.offsetWidth;   // restart the drift
-      if (!still && !video) back.classList.add((drift = 1 - drift) ? 'drift-b' : 'drift-a');
-      back.classList.add('on'); old.classList.remove('on');
-      setTimeout(function () { var v = old.querySelector('video'); if (v && !old.classList.contains('on')) { v.pause(); v.remove(); } }, 1800);
-      front = 1 - front; at = next; label(s);
-    };
-    var video = /\.(mp4|webm|mov)(\?|$)/i.test(s.src);
-    if (video) {
-      var v = document.createElement('video');
-      v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
-      v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
-      if (s.poster) v.poster = s.poster;
-      v.addEventListener('canplay', function ready() {
-        v.removeEventListener('canplay', ready);
-        back.style.backgroundImage = s.poster ? 'url("' + s.poster + '")' : 'none';
-        var stale = back.querySelector('video'); if (stale) stale.remove();
-        back.appendChild(v); v.play().catch(function () {});
-        swap();
-      });
-      v.addEventListener('error', function () { if (slides.length > 1) setTimeout(function () { show((next + 1) % slides.length); }, 0); });
-      v.src = s.src; v.load();
-      return;
-    }
-    var img = new Image();
-    img.onload = function () {
-      var stale = back.querySelector('video'); if (stale) { stale.pause(); stale.remove(); }
-      back.style.backgroundImage = 'url("' + s.src + '")';
-      swap();
-    };
-    img.src = s.src;
-  }
-  function nextTip() {
-    if (!tip || !tips.length) return;
-    tip.classList.add('fade');
-    setTimeout(function () { tip.textContent = tips[tipAt++ % tips.length]; tip.classList.remove('fade'); }, 500);
-  }
-  function stop() { clearInterval(timer); }
-  fetch('assets/ui/loading/slides.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-    if (!d || !art.isConnected) return;
-    slides = (d.slides || []).filter(function (s) { return s && s.src; });
-    tips = (d.tips || []).slice();
-    for (var i = tips.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = tips[i]; tips[i] = tips[j]; tips[j] = t; }
-    if (tip && tips.length) tip.textContent = tips[tipAt++];
-    dots.innerHTML = slides.length > 1 ? slides.map(function () { return '<i></i>'; }).join('') : '';
-    if (!slides.length) return;
-    // the first image is already in the page; adopt its caption, or switch if the list starts elsewhere
-    if (layers[0].style.backgroundImage.indexOf(slides[0].src) >= 0) label(slides[0]); else show(0);
-    var every = Math.max(4, +d.interval || 8) * 1000;
-    timer = setInterval(function () {
-      if (!art.isConnected) return stop();
-      if (slides.length > 1) show((at + 1) % slides.length);
-      nextTip();
-    }, every);
-  }).catch(function () {});
-})();
-</script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

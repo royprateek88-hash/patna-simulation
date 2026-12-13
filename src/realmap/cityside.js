@@ -327,7 +327,6 @@ export function cityLandmarks(scene, W, { allB, index, land, terrain, courtModel
     }
     W.addOBB(x, z, 16, 16);
   } else addGolghar(scene, W, GOLGHAR, terrain.at(GOLGHAR.x, GOLGHAR.z) + .045);
-  if (golgharModel) golgharPlaster(golgharModel);
   golgharPark(scene, W, terrain);
   gandhiMaidan(scene, W, land, terrain);
   gandhiStatue(scene, W, terrain);
@@ -373,18 +372,6 @@ function minRect(pts) {
     }
   }
   return best;
-}
-
-// The dome's own plaster: Golghar is lime-washed in a pale ochre, not the dark brown of the model's bake.
-function golgharPlaster(model) {
-  const url = new URL('../../assets/models/landmarks/golghar-plaster-ochre.webp', import.meta.url).href;
-  model.traverse((o) => {
-    const m = o.isMesh && o.material;
-    if (!m || m.name !== 'weathered_lime' || !m.map) return;
-    const old = m.map, t = new THREE.TextureLoader().load(url, () => { m.map = t; m.needsUpdate = true; old.dispose(); });
-    t.colorSpace = THREE.SRGBColorSpace; t.flipY = old.flipY; t.wrapS = old.wrapS; t.wrapT = old.wrapT;
-    t.repeat.copy(old.repeat); t.offset.copy(old.offset); t.channel = old.channel; t.anisotropy = old.anisotropy;
-  });
 }
 
 // Golghar Park (OSM way 207748176): the walled garden round the dome. A low brick wall with green railings on
@@ -655,10 +642,48 @@ function karunaStupa(scene, W, terrain) {
   W.addOBB(x, z, 21, 21, 0);
 }
 
+async function loadGolgharWall() {
+  const folder = new URL('../../assets/models/landmarks/', import.meta.url);
+  const loader = new THREE.TextureLoader();
+  try {
+    return await Promise.all([
+      loader.loadAsync(new URL('golghar-wall-albedo.webp?v=2', folder).href),
+      loader.loadAsync(new URL('golghar-wall-normal.webp?v=2', folder).href),
+    ]);
+  } catch (error) {
+    console.warn('[Golghar] Using the embedded masonry finish', error);
+    return null;
+  }
+}
+
+function applyGolgharWall(material, [albedo, normal]) {
+  for (const [texture, original] of [[albedo, material.map], [normal, material.normalMap]]) {
+    texture.flipY = original.flipY;
+    texture.wrapS = original.wrapS;
+    texture.wrapT = original.wrapT;
+    texture.repeat.copy(original.repeat);
+    texture.offset.copy(original.offset);
+    texture.channel = original.channel;
+    texture.anisotropy = 8;
+    original.dispose();
+  }
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  material.map = albedo;
+  material.normalMap = normal;
+  material.normalScale.setScalar(.6);
+  material.roughness = .91;
+  material.needsUpdate = true;
+}
+
 export async function loadCityLandmark(file, name) {
   try {
     const url = new URL('../../assets/models/landmarks/' + file + '.glb', import.meta.url);
-    const { scene } = await gltfLoader.loadAsync(url.href);
+    const isGolghar = file === 'golghar';
+    if (isGolghar) url.searchParams.set('v', 'arched-gates-rail');
+    const [{ scene }, wall] = await Promise.all([
+      gltfLoader.loadAsync(url.href),
+      isGolghar ? loadGolgharWall() : null,
+    ]);
     scene.name = name;
     const ground = scene.userData.weatherGround = { value: 0 };
     scene.traverse(o => {
@@ -666,6 +691,9 @@ export async function loadCityLandmark(file, name) {
       o.castShadow = o.receiveShadow = true;
       o.material.vertexColors = o.geometry.hasAttribute('color');
       if (o.material.envMapIntensity !== undefined) o.material.envMapIntensity = 0.78;
+      if (wall && o.material.name === 'weathered_lime' && o.material.map && o.material.normalMap) {
+        applyGolgharWall(o.material, wall);
+      }
     });
     return scene;
   } catch (error) {

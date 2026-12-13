@@ -4,10 +4,13 @@ import { ENV } from '../env/env.js';
 import { LIGHT } from '../env/city-life.js';
 import { cabinIR } from './synth.js';
 import { EngineVoice, obstruction, place, positional, smooth } from './spatial.js';
-import { clamp, powertrain } from './powertrains.js';
+import { clamp, engineRecordings, ignitionRecording, powertrain } from './powertrains.js';
 import { foley } from './foley.js';
 
-const FILES = ['diesel', 'petrol', 'single', 'diesel-start', 'petrol-start', 'door', 'door-alt', 'handle', 'fortuner-diesel', 'fortuner-diesel-start'];
+const FILES = [...new Set([
+  ...engineRecordings, ...engineRecordings.map(recording => ignitionRecording({ recording })).filter(Boolean),
+  'petrol-start', 'door', 'door-alt', 'handle',
+])];
 const HORN_FILES = { auto: 'horn_auto', bike: 'horn_bike', bus: 'horn_bus_pressure', truck: 'horn_truck_musical' };
 const CONTROL_INTERVAL = 1 / 30;
 
@@ -168,14 +171,20 @@ export class Sound {
     this.lastEars.copy(ears);
     config.wet = ENV.wetness || 0;
     if (this.player !== vehicle) {
-      if (this.player && this.player.variant !== 'Fortuner') this.play('shutdown', this.player, .54);
+      if (this.player) {
+        const previous = powertrain(this.player);
+        if (previous.cylinders && previous.recording !== 'fortuner-diesel') this.play('shutdown', this.player, .54);
+      }
       this.player = vehicle;
-      if (vehicle) {
-        const p = powertrain(vehicle);
-        const start = this.samples.get(p.recording + '-start');
-        if (p.recording !== 'fortuner-diesel' || start) {
-          this.play(p.cylinders ? 'ignition' : 'electric', vehicle, .7, p.cylinders >= 3 && start);
-        }
+      this.ignitionAt = vehicle ? now + .40 : null;
+    }
+    if (vehicle && this.ignitionAt !== null) {
+      const p = powertrain(vehicle);
+      const name = ignitionRecording(p);
+      const start = this.samples.get(name);
+      if (start || !name || now >= this.ignitionAt) {
+        if (p.recording !== 'fortuner-diesel' || start) this.play(p.cylinders ? 'ignition' : 'electric', vehicle, .7, start);
+        this.ignitionAt = null;
       }
     }
     const own = this.voices[0];

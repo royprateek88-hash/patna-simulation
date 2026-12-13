@@ -1,7 +1,7 @@
 # Asset credits
 
 ## Vehicles
-- "Bus Simulator India - Traffic Cars" by vj32621 (Sketchfab, CC BY 4.0). Buses, trucks, autos, bikes and cars, re-exported as `assets/models/traffic.glb`.
+- ["Bus Simulator India - Traffic Cars"](https://sketchfab.com/3d-models/bus-simulator-india-traffic-cars-a0c72a6277bf4301bb3e5db4ccb194b6) by vj32621 (Sketchfab, CC BY 4.0). Buses, trucks, autos, bikes and cars, re-exported as `assets/models/traffic.glb`. The garage also uses this pack’s Tata Nano, Maruti Suzuki Wagon R, MG Comet EV, Tata Punch EV, Tata Nexon, Škoda Superb and Mercedes-Benz C-Class.
 - The scooter (`assets/models/cars/Motorbike_02.glb` and its `hi/` copy) is original to this project, modelled by `tools/blender/build_scooter.py` with its HSRP number-plate texture `tools/blender/scooter_plate.png`. Its rider, the woman in the peach saree and red helmet, is the one from vj32621's pack above (CC BY 4.0), refitted to the new seat, floorboard and grips.
 - Indian cars from Sketchfab, all CC BY 4.0. Wheels are split into spinning and steering parts, and lamps are separated. Each car has a full-detail copy in `assets/models/cars/hi/` (the car you drive) and a lighter version in `assets/models/cars/` (traffic):
   - "THAR 4X4" by MB_Mahesh
@@ -27,6 +27,8 @@
   The player's Fortuner cabin (dashboard, instrument cluster, screen, steering wheel, seats, door trims, console, headliner and mirror) is built in code in `src/vehicles/car-interior.js` and fitted inside David_Holiday's shell; no third-party interior asset is used.
 
   The vehicle shadow meshes are simplified silhouettes of the credited vehicle models. Tyre components on the Thar, Scorpio, Fortuner and truck have been regrouped around their authored wheel centres.
+
+  For close-up driving, this project adds clear-coated paint, glass and trim response, rounded tyres with tread, and fictional HSRPs to the traffic pack’s passenger cars. The body meshes and original lamp and wheel artwork retain vj32621’s attribution.
 
   These are real car designs and brands, which is a trademark question even when the model licence allows reuse.
 
@@ -90,6 +92,8 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 - **Procedural buildings.** The procedural infill is marked `infill` and `estimated`. It can be hidden with Settings → Estimated buildings, or with `?infill=0`.
 - **Street widths.** Main street carriageway widths (`street-widths.json`, from `tools/osm/street-widths.py`) come from the OSM `lanes` and `width` tags, © OpenStreetMap contributors, ODbL 1.0.
   - Streets without either tag use Indian urban defaults by class, and each entry records which basis it has.
+- The Kankarbagh and Patna City additions use OpenStreetMap API extracts from 2026-12-12. Their source way IDs, tagged widths and directions are retained in `osm-additions.json`. Widths inferred from road class are marked `estimated:width`. The eastern building tiles use the Overture release above and locally mapped OSM outlines. Storeys without a height tag and the inland road grades fitted against the land raster are estimates. The [PMC road inventory](https://pmc.bihar.gov.in/siteassets/pdfs/Road%20Type.pdf#page=3) and [Bhoothnath More and Kumhrar road photographs](https://www.nature.com/articles/s41598-026-55112-9_reference.pdf#page=7) informed the corridor review.
+- The Atal Path pedestrian spans use the mapped crossing geometry, with spiral tubes, canopy and median bracing modeled from [the contractor's construction photographs](https://prefabportacabin.com/wp-content/uploads/2023/01/Asap-presentation-pdf-file.pdf#page=23). The fabrication dimensions and heights are estimated.
 - **Source audit.** `source-audit.json` holds the OSM main-road ways used by the in-game source-data overlay (key O).
 - **Footprint audit.** `footprint-audit.json.gz` (from `tools/osm/footprint-audit.py`) holds the original Overture source outline of every footprint the bake shifted, trimmed, split or removed, with its dataset and Overture id. Same sources and licences as the footprints above. The overlay (key O) draws them.
 
@@ -101,7 +105,7 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 
 The [BSRDCL alignment drawings](https://bsrdcl.bihar.gov.in/Document/Drawing_Volume_III_Part1_Stretch_A_B_C.pdf#page=6) informed local destinations and connectors. The blue [J.P. Ganga Path gantry photographed in Patna](https://navbharattimes.indiatimes.com/state/bihar/patna/7-km-ganga-driveway-digha-sabhyata-dwar-patna-become-a-world-class-tourist-hub-know-what-will-be-special/articleshow/129732005.cms) and the included Digha visual reference informed the new sign and island geometry. The signs are original redraws for the simulation. Roundabout dimensions and approach lengths are adapted to its compact layout.
 
-The original Golghar model uses the profile and height described by [Bihar Tourism](https://tourism.bihar.gov.in/in/en/home/destinations/patna/gol-ghar). The authored Sudha booths reference [Bihar State Milk Co-operative Federation](https://comfed.bihar.gov.in/overview) branding.
+The original Golghar model uses the profile and height described by [Bihar Tourism](https://tourism.bihar.gov.in/in/en/home/destinations/patna/gol-ghar). The real-scale model’s lime and masonry texture incorporates surface samples from [Golghar, Patna 2026](https://commons.wikimedia.org/wiki/File:Golghar,_Patna_2026.jpg) by Shambhavivats (CC0), with the photo’s lighting removed and weathering baked into the dome UVs. The west arch and ground-level cinematic view reference [Sumit Surai’s 2023 photograph](https://commons.wikimedia.org/wiki/File:Golghar_-_Patna_(1).jpg). The authored Sudha booths reference [Bihar State Milk Co-operative Federation](https://comfed.bihar.gov.in/overview) branding.
 
 ## Patna mohalla (city side)
 The houses, the facade atlas (windows, grills, shutters, signboards, brick, tin) and the grill texture are procedural, drawn in code (`src/world/city-atlas.js`, `src/world/city-houses.js`). The ground blends the CC0 Poly Haven mud textures listed above (`src/world/compact/city-ground.js`).
@@ -144,14 +148,23 @@ noise, oscillators and simple modal/formant models in src/audio/synth.js.
 
 ### Audio recordings
 
-All source recordings below are available under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Local files are trimmed, high-pass filtered, level matched, and exported as mono PCM. The Fortuner diesel bank crossfades recorded RPM and load states. Its source vehicles are acoustic proxies. Other engine textures use short overlapping grains under the simulated firing and exhaust layers.
+Source recordings are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) except where another license is listed. Local edits include trimming, filtering, adjusting gain and converting to mono PCM. The Fortuner diesel bank crossfades recorded RPM and load states. Other powertrains blend recordings with simulated firing, motor and drivetrain behavior. The named source vehicles are recorded references for the in-game powertrains.
 
 | Files | Source |
 | --- | --- |
 | `fortuner-diesel.wav`, `fortuner-diesel-start.wav` | [4WD Engine & Rev.wav, Alex_hears_things](https://freesound.org/people/Alex_hears_things/sounds/379914/) for Toyota Hilux diesel ignition, idle, and low revs. [Diesel-drive.wav, fastson](https://freesound.org/people/fastson/sounds/243783/) for a road-going TDI under load, on cruise, and on lift-off. RPM anchors are estimated from the firing order in the recordings. |
+| `hilux-diesel.wav` | [4WD Engine & Rev.wav, Alex_hears_things](https://freesound.org/people/Alex_hears_things/sounds/379914/). Separate Hilux excerpt used for the Innova and the alternate Fortuner variant. These also use the Hilux ignition clip above. |
+| `passat-diesel.wav`, `passat-diesel-start.wav` | [car_inside_start_idle_diesel_engine.wav, Loffy](https://freesound.org/people/Loffy/sounds/89948/) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). Volkswagen Passat diesel recording used for the Scorpio Classic S11, Thar and Thar Roxx. |
+| `mechanical-diesel.wav`, `mechanical-diesel-start.wav` | [Diesel engine Startup and Stutdown, roboroo](https://freesound.org/people/roboroo/sounds/436793/). Diesel recording of an unspecified model used for the Scorpio and Bolero. |
 | `diesel.wav` | [Diesel engine idle and gas, Iridiuss](https://freesound.org/people/Iridiuss/sounds/399773/) |
 | `diesel-start.wav` | [Car engine.wav, BeeProductive](https://freesound.org/people/BeeProductive/sounds/395586/) |
 | `petrol.wav`, `petrol-start.wav` | [Car Engine Start, Idle, and Revving.wav, NHumphrey](https://freesound.org/people/NHumphrey/sounds/200973/) |
+| `esteem-petrol.wav`, `esteem-petrol-start.wav` | [Car Start, Calcuttan](https://freesound.org/people/Calcuttan/sounds/187593/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Suzuki Esteem recording used for the Swift Dzire, Baleno, Brezza and Ertiga. |
+| `sandero-petrol.wav`, `sandero-petrol-start.wav` | [Car Engine Start.wav, wesleywestmusic](https://freesound.org/people/wesleywestmusic/sounds/644420/). Renault Sandero recording used for the Alto, Wagon R, Nano and Nexon. |
+| `accord-petrol.wav`, `accord-petrol-start.wav` | [Car Startup (Engine Ignition), magnuswaker](https://freesound.org/people/magnuswaker/sounds/581082/). Honda Accord recording used for the Creta and Superb. |
+| `benz-petrol.wav` | [Acceleration Sweep - 4062.wav, Chippy569](https://freesound.org/people/Chippy569/sounds/162499/). Mercedes-Benz 190E-16V dyno recording used for the C-Class. |
+| `imiev-electric.wav` | [MITSUBISHI IMIEV electric car ACCELERATE into pass by.wav, jakobthiesen](https://freesound.org/people/jakobthiesen/sounds/174829/) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). Mitsubishi i-MiEV recording used for the Comet EV. |
+| `plaid-electric.wav` | [Acceleration of an electric car, justVova](https://freesound.org/people/justVova/sounds/761685/). Tesla Model S Plaid recording used as a quiet drivetrain layer for the Punch EV. |
 | `single.wav` | [honda-monkey-sound-9, jonatantevaniemi](https://freesound.org/people/jonatantevaniemi/sounds/773004/) |
 | `door.wav` | [car-door_slam.wav, KRAFTWERK2K1](https://freesound.org/people/KRAFTWERK2K1/sounds/32415/) |
 | `handle.wav`, `door-alt.wav` | [Car Door open and close.wav, NachtmahrTV](https://freesound.org/people/NachtmahrTV/sounds/556689/) |
@@ -186,6 +199,6 @@ Sabhyata Dwar, Biscomaun Bhawan, Gyan Bhawan, Bapu Sabhagar, Shri Krishna Memori
   - "View of Patna city from the top of Golghar.jpg" (Nandanupadhyay)
 - What each model takes from a source and what is approximated is listed per landmark in `LANDMARK_MODELS` (`src/realmap/landmark-patch.js`). The source inspector (key I) shows it in game. No exterior photograph of Bapu Sabhagar was found on Commons, so that model is an approximation from its footprint.
 
-## Title and loading screen art (`assets/ui/loading/`)
+## Live opening cinematic
 
-`ganga-path-golden.webp`, `ganga-path-dusk.webp`, `sabhyata-dwar.webp` and `riverfront-air.webp` are in-game renders of this simulator at ultra quality with the HUD hidden. They are original work of this project. `assets/intro/riverfront.jpg` predates this section and has no recorded source. Confirm its licence before release. `slides.json` lists the images and the loading tips.
+The live cinematic uses the same city models and textures credited above. Its original Web Audio score and synthesized river, bell, horn, rain, station, thunder and splash cues are by Patna Simulation contributors and distributed under the MIT license. No external recordings are used.

@@ -147,12 +147,22 @@ export function junctionDistrict(scene, quality, world, materials) {
       return push;
     },
     simulate(dt,time){active?.rail.update(dt,time);for(const fn of active?.local.tick || [])fn(time)},
+    cinematicPlatform() {
+      const sections = active?.rail.platforms.find(platform => platform.ref === '1')?.sections;
+      if (!sections?.length) return null;
+      const point = sections.reduce((best, section) =>
+        Math.hypot(section.x + 24, section.z + 62) < Math.hypot(best.x + 24, best.z + 62) ? section : best);
+      return { x: origin.x + point.x, y: frame.position.y + active.rail.heights.PLAT,
+        z: origin.z + point.z * scaleZ, tx: point.tx, tz: point.tz * scaleZ };
+    },
     update(camera,dt,actor){
+      const ahead = world.streetTiles?.cinematicLookahead || [];
+      const preparing = ahead.some(p => Math.hypot(p.x-origin.x,p.z-origin.z)<1050);
       const distance=Math.hypot(camera.position.x-origin.x,camera.position.z-origin.z);
       const physical=actor?Math.hypot(actor.x-origin.x,actor.z-origin.z):Infinity;
       const predicted=actor?Math.hypot(actor.x+(actor.vx||0)*5-origin.x,
         actor.z+(actor.vz||0)*5-origin.z):Infinity;
-      wanted=Math.min(distance,physical,predicted)<(wanted?1600:1250);
+      wanted=preparing || Math.min(distance,physical,predicted)<(wanted?1600:1250);
       if(wanted && !active && !pending && performance.now()>=retry) pending=acquire();
       if(!wanted && active){
         timetable=active.rail.trains.snapshot();

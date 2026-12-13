@@ -140,7 +140,15 @@ export class ChunkManager {
       if (d < reach) rec.needed = true;
       // cold and inside its draw range right now (only after a teleport or a stall): the frame waits for it
       if (rec.cold && Math.hypot(it.c.x - f.x, it.c.z - f.z) - it.r < it.range) urgent++;
-      const slack = d - reach;
+      let slack = d - reach;
+      const cut = this.cinematicNext;
+      if (cut) {
+        const distance = Math.hypot(it.c.x - cut.x, it.c.z - cut.z) - it.r;
+        if (distance < Math.min(it.range, 680)) {
+          rec.needed = true;
+          slack = Math.min(slack, distance + 320);
+        }
+      }
       if (slack < rec.d) rec.d = slack;
     }
     const queue = this.queue = [];

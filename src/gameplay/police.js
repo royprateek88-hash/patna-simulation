@@ -4,6 +4,7 @@ import { occupants, seatedPerson } from '../core/assets.js';
 import { signTexture } from '../core/tex.js';
 
 const UNITS = [0, 1, 2, 2, 3, 4];
+const STOP_SECONDS = 3.8;
 const LABELS = ['', 'Dispatch', 'Pursuit', 'Pursuit', 'Priority pursuit', 'Priority pursuit'];
 
 export class Police {
@@ -21,6 +22,13 @@ export class Police {
   }
 
   get detained() { return this.time < this.releaseAt; }
+  get searchSeconds() { return 8 + 2 * this.level; }
+
+  get progress() {
+    if (this.status === 'Police stop') return this.hold / STOP_SECONDS;
+    if (this.status === 'Searching') return this.charge / this.searchSeconds;
+    return null;
+  }
 
   report(reason, minimum = 1) {
     if (this.detained || (this.events.get(reason) ?? -Infinity) > this.time) return;
@@ -37,11 +45,12 @@ export class Police {
   closestRoute(target, yaw) {
     let best = null, score = 88 ** 2;
     for (const path of this.traffic.paths) {
-      const step = Math.round(10 / path.spacing);
+      const step = Math.max(1, Math.round(10 / path.spacing));
       for (let i = 0; i < path.n; i += step) {
         const dy = (path.y?.[i] ?? 0) - target.y;
         if (Math.abs(dy) > 3.8) continue;
         const d = (path.x[i]-target.x)**2 + (path.z[i]-target.z)**2;
+        if (d >= score) continue;
         const facing = yaw === undefined ? 0 : (1-Math.cos(yaw-path.yaw[i]))*90;
         if (d + facing >= score) continue;
         score = d + facing;
@@ -180,7 +189,7 @@ export class Police {
     if (nearest < (carMode ? 14 : 19) && focus.speed < (carMode ? 1.75 : .75)) {
       this.hold = (this.hold ?? 0)+dt;
       this.status = 'Police stop';
-      if (this.hold > 3.8) {
+      if (this.hold >= STOP_SECONDS) {
         this.level=0;
         this.status='Stopped by police';
         this.nearest=null;
@@ -198,7 +207,7 @@ export class Police {
         this.time-this.lastReport>7 ? 'Searching' : LABELS[this.level];
     }
     if (this.time-this.lastReport > 7) this.charge = inContact ? Math.max(0,this.charge - dt*2) : this.charge+dt;
-    if (this.charge > 8+this.level*2) {
+    if (this.charge >= this.searchSeconds) {
       this.level--;
       this.charge=0;
       while (this.active.length>UNITS[this.level]) this.retire(this.active.at(-1));

@@ -26,7 +26,7 @@ import { CHUNK_SIZE } from './stream/api.js';   // sim14: vehicles left behind a
 import { Avatar, PUNCH_CONTACT, PUNCH_LENGTH } from './people/people.js';
 import { HUD } from './ui/hud.js';
 import { Police } from './gameplay/police.js';
-import { SCORPIO_S11, Z_BLACK, addPlates } from './vehicles/scorpio-s11.js';
+import { Z_BLACK, addPlates } from './vehicles/scorpio-s11.js';
 import { randomPlate } from './vehicles/plates.js';
 const MY_CAR = 'Fortuner', MY_PLATE = randomPlate();   // the player's own black Fortuner, a fresh fictional number each visit
 import { supportsInteraction, VehicleInteractions, AI_TAKE_SPEED } from './gameplay/interactions.js';
@@ -40,7 +40,8 @@ import { createCityLife } from './env/city-life.js';
 import { remember, blendIn, blendOut } from './core/interp.js';
 import { chooseLocation, loadLocation, COMPACT } from './locations/index.js';
 import { buildPlayerHome } from './gameplay/player-home.js';
-import { createLocationPicker, createTitleScreen } from './ui/location-picker.js';
+import { createLocationPicker } from './ui/location-picker.js';
+import { fillCarPicker, isStarterCar, starterCarName, starterCarType } from './ui/car-picker.js';
 import { createLoadingBar, startupFailed } from './ui/loading.js';
 import { sunTransmittance } from './env/sunlight.js';
 import { ChunkManager } from './stream/chunks.js';
@@ -48,30 +49,21 @@ import { StateStore } from './stream/state.js';
 import { ColdStore } from './stream/cold.js';
 
 const Q = new URLSearchParams(location.search);
+const requestedCar = Q.get('car') ?? (isStarterCar(settings.car) ? settings.car : MY_CAR);
 // The location for this visit (src/locations/): ?loc=<id>, else the title-screen choice saved last time,
 // else Marine Drive (the compact 3 km world on iPhone/iPad). ?map=compact still opens the compact world.
 const unified = isUnifiedCity(Q);
 const selected = chooseLocation(Q, settings.location, !unified && isIOS);
 // The connected city starts in one place: Marine Drive, unless the URL names another (?loc=, for testing).
-let spawnId = unified ? chooseLocation(Q, null).id : selected.id;
+const spawnId = unified ? chooseLocation(Q, null).id : selected.id;
 const LOC = unified ? chooseLocation(new URLSearchParams('loc=marine-drive')) : selected;
 const REAL = LOC !== COMPACT;
 const rememberSpawn = id => { settings.location = id; saveSettings(); };
-// Both starting points share one city, so the whole world loads while the title menu is up; only the spawn
-// waits for the choice. A player who reads the menu for a while finds the city ready when they pick.
-let spawnChoice = Promise.resolve(spawnId);
-if (unified && !Q.has('capture') && !Q.has('autostart')) {
-  const loading = document.getElementById('loading');
-  loading.dataset.choosing = "true";
-  spawnChoice = new Promise(resolve => {
-    createTitleScreen({onPlay: () => resolve(spawnId)});
-  }).then(id => {
-    delete loading.dataset.choosing;
-    document.getElementById('loadPlace').textContent = id === 'patna-junction' ? 'Patna Junction' : 'JP Ganga Path · Patna';
-    bootMark('chosen');
-    return id;
-  });
-} else createLocationPicker({current:selected,query:Q,remember:rememberSpawn});
+const showTitle = unified && !Q.has('capture') && !Q.has('autostart');
+const showCinematic = showTitle && Q.get('intro') !== '0';
+if (!unified) createLocationPicker({ current: selected, query: Q, remember: rememberSpawn });
+else document.getElementById('loadPlace').textContent = 'Patna';
+let cinematicActive = false;
 installAtmosphericDepth();
 const canvas = document.getElementById('c');
 // the preset: named in the URL for this visit, else the saved choice, else one that suits the device
@@ -135,7 +127,7 @@ const camera = new THREE.PerspectiveCamera(56, viewWidth / viewHeight, 0.38, 620
 // ---------- sky, env, lights ----------
 const mapSource = REAL ? loadLocation(LOC).then(async location => ({ location, data: await location.loadData() })) : null;
 const [{ sky, uniforms: skyU }, lighting, realmap] = await Promise.all([
-  makeSky(), loadSkyLighting(), mapSource, loadAll(renderer, quality, Q.get('car'), REAL),
+  makeSky(), loadSkyLighting(), mapSource, loadAll(renderer, quality, requestedCar, REAL),
 ]).catch(startupFailed);
 bootMark('downloaded');
 scene.add(sky);
@@ -238,6 +230,7 @@ async function attachLocation() {
 const realLife = REAL ? await attachLocation().catch(startupFailed) : null;
 chunks.adopt(Streamer.instances);
 if (world.streetTiles) world.streetTiles.prewarm = mesh => chunks.prewarmMesh(mesh);
+if (world.houses) world.houses.prewarm = mesh => chunks.prewarmMesh(mesh);
 streaming = !!world.streetTiles || Q.get('stream') === '1' || (Q.get('stream') !== '0' && chunks.total > chunks.budget);
 if (streaming && Q.get('cold') !== '0') chunks.cold = new ColdStore();
 bootMark('attached');
@@ -279,7 +272,7 @@ traffic.warmModel = async (model) => {
 };
 const hud = new HUD();
 hud.place = unified ? 'Patna, Bihar' : REAL ? LOC.hudLine || `${LOC.subtitle} · Patna` : 'J.P. Ganga Path · Patna';
-const police = REAL ? null : new Police(scene,traffic);
+const police = unified || !REAL ? new Police(scene, traffic) : null;
 if (REAL) hud.minimap = (px, pz, heading, tr, pk) => world.drawMinimap(hud.mg, hud.mapSize, px, pz, heading, tr, pk);
 const sound = new Sound(camera, world, quality);
 
@@ -319,7 +312,7 @@ const DEG = Math.PI / 180, smooth01 = THREE.MathUtils.smoothstep;
 const BAKED_SUN_AZ = Math.atan2(SUN_DAY.z, SUN_DAY.x);
 const trans = [0, 0, 0], trans40 = sunTransmittance(40.9 * DEG, .3, [0, 0, 0]);
 const smoothstep = (a, b, x) => smooth01(x, a, b);
-function applyNight() {
+function applyNight(cinemaTime) {
   const sunAlt = ENV.sun.altitude, moonAlt = ENV.moon.altitude;
   // night: full below -9 deg (a little past civil dusk); gold: the low-sun grade below ~16 deg
   const n = 1 - smoothstep(-9 * DEG, -.5 * DEG, sunAlt);
@@ -348,14 +341,20 @@ function applyNight() {
     // the cloud layer rides the wind (windDir is where it blows from)
     const now = performance.now() / 1000, dt = Math.min(.25, now - (applyNight.at ?? now)), to = (ENV.windDir + 180) * DEG;
     applyNight.at = now;
-    const speed = (.0016 + .0009 * Math.min(12, ENV.windSpeed || 0)) * dt;
-    skyU.uCloudDrift.value.x -= Math.cos(to) * speed; skyU.uCloudDrift.value.y -= Math.sin(to) * speed;
+    const drift = .0016 + .0009 * Math.min(12, ENV.windSpeed || 0);
+    if (cinemaTime !== undefined) skyU.uCloudDrift.value.set(-Math.cos(to) * drift * cinemaTime, -Math.sin(to) * drift * cinemaTime);
+    else {
+      skyU.uCloudDrift.value.x -= Math.cos(to) * drift * dt;
+      skyU.uCloudDrift.value.y -= Math.sin(to) * drift * dt;
+    }
   }
   const moonUp = smoothstep(-1 * DEG, 8 * DEG, moonAlt);
   // a city sky: Patna's lights wash out all but the brighter stars
   skyU.uStars.value = (1 - .45 * ENV.moon.illumination * moonUp) * (1 - .45 * ENV.haze) * (1 - .62 * ENV.lightsOn);
   if (flash > 0 && lastFlash === 0) { // each strike lights a different part of the cloud deck
-    const a = Math.random() * Math.PI * 2; flashDir.set(Math.cos(a), .25 + Math.random() * .35, Math.sin(a)).normalize();
+    const a = cinemaTime === undefined ? Math.random() * Math.PI * 2 : 1.4;
+    const height = cinemaTime === undefined ? .25 + Math.random() * .35 : .38;
+    flashDir.set(Math.cos(a), height, Math.sin(a)).normalize();
     skyU.uFlashDir.value.copy(flashDir);
   }
   lastFlash = flash;
@@ -427,10 +426,17 @@ window.__env.apply = applyNight;
 const parked = [];   // vehicles the player owns (driven one included)
 let captureFocus = null;   // set only by the headless scenery camera
 
-const startVar = A.veh[Q.get('car')] ? Q.get('car') : A.veh[MY_CAR] ? MY_CAR : SCORPIO_S11;
+let startingCar = Object.hasOwn(A.veh, requestedCar) ? requestedCar : MY_CAR;
 const carProbe = !quality.high || Q.get('probe') === '0' ? null : new CarReflections(renderer, quality.ultra ? 256 : 128);
-let car = new PlayerVehicle(scene, Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(startVar)) || 'suv', startVar, { detailed: !quality.low, paint: startVar === MY_CAR ? Z_BLACK : undefined });
-if (startVar === MY_CAR) addPlates(car.body, MY_PLATE, { front: .6, frontIn: -.04, rear: 1.12, rearIn: .08 });
+function makeStartingCar(variant) {
+  const type = starterCarType(variant)
+    ?? Object.keys(VARIANTS).find(kind => VARIANTS[kind].includes(variant))
+    ?? 'suv';
+  const playerCar = new PlayerVehicle(scene, type, variant, { detailed: !quality.low, paint: variant === MY_CAR ? Z_BLACK : undefined });
+  if (variant === MY_CAR) addPlates(playerCar.body, MY_PLATE, { front: .6, frontIn: -.04, rear: 1.12, rearIn: .08 });
+  return playerCar;
+}
+let car = makeStartingCar(startingCar);
 const defaultZ = Q.get('cam') === 'drone' ? -1374 : -892;
 const requestedZ = Q.has('z') ? Number(Q.get('z')) : defaultZ;
 car.x = C.LANE_X[1] + 3.1;   // parked on the paved shoulder, not blocking the kerb lane
@@ -440,28 +446,35 @@ world.playerHome = buildPlayerHome(scene, world, LOC.id);
 const shortcut = Q.get('start') === 'drive' || Q.has('at') || Q.has('s') || Q.has('z') || Q.get('cam') === 'drone';
 const startHome = !shortcut && (LOC.id !== 'marine-drive' || Q.get('start') === 'home') ? world.playerHome : null;
 let spawnPose = REAL ? world.spawn(Q) : null;
-spawnId = await spawnChoice;   // the title menu choice (resolved at once with ?autostart or ?loc)
-if (unified && spawnId === 'patna-junction') {
-  await world.prepareStationSpawn().catch(startupFailed);
-  const {cityTransform} = await import('./locations/patna-junction/geo.js');
-  const {stationParkingPose,forecourtAt} = await import('./locations/patna-junction/forecourt.js');
-  const parking = cityTransform.toCity(stationParkingPose.x,stationParkingPose.z);
-  world.playerParking = {...parking,y:world.terrainAt(parking.x,parking.z),yaw:stationParkingPose.yaw};
-  spawnPose = {...cityTransform.toCity(...forecourtAt(64,31)),yaw:stationParkingPose.yaw};
-}
-const startOnFoot = Boolean(startHome || world.playerParking);
-Object.assign(car, startHome?.parking || world.playerParking || spawnPose);
-car.setDriven(!startOnFoot);
-car.render(0, traffic.lights ?? traffic.night);
-parked.push(car);
 const walker = new Walker(scene);
-let mode = startOnFoot ? 'foot' : 'car';
-if (startOnFoot) {
-  Object.assign(walker, startHome?.foot || spawnPose);
-  walker.y = world.walkAt(walker.x, walker.z, walker.y);
-  walker.group.position.set(walker.x, walker.y, walker.z);
-  walker.group.rotation.y = walker.yaw;
+let mode = 'car';
+async function placePlayer(id) {
+  world.playerParking = null;
+  let pose = spawnPose;
+  if (unified && id === 'patna-junction') {
+    await world.prepareStationSpawn().catch(startupFailed);
+    const { cityTransform } = await import('./locations/patna-junction/geo.js');
+    const { stationParkingPose, forecourtAt } = await import('./locations/patna-junction/forecourt.js');
+    const parking = cityTransform.toCity(stationParkingPose.x, stationParkingPose.z);
+    world.playerParking = { ...parking, y: world.terrainAt(parking.x, parking.z), yaw: stationParkingPose.yaw };
+    pose = { ...cityTransform.toCity(...forecourtAt(64, 31)), yaw: stationParkingPose.yaw };
+  }
+  const onFoot = Boolean(startHome || world.playerParking);
+  mode = onFoot ? 'foot' : 'car';
+  Object.assign(car, startHome?.parking || world.playerParking || pose);
+  car.groundVisuals(world, true);
+  car.setDriven(!onFoot);
+  car.render(0, traffic.lights ?? traffic.night);
+  if (onFoot) {
+    Object.assign(walker, startHome?.foot || pose);
+    walker.y = world.walkAt(walker.x, walker.z, walker.y);
+    walker.group.position.set(walker.x, walker.y, walker.z);
+    walker.group.rotation.y = walker.yaw;
+  }
 }
+await placePlayer(spawnId);
+parked.push(car);
+const startOnFoot = mode === 'foot';
 const sourceOverlay = createSourceOverlay(scene, world);
 const fullmap = createFullMap({ real: REAL, world, scene, hud, getFocus: () => mode === 'car' ? car : walker, getPolice: () => police?.active ?? [],
   onPause: (p) => { sound.pause(p); clearInput(); touch.show(started && !p && !menu.open); } });
@@ -475,9 +488,25 @@ function applySettings(s) {
   sound.volume = s.volume;
   if (started && s.sound !== sound.on) sound.toggle(); else sound.wake();
 }
+function rememberCar(variant) {
+  if (isStarterCar(variant)) {
+    settings.car = variant;
+    saveSettings();
+  }
+}
+function restartWithCar(variant) {
+  if (!Object.hasOwn(A.veh, variant)) return;
+  rememberCar(variant);
+  const next = new URL(location.href);
+  next.searchParams.set('car', variant);
+  next.searchParams.set('autostart', '1');
+  next.searchParams.set('loc', spawnId);
+  location.href = next.href;
+}
 const menu = createMenu({ settings, save: saveSettings, apply: applySettings, quality: qualityName,
+  getStarterCar: () => startingCar,
   actions: {
-    reset: () => resetCar(), restart: () => location.reload(),
+    reset: () => resetCar(), restart: () => location.reload(), restartWithCar,
     // the saved choice applies after the reload; without storage (private mode, blocked cookies) the URL carries it
     reload: () => { const next = new URL(location.href); if (canSave()) next.searchParams.delete('q'); else next.searchParams.set('q', settings.quality === 'auto' ? autoQuality() : settings.quality); location.href = next.href; },
   },
@@ -497,6 +526,7 @@ const once = new Set();
 addEventListener('keydown', (e) => {
   if (menu.open) { if (e.code === 'Escape') { e.preventDefault(); menu.toggle(false); } return; }
   if (e.code === 'Escape' && started && !fullmap.open && !interactions.active && !envPanel.open && !Q.has('capture')) { menu.toggle(true); return; }
+  if (!started && (e.code === 'Tab' || e.target.closest?.('#start select, #start button'))) return;
   if (e.code === 'Tab') { e.preventDefault(); document.getElementById('help').classList.toggle('hidden'); return; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.code === 'F3') e.preventDefault();
@@ -517,6 +547,7 @@ const camS = { mode: 0, yaw: startOnFoot ? walker.yaw : 0, uYaw: 0, uPitch: 0.0,
 const reducedMotion = Q.get('motion') === '0' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 let motionAmount = reducedMotion ? 0 : THREE.MathUtils.clamp(Number(Q.get('shake') ?? settings.shake) || 0,0,1);
 const MODES = ['Chase cam', 'Far chase', 'Hood cam', 'Drone (aerial)', 'Cinematic', 'First person'];
+const exteriorOnlyCar = () => mode === 'car' && A.veh[car.variant].exteriorOnly === true;
 let dragging = false, dragId = -1, lx = 0, ly = 0;
 const lockPointer = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* the browser asks for a fresh click */ } };
 canvas.addEventListener('pointerdown', (e) => {
@@ -583,6 +614,8 @@ function updateCamera(dt) {
   const pz = inTransfer ? THREE.MathUtils.lerp(walker.z,interaction.pv.z,inside) : tgt.z;
   const py = camS.py;
   camS.idle += dt;
+  const exteriorOnly = exteriorOnlyCar();
+  if (exteriorOnly && camS.mode === 5) camS.mode = 2;
   if (mode === 'car') {
     camS.yaw += ad(car.yaw, camS.yaw) * Math.min(1, dt * 3.4);
     if (camS.idle > 1.6) { camS.uYaw *= Math.exp(-dt * 2.2); camS.uPitch += (0 - camS.uPitch) * Math.min(1, dt * 1.5); }
@@ -680,7 +713,8 @@ function updateCamera(dt) {
     const cy = car.yaw + camS.uYaw;
     const hx = Math.sin(car.yaw), hz = Math.cos(car.yaw);
     const hood = car.type === 'bike' ? 0.1 : car.dims.L * 0.28;
-    camera.position.set(px + hx * hood, py + car.dims.H * (car.type === 'bike' ? 1 : 0.88), pz + hz * hood);
+    const hoodY = exteriorOnly ? Math.max(py, car.y) + car.dims.H + .13 : py + car.dims.H * (car.type === 'bike' ? 1 : 0.88);
+    camera.position.set(px + hx * hood, hoodY, pz + hz * hood);
     look.set(camera.position.x + Math.sin(cy) * 10, camera.position.y - 0.6 + camS.uPitch * -8, camera.position.z + Math.cos(cy) * 10);
     camera.lookAt(look);
     fov = 68 + motionAmount * Math.min(12, spd * 0.2);
@@ -1003,10 +1037,15 @@ function step(dt, draw = true) {
   }
   if (once.has('KeyG')) envPanel.toggle();
   if (once.has('KeyV')) {
-    camS.mode = camS.mode === 5 ? 0 : 5;
+    const closeView = exteriorOnlyCar() ? 2 : 5;
+    camS.mode = camS.mode === closeView ? 0 : closeView;
     camS.init = false; hud.toast(MODES[camS.mode]);
   }
-  if (once.has('KeyC')) { camS.mode = (camS.mode + 1) % MODES.length; camS.cine = null; camS.init = false; hud.toast(MODES[camS.mode]); }
+  if (once.has('KeyC')) {
+    const nextView = (camS.mode + 1) % MODES.length;
+    camS.mode = nextView === 5 && exteriorOnlyCar() ? 0 : nextView;
+    camS.cine = null; camS.init = false; hud.toast(MODES[camS.mode]);
+  }
   if (once.has('KeyY')) hud.toast(weather.cycle());
   if (once.has('KeyP') && post && aoMode) { settings.ao = !post.ao; saveSettings(); hud.toast(post.setAO(settings.ao ? aoMode : false) ? 'Ambient occlusion on' : 'Ambient occlusion off'); }
   if (once.has('F3')) inspector.toggle();
@@ -1097,7 +1136,7 @@ function step(dt, draw = true) {
   let walkers = 0;
   for (const person of crowd.people) {
     if (Math.abs(person.z - focus.z) > 75 || Math.abs(person.x - focus.x) > 38) continue;
-    if (REAL ? !world.trafficSurfaceAt(person.x, person.z, person.y) : Math.abs(person.x) > 13.4) continue;
+    if (REAL ? !world.pedestrianRoadAt(person.x, person.z, person.y) : Math.abs(person.x) > 13.4) continue;
     const o = walkerObstacles[walkers++] ||= { x: 0, y: 0, z: 0, r: 0.5, speed: 0 };
     o.x = person.x; o.y = person.y; o.z = person.z;
     obstacles.push(o);
@@ -1109,7 +1148,7 @@ function step(dt, draw = true) {
   // one crash per hit: a car scraping along a wall reports an impact every tick
   if (car.impact > 3 && (t - crashAt > .22 || car.impact > crashPeak * 1.6)) { sound.crash(car.impact, car.impactContact ? { ...car.impactContact, y: car.y + .55 } : car); crashAt = t; crashPeak = car.impact; }
   else if (car.impact < 1) crashPeak = 0;
-  if (mode==='car' && car.impact>5 && police?.active.includes(car.impactVehicle)) police.report('patrol',2);
+  if (mode==='car' && car.impact>5 && police?.active.includes(car.impactVehicle)) police.report('patrol', car.impact > 8 ? 3 : 2);
   if (interactions.active && (wasted > 0 || hp <= 0 || police?.detained)) interactions.cancel();
   const beforeMode = mode;
   const interacting = interactions.update(dt,mode,car,inputCache,camS.yaw + camS.uYaw,solidCars);
@@ -1127,12 +1166,12 @@ function step(dt, draw = true) {
 
   threats.length = 0;
   let threatCount = 0;
-  const threat = (x, y, z, width, spd, vx, vz, player) => {
+  const threat = (x, y, z, width, spd, vx, vz, player, dims, yaw) => {
     const o = threatPool[threatCount++] ||= {};
-    o.x = x; o.y = y; o.z = z; o.width = width; o.fast = spd > 2; o.spd = spd; o.vx = vx; o.vz = vz; o.player = player;
+    o.x = x; o.y = y; o.z = z; o.width = width; o.fast = spd > 2; o.spd = spd; o.vx = vx; o.vz = vz; o.player = player; o.dims = dims; o.yaw = yaw;
     threats.push(o);
   };
-  if (!captureFocus) threat(car.x, car.y, car.z, car.dims.W, Math.abs(car.speed), car.vx || 0, car.vz || 0, mode === 'car');
+  if (!captureFocus) threat(car.x, car.y, car.z, car.dims.W, Math.abs(car.speed), car.vx || 0, car.vz || 0, mode === 'car', car.dims, car.yaw);
   life.threats(threats);
   for (const v of traffic.near(focus.x, focus.z, 105, threatNear)) {
     if (!REAL && (Math.abs(v.x) <= 9 || Math.abs(v.y) >= 3)) continue;
@@ -1167,7 +1206,7 @@ function step(dt, draw = true) {
       car.vx=car.vz=0; car.spin=0; walker.speed=0; keys.clear();
       hud.toast('Stopped by police',3);
     } else if (response==='cleared') hud.toast('Police alert cleared');
-    hud.wanted(police.level,police.status);
+    hud.wanted(police.level, police.status, police.progress);
     sound.siren(police.nearest,focus,camS.yaw,t);
   }
   world.update(t, dt);
@@ -1185,7 +1224,7 @@ function step(dt, draw = true) {
   hud.speedo(mode === 'car');
   if (mode === 'car') {
     hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6,
-      car.variant === SCORPIO_S11 ? 'Scorpio Classic S11' : car.variant === MY_CAR ? 'Toyota Fortuner' : carName(car.type));
+      starterCarName(car.variant) || carName(car.type));
     hud.prompt(interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
   } else {
     const n = nearestEnterable();
@@ -1394,6 +1433,8 @@ function playFrame(now) {
 
 // ---------- start screen ----------
 const startEl = document.getElementById('start');
+const starterPicker = document.getElementById('starterCar');
+fillCarPicker(starterPicker, startingCar);
 new ResizeObserver(() => {
   const { width, height } = viewportSize();
   if (width === 0 || height === 0 || (width === viewWidth && height === viewHeight)) return;
@@ -1416,7 +1457,6 @@ function fadeAway(element, ms = 850) {
 function begin(event) {
   if (started && startEl.classList.contains('hidden')) return;
   started = true; startEl.classList.add('hidden');
-  fadeAway(document.getElementById('openingArt'));
   touch.show(true);
   document.getElementById('hud').classList.remove('hidden');
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
@@ -1426,23 +1466,27 @@ function begin(event) {
     hud.toast(touch.state.active ? 'Left thumb moves · drag to look around' : controls, 4);
   }
 }
-startEl.addEventListener('click', event => { if (event.target.closest('.go, .place.here')) begin(event); });
+function beginLegacy(event) {
+  if (starterPicker.value !== startingCar) restartWithCar(starterPicker.value);
+  else begin(event);
+}
+startEl.addEventListener('click', event => { if (!showTitle && event.target.closest('.go, .place.here')) beginLegacy(event); });
 if ((unified || Q.has('autostart')) && !Q.has('capture')) {
   // Audio may start after any user gesture. The Play click or Enter on the title screen already counts in
   // browsers with sticky activation, so sound starts with the drive. WebKit only resumes a context inside a
   // gesture, so every click or key press (keyboard-only players too) tries again until the context runs.
   const unlock = (event) => {
-    if ((event && !event.isTrusted) || !settings.sound) return;   // sound off by choice: N turns it on
+    if (cinematicActive || (event && !event.isTrusted) || !settings.sound) return;   // sound off by choice: N turns it on
     if (!sound.on) sound.toggle(); else sound.wake();
     if (sound.ctx?.state === 'running') { removeEventListener('pointerdown', unlock); removeEventListener('keydown', unlock); }
   };
   addEventListener('pointerdown', unlock);
   addEventListener('keydown', unlock);
-  if (navigator.userActivation?.hasBeenActive) unlock();
+  if (!showCinematic && navigator.userActivation?.hasBeenActive) unlock();
 }
 
 applySettings(settings);
-addEventListener('keydown', (e) => { if (!started && boot.ready && (e.code === 'Enter' || e.code === 'Space')) { begin(e); keys.clear(); once.clear(); } });
+addEventListener('keydown', (e) => { if (!showTitle && !started && boot.ready && !e.target.closest?.('#start button, #start select') && (e.code === 'Enter' || e.code === 'Space')) { beginLegacy(e); keys.clear(); once.clear(); } });
 
 
 if (Q.get('cam')) camS.mode = Math.max(0, MODES.findIndex((m) => m.toLowerCase().startsWith(Q.get('cam'))));
@@ -1496,20 +1540,22 @@ async function prewarm() {
 updateCamera(.016);
 world.treeFocus(camera.position.x, camera.position.z);
 world.updateScenery(camera, 0);
-if (world.streetTiles) {
+async function prepareSpawnTiles() {
+  if (!world.streetTiles) return;
   const actor = mode === 'car' ? car : walker;
   loadProgress(.96, 'Loading nearby streets');
   const waitStart = performance.now();
   do {
     chunks.update(camera, 0);
     world.streetTiles.update(chunks.focus, actor);
-    if (world.streetTiles.coreReady(camera.position, actor)) break;
+    if (world.streetTiles.coreReady(camera.position, actor)) return;
     const elapsed = performance.now() - waitStart;
     if (elapsed > 3500) loadProgress(.96, 'Waiting for nearby streets');
     if (elapsed > 90000) startupFailed(new Error('Spawn street tiles could not be loaded'), 'load');
     await new Promise(resolve => setTimeout(resolve, 12));
   } while (true);
 }
+await prepareSpawnTiles();
 // The pedestrian cast downloads alongside the boot load. It joins the crowd under the loading screen, so its
 // shaders compile in the warm-up below. On a slow link the drive starts after a short wait and the cast joins
 // later, dressing only people not drawn up close.
@@ -1557,9 +1603,216 @@ if (Q.has('capture') || Q.has('debug')) {
     // one display frame of `seconds` through the real play path (blended poses, camera per frame)
     frame(seconds) { cameraInStep = false; drawFrame(seconds, advanceSimulation(seconds)); cameraInStep = Q.has('capture'); } };
 }
+async function runOpening() {
+  if (!showTitle) return;
+  const loading = document.getElementById('loading');
+  const previousScale = renderScale, previousFov = camera.fov, previousAO = post?.ao;
+  const flarePosition = new THREE.Vector3(), flareAt = new THREE.Vector2(), direction = new THREE.Vector3();
+  const cinemaObstacles = [], cinemaThreats = [];
+  let time = t, age = 0, lastScale, shotId, cinema, bus, openingCar, cityClock = 0;
+  cinematicActive = showCinematic;
+  if (showCinematic) {
+    startEl.classList.add('hidden');
+    car.group.visible = false;
+    walker.group.visible = false;
+    try {
+      const [{ createIntro }, { openingBus, openingAtalCar }] = await Promise.all([
+        import('./intro/director.js'), import('./intro/street-traffic.js'),
+      ]);
+      openingCar = openingAtalCar(scene, world, car);
+      cinema = await createIntro({
+        camera, world, quality, query: Q, sound: settings.sound, traffic, driveLane: openingCar?.lane,
+        async onPrepare(shots, prepareStation) {
+          if (!quality.low) {
+            bus = openingBus(scene, world, traffic, shots.find(shot => shot.bus)?.bus);
+            if (bus) traffic.warmModel(bus.group).catch(error => console.warn('[cinematic bus]', error));
+          }
+          let prepared = false;
+          const connection = navigator.connection;
+          if (prepareStation && !connection?.saveData && !/2g/.test(connection?.effectiveType ?? '') && world.prepareStationSpawn) {
+            // Station construction contains a few CPU-heavy batches. Give it a bounded
+            // head start behind the loader so those batches need not coincide with a cut.
+            loadProgress(.978, 'Preparing the opening scene');
+            let deadline;
+            try {
+              await Promise.race([world.prepareStationSpawn(), new Promise(resolve => { deadline = setTimeout(resolve, 5500); })]);
+              prepared = Boolean(world.cinematicPlatform?.());
+            } catch (error) { console.warn('[cinematic station]', error); }
+            finally { clearTimeout(deadline); }
+          }
+          loading.dataset.choosing = 'true';
+          return prepared;
+        },
+        onWarm({ focus, shot, progress }) {
+          if (!post || contextLost) return;
+          openingCar?.update(shot.drive, progress, shot.duration);
+          // Draw the two expensive cuts into the small HDR target before the
+          // gate appears. This compiles the same scene programs used by post.
+          world.updateScenery(camera, 0, focus);
+          sky.position.copy(camera.position);
+          updateSunShadow(camera.position.x, world.terrainAt(camera.position.x, camera.position.z), camera.position.z);
+          renderer.shadowMap.needsUpdate = true;
+          const previous = renderer.getRenderTarget();
+          try {
+            renderer.setRenderTarget(sceneTarget);
+            renderer.render(scene, camera);
+          } finally {
+            renderer.setRenderTarget(previous);
+          }
+        },
+        onFrame(lens, dt) {
+          if (contextLost) return;
+          const { shot, focus } = lens;
+          const pictureCar = openingCar?.update(shot.drive, lens.progress, shot.duration);
+          if (shot.id !== shotId) {
+            if (pictureCar) {
+              // Leave room around the tracking car at the cut. Normal traffic
+              // respects it as a moving obstacle for the duration of the shot.
+              for (const v of traffic.near(pictureCar.x, pictureCar.z, 24)) {
+                if (!v.parked && Math.abs(v.y - pictureCar.y) < 2 &&
+                    Math.abs((v.x - pictureCar.x) * Math.cos(pictureCar.yaw) -
+                      (v.z - pictureCar.z) * Math.sin(pictureCar.yaw)) < 2.3) traffic.hide(v);
+              }
+            }
+            shotId = shot.id;
+            world.river?.cinemaLantern?.(shot.id === 'river');
+            post?.setAO(quality.high && shot.ambientOcclusion !== false ? previousAO : false);
+          }
+          if (lastScale !== lens.scale) {
+            renderScale = Math.min(previousScale, pixelLimit() * lens.scale);
+            applyRenderScale(false);
+            lastScale = lens.scale;
+          }
+          cityClock = Math.min(cityClock + lens.sim, 3 * tick);
+          age += dt;
+          envCore.updateEnv(dt, { ...lens, wind: shot.act === 5 ? 7.5 : 2.1, temp: 27 });
+          applyNight(lens.elapsed);
+          renderer.toneMappingExposure *= lens.exposure;
+          sky.position.copy(camera.position);
+          weather.update(dt, time, camera, rainTint);
+          city.update(lens.sim, { night, gold, lampN }, []);
+          // Fixed simulation ticks keep traffic, animations and spray on the
+          // same clock even when the display refresh rate changes.
+          while (cityClock >= tick - 1e-5) {
+            time += tick;
+            cityClock -= tick;
+            cinemaObstacles.length = 0;
+            cinemaObstacles.push(...world.parked);
+            if (pictureCar) cinemaObstacles.push(pictureCar);
+            bus?.update(Boolean(shot.bus), tick, cinemaObstacles, traffic.lights ?? traffic.night);
+            traffic.update(tick, cinemaObstacles, focus);
+            crowd.update(time, tick, cinemaThreats, focus, null, traffic, cinemaObstacles, camera);
+            life.update(time, tick, lampN, focus, null);
+            if (shot.act === 5) weather.splash(tick, { car, carActive: false, walker, traffic, renderer });
+            world.update(time, tick);
+          }
+          traffic.writeMatrices(THREE.MathUtils.clamp(cityClock / tick, 0, 1));
+          if (lampN > .05) updateLampLights(focus.x, focus.z, dt);
+          world.treeFocus(camera.position.x, camera.position.z);
+          world.updateScenery(camera, dt, focus);
+          if (streaming) {
+            chunks.update(camera, dt);
+            world.streetTiles?.update(chunks.focus, focus);
+          }
+          if (pictureCar || age >= 1 / 28 || renderer.shadowMap.needsUpdate) {
+            updateSunShadow(camera.position.x, world.terrainAt(camera.position.x, camera.position.z), camera.position.z);
+            renderer.shadowMap.needsUpdate = true;
+            age = 0;
+          }
+          if (post) {
+            flarePosition.copy(camera.position).addScaledVector(sunDir, 200);
+            const inFront = sunDir.dot(camera.getWorldDirection(direction)) > 0;
+            flarePosition.project(camera);
+            flareAt.set(flarePosition.x * .5 + .5, flarePosition.y * .5 + .5);
+            lens.flareAt = flareAt;
+            lens.flare = inFront && Math.abs(flarePosition.x) < 1.6 && Math.abs(flarePosition.y) < 1.6 ? shot.grade.flare : 0;
+            post.cinematic(lens, camera);
+            post(scene, camera, weather.wetness, 1);
+          } else renderer.render(scene, camera);
+          renderer.shadowMap.needsUpdate = false;
+        },
+        onClose() {
+          t = time;
+          bus?.dispose();
+          openingCar?.dispose();
+          world.river?.cinemaLantern?.(false);
+          world.streetTiles?.setCinematicLookahead([]);
+          post?.cinematic(null);
+          if (post) post.setAO(previousAO);
+          renderScale = previousScale;
+          applyRenderScale(false);
+          camera.fov = previousFov;
+          camera.updateProjectionMatrix();
+          car.group.visible = true;
+          walker.group.visible = mode === 'foot';
+          camS.init = false;
+          envCore.updateEnv(.6);
+          applyNight();
+          weather.update(0, t, camera, rainTint);
+        },
+      });
+    } catch (error) {
+      console.warn('[cinematic] unavailable', error);
+      bus?.dispose();
+      openingCar?.dispose();
+      document.getElementById('cinematic').hidden = true;
+      car.group.visible = true;
+      walker.group.visible = mode === 'foot';
+      if (post) post.setAO(previousAO);
+    }
+  }
+
+  loading.dataset.choosing = 'true';
+  startEl.classList.remove('hidden');
+  const playCity = document.getElementById('playCity');
+  playCity.hidden = false;
+  await new Promise(resolve => {
+    playCity.addEventListener('click', () => {
+      if (settings.sound) { if (!sound.on) sound.toggle(); else sound.wake(); }
+      resolve(starterPicker.value);
+    }, { once: true });
+    playCity.focus({ preventScroll: true });
+  }).then(async variant => {
+    cinema?.end();
+    cinematicActive = false;
+    startEl.classList.add('hidden');
+    delete loading.dataset.choosing;
+    bootMark('chosen');
+    document.getElementById('loadPlace').textContent = 'Patna';
+    const changeCar = variant !== startingCar && Object.hasOwn(A.veh, variant);
+    if (changeCar) {
+      loadProgress(.95, 'Preparing ' + starterCarName(variant));
+      if (!quality.low) await loadHi(variant);
+      const previous = car;
+      car = makeStartingCar(variant);
+      parked[parked.indexOf(previous)] = car;
+      previous.dispose();
+      startingCar = variant;
+      rememberCar(startingCar);
+      if (Q.has('car') || !canSave()) {
+        const next = new URL(location.href);
+        next.searchParams.set('car', startingCar);
+        history.replaceState(null, '', next.href);
+      }
+    }
+    if (changeCar) {
+      await placePlayer(spawnId);
+      walker.group.visible = mode === 'foot';
+    }
+    const actor = mode === 'foot' ? walker : car;
+    for (const vehicle of traffic.near(actor.x, actor.z, 30)) traffic.hide(vehicle);
+    camS.init = false;
+    camS.yaw = mode === 'foot' ? walker.yaw : 0;
+    updateCamera(.016);
+    chunks.update(camera, 0);
+    world.updateScenery(camera, 0, actor);
+    await prepareSpawnTiles();
+    clearInput();
+  });
+}
+await runOpening();
 if (!Q.has('capture')) {
   loadProgress(.985, 'Starting the engine');
-  // Resolve and upload the first visible frame while the loading screen is still up.
   step(1 / 60);
   await new Promise(resolve => requestAnimationFrame(resolve));
   last = performance.now();
@@ -1569,5 +1822,4 @@ loadProgress(1, 'Ready');
 bootMark('ready');
 if (unified || Q.has('autostart') || Q.has('capture')) begin();
 if (Q.has('capture')) document.getElementById('loading')?.remove();
-else fadeAway(document.getElementById('loading'), 1000);
-
+else fadeAway(document.getElementById('loading'), 800);

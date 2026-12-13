@@ -34,6 +34,11 @@ export function createTouch({ enabled, press, onFirstTouch }) {
         <button data-hold="brake" class="mid">Brake</button>
         <button data-hold="gas" class="big">Gas</button>
       </div>
+      <div class="signals" role="group" aria-label="Turn signals">
+        <button type="button" data-tap="KeyQ" aria-label="Left indicator">←</button>
+        <button type="button" data-tap="KeyX" aria-label="Hazard lights">△</button>
+        <button type="button" data-tap="KeyE" aria-label="Right indicator">→</button>
+      </div>
       <div class="taps">
         <button data-tap="KeyF">Get out</button>
         <button data-tap="KeyC">Cam</button>
@@ -97,6 +102,7 @@ export function createTouch({ enabled, press, onFirstTouch }) {
   }
   function relabel() {
     if (!root) return;
+    root.querySelector('.signals').hidden = mode === 'foot';
     root.querySelector('.zone span').textContent = mode === 'foot' ? 'Move' : 'Steer';
     root.querySelector('[data-tap="KeyF"]').textContent = mode === 'foot' ? 'Get in' : 'Get out';
     labels.gas.textContent = mode === 'foot' ? 'Jump' : 'Gas';

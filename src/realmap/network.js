@@ -13,9 +13,12 @@ export const streetClear = (cls) => STREET_WIDTHS[cls] / 2 + FOOTPATH[cls] + 0.3
 // class width. The building line does not move: what a street is narrower than its class goes to its footpath
 // (streetFootpath), so the paved frontage, the cleared footprints and streetClear stay as they were.
 export const streetWidth = (s) => s.w || STREET_WIDTHS[s.cls];
-export const streetFootpath = (s) => FOOTPATH[s.cls] + (STREET_WIDTHS[s.cls] - streetWidth(s)) / 2;
+export const streetFootpath = (s) => s.crossSection?.kind === 'atal-main' ? 0
+  : s.crossSection?.kind === 'atal-service' ? 1.6
+  : FOOTPATH[s.cls] + (STREET_WIDTHS[s.cls] - streetWidth(s)) / 2;
 // street-widths.json key: the street's end points in metres (tools/osm/street-widths.py)
 export const streetWidthKey = (pts) => { const a = pts[0], b = pts.at(-1); return `${a[0].toFixed(1)},${a[1].toFixed(1)}/${b[0].toFixed(1)},${b[1].toFixed(1)}`; };
+export const atalCarriagewayWidth = lanes => lanes * 3.3 + 1;
 
 // Footprints standing on a mapped ramp or on an arterial street (misaligned detections): the asphalt is drawn
 // through them and they are solid to the car, an invisible-looking wall in the middle of the road. Drop the
@@ -50,7 +53,7 @@ export function clearOfRoads(buildings, links, streets) {
     const pts = []; for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]);
     sweep(pts, Math.max(1, l.lanes) * 1.75 + 0.5);
   }
-  for (const s of streets) if (!s.br) sweep(s.pts, STREET_WIDTHS[s.cls] / 2 - (s.cls <= 2 ? 1 : 0.6));
+  for (const s of streets) if (!s.br) sweep(s.pts, streetWidth(s) / 2 - (s.cls <= 2 ? 1 : 0.6));
   for (const b of buildings) delete b.box;
   return drop;
 }
@@ -86,11 +89,11 @@ export function roadNetwork(index, links, streets, terrainAt) {
   const cell = (x, z) => x * 100003 + z;
   for (const street of streets) {
     if (street.br) continue;
-    const width = STREET_WIDTHS[street.cls] / 2, pad = width + 16;
+    const width = streetWidth(street) / 2, pad = width + 16;
     for (let i = 1; i < street.pts.length; i++) {
       const [ax, az] = street.pts[i - 1], [bx, bz] = street.pts[i];
       const dx = bx - ax, dz = bz - az;
-      const segment = { ax, az, dx, dz, width, inv: 1 / (dx * dx + dz * dz || 1) };
+      const segment = { ax, az, dx, dz, width, pedestrian: street.cls === 5, inv: 1 / (dx * dx + dz * dz || 1) };
       const x0 = Math.floor((Math.min(ax, bx) - pad) / size), x1 = Math.floor((Math.max(ax, bx) + pad) / size);
       const z0 = Math.floor((Math.min(az, bz) - pad) / size), z1 = Math.floor((Math.max(az, bz) + pad) / size);
       for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
@@ -110,36 +113,38 @@ export function roadNetwork(index, links, streets, terrainAt) {
     }
     return false;
   };
-  const streetAt = (x, z, radius) => {
+  const streetAt = (x, z, radius, vehicleOnly = false) => {
     const segments = grid.get(cell(Math.floor(x / size), Math.floor(z / size)));
     if (!segments) return false;
-    for (const { ax, az, dx, dz, inv, width } of segments) {
+    for (const { ax, az, dx, dz, inv, width, pedestrian } of segments) {
+      if (vehicleOnly && pedestrian) continue;
       const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) * inv));
       if (Math.hypot(x - ax - u * dx, z - az - u * dz) < width + radius) return true;
     }
     return false;
   };
   const accepted = [], blocked = [];
-  const check = (x, z, r, bottom, top, own) => {
+  const check = (x, z, r, bottom, top, own, allow) => {
     if (top <= bottom) return true;
     if (inMain(x, z, r, y => bottom < y + 4.6 && top > y - 0.3)) return false;
-    if (links.intersects(x, z, r, bottom, top, own)) return false;
+    if (links.intersects(x, z, r, bottom, top, own, allow)) return false;
     const y = terrainAt(x, z);
     return !(bottom < y + 4.6 && top > y - 0.28 && streetAt(x, z, r));
   };
   return {
     accepted, blocked, check,
+    streetAt(x, z) { return streetAt(x, z, 0, true); },
     trafficAt(x, z, y, margin) {
       return inMain(x, z, margin, level => Math.abs(level - y) < 0.9)
-        || links.levelAt(x, z, y, margin, null, 0.9);
+        || links.levelAt(x, z, y, margin, null, 0.9, road => !road.foot);
     },
     surfaceAt(x, z, y, own, margin = 0) {
       return (own.mainConnection && inMain(x, z, margin, level => Math.abs(level - y) < 0.7))
         || links.levelAt(x, z, y, margin, own, 0.7, other => sharesRoadNode(own, other));
     },
-    support(x, z, r, bottom, top, own, cap = []) {
-      const clear = check(x, z, r, bottom, top, own)
-        && cap.every(p => check(p.x, p.z, p.r, p.bottom, p.top, own));
+    support(x, z, r, bottom, top, own, cap = [], allow) {
+      const clear = check(x, z, r, bottom, top, own, allow)
+        && cap.every(p => check(p.x, p.z, p.r, p.bottom, p.top, own, allow));
       (clear ? accepted : blocked).push({ x, z, r, bottom, top, way: own?.id || 'ganga', cap });
       return clear;
     },
@@ -189,7 +194,7 @@ export function clearLanes(buildings, streets, { maxShift: baseShift = 3 } = {})
   const lanes = streets.filter((s) => !s.br);
   const scan = (fn) => {
     for (const s of lanes) {
-      const clear = streetClear(s.cls);
+      const clear = streetWidth(s) / 2 + (s.cls <= 2 ? streetFootpath(s) : 0) + .3;
       for (let i = 0; i + 1 < s.pts.length; i++) {
         const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1], L = Math.hypot(bx - ax, bz - az);
         if (L < 0.3) continue;

@@ -35,7 +35,9 @@ export function installAtmosphericDepth() {
       // streamed tiles (Streamer in realmap/batch.js) thin out through a screen-door pattern before they are switched off
       if (vFogDepth > TILE_FADE - 220.) {
         float tileKeep = 1. - smoothstep(TILE_FADE - 220., TILE_FADE - 10., vFogDepth);
-        if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) >= tileKeep) discard;
+        vec2 tileWorld = cameraPosition.xz + vec2(dot(fogViewPosition, viewMatrix[0].xyz),
+          dot(fogViewPosition, viewMatrix[2].xyz));
+        if (fract(52.9829189 * fract(dot(floor(tileWorld), vec2(.06711056, .00583715)))) >= tileKeep) discard;
       }
     #endif`).replace(
     'float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );',
@@ -120,12 +122,12 @@ export async function makeSky() {
         if (uDay > .001 && uGold < .999) {
           vec3 texDay = texture2D(daySky, uv).rgb * uSkyGain;
           // Physically-inspired Rayleigh/Mie afternoon gradient: deep azure zenith -> warm dusty horizon
-          vec3 dayZenith = vec3(.085, .28, .66);
-          vec3 dayMid = vec3(.24, .50, .82);
-          vec3 dayHorizon = vec3(.78, .80, .82) + vec3(.14, .09, .03) * pow(mu, 3.);
+          vec3 dayZenith = vec3(.24, .44, .68);
+          vec3 dayMid = vec3(.45, .60, .75);
+          vec3 dayHorizon = vec3(.84, .81, .76) + vec3(.14, .09, .04) * pow(mu, 3.);
           vec3 physDay = mix(mix(dayMid, dayZenith, smoothstep(.18, .85, zen)), dayHorizon, rayleigh);
           physDay += vec3(1.0, .92, .76) * mie * (.45 + .55 * (1. - zen));
-          day = mix(texDay, physDay, .62);
+          day = mix(texDay, physDay, .46);
           if (ray.y > .004) {
             // one flat layer of cumulus a kilometre or two up; it packs together toward the horizon
             vec2 cp = ray.xz / (ray.y + .11) * .82 + uCloudDrift;

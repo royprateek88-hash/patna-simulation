@@ -1,6 +1,6 @@
 // The same mapped link graph supplies the mesh, height queries and junction boundaries.
 import * as THREE from 'three';
-import { roadFrame, STREET_WIDTHS } from './network.js';
+import { atalCarriagewayWidth, roadFrame, STREET_WIDTHS } from './network.js';
 import { pier } from './road.js';
 
 const SLAB = 1.15;   // depth of an elevated link's deck slab
@@ -43,6 +43,14 @@ export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight, overMa
       const y=type==='main'?mainHeight(x,z):type==='bridge'?bridgeHeight(x,z,r.nodes[i]):terrainAt(x,z);
       if(Number.isFinite(y)&&rank>n.rank) { n.fixed=y;n.rank=rank; }
     }
+    // Embankment / bridge links meeting a raised deck node must inherit deck height so ramps don't drop below decks
+    if (r.embankment || r.br) {
+      for (let i = 0; i < p.length; i++) {
+        const nid = r.nodes?.[i]; if (nid == null) continue;
+        const bh = bridgeHeight(p[i][0], p[i][1], nid);
+        if (Number.isFinite(bh) && nodes[i].rank <= 2) { nodes[i].fixed = bh; nodes[i].rank = 2; }
+      }
+    }
     // vertices pinned to the deck a slip road runs beside (bridges-real.js besideDeck)
     for(const [i,y] of r.pins||[]) if(nodes[i].rank<2){nodes[i].fixed=y;nodes[i].rank=2;}
     const laneWidth = Math.max(1, r.lanes) * 1.75 + 1.75;   // IRC ramps: 3.5 m lanes plus ~1.75 m paved shoulder each side
@@ -51,7 +59,8 @@ export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight, overMa
     // overlapped by a metre at different heights, and a car on one slid onto the other's kerb
     const ramp = r.embankment || (r.lanes <= 1 && !joins.some(([, type]) => type === 'ground'));
     const surfaceWidth = ramp ? 0 : (STREET_WIDTHS[r.streetClass] || 0) / 2;
-    const hw = Math.max(laneWidth, surfaceWidth);
+    const hw = r.embankment && /^Atal Path\b/i.test(r.n || '')
+      ? atalCarriagewayWidth(r.lanes) / 2 : Math.max(laneWidth, surfaceWidth);
     return {...r,p,s,hw,nodes,nodeIds:r.nodes||[],junctionNodes:new Set(r.nodes),joins,mainConnection:joins.some(([,type])=>type==='main'),
       streetSpans:r.streetKey&&r.streetClass!=null&&!r.br?groundSpans(joins):[]};
   });
@@ -115,6 +124,10 @@ export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight, overMa
   return links;
 }
 
+const allLinks = () => true;
+export const vehicleLink = link => !link.foot;
+export const linkAsphaltLift = link => 0.008 + (link.id % 139) * 0.00005;
+
 export class LinkIndex {
   constructor(links,cell=25) {
     this.cell=cell; this.map=new Map(); this.links=links;
@@ -144,12 +157,12 @@ export class LinkIndex {
     out.y=blend(l.y[i],l.y[i+1],t);out.hw=l.hw;out.ex=Math.abs(excess);
     return true;
   }
-  query(x,z,y,out={}) {
+  query(x,z,y,out={},allow=allLinks) {
     const segs=this.candidates(x,z); if(!segs)return null;
     const t=this.temp||={};
     let best=Infinity;
     for(const seg of segs){
-      if(!this.sample(seg,x,z,t)||t.d>t.hw+3)continue;
+      if(!allow(seg.l)||!this.sample(seg,x,z,t)||t.d>t.hw+3)continue;
       const dy=y===undefined?0:Math.abs(t.y-y);
       if(dy>2.5)continue;
       // An overlapping ribbon on another level cannot win merely by being wider.
@@ -165,10 +178,10 @@ export class LinkIndex {
     const t=this.clearanceTemp||={};
     return segs.some(s=>s.l!==skip&&this.sample(s,x,z,t)&&t.d<t.hw+margin&&Math.abs(t.y-y)<tolerance&&allow(s.l));
   }
-  intersects(x,z,r,bottom,top,skip){
+  intersects(x,z,r,bottom,top,skip,allow=allLinks){
     const segs=this.candidates(x,z); if(!segs)return false;
     const t=this.clearanceTemp||={};
-    return segs.some(s=>s.l!==skip&&this.sample(s,x,z,t)&&t.d<t.hw+r&&bottom<t.y+4.6&&top>t.y-.28);
+    return segs.some(s=>s.l!==skip&&allow(s.l)&&this.sample(s,x,z,t)&&t.d<t.hw+r&&bottom<t.y+4.6&&top>t.y-.28);
   }
 }
 
@@ -316,7 +329,7 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
   for (const l of links) {
     const frames = roadFrame(l.p), hw = l.hw, last = l.p.length - 1;
     const p = (i, u, y) => [l.p[i][0] + frames[i][0] * u, y, l.p[i][1] + frames[i][1] * u];
-    const asphaltHeight = 0.008 + (l.id % 139) * 0.00005;
+    const asphaltHeight = linkAsphaltLift(l);
     // ramps and slip roads carry edge lines and lane dashes like the carriageway they leave
     const marked = l.embankment || l.marked || l.s[last] > 60;
     // ways that stand on piers; everything else that climbs is built on fill

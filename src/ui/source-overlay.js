@@ -35,9 +35,26 @@ export function createSourceOverlay(scene, world) {
   async function loadRoads() {
     audit = await (await fetch(AUDIT)).json();
     const pos = [[], []];
+    const fromSource = new Map();
+    for (const s of world.streets) {
+      if (s.sourceWay === undefined) continue;
+      if (!fromSource.has(s.sourceWay)) fromSource.set(s.sourceWay, []);
+      fromSource.get(s.sourceWay).push(s.pts);
+    }
+    const deckIds = new Set(world.bridges.decks.flatMap(d => d.ids || []));
+    const restoredAt = (w, x, z) => {
+      if (w.br) return deckIds.has(w.id);
+      return (fromSource.get(w.id) || []).some(points => points.some(([ax, az], i) => {
+        if (!i) return false;
+        const [bx, bz] = points[i - 1], dx = bx - ax, dz = bz - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        return Math.hypot(x - ax - t * dx, z - az - t * dz) < 1.5;
+      }));
+    };
     for (const w of audit.ways) for (let i = 0; i + 1 < w.p.length / 2; i++) {
       const [ax, az, bx, bz] = w.p.slice(i * 2, i * 2 + 4), lift = w.br ? 6 : 0;
-      pos[w.m[i]].push(ax, y(ax, az) + lift, az, bx, y(bx, bz) + lift, bz);
+      const missing = w.m[i] && !restoredAt(w, (ax + bx) / 2, (az + bz) / 2);
+      pos[missing ? 1 : 0].push(ax, y(ax, az) + lift, az, bx, y(bx, bz) + lift, bz);
     }
     roads = new THREE.Group();
     pos.forEach((p, k) => {
@@ -114,7 +131,9 @@ export function createSourceOverlay(scene, world) {
         const hs = heightSource(b);
         const foot = hs === 'procedural' ? 'procedural infill - no footprint data' : (b.src || (b.tagged >= 2 ? 'Microsoft ML Buildings' : 'OpenStreetMap')) + ' footprint';
         const h = hs === 'procedural' ? 'estimated height' : HEIGHT_LABEL[hs] || hs;
-        return `${b.name ? b.name + ' - ' : ''}${foot} · ${b.h.toFixed(1)} m, ${h}${b.ovt ? ' · Overture ' + b.ovt.slice(0, 8) : ''}`;
+        const sourceId = typeof b.ovt === 'string' ? ' · Overture ' + b.ovt.slice(0, 8)
+          : Number.isInteger(b.ovt) ? ' · OSM way ' + b.ovt : '';
+        return `${b.name ? b.name + ' - ' : ''}${foot} · ${b.h.toFixed(1)} m, ${h}${sourceId}`;
       }
       return 'No building within 120 m ahead';
     },

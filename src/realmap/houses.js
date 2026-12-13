@@ -9,8 +9,8 @@
 //    soft contact shadow on the ground.
 import * as THREE from 'three';
 import { rng } from '../core/geo.js';
-import { FOOTPATH, streetWidth } from './network.js';
-import { HouseKit, FH, PLINTH, houseMaterials, paintFor } from '../world/city-houses.js';
+import { streetFootpath, streetWidth } from './network.js';
+import { HouseKit, FH, PLINTH, houseMaterials, paintFor, paintForZone } from '../world/city-houses.js';
 import { CELL, cellUV } from '../world/city-atlas.js';
 import { GROUND } from './data.js';
 
@@ -26,11 +26,21 @@ export function pointIn(pts, x, z) {
 }
 const hash2 = (x, z) => { const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return s - Math.floor(s); };
 
+function patnaZone(cx, cz) {
+  if (cx >= -480 && cx <= 380 && cz >= 650 && cz <= 3400) return 'ashok-bazaar';
+  if (cx >= -1950 && cx <= -520 && cz >= -550 && cz <= 450) return 'commercial-core';
+  if (cx >= -1450 && cx <= -120 && cz >= -2850 && cz <= -1250) return 'boring-patliputra';
+  if (cx >= -1650 && cx <= -520 && cz >= -1250 && cz < -550) return 'bailey-secretariat';
+  if (cx <= -1550 && cz >= 250 && cz <= 2700) return 'kankarbagh-rajendra';
+  return null;
+}
+
 // Building spec, decided once per footprint (deterministic from its position) so the far LOD and the
 // near detail agree: storeys, kind, paint, parapet. Heights snap to whole storeys.
 export function specFor(b, landmark) {
   if (b.spec) return b.spec;
   const [cx, cz] = centroid(b.pts);
+  const zone = patnaZone(cx, cz);
   const R = rng((Math.floor(cx * 10) * 73856093) ^ (Math.floor(cz * 10) * 19349663));
   const area = Math.abs(areaOf(b.pts));
   let floors = Math.max(1, Math.min(18, Math.round((b.h - 0.9) / FH)));
@@ -38,17 +48,22 @@ export function specFor(b, landmark) {
   if (b.hsrc ? b.hsrc === 'estimated' : (!b.osm || !b.tagged)) { const r = R(); if (area < 40) floors = Math.min(floors, 2); else if (r < 0.18) floors = Math.max(1, floors - 1); else if (r > 0.86 && floors < 6) floors++; }
   let kind = 'plaster';
   const kr = R();
+  const brickCut = zone === 'ashok-bazaar' ? 0.24 : zone === 'bailey-secretariat' ? 0.08 : zone === 'commercial-core' ? 0.07 : 0.14;
+  const cementCut = brickCut + (zone === 'commercial-core' ? 0.14 : zone === 'bailey-secretariat' ? 0.12 : 0.08);
+  const aptMinFloors = zone === 'commercial-core' ? 5 : 6;
   if (b.type === 4 || b.type === 7 || (area < 22 && floors === 1)) kind = 'shed';
   else if (b.type === 5) kind = 'temple';
   else if (b.type === 6 || landmark) kind = 'inst';
-  else if (b.type === 2 || (floors >= 6 && area > 180)) kind = 'apt';
-  else if (kr < 0.14) kind = 'brick';
-  else if (kr < 0.22) kind = 'cement';
+  else if (b.type === 2 || (floors >= aptMinFloors && area > 170)) kind = 'apt';
+  else if (kr < brickCut) kind = 'brick';
+  else if (kr < cementCut) kind = 'cement';
   if (kind === 'shed') floors = 1;
+  const unfinChance = zone === 'bailey-secretariat' || zone === 'commercial-core' ? 0.07 : zone === 'ashok-bazaar' ? 0.22 : 0.15;
+  const SHED_PAINT = [0xc8c2b6, 0xbab4a8, 0xa8a39a, 0xd1cbc0];
   const s = {
-    floors, kind, paint: landmark?.paint ?? (kind === 'temple' ? (R() < 0.5 ? 0xf0e6d2 : 0xe9b26a) : paintFor(R)),
+    floors, kind, zone, paint: landmark?.paint ?? (kind === 'temple' ? (R() < 0.5 ? 0xf0e6d2 : 0xe9b26a) : kind === 'shed' ? SHED_PAINT[(R() * SHED_PAINT.length) | 0] : paintForZone(zone, R)),
     parapet: kind === 'shed' ? 0 : kind === 'apt' || kind === 'inst' ? 1.0 : R() < 0.85 ? 0.85 + R() * 0.25 : 0,
-    unfinished: kind !== 'apt' && kind !== 'inst' && kind !== 'temple' && R() < (kind === 'brick' ? 0.6 : kind === 'cement' ? 0.35 : 0.16),
+    unfinished: kind !== 'apt' && kind !== 'inst' && kind !== 'temple' && R() < (kind === 'brick' ? 0.58 : kind === 'cement' ? 0.30 : unfinChance),
     seed: (R() * 1e9) | 0, area,
   };
   if (s.unfinished) s.parapet = 0;
@@ -62,7 +77,7 @@ export function specFor(b, landmark) {
 class PolyKit extends HouseKit {
   constructor() { super({ ground: GROUND }); this.at(0, 0, 0); this.cx = 0; this.tiles = new Map(); }
   tile() {
-    if (!this.T) this.T = { W: new KBuf(true), D: new KBuf(false), G: new KBuf(true), O: new AOBuf() };
+    if (!this.T) this.T = { W: new KBuf(true), D: new KBuf(false), G: new KBuf(true), E: new KBuf(true), O: new AOBuf() };
     return this.T;
   }
 }
@@ -133,7 +148,8 @@ function polyHouse(K, b, ctx) {
     const Lp = B_, Rp = A_;
     const nb = L < 1.7 ? 1 : Math.max(1, Math.round(L / 3.2));
     const door = (R() * nb) | 0;
-    const shops = role === 'street' && !apt && !brick && !shed && (shopHouse || (ex.cls <= 2 ? R() < 0.7 : ex.cls <= 3 ? R() < 0.35 : R() < 0.12));
+    const comm = s.zone === 'commercial-core' || s.zone === 'ashok-bazaar' || s.zone === 'boring-patliputra';
+    const shops = role === 'street' && !apt && !brick && !shed && (shopHouse || (ex.cls <= 2 ? R() < (comm ? 0.86 : 0.7) : ex.cls <= 3 ? R() < (comm ? 0.52 : 0.32) : R() < 0.10));
     const balc = balcony && role === 'street' && nb >= 2;
     const lane = ex.lane;   // a neighbour close in front (gali): darker, fewer windows
     if (role !== 'party') exposedEdges.push({ A: A_, B: B_, L, ux, uz, nx, nz, role });
@@ -148,8 +164,12 @@ function polyHouse(K, b, ctx) {
         let cell, win = false, c = isBrick || cement ? WHITE : wall;
         if (gallery) cell = CELL.aptBlank;   // a museum's closed panelled walls (Bihar Museum's corten)
         else if (nb === 1 && L < 1.7) cell = isBrick ? CELL.brickPlain : apt ? CELL.aptBlank : plain;
-        else if (shed) cell = R() < 0.7 ? CELL.cement : (R() < 0.5 ? CELL.tin : CELL.brickPlain);
-        else if (role === 'party') cell = isBrick ? CELL.brickPlain : cement ? CELL.cement : apt ? CELL.aptBlank : (R() < 0.6 ? sideA : sideB);
+        else if (shed) {
+          if (role === 'street') cell = k === door ? (R() < 0.65 ? CELL.door : pick(R, CELL.shopOpen)) : R() < 0.58 ? pick(R, CELL.shopShut) : R() < 0.8 ? CELL.groundWin : CELL.cementWin;
+          else if (role === 'party') cell = R() < 0.65 ? CELL.cement : CELL.brickPlain;
+          else cell = R() < 0.45 ? CELL.cementWin : (R() < 0.65 ? CELL.cement : (R() < 0.5 ? CELL.tin : CELL.brickPlain));
+          c = cell === CELL.cement || cell === CELL.brickPlain || cell === CELL.tin ? WHITE : wall;
+        } else if (role === 'party') cell = isBrick ? CELL.brickPlain : cement ? CELL.cement : apt ? CELL.aptBlank : (R() < 0.6 ? sideA : sideB);
         else if (role === 'street') {
           if (apt) { cell = f === 0 ? (shops || R() < 0.3 ? CELL.aptShop : CELL.aptStair) : (k === door && kind === 'apt' ? CELL.aptStair : aptCell); win = f > 0 && cell === aptCell; }
           else if (isBrick) { cell = f === 0 ? (k === door ? CELL.brickDoor : CELL.brickGrill) : (R() < 0.5 ? CELL.brickWin : CELL.brickGrill); win = true; }
@@ -187,8 +207,15 @@ function polyHouse(K, b, ctx) {
       if (f > 0 && role !== 'party' && !shed) {   // floor slab band
         K.obox(D, (Lp[0] + Rp[0]) / 2 + nx * 0.04, PLINTH + f * FH - 0.04, (Lp[1] + Rp[1]) / 2 + nz * 0.04, ux, uz, L / 2 + 0.04, 0.08, 0.06, brick ? concrete : dark, true);
       }
-      // shop sunshade along the street front
-      if (f === 0 && shops) K.obox(D, (Lp[0] + Rp[0]) / 2 + nx * 0.5, 2.85, (Lp[1] + Rp[1]) / 2 + nz * 0.5, ux, uz, L / 2, 0.06, 0.5, dark, true);
+      // shop sunshade & corrugated tin bazaar awnings along commercial street fronts
+      if (f === 0 && shops) {
+        const mx = (Lp[0] + Rp[0]) / 2, mz = (Lp[1] + Rp[1]) / 2;
+        K.obox(D, mx + nx * 0.5, 2.85, mz + nz * 0.5, ux, uz, L / 2, 0.06, 0.5, dark, true);
+        if (!lane && nb >= 2 && R() < 0.45) {
+          const ac = col.setHex([0x2d4b5e, 0x3b5944, 0x734136, 0x5c605e][(R() * 4) | 0]).clone();
+          K.obox(D, mx + nx * 0.42, 2.52, mz + nz * 0.42, ux, uz, L * 0.44, 0.03, 0.44, ac, true);
+        }
+      }
       // balcony slab, parapet and grill cage
       if (balc && f >= 1) {
         const mx = (Lp[0] + Rp[0]) / 2, mz = (Lp[1] + Rp[1]) / 2, half = Math.min(L / 2 - 0.2, 3.2 + R() * 2), dep = 1.05;
@@ -443,69 +470,26 @@ function shikhara(K, D, x, z, r, y, c) {
 }
 
 // ---------------------------------------------------------------- streaming manager
-export function realHouses(scene, { buildings, groundAt, streets, streetCls, onNight, quality, extraShadow = true }) {
+export function realHouses(scene, { buildings, groundAt, streets, streetCls, clearRoadVolume = () => true, onNight, quality, extraShadow = true }) {
   const low = !!quality.low;
   const RANGE = low ? 230 : 330, DROP = RANGE + 160;
   // materials (one set for every tile)
   const { wallMat, detailMat, grillMat, night } = houseMaterials(GROUND, { low });
   const aoMat = new THREE.MeshBasicMaterial({ color: 0x000000, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  // Rasterize a wider strip, then integrate the actual wire across the pixel footprint.
+  const wireHalfWidth = .24;
+  const wireMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: .85 });
+  wireMat.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWireAcross;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWireAcross = uv.x;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vWireAcross;')
+      .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+        float footprint = max(fwidth(vWireAcross), .001);
+        float lo = max(vWireAcross - footprint * .5, .465);
+        float hi = min(vWireAcross + footprint * .5, .535);
+        diffuseColor.a *= max(hi - lo, 0.) / footprint * (1. - smoothstep(110., 185., length(vViewPosition)));`);
+  };
   onNight(night);
-  // sim14: a new tile's detail dissolves in over the far facade (screen-door, as the near trees do) instead
-  // of popping (?dissolve=0 turns it off). The discard lives behind #ifdef DISSOLVE, so the shared materials
-  // every settled tile draws with keep a discard-free program (early depth test intact). A fading mesh steps
-  // through a fixed ladder of LEVELS pre-made fade materials per base material (one extra compiled program
-  // per base, created once, no per-tile clones); each step holds its own constant uDissolve.
-  const DISSOLVE = typeof location === 'undefined' || new URLSearchParams(location.search).get('dissolve') !== '0';
-  const LEVELS = 6, FADE = 0.7;   // steps, seconds
-  const dissolvable = (mat) => {
-    const prev = mat.onBeforeCompile;
-    mat.onBeforeCompile = (sh, r) => {
-      prev.call(mat, sh, r);
-      sh.uniforms.uDissolve = mat.fadeU || { value: 1 };
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDissolve;')
-        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n#ifdef DISSOLVE\nif (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > uDissolve) discard;\n#endif');
-    };
-  };
-  const ladders = new Map();   // base material -> [fade materials, faintest first]
-  const ladderFor = (base) => {
-    let L = ladders.get(base);
-    if (L) return L;
-    L = [];
-    for (let i = 0; i < LEVELS; i++) {
-      const v = (i + 1) / (LEVELS + 1);
-      let c;
-      if (base === aoMat) { c = aoMat.clone(); c.opacity = v * aoMat.opacity; }
-      else {
-        const ud = base.userData; base.userData = {};   // Material.copy deep-copies userData through JSON: keep the shared uniforms out
-        c = base.clone(); base.userData = ud; c.userData = ud;
-        c.onBeforeCompile = base.onBeforeCompile; c.customProgramCacheKey = base.customProgramCacheKey;
-        c.defines = { ...(base.defines || {}), DISSOLVE: '' };
-        const shared = base.onBeforeCompile, U = { value: v };
-        c.onBeforeCompile = (sh, r) => { shared.call(base, sh, r); sh.uniforms.uDissolve = U; };
-      }
-      c.base = base; L.push(c);
-    }
-    ladders.set(base, L);
-    return L;
-  };
-  if (DISSOLVE) for (const m of [wallMat, detailMat, grillMat]) dissolvable(m);
-  const fading = [];   // { m, base, t0 }
-  const startFade = (m) => {
-    if (!DISSOLVE) return;
-    const base = m.material;
-    m.material = ladderFor(base)[0]; fading.push({ m, base, t0: performance.now() / 1000 });
-  };
-  const stepFades = () => {
-    if (!fading.length) return;
-    const now = performance.now() / 1000;
-    for (const [base, L] of ladders) if (base !== aoMat) for (const c of L) c.emissiveIntensity = base.emissiveIntensity;
-    for (let i = fading.length - 1; i >= 0; i--) {
-      const f = fading[i], k = (now - f.t0) / FADE;
-      if (k >= 1 || !f.m.parent) { f.m.material = f.base; fading.splice(i, 1); }
-      else f.m.material = ladders.get(f.base)[Math.min(LEVELS - 1, Math.floor(k * LEVELS))];
-    }
-  };
-
   // bucket footprints into tiles; spatial grid for party-wall tests
   const tiles = new Map(), grid = new Map(), G = 24;
   const gk = (i, j) => i * 100003 + j;
@@ -545,7 +529,7 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
   const poleRows = new Map();
   for (const st of streets || []) {
     if (st.cls < 1 || st.cls > 4 || st.y || st.br) continue;
-    const off = streetWidth(st) / 2 + FOOTPATH[st.cls] * .7 + .7;
+    const off = (st.crossSection?.outside || 1) * (streetWidth(st) / 2 + streetFootpath(st) * .7 + .7);
     let next = 8, prev = null, index = 0;
     for (let i = 0; i + 1 < st.pts.length; i++) {
       const [ax, az] = st.pts[i], [bx, bz] = st.pts[i + 1];
@@ -554,7 +538,7 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
       const ux = (bx - ax) / length, uz = (bz - az) / length;
       for (; next < length; next += 30) {
         const x = ax + ux * next - uz * off, z = az + uz * next + ux * off;
-        if (streetCls(x, z, .25) !== -1 || Math.hypot(x + 1815, z + 325) < 165) { prev = null; continue; }
+        if (streetCls(x, z, 1.0) !== -1 || Math.hypot(x + 1815, z + 325) < 165) { prev = null; continue; }
         const pole = { x, z, ux, uz, index: index++, prev };
         const key = Math.floor(x / TILE) + ':' + Math.floor(z / TILE);
         if (!poleRows.has(key)) poleRows.set(key, []);
@@ -568,38 +552,52 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
   const poles = (K, k) => {
     const rows = poleRows.get(k);
     if (!rows) return;
-    const { D } = K.tile();
+    const { D, E } = K.tile();
     const wires = [-.58, 0, .58];
+    const poleClear = (x, z) => {
+      const ground = groundAt(x, z);
+      return !party(x, z, null) && clearRoadVolume(x, z, .73, ground + .1, ground + 8.45);
+    };
     for (const { x, z, ux, uz, index, prev } of rows) {
-      if (party(x, z, null)) continue;
+      if (!poleClear(x, z)) continue;
       const g = groundAt(x, z) - GROUND;
       K.box(D, x, g + 4.16, z, .12, 4.28, .12, poleC);
       K.obox(D, x, g + 8.1, z, -uz, ux, .72, .06, .055, tfC);
       for (const w of wires) K.box(D, x - uz * w, g + 8.22, z + ux * w, .06, .095, .06, poleC);
       if (index % 5 === 2) K.obox(D, x + ux * .24, g + 5.9, z + uz * .24, ux, uz, .15, .28, .23, tfC);
-      if (!prev || party(prev.x, prev.z, null)) continue;
+      if (!prev || !poleClear(prev.x, prev.z)) continue;
       const fromY = groundAt(prev.x, prev.z) - GROUND + 8.31;
+      const point = (t, offset = 0) => [
+        THREE.MathUtils.lerp(prev.x - prev.uz * offset, x - uz * offset, t),
+        THREE.MathUtils.lerp(fromY, g + 8.31, t) - 3.6 * t * (1 - t),
+        THREE.MathUtils.lerp(prev.z + prev.ux * offset, z + ux * offset, t),
+      ];
+      const steps = Math.max(1, Math.ceil(Math.hypot(x - prev.x, z - prev.z) / 2));
+      let wireClear = true;
+      for (let i = 0; i <= steps && wireClear; i++) {
+        const [px, py, pz] = point(i / steps);
+        wireClear = clearRoadVolume(px, pz, .8, py + GROUND - .08, py + GROUND + .08);
+      }
+      if (!wireClear) continue;
       for (const w of wires) {
-        const sx = prev.x - prev.uz * w, sz = prev.z + prev.ux * w, ex = x - uz * w, ez = z + ux * w;
-        const point = t => [sx + (ex - sx) * t, fromY + (g + 8.31 - fromY) * t - 3.6 * t * (1 - t), sz + (ez - sz) * t];
         for (let q = 0; q < 4; q++) {
-          const [ax, ay, az] = point(q / 4), [bx, by, bz] = point((q + 1) / 4);
-          const a = [ax, ay - .016, az], b = [bx, by - .016, bz], c = [bx, by + .016, bz], d = [ax, ay + .016, az];
-          K.quad(D, [a, b, c, d], [-uz, 0, ux], null, wireC);
-          K.quad(D, [b, a, d, c], [uz, 0, -ux], null, wireC);
+          const [ax, ay, az] = point(q / 4, w), [bx, by, bz] = point((q + 1) / 4, w);
+          const a = [ax, ay - wireHalfWidth, az], b = [bx, by - wireHalfWidth, bz];
+          const c = [bx, by + wireHalfWidth, bz], d = [ax, ay + wireHalfWidth, az];
+          K.quad(E, [a, b, c, d], [-uz, 0, ux], [[0, 0], [0, 1], [1, 1], [1, 0]], wireC);
         }
       }
     }
   };
   // A tile is built as a job that can stop after any house and carry on next frame: the houses, then the
-  // poles, then one geometry per step. Its meshes join the scene one per frame, so their buffer uploads
-  // are spread out too. The far facade stays visible until the detail is in.
+  // poles, then one geometry per step. Prepare the completed meshes offscreen and publish
+  // the whole tile together so a moving camera never sees walls or roofs partially drawn.
   const K = new PolyKit();
-  const PARTS = ['W', 'D', 'G', 'O'];
+  const PARTS = ['W', 'D', 'G', 'E', 'O'];
   const meshFor = (T, part) => {
     const B = T[part];
     if (B.empty || (part === 'G' && low)) return null;
-    const m = new THREE.Mesh(B.geometry(), part === 'W' ? wallMat : part === 'D' ? detailMat : part === 'G' ? grillMat : aoMat);
+    const m = new THREE.Mesh(B.geometry(), part === 'W' ? wallMat : part === 'D' ? detailMat : part === 'G' ? grillMat : part === 'E' ? wireMat : aoMat);
     if (part === 'W') { m.receiveShadow = true; m.castShadow = !low && extraShadow; }
     else if (part === 'D') { m.receiveShadow = true; m.castShadow = !low; }
     else if (part === 'O') m.renderOrder = 1;
@@ -624,12 +622,12 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
     }
     return true;
   };
-  const show = [];   // [tile, mesh] waiting to join the scene, one per frame
+  const show = [];   // completed tiles awaiting their offscreen uploads
   const begin = (t) => { K.job = { t, i: 0, poles: false, p: 0, T: null, out: [] }; };
   const drop = (t) => {
     for (const m of t.meshes) { scene.remove(m); m.geometry.dispose(); }
     t.meshes = null;
-    for (let i = show.length - 1; i >= 0; i--) if (show[i][0] === t) show.splice(i, 1);
+    for (let i = show.length - 1; i >= 0; i--) if (show[i].tile === t) show.splice(i, 1);
   };
   const list = [...tiles.values()];
   const last = new THREE.Vector3(Infinity, 0, Infinity), pending = [];
@@ -688,16 +686,25 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
         if (K.job && Math.hypot(K.job.t.x - cam.x, K.job.t.z - cam.z) > DROP) K.job = null;
       }
       const start = performance.now();
-      stepFades();
-      if (force) { for (const [, m] of show) scene.add(m); show.length = 0; }
-      else if (show.length) { const [, m] = show.shift(); startFade(m); scene.add(m); }
+      if (force) {
+        for (const entry of show) for (const mesh of entry.tile.meshes) scene.add(mesh);
+        show.length = 0;
+      } else if (show.length) {
+        const entry = show[0], meshes = entry.tile.meshes;
+        if (this.prewarm && entry.uploaded < meshes.length) this.prewarm(meshes[entry.uploaded++]);
+        if (!this.prewarm || entry.uploaded === meshes.length) {
+          show.shift();
+          for (const mesh of meshes) scene.add(mesh);
+        }
+      }
       const until = force ? Infinity : start + (stats.live < 5 ? 6.0 : BUDGET);
       while (K.job || cursor < pending.length) {
         if (!K.job) begin(pending[cursor++][1]);
         if (!work(until)) break;
         const t = K.job.t, out = K.job.out; K.job = null;
         t.meshes = out; stats.built++; stats.live++;
-        for (const m of out) if (force) scene.add(m); else show.push([t, m]);
+        if (force) for (const m of out) scene.add(m);
+        else show.push({ tile: t, uploaded: 0 });
         if (performance.now() > until) break;
       }
       if (!force) stats.maxMs = Math.max(stats.maxMs || 0, Math.round(performance.now() - start));

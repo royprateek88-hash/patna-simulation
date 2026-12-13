@@ -29,9 +29,9 @@ export function treeTextures() {
 }
 // species: [share, xz scale, y scale, tint]
 const SPECIES = [
-  [0.58, 1, 1, new THREE.Color(0.88, 0.96, 0.82)],        // neem
-  [0.27, 1.22, 0.92, new THREE.Color(0.92, 1.00, 0.80)],  // peepal
-  [0.15, 0.82, 0.95, new THREE.Color(0.86, 0.95, 0.80)],  // young neem (the real eucalyptus is its own tree now, botany.js)
+  [0.58, 1, 1, new THREE.Color(0.78, 0.87, 0.72)],        // neem
+  [0.27, 1.22, 0.92, new THREE.Color(0.81, 0.89, 0.71)],  // peepal
+  [0.15, 0.82, 0.95, new THREE.Color(0.76, 0.85, 0.70)],  // young neem (the real eucalyptus is its own tree now, botany.js)
 ];
 export function pickSpecies(r) { return r < SPECIES[0][0] ? 0 : r < SPECIES[0][0] + SPECIES[1][0] ? 1 : 2; }
 export const speciesTint = (k) => SPECIES[k][3];
@@ -109,7 +109,7 @@ function canopyGeometry(clusters, scale, cardMin) {
   return g;
 }
 const windU = { value: 0 };
-// fade: instances carry a `fade` attribute (0..1) and dissolve in through a screen-door pattern
+// Near instances fade through alpha coverage to keep the canopy stable as the camera moves.
 export function foliageMaterial(key, wind = 1, fade = false) {
   const m = new THREE.MeshStandardMaterial({ map: treeTextures().cards, alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.92 });
   m.onBeforeCompile = (sh) => {
@@ -127,7 +127,7 @@ export function foliageMaterial(key, wind = 1, fade = false) {
     // light passes through a crown: the normal leans toward the sun so the far side is dim, not black
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);\n#if NUM_DIR_LIGHTS > 0\nnormal = normalize(normal + directionalLights[0].direction * .8);\n#endif');
     if (fade) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;')
-      .replace('#include <map_fragment>', 'if (vFade < 1. && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > vFade) discard;\n#include <map_fragment>');
+      .replace('#include <alphatest_fragment>', 'diffuseColor.a *= vFade;\n#include <alphatest_fragment>');
   };
   m.customProgramCacheKey = () => 'neemLeaf' + key + (fade ? 'F' : '');
   return m;
@@ -237,7 +237,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     if (!streamed && !kd.list.length) continue;
     let card, mat;
     if (streamed) { card = new THREE.PlaneGeometry(); mat = atlas; }
-    else if (kd.k === 0) { card = impostorCard(); mat = impostorMaterial('real', 0xb4c29a); }
+    else if (kd.k === 0) { card = impostorCard(); mat = impostorMaterial('real', 0x9aa982); }
     else {
       const meta = SPECIES_IMP[kd.name], tex = tl.load(ROOT + 'assets/tex/trees/imp_' + kd.name + '.webp');
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
@@ -380,6 +380,8 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     draw.name = 'District tree impostors';
     const members = rows.map((row,slot) => {
       const matrix = new THREE.Matrix4().fromArray(row,1), tint = new THREE.Color().fromArray(row,17);
+      if (row[0] === 0) { tint.r *= 0.86; tint.g *= 0.89; tint.b *= 0.84; }
+      else { tint.r *= 0.90; tint.g *= 0.92; tint.b *= 0.88; }
       const tree = { kd:kinds[row[0]], matrix, tint, mesh:draw, slot };
       register(tree); draw.setMatrixAt(slot,matrix); draw.setColorAt(slot,tint);
       return tree;
@@ -401,7 +403,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
   return { mesh, group, count: n, focus, mount, bake };
 }
 // far impostors of the botany.js species (metres: card width, height, bottom), rendered from their meshes
-const SPECIES_IMP = { peepal: { W: 15.46, H: 12.79, y0: -0.45 }, ashoka: { W: 3.44, H: 12.52, y0: -0.45 }, eucalyptus: { W: 11.23, H: 19.55, y0: -0.45 }, palm: { W: 8.93, H: 11.67, y0: -0.45 } };
+const SPECIES_IMP = { peepal: { W: 16.47, H: 13.73, y0: -0.4 }, ashoka: { W: 8.33, H: 12.72, y0: -0.41 }, eucalyptus: { W: 11.1, H: 19.73, y0: -0.41 }, palm: { W: 8.73, H: 11.94, y0: -0.46 } };
 
 // ---------------------------------------------------------------- plant cards (tools/blender/plant_cards.py)
 // 4 x 2 atlas of 1 m sprays, stem base at the bottom centre: 0 oleander, 1 oleander in flower, 2 bougainvillea,
@@ -480,7 +482,7 @@ export function cardFoliageMaterial(key, { wind = 1, alphaTest = 0.5, foot = 0.7
       .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(.42, 1., smoothstep(0., 1., vFoot));' + KEEP_ALPHA)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(.35, 1., vFoot);');
     if (fade) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;')
-      .replace('#include <map_fragment>', 'if (vFade < 1. && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > vFade) discard;\n#include <map_fragment>');
+      .replace('#include <alphatest_fragment>', 'diffuseColor.a *= vFade;\n#include <alphatest_fragment>');
   };
   m.customProgramCacheKey = () => 'cardLeaf' + key + (fade ? 'F' : '') + (vertexColors ? 'V' : '');
   return m;

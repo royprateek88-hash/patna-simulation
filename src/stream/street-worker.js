@@ -8,6 +8,7 @@ import { GROUND, Land } from '../realmap/data.js';
 import * as THREE from '../../lib/three.module.min.js';
 import { extrude } from '../realmap/building-surface.js';
 import { maidanOutline, patchLandmarks, dropParkDetections } from '../realmap/landmark-patch.js';
+import { buildingWater, filterWaterBuildings } from '../realmap/building-water.js';
 
 async function unpack(url, signal) {
   const res = await fetch(url, { signal });
@@ -15,7 +16,7 @@ async function unpack(url, signal) {
   return new Response(res.body.pipeThrough(new DecompressionStream('gzip')));
 }
 
-let grid, land, river, maidan, courtModel;
+let grid, land, river, maidan, courtModel, wetBuilding;
 const requests = new Map();
 self.onmessage = async ({ data }) => {
   if (data.grid) {
@@ -23,6 +24,7 @@ self.onmessage = async ({ data }) => {
     river = data.river;
     maidan = maidanOutline(land);
     courtModel = data.courtModel;
+    wetBuilding = buildingWater(land, data.buildingFloodplain);
     return;
   }
   const { id, url } = data;
@@ -37,7 +39,7 @@ self.onmessage = async ({ data }) => {
       data.foliage ? unpack(data.foliage, controller.signal).then(r => r.arrayBuffer()) : new ArrayBuffer(0),
     ]);
     // procedural infill is flagged `estimated`: hidden entirely (drawn and solid alike) when the player turns it off
-    const buildings = data.hideEstimated ? allBuildings.filter((b) => !b.estimated && !b.infill) : allBuildings;
+    const candidates = data.hideEstimated ? allBuildings.filter((b) => !b.estimated && !b.infill) : allBuildings;
     const soft = (x, z) => {
       const c = land.classAt(x, z);
       return c === 1 || c === 2 || c === 6 || river[Math.floor((x - grid.x0) / grid.G) * grid.nz + Math.floor((z - grid.z0) / grid.G)] === 1;
@@ -49,8 +51,9 @@ self.onmessage = async ({ data }) => {
       contact = walk.values().next().value;
       if (contact) indexStreetContacts(contact,data.size);
     }
-    patchLandmarks(buildings, maidan, courtModel);   // real landmark heights over the survey's estimates
-    dropParkDetections(buildings, land);   // machine-detected 'buildings' standing on park lawns
+    patchLandmarks(candidates, maidan, courtModel);   // real landmark heights over the survey's estimates
+    dropParkDetections(candidates, land);   // machine-detected 'buildings' standing on park lawns
+    const buildings = filterWaterBuildings(candidates, wetBuilding);
     const color = new THREE.Color();
     for (const b of buildings) {
       if (b.visualReplacement) continue;

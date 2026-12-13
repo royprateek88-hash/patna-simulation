@@ -428,20 +428,24 @@ export class Traffic {
 
   // moving = a live driving step: only what is ahead can stop you (the car behind / beside is
   // the other driver's problem), and oncoming traffic on its own carriageway never blocks.
-  roomAt(v, obstacles, margin = 0, moving = false) {
+  roomAt(v, obstacles, margin = 0, moving = false, previous = null) {
     const a = vehicleBox(v, this._a ||= {}), b = this._b ||= {};
     a.hw += margin * 0.25; a.hl += margin;
     const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
     const reach = a.hl + a.hw;
-    for (const other of moving && v.ghost > 0 ? [] : this.near(v.x, v.z, 16, this._roomNearby ||= [])) {
+    for (const other of this.near(v.x, v.z, 18, this._roomNearby ||= [])) {
       if (other === v || !sameLevel(v.y, v.dims.H, other)) continue;
       const dx = other.x - v.x, dz = other.z - v.z, radius = reach + (other.dims.W + other.dims.L) * 0.5;
       if (Math.abs(dx) >= radius || Math.abs(dz) >= radius) continue;
-      if (moving) {
-        if (dx * fx + dz * fz < 0) continue;
-        if (Math.cos(other.yaw - v.yaw) < -0.3) continue;
+      const push = this._roomPush ||= {};
+      if (boxesOverlap(a, vehicleBox(other, b), push)) {
+        if (previous) {
+          const depth = Math.hypot(push.x, push.z);
+          const old = this._roomOld ||= {};
+          if (boxesOverlap(previous, b, old) && Math.hypot(old.x, old.z) > depth + .0001) continue;
+        }
+        if (!moving || push.x * fx + push.z * fz <= .08) return false;
       }
-      if (boxesOverlap(a, vehicleBox(other, b))) return false;
     }
     for (const other of obstacles) {
       const radius = reach + (other.dims ? (other.dims.L + other.dims.W) * 0.5 : other.r + 0.18);
@@ -561,7 +565,7 @@ export class Traffic {
       for (const r of runs) {
         const qa = near[r.a], qb = near[r.b];
         const dyaw = angleDelta(pi.yaw[r.a], pj.yaw[qa]);
-        if (Math.abs(dyaw) > 2.2) continue;   // opposite directions: separate carriageways
+        if (Math.abs(dyaw) > 2.65 && (r.c1 - r.c0) > 5) continue;   // opposite parallel carriageways: keep short crossing conflicts
         let lenJ = (qb - qa) * pj.spacing; if (!pj.open && lenJ < 0) lenJ += pj.len;
         const ringI = ringTan(pi, r.a - 16), ringJ = ringTan(pj, qa - 16);
         const z = {
@@ -606,14 +610,18 @@ export class Traffic {
     }
     a.laneLead = lead; a.laneGap = gap;
     const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
-    if (!(a.ghost > 0) && path.straight(a.s)) for (const b of this.near(a.x, a.z, 40, this._leadNearby ||= [])) {
+    if (path.straight(a.s)) for (const b of this.near(a.x, a.z, 40, this._leadNearby ||= [])) {
       if (b === a || b.lane === a.lane || !sameLevel(a.y, a.dims.H, b)) continue;
-      const hd = Math.cos(b.yaw - a.yaw); if (hd < 0.5) continue;   // oncoming / crossing: not a lead
+      const hd = Math.cos(b.yaw - a.yaw);
       const dx = b.x - a.x, dz = b.z - a.z; if (dx * dx + dz * dz > 1600) continue;
       const d = dx * fx + dz * fz; if (d <= 0) continue;
-      if (Math.abs(dx * fz - dz * fx) < hw + b.dims.W / 2 + 0.35) {
-        const g = d - (a.dims.L + b.dims.L) / 2;
-        if (g < gap) { gap = g; lead = b; leadV = b.speed * hd; kind = 'side'; }
+      const dy = b.yaw - a.yaw;
+      const bProjW = hd >= 0.5 ? b.dims.W / 2 : (Math.abs(b.dims.L * Math.sin(dy)) + Math.abs(b.dims.W * Math.cos(dy))) * 0.5;
+      const bProjL = hd >= 0.5 ? b.dims.L / 2 : (Math.abs(b.dims.L * Math.cos(dy)) + Math.abs(b.dims.W * Math.sin(dy))) * 0.5;
+      if (hd < 0.5 && d > Math.max(9, a.speed * 1.4 + 3)) continue;
+      if (Math.abs(dx * fz - dz * fx) < hw + bProjW + (hd >= .94 ? .08 : .24)) {
+        const g = d - a.dims.L / 2 - bProjL;
+        if (g < gap) { gap = g; lead = b; leadV = hd > 0.25 ? b.speed * hd : 0; kind = 'side'; }
       }
     }
     for (const o of obstacles) {
@@ -630,7 +638,7 @@ export class Traffic {
           const so = path.nearest(o.x, o.z, a.s, 30), q = path.sample(so, this._obsAt ||= {});
           const ox = o.x - q.x, oz = o.z - q.z, across = ox * Math.cos(q.yaw) - oz * Math.sin(q.yaw);
           const ahead = this.rel(path, so - a.s);
-          if (ahead <= 0 || Math.abs(across) - Math.abs(offA) >= hw + ow + 0.4) continue;
+          if (ahead <= 0 || Math.abs(across - offA) >= hw + ow + 0.4) continue;
           g = ahead - a.dims.L / 2 - ol;
         }
         if (g < gap) { gap = g; lead = o; leadV = o.dims && o.yaw !== undefined ? Math.max(0, (o.speed || 0) * Math.cos(o.yaw - a.yaw)) : 0; kind = 'obs'; }
@@ -817,20 +825,40 @@ export class Traffic {
       if (v.type === 'auto' && !onRing && v.lane === 1 && !path.open && !(v.stopT > 0) && !v.plan && R() < dt * 0.012) { v.stopT = 6 + R() * 10; v.sig = 1; }
       // monsoon: some bikers pull over under a flyover / bridge deck and wait for the rain to ease
       if (E && v.type === 'bike' && !onRing && v.lane % 2 === 1 && (path.mainline || !path.open) && !v.plan) {
-        if (E.rainPark > 0.05 && !(v.stopT > 0) && v.rank < 0.45 * E.rainPark && R() < dt * 1.5 && E.overhead?.(v.x, v.z, v.y)) { v.stopT = 40 + R() * 90; v.sig = 1; v.rainStop = true; }
-        else if (v.rainStop && E.rainPark < 0.05) { v.rainStop = false; v.stopT = Math.min(v.stopT || 0, 1 + R() * 6); }
+        if (E.rainPark > 0.05 && !(v.stopT > 0) && v.rank < 0.45 * E.rainPark && R() < dt * 1.5 && E.overhead?.(v.x, v.z, v.y)) {
+          const q = path.sample(path.wrap(v.s + Math.max(5, v.speed * 1.4)), this._layBy ||= {});
+          const offset = v.latBase + 2.1;
+          const x = q.x + Math.cos(q.yaw) * offset, z = q.z - Math.sin(q.yaw) * offset;
+          if (!E.canShelter || E.canShelter(x, z, q.y, v.dims.W * .6)) {
+            v.stopT = 40 + R() * 90; v.sig = 1; v.rainStop = true; v.shelterApproach = 6;
+          }
+        } else if (v.rainStop && E.rainPark < 0.05) { v.rainStop = false; v.stopT = Math.min(v.stopT || 0, 1 + R() * 6); }
       }
       if (v.stopT > 0) {
         v.pull = Math.min(2.1, (v.pull || 0) + dt * Math.min(1, v.speed * 0.22));
-        target = v.pull > 2 || v.speed < 0.14 ? 0 : Math.min(target, 4.2);
-        if (target === 0) { v.stopT -= dt; if (v.stopT <= 0) v.sig = v.indic ? -1 : 0; }
+        const pulledOver = v.lat + v.latOff >= v.latBase + 1.72 &&
+          (!v.rainStop || !E?.canShelter || E.canShelter(v.x, v.z, v.y, v.dims.W * .6));
+        if (v.rainStop && !pulledOver && (v.shelterApproach -= dt) <= 0) {
+          // A queue or barrier can prevent the pull-out. Join the lane again.
+          v.rainStop = false; v.stopT = 0; v.sig = 0;
+        } else {
+          target = (v.rainStop ? pulledOver : v.pull > 2 || v.speed < .14) ? 0 : Math.min(target, 4.2);
+          if (target === 0 && (!v.rainStop || pulledOver)) {
+            v.stopT -= dt;
+            if (v.stopT <= 0) { v.rainStop = false; v.sig = v.indic ? -1 : 0; }
+          }
+        }
       } else if (v.pull) { v.pull = Math.max(0, v.pull - dt * Math.min(0.76, v.speed * 0.14)); if (v.pull < 0.1 && v.sig === -1 && !v.plan) v.sig = 0; }
       const leadV = v.leadV || 0;
       // behind something standing still that is not part of the queue (a parked or stopped car) a driver leaves
       // room to steer out round it
       const room = v.leadKind === 'obs' && leadV < 0.5 && v.lead?.dims ? 3 : 0;
       const cushion = 2.6 + room + Math.max(0, v.speed - leadV) * 0.58 + v.speed * 0.42 * eHead;
-      const safe = Math.sqrt(Math.max(0, leadV * leadV + 2 * eDecel * (v.gap - cushion)));
+      let safe = Math.sqrt(Math.max(0, leadV * leadV + 2 * eDecel * (v.gap - cushion)));
+      // Ease forward at walking pace when a parallel lane change leaves both
+      // cars alongside each other. The footprint check still guards each step.
+      if (v.leadKind === 'side' && leadV < .3 && v.speed < 1 && v.lead &&
+          Math.cos(v.yaw - v.lead.yaw) > .91 && v.gap > -.12) safe = Math.max(safe, .72);
       // pulling out round the stopped car it was stuck behind: creep on while the nose swings clear of it
       // (the footprint check below still stops it short of touching), instead of waiting for it to move
       const round = v.pullOut && v.lead && v.lead === v.pullFrom;
@@ -889,7 +917,10 @@ export class Traffic {
       this.place(v);
       this.steerAlongPath(v, dt, ds, prevOff, oldYaw, prevPathYaw);
       // A lane change and a junction share the same footprint check.
-      if (!this.roomAt(v, obstacles, 0.12, true)) {
+      const previous = this._previousRoom ||= {};
+      Object.assign(previous, { x:oldX, z:oldZ, c:Math.cos(oldYaw), s:Math.sin(oldYaw),
+        hw:v.dims.W / 2 + .03, hl:v.dims.L / 2 + .12 });
+      if (!this.roomAt(v, obstacles, .12, true, previous)) {
         v.s = oldS; v.lane = oldLane; v.lat = oldLat; v.latOff = oldOff;
         this.place(v);
         v.x = oldX; v.z = oldZ; v.pitch = oldPitch; v.yaw = oldYaw; v.steer = oldSteer;
@@ -899,9 +930,9 @@ export class Traffic {
       // Stuck watchdog. Nothing on this road has a signal, so a long stop is a bug, not traffic:
       // out of sight it quietly respawns, in sight a junction standoff gets nudged through.
       if (v.speed < 0.4 && !(v.stopT > 0)) v.stuck += dt; else v.stuck = 0;
-      if (v.stuck > STUCK_RESPAWN && far && !this.inView(v)) { this.hide(v); v.respawn = 0.5 + R(); this.stats.watchdog++; continue; }
+      if (v.stuck > 6 && !this.inView(v)) { this.hide(v); v.respawn = 0.5 + R(); this.stats.watchdog++; continue; }
       if (v.leadKind === 'zone' && v.speed < 1.5) v.wait += dt; else if (v.speed > 3) v.wait = 0;
-      if (v.stuck > STUCK_GHOST && !(v.ghost > 0) && v.leadKind !== 'lane' && v.leadKind !== 'obs' && !(v.lead && v.lead.speed > 1)) { v.ghost = 3; v.stuck = STUCK_GHOST - 4; this.stats.ghost++; }
+      if (v.stuck > STUCK_GHOST && v.leadKind === 'zone') { v.wait += 4; v.stuck = STUCK_GHOST - 3; }
       const travelled = Math.hypot(v.x - oldX, v.z - oldZ);
       const turnRate = angleDelta(v.yaw, oldYaw) / Math.max(dt, 0.001);
       v.roll = THREE.MathUtils.lerp(v.roll || 0, -turnRate * v.speed * 0.0034, 1 - Math.exp(-dt * 7));
@@ -911,15 +942,23 @@ export class Traffic {
   }
 
   laneClear(v, nl, obstacles, squeeze = false) {
-    const lx = C.LANE_X[nl] * Math.sign(v.x || 1);
-    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
-    const check = (b) => {
-      if (b === v || Math.abs(b.y - v.y) > 2.5) return false;
-      if (Math.abs(b.x - lx) > 2.2) return false;
-      const d = (b.x - v.x) * fx + (b.z - v.z) * fz;
-      return squeeze ? d > -5 - (b.speed || 0) * 0.8 && d < 9 : d > -14 && d < 22;   // a blocked driver takes a much smaller gap
+    const path = this.paths[v.lane], receiving = this.paths[nl];
+    let x = C.LANE_X[nl] * Math.sign(v.x || 1), z = v.z, yaw = v.yaw, y = v.y;
+    if (path.mainline) {
+      const near = receiving.nearest(v.x, v.z, v.s * receiving.len / path.len, 72);
+      ({ x, z, yaw, y } = receiving.sample(near, this._receivingLane ||= {}));
+    }
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const check = b => {
+      if (b === v || Math.abs(b.y - y) > 2.5) return false;
+      const dx = b.x - x, dz = b.z - z;
+      const lateral = path.mainline ? Math.abs(dx * fz - dz * fx) : Math.abs(dx);
+      const width = path.mainline ? v.dims.W / 2 + (b.dims ? b.dims.W / 2 : b.r ?? .5) + .38 : 2.2;
+      if (lateral > width) return false;
+      const d = dx * fx + dz * fz;
+      return squeeze ? d > -5 - (b.speed || 0) * .8 && d < 9 : d > -14 && d < 22;
     };
-    const near = this.near(lx, v.z, 24, this._lcNear ||= []);
+    const near = this.near(x, z, 28, this._lcNear ||= []);
     for (let i = 0; i < near.length; i++) if (check(near[i])) return false;
     for (let i = 0; i < obstacles.length; i++) if (check(obstacles[i])) return false;
     return true;

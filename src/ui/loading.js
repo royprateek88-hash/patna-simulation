@@ -2,6 +2,13 @@
 
 // Returns progress(fraction, label): the bar fills to `fraction` (0..1) and shows `label` as the stage.
 export function createLoadingBar() {
+  const tip = document.getElementById('loadTip');
+  if (tip) fetch(new URL('../../assets/ui/loading/slides.json', import.meta.url))
+    .then(response => response.ok ? response.json() : null)
+    .then(data => {
+      if (!data?.tips?.length || !tip.isConnected) return;
+      tip.textContent = data.tips[Math.floor(Math.random() * data.tips.length)];
+    }).catch(() => {});
   const ui = { fill: document.getElementById('loadFill'), stage: document.getElementById('loadStage'), value: 0 };
   return function loadProgress(fraction, label) {
     if (fraction < ui.value) return;

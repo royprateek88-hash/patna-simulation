@@ -3,14 +3,26 @@ import * as THREE from 'three';
 import { streetLiftAt } from '../realmap/street-surface.js';
 
 export class StreetTiles {
-  constructor(scene, material, manifest, base, terrain, land, river, budget, courtModel) {
+  constructor(scene, material, manifest, base, terrain, land, river, budget, courtModel, buildingFloodplain) {
     this.base = base; this.scene = scene; this.materials = material; this.size = manifest.size; this.budget = budget;
     this.tiles = manifest.tiles.map(t => ({ ...t, url: t.file && new URL(t.file, base).href, buildings: t.buildings && new URL(t.buildings, base).href, key: t.x + ':' + t.z }));
     this.byKey = new Map(this.tiles.map(t => [t.key,t]));
+    const x = this.tiles.map(t => t.x), z = this.tiles.map(t => t.z);
+    const minX = Math.min(...x), minZ = Math.min(...z);
+    const width = Math.max(...x) - minX + 1, height = Math.max(...z) - minZ + 1;
+    const pixels = new Uint8Array(width * height);
+    const texture = new THREE.DataTexture(pixels, width, height, THREE.RedFormat);
+    texture.needsUpdate = true;
+    this.roadCoverage = { texture, origin: new THREE.Vector2(minX, minZ), extent: new THREE.Vector2(width, height), size: this.size };
+    this.updateRoadCoverage = (tile, visible) => {
+      if (!tile.contact) return;
+      pixels[(tile.z - minZ) * width + tile.x - minX] = visible ? 255 : 0;
+      texture.needsUpdate = true;
+    };
     this.walk = new Map();
     this.liftAt = streetLiftAt(this.walk, this.size);
     const { nx, nz, x0, z0, G, h } = terrain;
-    this.workerInit = { grid: { nx, nz, x0, z0, G, h }, river, courtModel,
+    this.workerInit = { grid: { nx, nz, x0, z0, G, h }, river, courtModel, buildingFloodplain,
       land: { x0: land.x0, z0: land.z0, h: land.h, w: land.w, cell: land.cell, data: land.data } };
     this.running = new Map(); this.queue = []; this.ready = [];
     this.serial = this.bytes = this.evictions = this.retryAt = 0;
@@ -36,6 +48,9 @@ export class StreetTiles {
       }
     };
   }
+  setCinematicLookahead(points) {
+    this.cinematicLookahead = points;
+  }
   plan(focus, actor) {
     const now = performance.now(), size = this.size;
     // Distance to the tile bounds, with one anchor at the player even in drone mode.
@@ -45,10 +60,15 @@ export class StreetTiles {
       t.distance = Math.min(dist(t, focus.x, focus.z), dist(t, actor.x, actor.z),
         dist(t, focus.px, focus.pz) + 150,
         dist(t, actor.x + (actor.vx || 0) * 4, actor.z + (actor.vz || 0) * 4) + 150);
+      t.priority = t.distance;
+      let ahead = Infinity;
+      for (const p of this.cinematicLookahead || []) ahead = Math.min(ahead, dist(t, p.x, p.z));
+      // Finish the tiles under the current shot before preparing a remote cut.
+      if (ahead < 110) t.priority = Math.min(t.priority, 185 + ahead);
       const viewDistance = Math.max(1, Math.hypot(dist(t,focus.x,focus.z), Math.max(0,focus.height-20)));
       const pixels = (t.error || 12) * (this.focalPixels || 600) / viewDistance;
       const radius = t.mesh ? 1450 : 1150;
-      t.wanted = t.distance < 420 || (t.distance < radius && pixels > (t.mesh ? 4 : 6) * (1 + .15 * (this.pressure || 0)));
+      t.wanted = ahead < 110 || t.distance < 420 || (t.distance < radius && pixels > (t.mesh ? 4 : 6) * (1 + .15 * (this.pressure || 0)));
       t.coarseOnly = pixels < (t.coarseOnly ? 12 : 9);
       this.showFallback(t);
       if (!t.wanted && t.mesh) this.drop(t);
@@ -57,7 +77,7 @@ export class StreetTiles {
       t.cancelling = true; this.worker.postMessage({ id, cancel: true });
     }
     this.queue = this.tiles.filter(t => t.wanted && !t.mesh && !t.pending && !(t.retryAt > now))
-      .sort((a, b) => a.distance - b.distance);
+      .sort((a, b) => a.priority - b.priority);
   }
   showFallback(tile) {
     if (tile.proxy) tile.proxy.visible = !tile.published && !tile.coarseOnly && tile.distance < 3500;
@@ -94,7 +114,7 @@ export class StreetTiles {
           this.onInstall?.(tile, tile.records, tile.trees);
           if (tile.proxy) tile.proxy.visible = false;
           if (tile.coarse) tile.coarse.visible = false;
-          tile.trees = null; tile.published = true; this.onCoverage?.(tile); this.warming = null;
+          tile.trees = null; tile.published = true; this.updateRoadCoverage(tile, true); this.onRoadCoverage?.(tile); this.warming = null;
         }
       }
     }
@@ -118,7 +138,7 @@ export class StreetTiles {
       + foliage.byteLength * 5
       + buildings.reduce((sum, b) => sum + 512 + b.pts.length * 80, 0);
     if (this.bytes + bytes > this.budget) {
-      const distant = this.tiles.filter(t => t.mesh && t.distance > tile.distance).sort((a,b) => b.distance - a.distance);
+      const distant = this.tiles.filter(t => t.mesh && t.priority > tile.priority).sort((a,b) => b.priority - a.priority);
       for (const t of distant) { this.drop(t); if (this.bytes + bytes <= this.budget) break; }
       if (this.bytes + bytes > this.budget) { tile.retryAt = performance.now() + 1500; return; }
     }
@@ -144,7 +164,9 @@ export class StreetTiles {
   }
   drop(tile) {
     if (tile.published) this.onDrop?.(tile, tile.records);
-    tile.published = false; this.showFallback(tile); this.onCoverage?.(tile); tile.records = tile.trees = tile.contact = null;
+    this.updateRoadCoverage(tile, false);
+    tile.published = false; this.showFallback(tile); this.onRoadCoverage?.(tile);
+    tile.records = tile.trees = tile.contact = null;
     this.walk.delete(tile.key); tile.mesh.removeFromParent();
     for (const m of tile.mesh.children) m.geometry.dispose();
     this.bytes -= tile.cost; tile.mesh = null; this.evictions++;

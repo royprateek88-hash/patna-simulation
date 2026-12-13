@@ -18,6 +18,12 @@ export function partitionStreets(buffer, dir) {
     const end = Math.ceil((offset + 12 + n * 6 + indices * (n > 65535 ? 4 : 2)) / 4) * 4;
     const one = Buffer.concat([buffer.subarray(0, 12), buffer.subarray(offset, end)]);
     one.writeUInt32LE(1, 8);
+    if (one.readUInt16LE(6) === 7) {
+      // Keep the six-layer tiles byte-identical when only one corridor needs yellow edge paint.
+      let hasEdgePaint = false;
+      for (let v = 0; v < n && !hasEdgePaint; v++) hasEdgePaint = one[28 + v * 6] === 6;
+      if (!hasEdgePaint) one.writeUInt16LE(6, 6);
+    }
     const compressed = gzipSync(one, { level: 9 });
     const hash = createHash('sha256').update(compressed).digest('hex').slice(0, 12);
     const file = x + '_' + z + '_' + hash + '.bin.gz';

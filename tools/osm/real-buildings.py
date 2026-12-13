@@ -6,6 +6,7 @@
 #       tools/osm/cache/gob25-patna-2023.txt tools/osm/cache/buildings-augment.json
 #   node tools/osm/clear-city-buildings.mjs tools/osm/cache/buildings-augment.json
 #
+# Pass - for the raster list to add footprints without a measured height raster.
 # Heights, in order of trust (each building records which one it has, `hsrc`):
 #   'recorded'  OSM height / building:levels tags, or an Overture record carrying one
 #   'gob25'     Google Open Buildings 2.5D Temporal (2023), a model-derived estimate from satellite imagery
@@ -16,11 +17,6 @@
 # Open Buildings, Microsoft ML Buildings) is added where nothing already stands. The procedural infill is kept
 # only where no real footprint overlaps it, and stays flagged (`infill`, `estimated`) so it can be hidden.
 import gzip, json, math, os, sys
-import numpy as np
-import rasterio
-from rasterio.features import geometry_mask
-from rasterio.warp import transform
-from rasterio.windows import from_bounds
 from shapely.geometry import Polygon
 from shapely.strtree import STRtree
 
@@ -29,6 +25,12 @@ MPD = 6371008.8 * math.pi / 180
 EAST = MPD * math.cos(25.62 * math.pi / 180)   # src/locations/geography.js cityFrame
 to_city = lambda lon, lat: ((lat - 25.62) * MPD, (lon - 85.14) * EAST)
 overture_file, tiles_file, out_file = sys.argv[1:4]
+if tiles_file != '-':
+    import numpy as np
+    import rasterio
+    from rasterio.features import geometry_mask
+    from rasterio.warp import transform
+    from rasterio.windows import from_bounds
 
 def districts():
     chunks, city = os.path.join(ROOT, 'assets/osm/chunks'), os.path.join(ROOT, 'assets/osm/city/buildings')
@@ -53,13 +55,13 @@ for r in json.load(open(overture_file)):
         if len(pts) < 3: continue
         cx, cz = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
         key = (math.floor(cx / SIZE), math.floor(cz / SIZE))
-        if key not in files: continue
         h = r['h'] or (r['lv'] * 3.2 + 0.9 if r['lv'] else None)
-        ovt.setdefault(key, []).append({'pts': pts, 'h': h, 'src': (r['ds'] or ['?'])[0], 'id': r['id']})
+        ovt.setdefault(key, []).append({'pts': pts, 'h': h, 'src': (r['ds'] or ['?'])[0],
+                                         'id': r['id'], 'name': r.get('name') or ''})
 
 # ---------------------------------------------------------------- 2.5D height rasters
 rasters = []
-for u in open(tiles_file).read().split():
+for u in ([] if tiles_file == '-' else open(tiles_file).read().split()):
     full = rasterio.open('/vsicurl/' + u)
     # GDAL lists this file's overviews coarsest first, so find the 2 m one (decimation 4) by factor, not by index
     rasters.append(rasterio.open('/vsicurl/' + u, OVERVIEW_LEVEL=full.overviews(2).index(4)))
@@ -72,8 +74,10 @@ def raster_for(lon, lat):
 def city_to_lonlat(x, z): return 85.14 + z / EAST, 25.62 + x / MPD
 
 out, stats = {}, dict(rows=0, gob25=0, recorded=0, estimated=0, added=0, infill_kept=0, infill_dropped=0)
-for n, (key, path) in enumerate(sorted(files.items())):
-    rows = json.loads(gzip.open(path).read())
+keys = ovt.keys() if tiles_file == '-' else files.keys() | ovt.keys()
+for n, key in enumerate(sorted(keys)):
+    path = files.get(key)
+    rows = json.loads(gzip.open(path).read()) if path else []
     adds = [a for a in ovt.get(key, []) if poly(a['pts']).area >= 15]
     real = [poly(b['pts']) for b in rows if not b.get('infill')]
     tree = STRtree(real) if real else None
@@ -114,6 +118,7 @@ for n, (key, path) in enumerate(sorted(files.items())):
     sets = []
     for i, b in enumerate(rows):
         stats['rows'] += 1
+        if tiles_file == '-': continue
         if b.get('tagged') == 1 or b.get('landmark'): stats['recorded'] += 1; sets.append([i, None, 'recorded']); continue
         h = height(b['pts'])
         if h: stats['gob25'] += 1; sets.append([i, round(h, 1), 'gob25'])
@@ -124,7 +129,7 @@ for n, (key, path) in enumerate(sorted(files.items())):
             h = height(a['pts']); a['h'], a['hsrc'] = (round(h, 1), 'gob25') if h else (None, 'estimated')
         a['pts'] = [[round(x, 2), round(z, 2)] for x, z in a['pts']]
     stats['added'] += len(added)
-    out['%d:%d' % key] = {'file': os.path.relpath(path, ROOT), 'set': sets, 'drop': drop, 'add': added}
+    out['%d:%d' % key] = {'file': os.path.relpath(path, ROOT) if path else None, 'set': sets, 'drop': drop, 'add': added}
     if n % 20 == 0: print(n, len(files), json.dumps(stats), flush=True)
 json.dump({'stats': stats, 'districts': out}, open(out_file, 'w'))
 print('done', json.dumps(stats))

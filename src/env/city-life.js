@@ -149,6 +149,8 @@ export function createCityLife({ world, traffic, crowd, weather, envtest = false
       // monsoon: bikers pull over under flyover / bridge decks and wait it out
       E.rainPark = sm(L.rain, 0.25, 0.6);
       E.overhead ||= (x, z, y = -1e9) => { const d = world.overheadAt?.(x, z); return d != null && d > y + 3; };
+      if (world.trafficSurfaceAt) E.canShelter ||= (x, z, y, radius) =>
+        !world.trafficSurfaceAt(x, z, y, radius) && !world.bounds(x, z, radius, false, x, y);
       E.fogLamp = L.fogLamp;
       traffic.lights = L.head;
     }

@@ -12,6 +12,7 @@ export class HUD {
     this.zoneEl = $('zone'); this.zoneSub = $('zoneSub'); this.speedEl = $('spd'); this.unitEl = $('spdBar'); this.speedoEl = $('speedo');
     this.clockEl = $('clock'); this.promptEl = $('prompt'); this.toastEl = $('toast'); this.modeEl = $('vehName');
     this.wantedEl = $('wanted'); this.wantedState = $('wantedState'); this.wantedStars = [...$('wantedStars').children];
+    this.wantedProgress = $('wantedProgress');
     this.lastZone = ''; this.zoneT = 0; this.toastT = 0;
     // env-core: the clock shows the environment's IST time (the same instant that places the sun)
     this.clockTime = $('clockTime'); this.envBtn = $('envBtn'); this.lastClock = ''; this.lastBadge = '';
@@ -57,13 +58,19 @@ export class HUD {
     this.text(this.promptEl, text || ''); this.fade(this.promptEl, text ? 1 : 0);
   }
 
-  wanted(level, status) {
+  wanted(level, status, progress) {
+    const value = progress == null ? null : Math.round(Math.max(0, Math.min(1, progress)) * 25) * 4;
+    if (value !== this.lastPoliceProgress) {
+      this.lastPoliceProgress = value;
+      this.wantedProgress.hidden = value == null;
+      if (value != null) this.wantedProgress.value = value;
+    }
     if (this.lastWanted===level && this.lastPoliceStatus===status) return;
     this.lastWanted=level; this.lastPoliceStatus=status;
     this.wantedEl.classList.toggle('hidden',!level && !status);
     this.wantedEl.dataset.state = status;
     this.wantedStars.forEach((star,i)=>star.classList.toggle('lit',i<level));
-    this.wantedState.textContent=status;
+    this.wantedState.textContent = status === 'Police stop' ? 'Stay stopped' : status;
     this.wantedEl.setAttribute('aria-label',level ? `${level} wanted ${level===1?'star':'stars'}. ${status}` : status);
   }
 

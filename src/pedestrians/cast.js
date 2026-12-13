@@ -6,7 +6,8 @@ export async function loadPedestrianCast(root, loader, loadMotion, { adults = fa
   const folder = new URL(adults ? 'assets/pedestrians/adults/' : 'assets/pedestrians/', root);
   const response = await fetch(new URL('roster.json', folder));
   if (!response.ok) throw new Error('Pedestrian roster could not be loaded');
-  const entries = await response.json();
+  const rawEntries = await response.json();
+  const entries = rawEntries.filter((e) => e.role !== 'student' && !/^campus-/.test(e.id));
   const [motion, models] = await Promise.all([
     loadMotion(new URL('motion.bin.gz', folder)),
     Promise.allSettled(entries.map(({ id }) => loader.loadAsync(new URL(id + '.glb', folder).href))),
@@ -73,13 +74,14 @@ export function applyWardrobe(avatar, palette) {
 
 export function selectAppearance(person, cast, legacyCount, roll) {
   if (!cast.length || person.zone === 'kid' || person.s < .81 || person.exDriver) return;
-  const role = person.role || (person.zone === 'keeper' ? 'vendor' : person.zone === 'jog' ? 'student'
-    : roll < .13 ? 'elder' : roll < .30 ? 'student' : roll < .46 ? 'office' : 'everyday');
-  // Keep traditional outfits and the scan-backed local wardrobe in circulation.
-  if (!person.role && person.zone !== 'keeper' && (person.tpl === 2 || person.tpl === 1 || person.tpl === 6) && person.ph < .42) return;
+  const rawRole = person.role === 'student' ? 'everyday' : person.role;
+  const role = rawRole || (person.zone === 'keeper' ? 'vendor' : person.zone === 'jog' ? 'everyday'
+    : roll < .16 ? 'elder' : roll < .42 ? 'office' : roll < .54 ? 'vendor' : 'everyday');
   const gender = [2, 4].includes(person.tpl) ? 0 : 1;
-  const candidates = cast.filter((model) => model.role === role && (person.role || model.gender === gender));
-  const eligible = candidates.length ? candidates : cast.filter((model) => model.role === 'everyday' && model.gender === gender);
+  let eligible = cast.filter((model) => model.role === role && (rawRole || model.gender === gender));
+  if (!eligible.length) eligible = cast.filter((model) => model.role === 'everyday' && model.gender === gender);
+  if (!eligible.length) eligible = cast.filter((model) => model.role === role);
+  if (!eligible.length) eligible = cast.filter((model) => model.role !== 'police');
   if (!eligible.length) return;
   const model = eligible[Math.floor(person.ph * eligible.length) % eligible.length];
   const index = Math.min(model.palettes.length - 1, Math.floor(roll * 11) % model.palettes.length);

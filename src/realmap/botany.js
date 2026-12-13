@@ -71,26 +71,27 @@ function peepal(seed) {
   const R = seeded(seed), W = new Builder(), L = new Builder();
   const lean = v((R() - 0.5) * 0.5, 0, (R() - 0.5) * 0.5);
   const trunk = [v(0, -0.4, 0), v(0, 0.6, 0), v(lean.x * 0.4, 1.6, lean.z * 0.4), v(lean.x * 0.8, 2.6, lean.z * 0.8), v(lean.x, 3.3, lean.z)];
-  W.tube(trunk, [0.62, 0.5, 0.44, 0.4, 0.36], 12); flare(W, R, 0.42, 6);
-  const crownC = v(lean.x, 8.2, lean.z), rx = 7.2, ry = 4.6;
+  W.tube(trunk, [0.62, 0.5, 0.44, 0.4, 0.36], 12, [0.92, 0.88, 0.83]); flare(W, R, 0.42, 6);
+  const crownC = v(lean.x, 8.2, lean.z), rx = 7.4, ry = 4.6;
   const limbs = 7;
   for (let i = 0; i < limbs; i++) {
     const a = i * TAU / limbs + R() * 0.5, out = 3.6 + R() * 2.4, up = 3.2 + R() * 2.6;
     const root = v(lean.x, 2.7 + R() * 0.6, lean.z), dir = v(Math.cos(a), 0, Math.sin(a));
     const end = root.clone().addScaledVector(dir, out).add(v(0, up, 0));
     const pts = lerpPts(root, end, 5, v(0, 0.7, 0).addScaledVector(dir, -0.4));
-    W.tube(pts, [0.3, 0.25, 0.2, 0.15, 0.1, 0.06], 7);
-    // sub-branches from the outer half of each limb, ending in leaf clusters
-    for (let b = 0; b < 4; b++) {
-      const from = pts[2 + (b % 3)], ba = a + (R() - 0.5) * 1.8;
-      const bend = v(Math.cos(ba), 0.5 + R() * 0.7, Math.sin(ba)).normalize();
-      const tip = from.clone().addScaledVector(bend, 2 + R() * 2.4);
-      W.tube(lerpPts(from, tip, 2, v(0, 0.3, 0)), [0.08, 0.05, 0.02], 5);
-      for (let q = 0; q < 11; q++) {
-        const p = from.clone().lerp(tip, 0.35 + R() * 0.75).add(v((R() - 0.5) * 1.6, (R() - 0.5) * 1.2, (R() - 0.5) * 1.6));
+    W.tube(pts, [0.3, 0.25, 0.2, 0.15, 0.1, 0.06], 7, [0.92, 0.88, 0.83]);
+    // sub-branches from mid-to-outer limb, carrying layered Patna Bihar olive foliage
+    for (let b = 0; b < 5; b++) {
+      const from = pts[1 + (b % 4)], ba = a + (R() - 0.5) * 1.9;
+      const bend = v(Math.cos(ba), 0.42 + R() * 0.68, Math.sin(ba)).normalize();
+      const tip = from.clone().addScaledVector(bend, 1.9 + R() * 2.5);
+      W.tube(lerpPts(from, tip, 2, v(0, 0.3, 0)), [0.08, 0.05, 0.02], 5, [0.9, 0.86, 0.8]);
+      for (let q = 0; q < 13; q++) {
+        const p = from.clone().lerp(tip, 0.25 + R() * 0.85).add(v((R() - 0.5) * 1.8, (R() - 0.5) * 1.3, (R() - 0.5) * 1.8));
         const out2 = p.clone().sub(crownC); out2.y *= 0.5; out2.normalize();
-        const axis = out2.clone().multiplyScalar(0.7).add(v((R() - 0.5) * 0.8, 0.45 + R() * 0.5, (R() - 0.5) * 0.8)).normalize().multiplyScalar(1.5 + R() * 0.7);
-        L.card(p, axis, v(-out2.z, (R() - 0.5) * 0.6, out2.x), 1.6 + R() * 0.5, CARD.PEEPAL, ao(p, crownC, rx, ry), 0.18);
+        const axis = out2.clone().multiplyScalar(0.7).add(v((R() - 0.5) * 0.8, 0.42 + R() * 0.5, (R() - 0.5) * 0.8)).normalize().multiplyScalar(1.45 + R() * 0.65);
+        const olive = [0.64 + R() * 0.10, 0.71 + R() * 0.09, 0.48 + R() * 0.08];
+        L.card(p, axis, v(-out2.z, (R() - 0.5) * 0.6, out2.x), 1.55 + R() * 0.45, q % 4 === 0 ? CARD.FILLER : CARD.PEEPAL, ao(p, crownC, rx, ry, olive), 0.18);
       }
     }
   }
@@ -99,38 +100,61 @@ function peepal(seed) {
 
 function ashoka(seed) {
   const R = seeded(seed), W = new Builder(), L = new Builder();
-  const H = 11 + R() * 2;
-  W.tube(lerpPts(v(0, -0.4, 0), v((R() - 0.5) * 0.2, H - 0.8, (R() - 0.5) * 0.2), 6), [0.24, 0.2, 0.16, 0.12, 0.09, 0.06, 0.03], 8); flare(W, R, 0.18, 4);
-  const crownC = v(0, H * 0.45, 0);
-  for (let h = 0.6; h < H + 0.4; h += 0.28) {
-    const f = h / H, r = 0.35 + 1.05 * Math.sin(Math.PI * Math.min(1, f * 0.95 + 0.08)) ** 0.7 * (1 - f * 0.35), n = 8 + (r > 0.9 ? 3 : 0);
-    for (let k = 0; k < n; k++) {
-      const a = k * TAU / n + h * 2.3 + R() * 0.6, dir = v(Math.cos(a), 0, Math.sin(a));
-      const p = v(dir.x * r * (0.3 + R() * 0.4), h + (R() - 0.5) * 0.2, dir.z * r * (0.3 + R() * 0.4));
-      const axis = dir.clone().multiplyScalar(0.25 + R() * 0.3).add(v(0, -1, 0)).normalize().multiplyScalar(1.2 + R() * 0.5);
-      L.card(p, axis, v(-dir.z, 0, dir.x), 1.15 + R() * 0.35, CARD.ASHOKA, ao(p, crownC, 1.4, H * 0.55), 0.1, true);
+  const H = 10.6 + R() * 1.6, lean = v((R() - 0.5) * 0.35, 0, (R() - 0.5) * 0.35);
+  const trunk = lerpPts(v(0, -0.4, 0), v(lean.x, H - 0.9, lean.z), 7, v((R() - 0.5) * 0.25, 0, (R() - 0.5) * 0.25));
+  W.tube(trunk, [0.28, 0.23, 0.19, 0.16, 0.13, 0.10, 0.06, 0.03], 9, [0.90, 0.86, 0.80]); flare(W, R, 0.22, 5);
+  const crownStart = 2.8, crownC = v(lean.x * 0.65, crownStart + (H - crownStart) * 0.48, lean.z * 0.65);
+  // Tiered spreading-to-gently-arching branches leaving clean pedestrian clearance underneath
+  const tiers = 7;
+  for (let t = 0; t < tiers; t++) {
+    const f = t / (tiers - 1), h = crownStart + f * (H - crownStart - 0.9);
+    const ti = Math.min(trunk.length - 1, Math.max(1, Math.round((h / H) * (trunk.length - 1))));
+    const origin = trunk[ti].clone(); origin.y = h;
+    const reach = (1.35 + 1.15 * Math.sin(Math.PI * (0.18 + f * 0.72)) * (1 - f * 0.32));
+    const branches = t < 2 ? 4 : t < 5 ? 4 : 3;
+    for (let b = 0; b < branches; b++) {
+      const a = b * TAU / branches + t * 0.95 + (R() - 0.5) * 0.45;
+      const dir = v(Math.cos(a), 0, Math.sin(a));
+      const tip = origin.clone().addScaledVector(dir, reach * (0.85 + R() * 0.3)).add(v(0, 0.45 - f * 0.15 + (R() - 0.5) * 0.35, 0));
+      const bPts = lerpPts(origin, tip, 3, v(0, 0.25, 0));
+      W.tube(bPts, [0.09, 0.065, 0.04, 0.02], 5, [0.88, 0.84, 0.78]);
+      for (let q = 0; q < 9; q++) {
+        const u = 0.28 + R() * 0.78;
+        const p = origin.clone().lerp(tip, u).add(v((R() - 0.5) * 0.95, (R() - 0.5) * 0.7, (R() - 0.5) * 0.95));
+        const out = p.clone().sub(crownC); out.y *= 0.45; if (out.lengthSq() < 0.01) out.copy(dir); out.normalize();
+        const axis = out.clone().multiplyScalar(0.75).add(v((R() - 0.5) * 0.45, -0.22 + R() * 0.55, (R() - 0.5) * 0.45)).normalize().multiplyScalar(1.05 + R() * 0.45);
+        const olive = [0.57 + R() * 0.10, 0.67 + R() * 0.09, 0.46 + R() * 0.08];
+        L.card(p, axis, v(-out.z, (R() - 0.5) * 0.45, out.x), 1.1 + R() * 0.4, q % 3 === 0 ? CARD.FILLER : CARD.ASHOKA, ao(p, crownC, 2.8, (H - crownStart) * 0.55, olive), 0.14);
+      }
     }
+  }
+  // Top crown tuft
+  for (let k = 0; k < 10; k++) {
+    const a = k * TAU / 10 + R() * 0.5, dir = v(Math.cos(a), 0, Math.sin(a));
+    const p = v(lean.x + dir.x * (0.2 + R() * 0.7), H - 0.6 + (R() - 0.5) * 0.9, lean.z + dir.z * (0.2 + R() * 0.7));
+    const axis = dir.clone().multiplyScalar(0.55).add(v(0, 0.7, 0)).normalize().multiplyScalar(1.0 + R() * 0.4);
+    L.card(p, axis, v(-dir.z, 0, dir.x), 1.0 + R() * 0.35, CARD.ASHOKA, ao(p, crownC, 2.8, (H - crownStart) * 0.55, [0.62, 0.71, 0.50]), 0.14);
   }
   return { wood: W.build(false), leaves: L.build(true) };
 }
 
 function eucalyptus(seed) {
   const R = seeded(seed), W = new Builder(), L = new Builder();
-  const H = 15 + R() * 4, pale = [1.45, 1.4, 1.3];
+  const H = 15 + R() * 4, pale = [1.18, 1.15, 1.07];
   const top = v((R() - 0.5) * 1.2, H, (R() - 0.5) * 1.2), trunk = lerpPts(v(0, -0.4, 0), top, 8, v((R() - 0.5) * 0.7, 0, (R() - 0.5) * 0.7));
   W.tube(trunk, [0.34, 0.3, 0.27, 0.24, 0.2, 0.16, 0.12, 0.08, 0.04], 10, pale); flare(W, R, 0.26, 4);
   const crownC = v(top.x * 0.8, H * 0.78, top.z * 0.8);
-  const limbs = 5;
+  const limbs = 6;
   for (let i = 0; i < limbs; i++) {
     const a = i * TAU / limbs + R(), from = trunk[4 + (i % 4)];
     const end = from.clone().add(v(Math.cos(a) * (2 + R() * 1.8), 2.5 + R() * 3, Math.sin(a) * (2 + R() * 1.8)));
     const pts = lerpPts(from, end, 4, v(0, 0.6, 0));
     W.tube(pts, [0.12, 0.09, 0.06, 0.04, 0.02], 6, pale);
-    for (let q = 0; q < 64; q++) {
+    for (let q = 0; q < 58; q++) {
       const p = from.clone().lerp(end, 0.3 + R() * 0.85).add(v((R() - 0.5) * 2.6, (R() - 0.5) * 1.4, (R() - 0.5) * 2.6));
       const dir = p.clone().sub(crownC).setY(0).normalize();
-      const axis = dir.clone().multiplyScalar(0.3).add(v((R() - 0.5) * 0.3, -1, (R() - 0.5) * 0.3)).normalize().multiplyScalar(1.3 + R() * 0.6);
-      L.card(p, axis, v(-dir.z, 0, dir.x), 1.7 + R() * 0.6, CARD.EUCALYPTUS, ao(p, crownC, 3.2, 3, [0.85, 0.9, 0.85]), 0.1, true);
+      const axis = dir.clone().multiplyScalar(0.32).add(v((R() - 0.5) * 0.3, -0.85, (R() - 0.5) * 0.3)).normalize().multiplyScalar(1.3 + R() * 0.6);
+      L.card(p, axis, v(-dir.z, 0, dir.x), 1.65 + R() * 0.55, CARD.EUCALYPTUS, ao(p, crownC, 3.2, 3, [0.64, 0.72, 0.58]), 0.1, true);
     }
   }
   return { wood: W.build(false), leaves: L.build(true) };
@@ -141,7 +165,7 @@ function palm(seed) {
   const H = 8 + R() * 3, bow = v((R() - 0.5) * 1.6, 0, (R() - 0.5) * 1.6);
   const pts = lerpPts(v(0, -0.4, 0), v(bow.x * 0.9, H, bow.z * 0.9), 10, bow.clone().multiplyScalar(0.5));
   // ringed grey trunk, swollen at the foot
-  W.tube(pts, [0.42, 0.3, 0.24, 0.22, 0.21, 0.2, 0.2, 0.19, 0.19, 0.18, 0.2], 10, [1.15, 1.1, 1.0], (y) => 0.8 + 0.2 * Math.abs(Math.sin(y * 12)));
+  W.tube(pts, [0.42, 0.3, 0.24, 0.22, 0.21, 0.2, 0.2, 0.19, 0.19, 0.18, 0.2], 10, [1.02, 0.98, 0.90], (y) => 0.8 + 0.2 * Math.abs(Math.sin(y * 12)));
   const crown = pts[pts.length - 1];
   const fronds = 26;
   for (let i = 0; i < fronds; i++) {
@@ -151,7 +175,7 @@ function palm(seed) {
     let p = crown.clone(), el = e;
     for (let s = 0; s < segs; s++) {   // the frond arches over: each piece droops more
       const ax = dir.clone().multiplyScalar(Math.cos(el)).add(v(0, Math.sin(el), 0)).multiplyScalar(len / segs);
-      const tint = dead ? [0.75, 0.55, 0.3] : ao(p, crown, 4, 3, [1, 1, 1]).map((x) => 0.55 + 0.45 * x);
+      const tint = dead ? [0.68, 0.52, 0.30] : ao(p, crown, 4, 3, [0.72, 0.78, 0.56]).map((x) => 0.55 + 0.45 * x);
       // each third of the frond uses the matching third of the frond card
       const b0 = L.P.length / 3;
       L.card(p, ax, v(-dir.z, 0, dir.x), (2.7 - s * 0.55) * (dead ? 0.6 : 1), CARD.PALM, tint, 0.05);
