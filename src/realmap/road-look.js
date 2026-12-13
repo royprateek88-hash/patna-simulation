@@ -550,7 +550,7 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
     rxRoadCoverage: { value: coverage.texture }, rxRoadOrigin: { value: coverage.origin },
     rxRoadExtent: { value: coverage.extent }, rxRoadTile: { value: coverage.size },
   } : {};
-  inject(mat, 'street3' + (low ? 'L' : '') + (coverage ? 'Fallback' : ''), {
+  inject(mat, 'street4' + (low ? 'L' : '') + (coverage ? 'Fallback' : ''), {
     last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 1.85 + wPud : 1.0;',
     uniforms: { rxAD: { value: asp.map }, rxAN: { value: asp.nor }, rxAR: { value: asp.rough }, rxCD: { value: conc.map }, rxCN: { value: conc.nor }, rxMD: { value: macro.map }, ...WU, ...maskUniforms },
     decl: `uniform sampler2D rxAD, rxAN, rxAR, rxCD, rxCN, rxMD;
@@ -579,6 +579,43 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
       vec3 footCol = texture2D(rxCD, footUV).rgb * vec3(1.02, .98, .91) * mix(.79, 1.11, smoothstep(.06, .23, macros));
       vec3 col = mix(roadCol, footCol, isFoot);
       col = mix(col, mix(roadCol, diffuseColor.rgb * .83, mix(.68, .91, smoothstep(.055, .22, macros))), isPaint);
+      ${low ? '' : /* glsl */`
+      // World-locked repairs and staggered paving. Reuse the sampled aggregate
+      // for broken edges, with pixel coverage at grazing angles.
+      float detail = 1. - smoothstep(24., 85., rxDist);
+      float pixel = max(.002, length(fwidth(P)) * .55);
+      float finish = 0.;
+      if (detail > 0.) {
+        float grit = clamp((aggregate.g - .12) * 4., -.5, .5);
+        if (isFoot > .5 && rxWN.y > .7) {
+          vec2 block = P / vec2(.36, .18);
+          block.x += .5 * mod(floor(block.y), 2.);
+          vec2 edge = (.5 - abs(fract(block) - .5)) * vec2(.36, .18);
+          float joint = rxCov(min(edge.x, edge.y), .004, pixel);
+          float fade = detail * (1. - smoothstep(.035, .105, pixel));
+          float tint = rxH(floor(block));
+          col *= mix(vec3(1.), mix(vec3(.77,.49,.36), vec3(1.09,1.04,.98), smoothstep(.1,.59,tint))
+            * (1. - .54 * joint), fade);
+          finish = joint * fade * .1;
+        } else if (isFoot + isDirt + isShoulder < .5) {
+          vec2 grid = mat2(.96,.28,-.28,.96) * P / 5.;
+          vec2 id = floor(grid);
+          float seed = rxH(id);
+          vec2 extent = vec2(.38,.54) + vec2(rxH(id + 8.), rxH(id + 21.)) * vec2(.82,1.1);
+          vec2 delta = abs((fract(grid) - .5) * 5.) - extent;
+          float sd = max(delta.x, delta.y) + grit * .085 + (macros - .12) * .19;
+          float mask = detail * smoothstep(.78,.86,seed);
+          float repairMask = mask * (1. - smoothstep(-pixel,pixel,sd));
+          float seam = mask * rxCov(sd,.022,pixel);
+          col = mix(col, roadCol * .65, repairMask * .82);
+          col *= 1. - seam * .48;
+          finish = -.11 * repairMask - .13 * seam;
+          // Expose aggregate through flaking paint only at close range.
+          float chips = isPaint * (1. - smoothstep(.008,.045,pixel)) * smoothstep(.18,.46,grit);
+          col = mix(col, roadCol, chips * .86);
+        }
+      }
+      `}
       float wPud = 0., wHalo = 0.;
       if (uWetP > .02 && isFoot < .5) wetPuddle(P, -.06 + .08 * rxN(P * .15), wPud, wHalo);
       col *= 1. - uWetW * mix(.36, .24, isFoot) - wHalo * .14;
@@ -588,6 +625,7 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
     rough: /* glsl */`
       float rr = mix(texture2D(rxAR, asphaltUV).r, .86, isFoot);
       rr = mix(rr, .48, isPaint);
+      ${low ? '' : 'rr = clamp(rr + finish, .26, 1.);'}
       roughnessFactor = mix(rr, rr * .56, uWetW);
       roughnessFactor = mix(roughnessFactor, .04, wPud);
     `,

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WET } from '../env/wet.js';
 import { turn } from '../core/interp.js';
 import * as C from '../core/config.js';
 import { TYPES } from './vehicles.js';
@@ -329,9 +330,15 @@ export class Traffic {
     const contactMat = contactMaterial();
     this.contacts = new THREE.InstancedMesh(contactGeo, contactMat, this.vehicles.length + this.parking.length);
     const trailGeo = new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(0,0,-.5);
+    // The bright end of the streak belongs at the bumper (local z = 0).
+    const uv = trailGeo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
     const trailMat = new THREE.MeshBasicMaterial({ map:streakTexture(),color:0xf73722,
-      blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,opacity:0 });
+      blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,opacity:1 });
     this.trails = new THREE.InstancedMesh(trailGeo,trailMat,this.vehicles.length);
+    this.trails.setColorAt(0, new THREE.Color());
+    this.trails.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this.trails.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.trails.frustumCulled = false; this.trails.renderOrder = 4; this.trails.userData.noReflect = true; scene.add(this.trails);
     this.contacts.frustumCulled = false; this.contacts.count = 0; this.contacts.userData.noReflect = true;
     this.contacts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -819,6 +826,18 @@ export class Traffic {
       if (path.localSpeed) target = Math.min(target, path.localSpeed * (0.72 + v.rank * .36) * eSpeed);
       // late at night a few bikes tear down the empty drive
       if (E && E.nightBikes > 0.05 && v.type === 'bike' && v.rank < 0.35) target *= 1 + 0.5 * E.nightBikes;
+      // Preview the bend at 5 Hz. Limit lateral acceleration before entering it,
+      // leaving the existing jerk and queue controller in charge of braking.
+      if (v.bendLane !== v.lane || (v.bendTimer -= dt) <= 0) {
+        v.bendLane = v.lane;
+        v.bendTimer = .16 + .08 * v.rank;
+        const ahead = Math.max(8, v.speed * 1.8);
+        const heading = path.sample(path.wrap(v.s + ahead), this._bendSample ||= {}).yaw;
+        const turn = Math.abs(angleDelta(heading, v.pyaw));
+        const grip = v.type === 'bus' || v.type === 'truck' ? 1.65 : v.type === 'bike' ? 2.8 : 2.25;
+        v.bendLimit = turn < .06 ? Infinity : Math.max(3, Math.sqrt(grip * ahead / turn));
+      }
+      target = Math.min(target, v.bendLimit * (1 - .19 * WET.wet));
       // dense fog: some drivers crawl with their hazards on
       v.hazard = !!E && E.hazard > 0.05 && v.rank < 0.15 * E.hazard && !v.parked;
       // autos stop at the roadside for passengers
@@ -1179,18 +1198,25 @@ export class Traffic {
         m.multiplyMatrices(carTransform, seatTransform);
         for (const mesh of people.meshes) mesh.setMatrixAt(i, m);
       }
-      if (!v.parked && night>.38 && d<145 && v.speed>5) {
-        p.set(v.x-Math.sin(v.yaw)*v.dims.L*.50, v.y+.052, v.z-Math.cos(v.yaw)*v.dims.L*.50);
-        sc.set(v.dims.W*.91,1,Math.min(5.3,v.speed*.22)); m.compose(p,q,sc);
-        this.trails.setMatrixAt(tails++,m);
-      }
-      if (!v.parked && night > 0.03 && d < 130) {
-        p.set(v.x + Math.sin(v.yaw) * v.dims.L / 2, 0.065 + v.y, v.z + Math.cos(v.yaw) * v.dims.L / 2);
-        const big = v.type === 'bus' || v.type === 'truck';
-        sc.set(v.type === 'bike' ? 4.2 : big ? 8 : 7, 1, v.type === 'bike' ? 13 : big ? 24 : 21);
-        (this._beamQ ||= new THREE.Quaternion()).setFromAxisAngle(this._up ||= new THREE.Vector3(0, 1, 0), v.yaw);
-        this.beams.setMatrixAt(bi, m.compose(p, this._beamQ, sc));
-        this.beams.setColorAt(bi++, col.setScalar(Math.min(1, (130 - d) / 40)));
+      // Use the road pitch from the contact patch, excluding body roll and dive.
+      if (!v.parked && d < 145 && (night > .03 || (v.braking && WET.wet > .1))) {
+        const half = v.dims.L * .5, dy = Math.sin(v.pitch || 0) * half;
+        const dx = Math.sin(v.yaw) * half, dz = Math.cos(v.yaw) * half;
+        const brake = v.braking ? 1 : 0;
+        const spill = night * (.09 + .24 * WET.wet) + brake * (.14 * night + .45 * WET.wet);
+        if (spill > .015) {
+          p.set(v.x - dx, v.y + .052 + dy, v.z - dz);
+          sc.set(v.dims.W * .98, 1, .85 + WET.wet * (1.6 + brake + Math.min(1.8, v.speed * .1)));
+          this.trails.setMatrixAt(tails, m.compose(p, this._contactQ, sc));
+          this.trails.setColorAt(tails++, col.setScalar(spill * Math.min(1, (145 - d) / 55)));
+        }
+        if (night > .03 && d < 130) {
+          p.set(v.x + dx, v.y + .065 - dy, v.z + dz);
+          const big = v.type === 'bus' || v.type === 'truck';
+          sc.set(v.type === 'bike' ? 4.2 : big ? 8 : 7, 1, v.type === 'bike' ? 13 : big ? 24 : 21);
+          this.beams.setMatrixAt(bi, m.compose(p, this._contactQ, sc));
+          this.beams.setColorAt(bi++, col.setScalar(Math.min(1, (130 - d) / 40)));
+        }
       }
       if (blend) { v.x = simX; v.y = simY; v.z = simZ; v.yaw = simYaw; v.pitch = simPitch; v.roll = simRoll; v.wrot = simRot; }
     }
@@ -1218,7 +1244,7 @@ export class Traffic {
       upload(mesh.instanceMatrix, g.n);
     }
     this.trails.count = tails; this.trails.visible = tails > 0; upload(this.trails.instanceMatrix, tails);
-    this.trails.material.opacity = night * .19;
+    if (tails) upload(this.trails.instanceColor, tails);
     this.contacts.count = contacts; this.contacts.visible = contacts > 0;
     upload(this.contacts.instanceMatrix, contacts);
     this.beams.count = bi;
