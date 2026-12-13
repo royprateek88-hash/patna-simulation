@@ -648,8 +648,14 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       if (!(d.slip && overGP(mx, mz, -1.5))) D.quad(at(a, -e, 0.03), at(a, e, 0.03), at(b, e, 0.03), at(b, -e, 0.03), UP, [[-e, a.s], [e, a.s], [e, b.s], [-e, b.s]], new THREE.Color(e / 16, two ? 1 : 0, lanesN / 8));
       // New Jersey barriers
       for (const sg of [-1, 1]) {
-        if (barGap(d, sm, sg)) { C.quad(at(a, sg * hw, 0), at(b, sg * hw, 0), at(b, sg * hw, -0.62), at(a, sg * hw, -0.62), latN(a, sg), null, cSlab); continue; }
-        const pr = [[hw - 0.42, 0], [hw - 0.2, 0.32], [hw - 0.15, 1.0], [hw, 1.0], [hw, -0.62]];
+        // Share the asphalt edge exactly, both in plan and in height. Previously
+        // the barrier started 3 cm outboard and 3 cm below the wearing course.
+        if (barGap(d, sm, sg)) {
+          C.quad(at(a,sg*e,.03),at(b,sg*e,.03),at(b,sg*hw,0),at(a,sg*hw,0),UP,null,cDark);
+          C.quad(at(a,sg*hw,0),at(b,sg*hw,0),at(b,sg*hw,-.62),at(a,sg*hw,-.62),latN(a,sg),null,cSlab);
+          continue;
+        }
+        const pr = [[e, .03], [hw - 0.2, 0.32], [hw - 0.15, 1.0], [hw, 1.0], [hw, -0.62]];
         for (let k = 0; k + 1 < pr.length; k++) {
           const [u0, v0] = pr[k], [u1, v1] = pr[k + 1], nu = -(v1 - v0), nv = u1 - u0;
           const uv = bailey && (k === 0 || k === 1)

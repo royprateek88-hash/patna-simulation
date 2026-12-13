@@ -20,6 +20,17 @@ float rxN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(rxH(i), rxH(i + vec2(1., 0.)), f.x), mix(rxH(i + vec2(0., 1.)), rxH(i + vec2(1., 1.)), f.x), f.y); }
 float rxF(vec2 p) { float a = 0., w = .5; for (int k = 0; k < 4; k++) { a += w * rxN(p); p = p * 2.03 + 17.1; w *= .5; } return a / .9375; }
 float rxCov(float d, float r, float fw) { fw = max(fw, 1e-4); return clamp((min(d + fw * .5, r) - max(d - fw * .5, -r)) / fw, 0., 1.); }
+// Integrate a repeating painted band over the pixel footprint. Filtering just
+// one interval loses its neighbour at the wrap and flickers at grazing angles.
+float rxBand(float x, float period, float width, float footprint) {
+  float w = max(footprint, .001);
+  float phase = mod(x, period);
+  vec2 ends = phase + vec2(-.5,.5)*w;
+  vec2 cycles = floor(ends/period);
+  vec2 paint = cycles*width + clamp(ends-cycles*period, 0., width);
+  float value = clamp((paint.y-paint.x)/w,0.,1.);
+  return mix(value,width/period,smoothstep(.7,1.5,w/period));
+}
 // distance to the nearest cell edge of a jittered grid (for crazing / alligator cracks and leaf clusters)
 float rxCell(vec2 p, out vec2 id) {
   vec2 i = floor(p), f = fract(p); float d1 = 8., d2 = 8.; id = i;
@@ -121,12 +132,12 @@ export function asphaltLook(opts = {}) {
         // ---- lanes and subtle wheel-path darkening (no white longitudinal stripe artifacts)
         #if RX_MODE == 1
           laneC = abs(mod(A - .20, 3.7) - 1.85);
-          trk = exp(-pow((laneC - .72) / .42, 2.)) * step(.6, A) * step(A, 7.2);
+          trk = exp(-pow(abs(laneC - .72) / .42, 2.)) * step(.6, A) * step(A, 7.2);
         #else
           float nl = max(1., floor(vColor.b * 8. + .5)), lw = (Wd - .8) / nl, loc = mod(A - .4, lw) - lw * .5;
           laneC = abs(loc);
           trk = exp(-pow(laneC / .75, 2.)) * step(.45, A) * step(A, Wd - .45);
-          deckJoint = rxCov(mod(S + 15., 30.) - 15., .065, fs);
+          deckJoint = rxBand(S + .065, 30., .13, fs);
         #endif
         // ---- junctions nearby (subtle oil/rubber darkening)
         float jn = 0.;
@@ -135,9 +146,10 @@ export function asphaltLook(opts = {}) {
           oil = smoothstep(.62, .85, rxN(vec2(A * 2.5, S * .7))) * exp(-pow(laneC / .40, 2.)) * (.2 + .5 * jn) * (1. - far);
         }
         // ---- crisp road markings: white dashed lane dividers + solid yellow edge lines
-        float en = (rxN(vec2(A * 24., S * 3.7)) - .5) * .012;
+        float en = (rxN(vec2(A * 24., S * 3.7)) - .5) * .012
+          * (1. - smoothstep(.25, 1., max(fa*24.,fs*3.7)));
         #if RX_MODE == 1
-          float dsh = mix(rxCov(mod(S, 9.) - 1.8, 1.8, fs), .4, smoothstep(2., 6., fs));
+          float dsh = rxBand(S, 9., 3.6, fs);
           paintY = max(rxCov(A - .27 + en, .075, fa), rxCov(A - 7.68 + en, .075, fa));
           paintW = max(rxCov(A - 10.62 + en, .075, fa), rxCov(A - 3.9 + en, .075, fa) * dsh);
         #else
@@ -146,22 +158,22 @@ export function asphaltLook(opts = {}) {
             paintY = max(paintY, max(rxCov(A - (Wd * .5 - .12) + en, .05, fa), rxCov(A - (Wd * .5 + .12) + en, .05, fa)));
           }
           if (nl > 1.5) {
-            float dsh = mix(rxCov(mod(S, 9.) - 1.8, 1.8, fs), .4, smoothstep(2., 6., fs));
+            float dsh = rxBand(S, 9., 3.6, fs);
             float b = mod(A - .4 + lw * .5, lw) - lw * .5;
             float centerMask = vColor.g > .5 ? smoothstep(.35, .6, abs(A - Wd * .5)) : 1.;
             paintW = max(paintW, rxCov(b + en, .07, fa) * dsh * step(.6, A) * step(A, Wd - .6) * centerMask);
           }
         #endif
-        wearF = rxN(vec2(A * 3.5, S * .8));
+        wearF = mix(rxN(vec2(A * 3.5, S * .8)), .5, smoothstep(.25, 1., max(fa*3.5,fs*.8)));
         float keep = 1. - smoothstep(.57, .88, wearF) * .34;
         paintW *= keep; paintY *= keep;
         // ---- kerb-side sand & AO (only on at-grade Ganga Path, never pale streaks on flyovers)
         #if RX_MODE == 1
-          float dz = rxDrift.w * (1. - smoothstep(rxDrift.z * .6, rxDrift.z, length(P - rxDrift.xy)));
+          float dz = rxDrift.w * (1. - smoothstep(rxDrift.z * .6, max(.001,rxDrift.z), length(P - rxDrift.xy)));
           float sw = .15 + (1.6 + dz * .8) * pow(max(0., rxN(vec2(S * .011, 3.)) * 1.4 - .6 + dz * .1), 1.4);
           float fing = rxN(vec2(A * 1.2, S * .2));
           sandA = smoothstep(Wd - sw - .5, Wd - sw + .5, A + (fing - .5) * 1.5) * (1. - trk * .75) * .65;
-          dustF = smoothstep(Wd - sw - 2.2, Wd - sw, A) * .3 + smoothstep(.9, 0., A) * .2;
+          dustF = smoothstep(Wd - sw - 2.2, Wd - sw, A) * .3 + (1. - smoothstep(0., .9, A)) * .2;
           ao = mix(.55, 1., smoothstep(0., .5, Wd - A)) * mix(.7, 1., smoothstep(0., .25, A));
         #else
           float edge = min(A, Wd - A);
@@ -188,9 +200,9 @@ export function asphaltLook(opts = {}) {
       col *= 1. - rxWet * mix(.38, .25, sandA);
       float wLow = -.08, wPud = 0., wHalo = 0.;
       #if RX_MODE == 1
-        wLow = smoothstep(1.7, 0., Wd - A) * .5 + smoothstep(.9, 0., A) * .3 + trk * .2 - max(paintW, paintY) * .12 - .1;
+        wLow = (1. - smoothstep(0., 1.7, Wd - A)) * .5 + (1. - smoothstep(0., .9, A)) * .3 + trk * .2 - max(paintW, paintY) * .12 - .1;
       #elif RX_MODE == 2
-        wLow = smoothstep(1.4, 0., min(A, Wd - A)) * .42 + trk * .2 - .1;
+        wLow = (1. - smoothstep(0., 1.4, min(A, Wd - A))) * .42 + trk * .2 - .1;
       #endif
       if (uWetP > .02) wetPuddle(P, wLow, wPud, wHalo);
       wPud *= 1. - smoothstep(.2, .9, sandA) * .7;
@@ -257,12 +269,14 @@ export function concreteLook(base = {}, { formwork = 1, tint = 1 } = {}) {
       float baseG = rxUV.x > .5 && rxUV.x < 1.5 ? 1. - smoothstep(0., .38, rxUV.y) : 0.;
       col *= 1. - baseG * .24;
       float expansion = step(1.8, rxUV.x) * step(rxUV.x, 3.5)
-        * rxCov(mod(rxUV.y + 15., 30.) - 15., .065, fwidth(rxUV.y));
+        * rxBand(rxUV.y + .065, 30., .13, fwidth(rxUV.y));
       // Crisp painted black-and-yellow crash barrier stripes (uv.x ~ 2) and ramp chevrons (uv.x ~ 3)
       float paintK = 0.;
+      float stripePhase = rxUV.y - (rxUV.x > 2.5 ? rxPW.y * .6 : 0.);
+      float stripeWidth = fwidth(stripePhase);
       if (rxUV.x > 1.5 && rxUV.x < 3.5) {
-        float chevron = rxUV.x > 2.5 ? rxCov(mod(rxUV.y - rxPW.y * .6, 1.6) - .4, .4, fwidth(rxUV.y) + .003)
-                                     : rxCov(mod(rxUV.y, 2.) - .5, .5, fwidth(rxUV.y) + .002);
+        float period = rxUV.x > 2.5 ? 1.6 : 2.;
+        float chevron = rxBand(stripePhase, period, period*.5, stripeWidth+.003);
         vec3 pc = vec3(.72, .48, .04);
         vec3 pk = mix(vec3(.028, .028, .030), pc, chevron);
         paintK = 1.;
@@ -600,7 +614,7 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
         } else if (isFoot > .5) {
           // Faded kerb paint on vertical faces only. Keep the worn concrete grain.
           float alongKerb = abs(rxWN.x) > abs(rxWN.z) ? P.y : P.x;
-          float stripe = smoothstep(-.09,.09,sin(alongKerb * 3.14159) + grit * .36);
+          float stripe = rxBand(alongKerb + grit * .075, 2., 1., max(.08,pixel*1.8));
           vec3 kerb = mix(vec3(.035),vec3(.62,.43,.095),stripe);
           col = mix(col,kerb * (.7 + macros + grit * .23),detail * .78);
         } else if (isFoot + isDirt + isShoulder < .5) {

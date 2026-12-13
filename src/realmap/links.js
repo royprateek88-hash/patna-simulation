@@ -377,16 +377,23 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
           if (island && (island.x - x) * ex + (island.z - z) * ez > 0) continue;
           const open = mouth || sideJoins.some(e => Math.abs(s - e.s) < e.reach && e.dx * ex + e.dz * ez > 0.15) || network.surfaceAt(x + ex * hw, z + ez * hw, y, l, 0.65);
           const top = open || !raised ? 0 : 0.86;
+          const outerTop = top || -.012;
+          // The wall is wider than the asphalt. Close the exposed slab at
+          // merge openings too, with a small crossfall below adjoining lanes.
+          if (!top && (deck || !open)) {
+            concrete.quad(at(edge,f0,h0),at(edge,f1,h1),
+              at(edge*1.06,f1,h1+outerTop),at(edge*1.06,f0,h0+outerTop),[0,1,0],null,face);
+          }
           if (top) {
             walls.add(at(edge * 1.03, f0, 0), at(edge * 1.03, f1, 0), Math.min(h0, h1) + top);
             concrete.quad(at(edge, f0, h0), at(edge, f1, h1), at(edge, f1, h1 + top),
               at(edge, f0, h0 + top), [-ex, 0, -ez], null, wall);
-            concrete.quad(at(edge * 1.06, f0, h0 + top), at(edge * 1.06, f1, h1 + top),
+            concrete.quad(at(edge * 1.06, f0, h0 + outerTop), at(edge * 1.06, f1, h1 + outerTop),
               at(edge, f1, h1 + top), at(edge, f0, h0 + top), [0, 1, 0], null, wall);
           }
           if (deck) {
             // slab edge of a span on piers
-            concrete.quad(at(edge * 1.06, f0, h0 + top), at(edge * 1.06, f1, h1 + top),
+            concrete.quad(at(edge * 1.06, f0, h0 + outerTop), at(edge * 1.06, f1, h1 + outerTop),
               at(edge * 1.06, f1, h1 - SLAB), at(edge * 1.06, f0, h0 - SLAB), [ex, 0, ez], null, face);
             continue;
           }
@@ -406,15 +413,15 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
               return [fx, Math.min(h, terrainAt(fx, fz)) - 0.3, fz, dx / n, BANK / n, dz / n];
             };
             const bank = tiles.get(x, z, 'slope'), first = bank.count, foot0 = foot(f0, h0, ga), foot1 = foot(f1, h1, gb);
-            const top0 = at(edge * 1.06, f0, h0 + top), top1 = at(edge * 1.06, f1, h1 + top);
+            const top0 = at(edge * 1.06, f0, h0 + outerTop), top1 = at(edge * 1.06, f1, h1 + outerTop);
             bank.quad(top0, top1, foot1, foot0, [ex, 1.5, ez]);
             banks.add(top0, top1, foot1); banks.add(top0, foot1, foot0);
             // each cross-section has one normal, shared with the next step, so the bank is lit as a curved surface
             if (bank.count > first) [foot0, foot1, foot1, foot0].forEach((f, k) => { bank.nor[(first + k) * 3] = f[3]; bank.nor[(first + k) * 3 + 1] = f[4]; bank.nor[(first + k) * 3 + 2] = f[5]; });
-            if (top) concrete.quad(at(edge * 1.06, f0, h0 + top), at(edge * 1.06, f1, h1 + top),
+            if (top) concrete.quad(at(edge * 1.06, f0, h0 + outerTop), at(edge * 1.06, f1, h1 + outerTop),
               at(edge * 1.06, f1, h1 - 0.25), at(edge * 1.06, f0, h0 - 0.25), [ex, 0, ez], null, face);
           } else {
-            concrete.quad(at(edge * 1.06, f0, h0 + top), at(edge * 1.06, f1, h1 + top),
+            concrete.quad(at(edge * 1.06, f0, h0 + outerTop), at(edge * 1.06, f1, h1 + outerTop),
               at(edge * 1.06, f1, gb - 0.3), at(edge * 1.06, f0, ga - 0.3), [ex, 0, ez], null, face);
           }
         }
