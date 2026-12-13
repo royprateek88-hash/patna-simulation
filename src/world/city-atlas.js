@@ -16,8 +16,9 @@ const PX = CPX / CELL_M, SIZE = CELLS * CPX;
 export const CELL = {
   win: [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [7, 0]],   // upper-floor window bays on plaster
   balconyDoor: [5, 0], bathroom: [6, 0],
+  local: {medical:[2,7], books:[3,7], tuition:[4,7], furniture:[5,7], travel:[6,7], mobile:[7,7]},
   textiles: [[4,6],[5,6],[6,6],[7,6]],
-  shopShut: [[0, 1], [4, 1], [0,7], [1,7], [2,7], [3,7]], shopOpen: [[1, 1], [5, 1], [0, 6], [1, 6], [2, 6], [3, 6]], door: [2, 1], groundWin: [3, 1], posters: [6, 1], stairOpen: [7, 1],
+  shopShut: [[0, 1], [4, 1], [0,7], [1,7]], shopOpen: [[1, 1], [5, 1], [0, 6], [1, 6], [2, 6], [3, 6]], door: [2, 1], groundWin: [3, 1], posters: [6, 1], stairOpen: [7, 1],
   side: [[0, 2], [1, 2], [2, 2], [3, 2], [6, 2], [7, 2]], sideWin: [[4, 2], [5, 2]],
   brick: [0, 3], brickWin: [1, 3], brickGrill: [2, 3], brickDoor: [3, 3], frameOpen: [4, 3], brickPlain: [5, 3], cement: [6, 3], cementWin: [7, 3],
   bwall: [0, 4], bwallBrick: [1, 4], gate: [2, 4], bwallAd: [3, 4], roof: [4, 4], parapetIn: [5, 4], tin: [6, 4], tinBlue: [7, 4],
@@ -474,6 +475,52 @@ export function buildAtlas({ low = false } = {}) {
     shop(CELL.shopShut[i],false,i+1);
   }
 
+  // Local windows share the existing material and mip chain.
+  shopNo=18;
+  for (const [kind,bay] of Object.entries(CELL.local)) {
+    shop(bay,true,{medical:3,books:0,tuition:2,furniture:1,travel:5,mobile:4}[kind]);
+    rect(.18,.74,2.84,1.31,'#211e1a');
+    if (kind==='medical' || kind==='books') {
+      for (let j=0;j<3;j++) {
+        const y=.75+j*.42;
+        rect(.2,y,2.8,.045,'#91816d');
+        for(let i=0;i<21;i++){
+          const x=.23+i*.13, h=.19+.145*R();
+          rect(x,y+.05,.117,h,kind==='medical'?'#ddd9c7':GOOD_COL[i%8]);
+          rect(x,y+.08,.115,.05,['#338771','#b34937','#b18e32','#327697'][(i+j)%4]);
+        }
+      }
+      if(kind==='medical'){
+        rect(.26,1.25,.62,.64,'#f5f2df');
+        rect(.47,1.31,.2,.5,'#227747');rect(.32,1.46,.5,.2,'#227747');
+      }
+    } else if (kind==='furniture'){
+      for (const x of [.25,1.64]) {
+        rect(x,.77,1.28,1.21,'#895334');
+        for (const u of [.06,.66]){
+          rect(x+u,.82,.54,1.09,'#562e1c');
+          rect(x+u+.04,.88,.46,.97,'#9b6542');
+          rect(x+u+.42,1.2,.03,.19,'#e0bf76');
+        }
+      }
+    } else if(kind==='mobile'){
+      for(let i=0;i<9;i++)for(let j=0;j<3;j++){
+        const x=.29+i*.3,y=.8+j*.41;
+        rect(x,y,.215,.36,'#dad8c6');
+        rect(x+.018,y+.05,.18,.285,['#405875','#914637','#306861'][(i+j)%3]);
+      }
+    } else {
+      const lines=kind==='tuition'?['BPSC','SSC • BANK','NEET  /  JEE']:['ROOMS','AC • NON AC','24 HOURS'];
+      for(let j=0;j<3;j++){
+        const x=.25+j*.92;
+        rect(x,.83,.85,1.13,['#8e382a','#264776','#327165'][j]);
+        C.fillStyle='#fff3d7'; C.font='bold 15px Arial'; C.textAlign='center';
+        C.fillText(lines[j],X(x+.425),Y(1.49),.8*PX);
+        for(let k=0;k<4;k++)rect(x+.09,1.22-.08*k,.67-.09*(k%2),.023,'#d4c292');
+      }
+    }
+  }
+
   // pack an RGB canvas + a mask canvas (as alpha; canvases premultiply, so alpha travels separately)
   const pack = (ctx, mask) => {
     const n = ctx.canvas.width;
@@ -513,6 +560,12 @@ const SHOPS = [
   ['पटना रेडीमेड','PATNA READYMADE','cloth','BARI PATH  •  PATNA'],
   ['हथुआ वस्त्रालय','HATHWA VASTRALAYA','cloth','BAKARGANJ  •  PATNA'],
   ['गंगा हैंडलूम','GANGA HANDLOOM','cloth','BARI PATH  •  PATNA'],
+  ['मगध मेडिकल हॉल','MAGADH MEDICAL HALL','medical','PATNA  •  PHARMACY'],
+  ['विद्या पुस्तक भंडार','VIDYA BOOK DEPOT','photo','BOOKS  •  STATIONERY'],
+  ['लक्ष्य क्लासेस','LAKSHYA CLASSES','photo','PATNA  •  ADMISSIONS OPEN'],
+  ['पटना फर्नीचर','PATNA FURNITURE','hardware','NALA ROAD  •  PATNA'],
+  ['यात्री निवास','YATRI NIWAS','photo','PATNA JUNCTION  •  ROOMS'],
+  ['बिहार मोबाइल','BIHAR MOBILE','mobile','SALES  •  SERVICE'],
 ];
 const KIND_COL = { kirana: '#e0a030', medical: '#2f9a4a', mobile: '#3a7ad0', hardware: '#8a8f96', sweets: '#e06a2a', tailor: '#b04a8a', electric: '#e0c020', cloth: '#c0303a', photo: '#404a5a' };
 const KIND_EN = { kirana: 'Daily needs', medical: 'All medicines available', mobile: 'Recharge · Repair', hardware: 'Pipe · Paint · Tools', sweets: 'Pure ghee mithai', tailor: 'Gents & ladies', electric: 'Wiring · Fan · LED', cloth: 'Saree · Suit', photo: 'Passport photo' };

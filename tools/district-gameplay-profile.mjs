@@ -3,7 +3,8 @@
 import { launch, openPage } from './headless.mjs';
 
 const settled = process.argv.includes('--settled');
-const market = process.argv.includes('--market');
+const at = process.argv.includes('--market') ? 'hathwa-market' :
+  process.argv.find(arg => arg.startsWith('--at='))?.slice(5);
 const allPresets = ['low', 'balanced', 'high', 'ultra'];
 const requested = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
 if (requested.some(preset => !allPresets.includes(preset))) throw Error('Unknown quality preset');
@@ -16,10 +17,10 @@ await context.addInitScript(() => {
 });
 
 try {
-  for (const q of presets) for (const loc of market ? ['marine-drive'] : ['marine-drive', 'patna-junction']) {
+  for (const q of presets) for (const loc of at ? ['marine-drive'] : ['marine-drive', 'patna-junction']) {
     const start = performance.now();
     const query = new URLSearchParams({ debug: '', autostart: '', loc, q, mode: 'custom', hour: '15', weather: 'monsoon' });
-    if (market) query.set('at', 'hathwa-market');
+    if (at) query.set('at', at);
     const { page, net, errors } = await openPage(context, '?' + query);
     try {
       await page.waitForFunction(() => window.__game && !document.getElementById('loading'), null, { timeout: 120000 });
@@ -73,6 +74,7 @@ try {
         return {
           fps: 1000 / mean(times), low1: 1000 / mean(times.slice(-Math.ceil(times.length * .01))),
           p95: times[Math.ceil(times.length * .95) - 1], p99: times[Math.ceil(times.length * .99) - 1],
+          deckTraffic:g.traffic.vehicles.filter(v=>v.active && /^Ashok Rajpath (Science College|BN College)/.test(g.traffic.paths[v.lane]?.name)).length,
           drawCalls: mean(draws), missing, nearTraffic, nearPeople,
           distance: Math.hypot(actor.x - startX, actor.z - startZ),
           streamedMiB: g.world.streetTiles ? g.world.streetTiles.bytes / 1048576 : null,

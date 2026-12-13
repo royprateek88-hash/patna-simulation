@@ -1,3 +1,4 @@
+import { frontageIndex } from './localities.js';
 // Real OSM / Microsoft footprints dressed as Patna houses (the same facade atlas, paints and roof clutter
 // as the compact world's mohalla, src/world/city-houses.js), streamed by distance:
 //  - far LOD (all footprints, built once in city.js): one quad per wall with a repeating facade, inset a
@@ -135,7 +136,8 @@ function polyHouse(K, b, ctx) {
   const halfBrick = kind === 'plaster' && floors > 1 && R() < 0.18;
   const balcony = !shed && !brick && floors > 1 && R() < 0.45, cage = balcony && R() < 0.45;
   const fabricMarket = inBazaar(cx,cz);
-  const shopHouse = b.type === 3 || b.shop || fabricMarket;
+  const local = ctx.frontage(cx,cz);
+  const shopHouse = b.type === 3 || b.shop || fabricMarket || (local && hash2(cx,cz)<.65);
   // lowest ground under the footprint: the plinth reaches down to it
   let base = 0; for (const [x, z] of pts) base = Math.min(base, ctx.groundAt(x, z) - GROUND);
   base -= 0.35;
@@ -193,6 +195,11 @@ function polyHouse(K, b, ctx) {
         if (fabricMarket && role === 'street' && f === 0 && k !== door &&
             !gallery && !isBrick && L/nb > 2 && hash2(cx+k,cz+i) < .8) {
           cell = CELL.textiles[(s.seed + i + k) & 3];
+          win = false;
+        }
+        if (!fabricMarket && local && role==='street' && f===0 && !isBrick && !gallery &&
+            k!==door && L/nb>2 && hash2(cx+i,cz+k)<.32) {
+          cell = CELL.local[local];
           win = false;
         }
         const v0 = f === 0 ? (PLINTH * 0.6 - PLINTH) / FH : 0;
@@ -533,6 +540,7 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, cle
   };
 
   // Sample each way continuously so short survey segments do not leave gaps in the pole line.
+  const frontage = frontageIndex(streets);
   const poleRows = new Map();
   for (const st of streets || []) {
     if (st.cls < 1 || st.cls > 4 || st.y || st.br) continue;
@@ -572,11 +580,16 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, cle
       K.obox(D, x, g + 8.1, z, -uz, ux, .72, .06, .055, tfC);
       for (const w of wires) K.box(D, x - uz * w, g + 8.22, z + ux * w, .06, .095, .06, poleC);
       if (index % 5 === 2) K.obox(D, x + ux * .24, g + 5.9, z + uz * .24, ux, uz, .15, .28, .23, tfC);
+      const service = !low && !!frontage(x,z);
+      if (service) {
+        K.obox(D,x,g+6.36,z,ux,uz,.22,.29,.19,tfC);
+        for (let k=0;k<3;k++) K.obox(D,x+ux*.23,g+6.2+k*.11,z+uz*.23,ux,uz,.04,.023,.14,wireC);
+      }
       if (!prev || !poleClear(prev.x, prev.z)) continue;
       const fromY = groundAt(prev.x, prev.z) - GROUND + 8.31;
-      const point = (t, offset = 0) => [
+      const point = (t, offset = 0, drop = 0) => [
         THREE.MathUtils.lerp(prev.x - prev.uz * offset, x - uz * offset, t),
-        THREE.MathUtils.lerp(fromY, g + 8.31, t) - 3.6 * t * (1 - t),
+        THREE.MathUtils.lerp(fromY, g + 8.31, t) - drop - (3.6 + drop*.85) * t * (1 - t),
         THREE.MathUtils.lerp(prev.z + prev.ux * offset, z + ux * offset, t),
       ];
       const steps = Math.max(1, Math.ceil(Math.hypot(x - prev.x, z - prev.z) / 2));
@@ -586,9 +599,20 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, cle
         wireClear = clearRoadVolume(px, pz, .8, py + GROUND - .08, py + GROUND + .08);
       }
       if (!wireClear) continue;
-      for (const w of wires) {
+      // Lower communication cables follow the kerb, with separate sag and bridge clearance.
+      const bundle = service && frontage(prev.x,prev.z);
+      for (const w of bundle ? [...wires, .11, -.13] : wires) {
+        const drop = w===.11 ? 1.86 : w===-.13 ? 2.11 : 0;
+        if (drop) {
+          let free=true;
+          for(let j=0;j<=steps && free;j++){
+            const [px,py,pz]=point(j/steps,w,drop);
+            free=clearRoadVolume(px,pz,.2,py+GROUND-.1,py+GROUND+.1);
+          }
+          if(!free)continue;
+        }
         for (let q = 0; q < 4; q++) {
-          const [ax, ay, az] = point(q / 4, w), [bx, by, bz] = point((q + 1) / 4, w);
+          const [ax, ay, az] = point(q / 4, w, drop), [bx, by, bz] = point((q + 1) / 4, w, drop);
           const a = [ax, ay - wireHalfWidth, az], b = [bx, by - wireHalfWidth, bz];
           const c = [bx, by + wireHalfWidth, bz], d = [ax, ay + wireHalfWidth, az];
           K.quad(E, [a, b, c, d], [-uz, 0, ux], [[0, 0], [0, 1], [1, 1], [1, 0]], wireC);
@@ -617,7 +641,7 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, cle
     K.T = J.T;
     while (J.i < t.list.length) {
       const b = t.list[J.i++];
-      polyHouse(K, b, { role: role(b), party: (x, z) => party(x, z, b), groundAt });
+      polyHouse(K, b, { frontage, role: role(b), party: (x, z) => party(x, z, b), groundAt });
       if (performance.now() > until) { J.T = K.T; K.T = null; return false; }
     }
     if (!J.poles) { poles(K, t.k); J.poles = true; J.T = K.T; if (performance.now() > until) { K.T = null; return false; } }

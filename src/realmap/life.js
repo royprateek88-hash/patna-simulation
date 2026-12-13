@@ -168,6 +168,12 @@ export function realLife(scene, world, quality = {}) {
       st.model = inBazaar(st.x,st.z) ? 'cloth' : 'produce';
       st.variant = variant++ % 3;
     }
+    for (const st of roadsideStalls) {
+      if (st.model || Math.abs(Math.round(st.x+st.z))%3===0) continue;
+      if (st.trade==='books' || st.trade==='tuition') st.model='books';
+      if (st.trade==='travel') st.model='bags';
+      if (st.model) st.variant=variant++%3;
+    }
     addTextiles(W, streetFrontages, roadsideStalls, quality);
     installMarket(scene, W, roadsideStalls, quality);
     streetBoards(scene, W, quality);
@@ -282,8 +288,9 @@ export function realLife(scene, world, quality = {}) {
     if (W.unifiedCity && streetFrontages.length) {
       const standCells = new Set(), autoStands = ['Auto', 'Erick'].filter((n) => A.veh[n]);
       for (const road of streetFrontages) {
-        const commercial = /^(fraser|dak ?bung|east |west |boring|bailey|ashok|kankarbagh|exhibition|rajendra)/i.test(road.name || '');
-        if (!commercial || road.pts.length < 2) continue;
+        const transit = /^(station road|rajendra nagar|bhootnath|kurji|patliputra kurji|guru govind)/i.test(road.name || '');
+        const commercial = transit || /^(nala road|fraser|dak ?bung|east |west |boring|bailey|ashok|kankarbagh|exhibition|rajendra)/i.test(road.name || '');
+        if (!commercial || /flyover|underpass/i.test(road.name) || road.pts.length < 2) continue;
         const curb = streetWidth(road) / 2;
         for (let i = 1; i < road.pts.length; i++) {
           const [ax, az] = road.pts[i - 1], [bx, bz] = road.pts[i];
@@ -300,8 +307,8 @@ export function realLife(scene, world, quality = {}) {
                 && !W.bounds?.(bx0, bz0, 0.9, true, bx0, y0)
                 && W.landClassAt(bx0, bz0) !== 1 && W.overheadAt(bx0, bz0) == null) {
               standCells.add(cell);
-              if (autoStands.length && R() < 0.36) {
-                for (let a = 0; a < 2; a++) {
+              if (autoStands.length && R() < (transit ? .82 : .36)) {
+                for (let a = 0; a < (transit ? 3 : 2); a++) {
                   const axp = ax + dx * (along + a * 3.4) + dz * side * (curb + 1.8);
                   const azp = az + dz * (along + a * 3.4) - dx * side * (curb + 1.8);
                   const ay = W.terrainAt(axp, azp);
@@ -380,6 +387,7 @@ export function realLife(scene, world, quality = {}) {
         W.sceneryRow(meshes, l.map((v) => (v.loc = new THREE.Vector3(v.x, v.y + 1, v.z))), bike ? 170 : 240);
       }
     };
+    W.autoStandVehicles = parked.filter(v=>v.key?.startsWith("parked:stand:")).length;
     rows(parked, false); rows(bikes, true);
   }
 

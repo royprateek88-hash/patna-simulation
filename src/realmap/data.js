@@ -1,3 +1,4 @@
+import { joinRajpath } from './ashok-rajpath.js';
 import { isUnifiedCity } from '../locations/geography.js';
 // Loads the baked OSM corridor (assets/osm/, built by tools/osm/build.mjs) and answers spatial
 // questions about the real JP Ganga Path. Frame: x = metres north (Ganga side), z = metres east, y up.
@@ -93,8 +94,10 @@ export async function loadOSM(base = BASE, streamStreets = false) {
   const atalPhaseTwo = new Set([1076754973, 1094674760, 1316093394, 1316093395, 1206596815, 1206596816,
     9100000001, 9100000002, 9100000003, 9100000004]);
   for (const way of [...bridges.bridges, ...road.links]) if (atalPhaseTwo.has(way.id)) way.n = 'Atal Path Phase II';
+  const cityStreets = Object.assign(streets.s,replacements).concat(extra, additions?.streets || []);
+  if (unified) joinRajpath(cityStreets, bridges.bridges);
   return { road, cityRoutes, buildings: buildings?.b || [], mapBuildings: () => json('buildings.json', base).then(v => v.b),
-    streets: Object.assign(streets.s,replacements).concat(extra, additions?.streets || []), poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
+    streets: cityStreets, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
     streetMesh, district, chunkBase, waterways: waterways?.w || [], streetWidths: streetWidths?.widths || null };
 
 }
