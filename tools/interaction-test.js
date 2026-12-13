@@ -12,7 +12,7 @@ async function fixture(name) {
     sealed: 'Hatchback_02', baleno: 'Baleno', 'scorpio-glass': 'Scorpio' };
   const vehicle = vehicles[name] || 'ScorpioS11';
   const real = name.startsWith('simulation-') && name !== 'simulation-police';
-  const density = name === 'simulation-bailey' ? 44 : name === 'simulation-traffic' ? 28 : ['takeover', 'baleno'].includes(name) ? 24 : 0;
+  const density = name === 'simulation-checkpost' ? 8 : name === 'simulation-bailey' ? 44 : name === 'simulation-traffic' ? 28 : ['takeover', 'baleno'].includes(name) ? 24 : 0;
   const url = new URL('../?capture=1&map='+(real?'real':'compact')+'&mode=custom&time=day&q=low&traffic='+density+'&z=-946&car='+vehicle, location.href);
   url.searchParams.set('fixture', String(performance.now()));
   game.src = url.href;

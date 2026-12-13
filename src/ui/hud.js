@@ -2,6 +2,22 @@ import * as C from '../core/config.js';
 
 const $ = (id) => document.getElementById(id);
 
+export function drawPatrolMarkers(g, units, time) {
+  const flash = Math.floor(time * 3) % 2;
+  for (const unit of units || []) {
+    g.save();
+    g.translate(unit.x, unit.z);
+    g.rotate(-unit.yaw);
+    g.fillStyle = '#101824';
+    g.fillRect(-5, -6, 10, 12);
+    g.fillStyle = flash ? '#ff4942' : '#439dff';
+    g.fillRect(-4, -5, 4, 10);
+    g.fillStyle = flash ? '#439dff' : '#ff4942';
+    g.fillRect(0, -5, 4, 10);
+    g.restore();
+  }
+}
+
 export class HUD {
   constructor() {
     this.map = $('minimap'); this.mg = this.map.getContext('2d');
@@ -13,6 +29,7 @@ export class HUD {
     this.clockEl = $('clock'); this.promptEl = $('prompt'); this.toastEl = $('toast'); this.modeEl = $('vehName');
     this.wantedEl = $('wanted'); this.wantedState = $('wantedState'); this.wantedStars = [...$('wantedStars').children];
     this.wantedProgress = $('wantedProgress');
+    this.wantedReason = $('wantedReason'); this.checkWarning = $('checkWarning');
     this.lastZone = ''; this.zoneT = 0; this.toastT = 0;
     // env-core: the clock shows the environment's IST time (the same instant that places the sun)
     this.clockTime = $('clockTime'); this.envBtn = $('envBtn'); this.lastClock = ''; this.lastBadge = '';
@@ -58,20 +75,24 @@ export class HUD {
     this.text(this.promptEl, text || ''); this.fade(this.promptEl, text ? 1 : 0);
   }
 
-  wanted(level, status, progress) {
+  wanted(level, status, progress, reason = '', warning = '') {
     const value = progress == null ? null : Math.round(Math.max(0, Math.min(1, progress)) * 25) * 4;
     if (value !== this.lastPoliceProgress) {
       this.lastPoliceProgress = value;
       this.wantedProgress.hidden = value == null;
       if (value != null) this.wantedProgress.value = value;
     }
-    if (this.lastWanted===level && this.lastPoliceStatus===status) return;
+    if (this.lastWanted===level && this.lastPoliceStatus===status && this.lastReason===reason && this.lastWarning===warning) return;
+    this.lastReason=reason; this.lastWarning=warning;
+    this.wantedEl.dataset.alert = level ? 'on' : 'off';
+    this.wantedReason.textContent = level ? reason : '';
+    this.checkWarning.textContent = warning;
     this.lastWanted=level; this.lastPoliceStatus=status;
-    this.wantedEl.classList.toggle('hidden',!level && !status);
+    this.wantedEl.classList.toggle('hidden',!level && !status && !warning);
     this.wantedEl.dataset.state = status;
     this.wantedStars.forEach((star,i)=>star.classList.toggle('lit',i<level));
     this.wantedState.textContent = status === 'Police stop' ? 'Stay stopped' : status;
-    this.wantedEl.setAttribute('aria-label',level ? `${level} wanted ${level===1?'star':'stars'}. ${status}` : status);
+    this.wantedEl.setAttribute('aria-label',level ? `${level} wanted ${level===1?'star':'stars'}. ${status}. ${reason} ${warning}` : status || warning);
   }
 
   minimap(px, pz, heading, traffic, parked, walker, police = []) {
@@ -117,10 +138,7 @@ export class HUD {
     }
     g.fillStyle = '#58c4ff';
     for (const p of parked) g.fillRect(p.x - 1.2, p.z - 2.2, 2.4, 4.4);
-    for (const unit of police) {
-      g.fillStyle = '#2e8cff'; g.fillRect(unit.x-2,unit.z-2.75,2,5.5);
-      g.fillStyle = '#ef4f4d'; g.fillRect(unit.x,unit.z-2.75,2,5.5);
-    }
+    drawPatrolMarkers(g, police, traffic.age);
     g.restore();
     // player arrow (always up)
     g.save(); g.translate(S / 2, S / 2);

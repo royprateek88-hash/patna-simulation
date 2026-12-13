@@ -7,6 +7,7 @@
 // Map: assets/locations/patna-junction/map.json (tools/osm/build-location.mjs). Frame: geo.js.
 // Built from the shared real-map blocks (src/realmap/: batch, city, houses, lanes); the station building and
 // Mahavir Mandir come from landmarks.js, tracks / platforms / trains from rail.js when those are present.
+import { drawPatrolMarkers } from '../../ui/hud.js';
 import * as THREE from 'three';
 import { A, pbrTop } from '../../core/assets.js';
 import { WET_MASK } from '../../render/screen-effects.js';
@@ -411,6 +412,7 @@ export async function build(scene, ctx = {}) {
       g.fillRect(v.x - 1, v.z - 2, 2, 4);
     }
     g.fillStyle = '#58c4ff'; for (const p of parked || []) g.fillRect(p.x - 1.2, p.z - 2.2, 2.4, 4.4);
+    drawPatrolMarkers(g, traffic?.patrols, traffic?.age);
     g.restore();
     g.save(); g.translate(S / 2, S / 2);
     g.fillStyle = '#ffffff'; g.strokeStyle = '#000'; g.lineWidth = 1.5;

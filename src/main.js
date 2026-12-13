@@ -25,6 +25,8 @@ import { TYPES } from './vehicles/vehicles.js';
 import { CHUNK_SIZE } from './stream/api.js';   // sim14: vehicles left behind are filed per chunk
 import { Avatar, PUNCH_CONTACT, PUNCH_LENGTH } from './people/people.js';
 import { HUD } from './ui/hud.js';
+import { citySignals } from './realmap/signals.js';
+import { CHECK_SPEED } from './realmap/checkpoints.js';
 import { Police } from './gameplay/police.js';
 import { Z_BLACK, addPlates } from './vehicles/scorpio-s11.js';
 import { randomPlate } from './vehicles/plates.js';
@@ -272,7 +274,8 @@ traffic.warmModel = async (model) => {
 };
 const hud = new HUD();
 hud.place = unified ? 'Patna, Bihar' : REAL ? LOC.hudLine || `${LOC.subtitle} · Patna` : 'J.P. Ganga Path · Patna';
-const police = unified || !REAL ? new Police(scene, traffic) : null;
+const police = new Police(scene, traffic);
+if (unified) traffic.signals = citySignals(scene, traffic, world);
 if (REAL) hud.minimap = (px, pz, heading, tr, pk) => world.drawMinimap(hud.mg, hud.mapSize, px, pz, heading, tr, pk);
 const sound = new Sound(camera, world, quality);
 
@@ -1148,7 +1151,13 @@ function step(dt, draw = true) {
   // one crash per hit: a car scraping along a wall reports an impact every tick
   if (car.impact > 3 && (t - crashAt > .22 || car.impact > crashPeak * 1.6)) { sound.crash(car.impact, car.impactContact ? { ...car.impactContact, y: car.y + .55 } : car); crashAt = t; crashPeak = car.impact; }
   else if (car.impact < 1) crashPeak = 0;
-  if (mode==='car' && car.impact>5 && police?.active.includes(car.impactVehicle)) police.report('patrol', car.impact > 8 ? 3 : 2);
+  const driving = mode === 'car' && !captureFocus && !police.detained;
+  if (traffic.signals?.crossing(driving ? car : null)) police.report('red');
+  if (driving) {
+    police.checkDriving(car, world.checkpoints, CHECK_SPEED);
+    if (car.impact > 5 && police.active.includes(car.impactVehicle)) police.report('patrol', car.impact > 8 ? 3 : 2);
+    else if (car.impact > 10 && car.impactVehicle?.dims && car.speed > 6) police.report('collision');
+  } else police.approach = null;
   if (interactions.active && (wasted > 0 || hp <= 0 || police?.detained)) interactions.cancel();
   const beforeMode = mode;
   const interacting = interactions.update(dt,mode,car,inputCache,camS.yaw + camS.uYaw,solidCars);
@@ -1206,7 +1215,8 @@ function step(dt, draw = true) {
       car.vx=car.vz=0; car.spin=0; walker.speed=0; keys.clear();
       hud.toast('Stopped by police',3);
     } else if (response==='cleared') hud.toast('Police alert cleared');
-    hud.wanted(police.level, police.status, police.progress);
+    const warning = police.approach ? 'Check post · ' + CHECK_SPEED + ' km/h' : '';
+    hud.wanted(police.level, police.status, police.progress, police.reason, warning);
     sound.siren(police.nearest,focus,camS.yaw,t);
   }
   world.update(t, dt);
@@ -1596,7 +1606,10 @@ if (Q.has('capture') || Q.has('debug')) {
       car.setDriven(!point && mode === 'car');
     },
     draw() {
-      if (captureFocus) updateSunShadow(captureFocus.x, captureFocus.y, captureFocus.z);
+      if (captureFocus) {
+        sky.position.copy(camera.position);
+        updateSunShadow(captureFocus.x, captureFocus.y, captureFocus.z);
+      }
       renderer.shadowMap.needsUpdate = true;
       drawFrame();
     },

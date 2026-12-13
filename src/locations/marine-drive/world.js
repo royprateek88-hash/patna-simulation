@@ -1,3 +1,4 @@
+import { drawPatrolMarkers } from '../../ui/hud.js';
 import { isUnifiedCity } from '../geography.js';
 import { cityTransform } from '../patna-junction/geo.js';
 import { templePlazaContains, forecourtContains, templeTrees } from '../patna-junction/forecourt.js';
@@ -1001,6 +1002,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       g.fillRect(v.x - 1, v.z - 2, 2, 4);
     }
     g.fillStyle = '#58c4ff'; for (const p of parked || []) g.fillRect(p.x - 1.2, p.z - 2.2, 2.4, 4.4);
+    drawPatrolMarkers(g, traffic?.patrols, traffic?.age);
     g.restore();
     g.save(); g.translate(S / 2, S / 2);
     g.fillStyle = '#ffffff'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
