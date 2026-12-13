@@ -1,6 +1,5 @@
 import { rng } from '../core/geo.js';
-import { ring, streetKey } from '../realmap/data.js';
-import { FOOTPATH, STREET_WIDTHS, roadFrame } from '../realmap/network.js';
+import { roadFrame, streetFootpath, streetWidth } from '../realmap/network.js';
 
 const CELL = 72;
 const quantize = (x, z) => [Math.floor(x / CELL), Math.floor(z / CELL)];
@@ -62,20 +61,21 @@ export class SidewalkCrowd {
     this.cells = new Map();
     this.vehicles = [];
     const osm = world.osm;
-    if (!osm?.streets || !world.walkAt || !osm.streetMesh) return;
-    const covered = new Set(osm.road.links.map(link => link.streetKey).filter(Boolean));
-    for (const [cls, bridge, flat] of osm.streets) {
-      if (bridge || cls === 5 || covered.has(streetKey(flat))) continue;
-      const polyline = ring(flat), frames = roadFrame(polyline);
-      const width = STREET_WIDTHS[cls] / 2, pavement = FOOTPATH[cls];
+    if (!world.streets || !world.walkAt || !(world.streetTiles || osm?.streetMesh)) return;
+    const frontages = new Set([...(world.baileyRoad?.footways || []), ...(world.cityStreetActivity?.footways || [])]);
+    for (const street of world.streets) {
+      const { cls, br, pts: polyline } = street;
+      if (br || cls === 5) continue;
+      const width = streetWidth(street) / 2, pavement = streetFootpath(street);
       for (let j = 1; j < polyline.length; j++) {
         const a = { x: polyline[j - 1][0], z: polyline[j - 1][1] };
         const b = { x: polyline[j][0], z: polyline[j][1] };
         if (distance(a, b) < .25) continue;
         indexSegment(this.roads, a, b, width + .1, { a, b, width, cls });
       }
-      if (!pavement) continue;
-      for (const side of [-1, 1]) {
+      if (!pavement || frontages.has(street)) continue;
+      const frames = roadFrame(polyline);
+      for (const side of street.crossSection?.outside ? [street.crossSection.outside] : [-1, 1]) {
         const offset = side * (width + pavement * .58);
         const line = polyline.map(([x, z], i) => ({ x: x + frames[i][0] * offset, z: z + frames[i][1] * offset }));
         let prev;
@@ -93,8 +93,8 @@ export class SidewalkCrowd {
     }
     this.destinations = new Map();
     for (const poi of osm.poi?.pois || []) {
-      const role = poi.v === 'police' ? 'police' : /college|university|school/.test(poi.v) ? 'student'
-        : poi.k === 'office' || poi.v === 'bank' ? 'office'
+      const role = poi.v === 'police' ? 'police'
+        : poi.k === 'office' || /bank|college|university|school/.test(poi.v) ? 'office'
         : poi.k === 'shop' || /cafe|restaurant|marketplace|fast_food/.test(poi.v) ? 'shop' : null;
       if (role) indexSegment(this.destinations, poi, poi, 40, { ...poi, role });
     }
@@ -103,10 +103,11 @@ export class SidewalkCrowd {
   walksHere(x, z) {
     const w = this.world;
     const base = w.groundAt(x, z);
-    return w.walkAt(x, z, base) - w.heightAt(x, z, base) > .09 && !w.inHouse?.(x, z, .26);
+    return w.walkAt(x, z, base) - w.heightAt(x, z, base) > .09 && !w.pedestrianRoadAt?.(x, z, base) && !w.inHouse?.(x, z, .26);
   }
 
   usable(node) {
+    if (this.world.streetTiles && !this.world.streetTiles.readyAt(node.x, node.z)) return false;
     if (node.ok === undefined) node.ok = this.walksHere(node.x, node.z);
     return node.ok;
   }
@@ -135,7 +136,8 @@ export class SidewalkCrowd {
     for (const mix of [.25, .5, .75]) {
       const px = node.x + (far.x - node.x) * mix, pz = node.z + (far.z - node.z) * mix;
       const surface = this.roadAt(px, pz);
-      if (surface && surface.cls < 3 || this.world.inHouse?.(px, pz, .25)) return null;
+      if (surface && surface.cls < 3 || this.world.inHouse?.(px, pz, .25)
+        || this.world.trafficSurfaceAt?.(px, pz, this.world.groundAt(px, pz), 0)) return null;
     }
     const from = { x: node.x, z: node.z, y: this.height(node.x, node.z) };
     const to = { x: far.x, z: far.z, y: this.height(far.x, far.z) };
@@ -148,21 +150,27 @@ export class SidewalkCrowd {
   stream(crowd, focus) {
     const [gx, gz] = quantize(focus.x, focus.z);
     for (const [key, cell] of this.cells) {
-      if (Math.max(Math.abs(cell.x - gx), Math.abs(cell.z - gz)) <= 3) continue;
+      if (Math.max(Math.abs(cell.x - gx), Math.abs(cell.z - gz)) <= 5) continue;
       const keep = (p) => p.chunk !== key;
       crowd.people = crowd.people.filter(keep);
       crowd.away = crowd.away.filter(keep);
       crowd.groups = crowd.groups.filter(keep);
       this.cells.delete(key);
     }
-    const radius = crowd.quality.low || (crowd.quality.budget || 0) >= 2 ? 1 : 2;
+    const radius = crowd.quality.low || (crowd.quality.budget || 0) >= 2 ? 3 : 4;
     const cells = [];
     for (let x = gx - radius; x <= gx + radius; x++) for (let z = gz - radius; z <= gz + radius; z++) {
-      const key = 'sidewalk:' + cellKey(x, z);
-      if (!this.cells.has(key) && this.points.has(cellKey(x, z))) cells.push({ key, x, z });
+      const cell = cellKey(x, z), key = 'sidewalk:' + cell;
+      if (this.cells.has(key) || !this.points.has(cell)) continue;
+      const tiles = this.world.streetTiles;
+      if (tiles && ![0, CELL - 1].every(dx => [0, CELL - 1].every(dz => tiles.readyAt(x * CELL + dx, z * CELL + dz)))) continue;
+      cells.push({ key, x, z });
     }
     cells.sort((a, b) => Math.hypot(a.x - gx, a.z - gz) - Math.hypot(b.x - gx, b.z - gz));
-    for (const cell of cells.slice(0, 3)) this.spawn(crowd, cell);
+    for (const cell of cells.slice(0, 6)) {
+      if (crowd.people.length + crowd.away.length >= crowd.layout.capacity - 10) break;
+      this.spawn(crowd, cell);
+    }
   }
 
   spawn(crowd, { key, x, z }) {
@@ -178,8 +186,7 @@ export class SidewalkCrowd {
       const next = R() < .5 ? 'prev' : 'next';
       const poi = places.find(place => distance(place, node) < (place.role === 'police' ? 30 : 18));
       const look = poi?.role === 'shop' ? heading(node, poi) : heading(node, node[next]);
-      const role = poi?.role === 'police' && R() < .32 ? 'police' : poi?.role === 'student' && R() < .64 ? 'student'
-        : poi?.role === 'office' && R() < .57 ? 'office' : undefined;
+      const role = poi?.role === 'police' && R() < .32 ? 'police' : poi?.role === 'office' && R() < .57 ? 'office' : undefined;
       const p = { x: node.x, z: node.z, y: this.height(node.x, node.z), yaw: look, look, role, v: 1.03 + R() * .52,
         zone: 'sidewalk', ar: 'city', cityWalk: true, chunk: key, sidewalk: node, footward: next, mode: 'stand', path: [], spd: 0, hp: 3,
         shop: poi?.role === 'shop' ? poi : null, timer: .3 + R() * (poi?.role === 'shop' ? 12 : 3) };
@@ -196,7 +203,10 @@ export class SidewalkCrowd {
       p.chat = true; p.ct = 2 + R() * 2; p.spk = true; p.act = 'talk';
       mate.look = heading(mate, p);
     }
-    crowd.people.push(...assigned);
+    for (const p of assigned) {
+      if (crowd.shouldDefer?.(p)) { p.away = true; p.envSeen = true; crowd.away.push(p); }
+      else crowd.people.push(p);
+    }
     if (assigned.length) crowd.envFresh = true;
   }
 
@@ -210,9 +220,16 @@ export class SidewalkCrowd {
       else stand(2, 4, heading(person, from));
       return;
     }
+    if (person.shop && !person.didShop && random() < .32) {
+      person.didShop = true;
+      stand(3.5, 11, heading(person, person.shop));
+      person.act = person.chat ? 'talk' : random() < .45 ? 'talkI' : 'idle2';
+      return;
+    }
+    person.didShop = false;
     const path = [];
     let current = from;
-    for (let i = 0, steps = 5 + Math.floor(random() * 10); i < steps; i++) {
+    for (let i = 0, steps = 10 + Math.floor(random() * 14); i < steps; i++) {
       const next = current[side];
       if (!next || !this.usable(next) || !this.walksHere((next.x + current.x) * .5, (next.z + current.z) * .5)) break;
       path.push(next);
@@ -226,8 +243,8 @@ export class SidewalkCrowd {
       return;
     }
     person.footward = side === 'next' ? 'prev' : 'next';
-    stand(1.2, person.shop ? 14 : 4, person.shop ? heading(person, person.shop) : person.yaw);
-    person.act = random() < .28 ? 'phoneI' : person.chat ? 'talk' : 'idle';
+    stand(1.5, person.shop ? 10 : 4.5, person.shop ? heading(person, person.shop) : person.yaw);
+    person.act = random() < .24 ? 'phoneI' : person.chat ? 'talk' : 'fold';
   }
 
   exitRoute(person, x, z) {

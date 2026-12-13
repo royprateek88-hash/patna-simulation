@@ -239,21 +239,47 @@ export function buildAtlas({ low = false } = {}) {
   for (const y of [0.6, 1.6, 2.6]) raw(0.57, y, 0.17, 0.06, '#6f716c');   // clamps
   streaks(0.25, 2.2, 0.9, 2.2); streaks(1.85, 1.75, 0.7, 1.1);
   // ---------- row 1: ground floor ----------
-  const SIGN = [['#c8102e', '#fff'], ['#f2c200', '#2a1a10'], ['#0b4f9c', '#fff'], ['#0f6b3a', '#fff'], ['#e8e2d0', '#a3161d'], ['#5a1d7a', '#ffe680']];
+  const SIGN = [['#962b2b', '#f2ece0'], ['#b9932f', '#221810'], ['#244d7a', '#f2ece0'], ['#265c3e', '#f2ece0'], ['#ded6c4', '#7d2024'], ['#4e2664', '#f2dc8a']];
+  const GOOD_COL = ['#8c7a62', '#6f5a3e', '#9c9586', '#7b3e35', '#425946', '#374c60', '#a88749', '#615043'];
   const shop = (c, open, k) => {
     cell(c); plaster();
     const [bg, fg] = SIGN[k % SIGN.length];
     if (open) {
-      rect(0.15, 0, W - 0.3, 2.35, '#16130f');
-      // shelves and goods
-      for (let s = 0; s < 4; s++) {
-        rect(0.2, 0.35 + s * 0.5, W - 0.4, 0.04, '#5c4a36');
-        for (let g = 0; g < 14; g++) rect(0.25 + g * 0.2, 0.4 + s * 0.5, 0.14, 0.12 + R() * 0.25, `hsl(${R() * 360},${30 + R() * 40}%,${25 + R() * 30}%)`);
+      // recessed dark interior depth gradient + weathered stone step threshold
+      const x0 = X(0.15), y0 = Y(2.35), pw = (W - 0.3) * PX, ph = 2.35 * PX;
+      const dg = C.createLinearGradient(0, y0, 0, y0 + ph);
+      dg.addColorStop(0, '#0a0908'); dg.addColorStop(0.55, '#191511'); dg.addColorStop(1, '#26201a');
+      C.fillStyle = dg; C.fillRect(x0, y0, pw, ph);
+      // wood/steel shop racking with realistic muted cartons, jars & boxes
+      for (const vx of [0.22, 1.15, 2.08, 2.95]) rect(vx, 0.72, 0.05, 1.32, '#3d3023');
+      for (let s = 0; s < 3; s++) {
+        const sy = 0.85 + s * 0.42;
+        rect(0.22, sy, W - 0.44, 0.04, '#503f2f');
+        for (let g = 0; g < 12; g++) {
+          const gw = 0.13 + R() * 0.06, gh = 0.10 + R() * 0.19;
+          rect(0.26 + g * 0.225, sy + 0.04, gw, gh, GOOD_COL[(k * 5 + s * 7 + g * 3 + ((R() * 4) | 0)) % GOOD_COL.length]);
+          shade(0.26 + g * 0.225, sy + 0.04, gw * 0.35, gh, '#000', 0.28);
+        }
       }
-      rect(0.15, 0, W - 0.3, 0.75, '#6a5640'); shade(0.15, 0.7, W - 0.3, 0.05, '#000', 0.4);   // counter
-      E.fillStyle = '#ffd9a0'; E.fillRect(X(0.2), Y(2.3), (W - 0.4) * PX, 1.5 * PX);
-      shutter(0.15, 2.05, W - 0.3, 0.3, '#7d817f');
-    } else shutter(0.15, 0, W - 0.3, 2.35, R() < 0.5 ? '#8a8e8a' : SHUT[k % SHUT.length]);
+      // display counter with worn glass showcase & steel jars
+      rect(0.15, 0, W - 0.3, 0.72, '#4c3d30');
+      rect(0.18, 0.42, W - 0.36, 0.22, '#2d3739'); shade(0.18, 0.42, W - 0.36, 0.04, '#8fa2a6', 0.22);
+      rect(0.15, 0.68, W - 0.3, 0.06, '#7a6c59');
+      shade(0.15, 0, W - 0.3, 0.16, '#000', 0.45);
+      for (let j = 0; j < 4; j++) rect(0.45 + j * 0.58, 0.74, 0.14, 0.18, j % 2 ? '#8f8b80' : '#7b5834');
+      // galvanized side shutter tracks + rolled-up corrugated hood at top
+      raw(0.15, 0, 0.07, 2.35, '#595c5a'); raw(W - 0.22, 0, 0.07, 2.35, '#595c5a');
+      shutter(0.15, 1.98, W - 0.3, 0.37, '#737673');
+      // warm interior tube lighting for open evening market shops
+      E.fillStyle = '#6b5131'; E.fillRect(x0 + 4, Y(2.0), pw - 8, 1.35 * PX);
+      E.fillStyle = '#ffe5bc'; E.fillRect(x0 + 16, Y(1.94), pw - 32, 0.11 * PX);
+    } else {
+      const sc = R() < 0.55 ? '#7c807c' : ['#465f4d', '#3a5168', '#6b4136', '#566b70', '#6c685e'][k % 5];
+      shutter(0.15, 0, W - 0.3, 2.35, sc);
+      raw(0.15, 0, 0.07, 2.35, '#4d504e'); raw(W - 0.22, 0, 0.07, 2.35, '#4d504e');
+      shade(0.15, 0, W - 0.3, 0.42, '#4a3f30', 0.35);   // monsoon splash near threshold
+      rect(0.42, 0.12, 0.18, 0.14, '#242220'); rect(W - 0.6, 0.12, 0.18, 0.14, '#242220');
+    }
     board(0.05, 2.45, W - 0.1, 0.6, bg, fg);
   };
   shop(CELL.shopShut[0], false, 0); shop(CELL.shopShut[1], false, 2);
@@ -276,7 +302,7 @@ export function buildAtlas({ low = false } = {}) {
   sill(0.95, 0.95, 1.3); streaks(0.95, 0.85, 1.3, 0.8);
   // posters, a meter box and painted phone numbers
   cell(CELL.posters); plaster('#e6e1d6', 3);
-  for (let i = 0; i < 5; i++) { rect(0.3 + R() * 2.2, 1.0 + R() * 0.9, 0.3 + R() * 0.2, 0.4 + R() * 0.15, `hsl(${R() * 360},${15 + R() * 25}%,${50 + R() * 20}%)`); shade(0.2, 0.9, 2.8, 1.4, '#d8d0c0', 0.25); }
+  for (let i = 0; i < 5; i++) { rect(0.3 + R() * 2.2, 1.0 + R() * 0.9, 0.3 + R() * 0.2, 0.4 + R() * 0.15, `hsl(${R() * 360},${6 + R() * 10}%,${48 + R() * 12}%)`); shade(0.2, 0.9, 2.8, 1.4, '#c7bfb0', 0.40); }
   rect(2.3, 1.6, 0.45, 0.6, '#d7d4ca'); shade(2.3, 1.6, 0.45, 0.6, '#000', 0.15); rect(2.4, 1.75, 0.25, 0.2, '#22262a');
   C.fillStyle = 'rgba(20,20,20,0.6)'; for (let k = 0; k < 10; k++) C.fillRect(X(0.4 + k * 0.14), Y(0.62), 7, 14);
   // open stairwell / entrance passage
@@ -288,7 +314,7 @@ export function buildAtlas({ low = false } = {}) {
     cell(c); plaster('#e9e5dc', 2 + i);
     if (i === 4) { bricks(0.4 + R(), 0.2, 1.1, 0.9); }    // plaster fallen off, bricks show
     if (i === 5) {   // old torn posters and a painted phone number
-      for (let k = 0; k < 3; k++) { const px = 0.5 + R() * 1.8, py = 0.9 + R() * 0.6; rect(px, py, 0.42, 0.58, `hsl(${R() * 360},${20 + R() * 25}%,${55 + R() * 20}%)`); shade(px, py, 0.42, 0.58, '#e8e2d4', 0.45); shade(px, py, 0.42 * R(), 0.2, '#f1efe9', 0.8); }
+      for (let k = 0; k < 3; k++) { const px = 0.5 + R() * 1.8, py = 0.9 + R() * 0.6; rect(px, py, 0.40, 0.52, `hsl(${R() * 360},${10 + R() * 14}%,${48 + R() * 14}%)`); shade(px, py, 0.40, 0.52, '#cfc8b8', 0.55); shade(px, py, 0.36 * R(), 0.16, '#dad3c4', 0.5); }
       C.fillStyle = 'rgba(30,30,30,0.45)'; for (let k = 0; k < 10; k++) C.fillRect(X(0.5 + k * 0.12), Y(0.75), 5, 11);
     }
     if (i === 2) rect(1.5, 0, 0.11, W, '#7b7d78');
@@ -344,12 +370,17 @@ export function buildAtlas({ low = false } = {}) {
   // ---------- row 5: apartment blocks (4-6 storey) ----------
   CELL.apt.forEach((c, i) => {
     cell(c); plaster('#ebe7de', 2);
-    if (i === 1) {   // recessed balcony with clothes drying and a grill cage
-      rect(0.25, 0.05, 2.7, 2.6, '#2a2724'); shade(0.25, 0.05, 2.7, 1.0, '#000', 0.2);
-      for (let k = 0; k < 5; k++) rect(0.4 + k * 0.5, 1.4, 0.4, 0.7 + R() * 0.4, `hsl(${R() * 360},${40 + R() * 30}%,${40 + R() * 30}%)`);
-      rect(0.25, 0.05, 2.7, 0.95, '#d9d3c6', 1);
+    if (i === 1) {   // recessed balcony with subtle muted domestic laundry and a grill cage
+      rect(0.25, 0.05, 2.7, 2.6, '#1e1c1a'); shade(0.25, 0.05, 2.7, 1.3, '#000', 0.25);
+      const linen = ['#b8afa0', '#8f989e', '#9c8370', '#7e8978', '#c4bbb0', '#6d757d'];
+      for (let k = 0; k < 4; k++) {
+        const cx = 0.45 + k * 0.62, ch = 0.55 + R() * 0.35;
+        rect(cx, 1.45, 0.24, ch, linen[(R() * linen.length) | 0]);
+        shade(cx, 1.45, 0.10, ch, '#000', 0.22);
+      }
+      rect(0.25, 0.05, 2.7, 0.95, '#d4cec1', 1);
       grill(0.25, 1.0, 2.7, 1.65, GRILLS[(R() * GRILLS.length) | 0], 0.12);
-      E.fillStyle = '#c99a62'; E.fillRect(X(0.3), Y(2.5), 2.6 * PX, 1.2 * PX);
+      E.fillStyle = '#7c5d3a'; E.fillRect(X(1.25), Y(2.45), 0.7 * PX, 0.35 * PX);
     } else {
       const ww = i === 2 ? 0.9 : 1.4;
       const xs = i === 2 ? [0.5, 1.8] : [(W - ww) / 2];
@@ -359,7 +390,7 @@ export function buildAtlas({ low = false } = {}) {
   cell(CELL.aptSide); plaster('#e8e4db', 3); rect(1.4, 0, 0.12, W, '#7a7c77');
   cell(CELL.aptStair); plaster(); rect(0.8, 0.4, 1.6, 2.2, '#2a2826');
   for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) if ((a + b) % 2) rect(0.85 + a * 0.19, 0.45 + b * 0.26, 0.12, 0.2, '#d4cec1', 1);   // concrete jali
-  cell(CELL.aptShop); plaster(); shutter(0.15, 0, W - 0.3, 2.4, '#9a9c98'); board(0.05, 2.5, W - 0.1, 0.55, '#d8261c', '#fff');
+  cell(CELL.aptShop); plaster(); shutter(0.15, 0, W - 0.3, 2.4, '#848782'); shade(0.15, 0, W - 0.3, 0.35, '#4a3f30', 0.28); board(0.05, 2.5, W - 0.1, 0.55, '#962b2b', '#f2ece0');
   cell(CELL.aptBlank); plaster('#e9e5dc', 4);
 
   // pack an RGB canvas + a mask canvas (as alpha; canvases premultiply, so alpha travels separately)

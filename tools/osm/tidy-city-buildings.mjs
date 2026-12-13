@@ -49,14 +49,25 @@ try {
   await page.waitForFunction(() => !!window.__game?.world?.streetTiles, null, { timeout: 180000 });
   result = await page.evaluate(async ({ tiles, info }) => {
     const at = (p) => new URL(p, location.href).href;
-    const [G, N, LP] = await Promise.all([import(at('tools/osm/city-geometry.js')), import(at('src/realmap/network.js')), import(at('src/realmap/landmark-patch.js'))]);
+    const [G, N, LP, PJ, pjMap] = await Promise.all([
+      import(at('tools/osm/city-geometry.js')),
+      import(at('src/realmap/network.js')),
+      import(at('src/realmap/landmark-patch.js')),
+      import(at('src/locations/patna-junction/geo.js')),
+      fetch(at('assets/locations/patna-junction/map.json')).then((r) => r.json()),
+    ]);
     const { R, cellsOf, cellKey, areaOf, boxOf, clipHalfPlane, convexHull, cleanRing, selfIntersects, coverRects } = G;
     const g = window.__game, W = g.world;
     const road = G.carriageways(W.streets, N.streetWidth, 5);   // every drawn street, the pedestrian ones too
-    // far boxes keep off the roads and off the water (mapped water, and the river where the game draws it)
+    const elev = G.elevatedCarriageways(G.collectElevatedWays(W, N.streetWidth, pjMap, (x, z) => PJ.cityTransform.toCity(x, z)));
+    const groundAt = (x, z) => W.groundAt(x, z);
+    // far boxes keep off the roads, low ramps/bridges, and off the water (mapped water, and the river where the game draws it)
     const dry = (x, z) => W.landClassAt(x, z) !== 1 && !W.river?.wet?.(x, z);
-    const boxClear = (x0, z0, x1, z1, step = 1.5) => {
-      if (!road.boxClear(x0, z0, x1, z1, step)) return false;
+    const boxClear = (x0, z0, x1, z1, step = 1.5, bH = 4.5) => {
+      const px0 = x0 - 0.12, pz0 = z0 - 0.12, px1 = x1 + 0.12, pz1 = z1 + 0.12;
+      if (!road.boxClear(px0, pz0, px1, pz1, Math.min(step, 1.5))) return false;
+      if (!elev.lowClear(px0, pz0, px1, pz1, groundAt, 1.5, 0.25, bH)) return false;
+      if (!elev.lowClear(px0, pz0, px1, pz1, groundAt, step, 0.25, bH)) return false;
       const nx = Math.max(1, Math.ceil((x1 - x0) / 4)), nz = Math.max(1, Math.ceil((z1 - z0) / 4));
       for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) if (!dry(x0 + (x1 - x0) * i / nx, z0 + (z1 - z0) * j / nz)) return false;
       return true;
@@ -114,9 +125,17 @@ try {
       return n ? w / n : 0;
     };
     const inLandmark = (cells) => { let n = 0; for (let k = 0; k < cells.length; k += 2) if (landmark.has(cellKey(cells[k], cells[k + 1]))) n++; return n * R * R; };
-    const onRoad = (cells) => {
+    const onRoad = (cells, b, allowCls5Name = false) => {
       let n = 0, seg = null;
-      for (let k = 0; k < cells.length; k += 2) { const s = road.at((cells[k] + 0.5) * R, (cells[k + 1] + 0.5) * R, 0.3); if (s) { n++; seg ||= s; } }
+      const cx0 = b.pts.reduce((s, p) => s + p[0], 0) / b.pts.length, cz0 = b.pts.reduce((s, p) => s + p[1], 0) / b.pts.length;
+      const bBase = b.base ?? (groundAt(cx0, cz0) - 0.4), bTop = bBase + (b.h || 8);
+      for (let k = 0; k < cells.length; k += 2) {
+        const x = (cells[k] + 0.5) * R, z = (cells[k + 1] + 0.5) * R;
+        const s = road.at(x, z, 0.3);
+        if (s && (!allowCls5Name || s.cls <= 4)) { n++; seg ||= s; continue; }
+        const e = elev.atHeight(x, z, bBase, bTop, 0.25, groundAt(x, z));
+        if (e) { n++; seg ||= e; }
+      }
       return { area: n * R * R, seg };
     };
     // cut a footprint back to the kerb line of the segment it stands on (0.4 m clear), on its own side
@@ -148,16 +167,17 @@ try {
         if (!pts || area < Math.max(12, area0 * 0.5) || after.area > tolerance(area) || [...after.by].some(([o, n]) => n * R * R > Math.max(1.5, B[o].area * 0.3))) { drop(e); stats.droppedOverlap++; continue; }
         reshape(e, pts); stats.trimmedOverlap++;
       }
-      if (!e.b.name && !e.b.landmark) {
-        for (let pass = 0; pass < 3; pass++) {
-          const r = onRoad(e.cells);
+      if (!e.b.landmark && !e.b.visualReplacement) {
+        const allowCls5Name = !!e.b.name;
+        for (let pass = 0; pass < 4; pass++) {
+          const r = onRoad(e.cells, e.b, allowCls5Name);
           if (r.area <= 2) break;
           const pts = kerbCut(e.b.pts, r.seg), cells = pts ? cellsOf(pts) : [], area = cells.length / 2 * R * R;
           if (!pts || area < Math.max(12, area0 * 0.5)) { drop(e); stats.droppedRoad++; break; }
           reshape(e, pts); if (pass === 0) stats.trimmedRoad++;
         }
         if (e.dropped) continue;
-        if (onRoad(e.cells).area > 2) { drop(e); stats.droppedRoad++; continue; }
+        if (onRoad(e.cells, e.b, allowCls5Name).area > 2) { drop(e); stats.droppedRoad++; continue; }
       }
       // an outline that crosses itself (a cut, or a machine detection traced that way) triangulates into slivers
       // across the street: tidy it, else an OSM building keeps its hull and a detection goes
@@ -192,10 +212,10 @@ try {
     }
     // the far overview: the footprint as boxes that cover it and stand clear of the roads and the water
     const overview = [];
-    const shrink = (b, cx, cz) => {
+    const shrink = (b, cx, cz, bH) => {
       for (const s of [1, 0.85, 0.7, 0.55, 0.4, 0.25]) {
         const q = [cx - (cx - b[0]) * s, cz - (cz - b[1]) * s, cx + (b[2] - cx) * s, cz + (b[3] - cz) * s];
-        if (boxClear(...q, 1)) { if (s < 1) stats.boxesShrunk++; return q; }
+        if (boxClear(...q, 1, bH)) { if (s < 1) stats.boxesShrunk++; return q; }
       }
       return null;
     };
@@ -205,16 +225,16 @@ try {
       let boxes = [];
       // its bounding box, as before, wherever that (or that drawn in by up to a metre) is off the roads
       const covers = (q) => { let n = 0, k = 0; for (; k < e.cells.length; k += 8) { const x = (e.cells[k] + 0.5) * R, z = (e.cells[k + 1] + 0.5) * R; if (x >= q[0] && x <= q[2] && z >= q[1] && z <= q[3]) n++; } return n >= Math.ceil(k / 8) * 0.8; };
-      const inset = [0, 0.5, 1].map((d) => [whole[0] + d, whole[1] + d, whole[2] - d, whole[3] - d]).find((q) => q[2] - q[0] > 1 && q[3] - q[1] > 1 && covers(q) && boxClear(...q, 1));
+      const inset = [0, 0.5, 1].map((d) => [whole[0] + d, whole[1] + d, whole[2] - d, whole[3] - d]).find((q) => q[2] - q[0] > 1 && q[3] - q[1] > 1 && covers(q) && boxClear(...q, 1, e.b.h));
       if (e.removed) continue;   // the game takes it away whenever its district loads: no far box either
       if (e.special) boxes = [whole];
       else if (inset) boxes = [inset];
       else {
         const { rects } = coverRects(e.cells, e.area > 400 ? 12 : 6, 0.5, 2);   // up to 6 boxes (12 for a big one) on a 1 m grid
-        for (const r of rects) { const q = shrink(r, (r[0] + r[2]) / 2, (r[1] + r[3]) / 2); if (q) boxes.push(q); }
+        for (const r of rects) { const q = shrink(r, (r[0] + r[2]) / 2, (r[1] + r[3]) / 2, e.b.h); if (q) boxes.push(q); }
         if (!boxes.length) {
           let cx = 0, cz = 0; for (let k = 0; k < e.cells.length; k += 2) { cx += e.cells[k]; cz += e.cells[k + 1]; }
-          const n = e.cells.length / 2 || 1, q = shrink(whole, (cx / n + 0.5) * R, (cz / n + 0.5) * R);
+          const n = e.cells.length / 2 || 1, q = shrink(whole, (cx / n + 0.5) * R, (cz / n + 0.5) * R, e.b.h);
           if (q) boxes.push(q);
         }
       }
@@ -268,7 +288,7 @@ try {
         let into = null;
         for (const c of merged) {
           const m = [Math.min(c[0], b[0]), Math.min(c[1], b[1]), Math.max(c[2], b[2]), Math.max(c[3], b[3])];
-          if (boxClear(m[0], m[1], m[2], m[3], 3)) { into = c; c[0] = m[0]; c[1] = m[1]; c[2] = m[2]; c[3] = m[3]; c[4] = Math.max(c[4], b[4]); break; }
+          if (boxClear(m[0], m[1], m[2], m[3], 3, Math.max(c[4], b[4]))) { into = c; c[0] = m[0]; c[1] = m[1]; c[2] = m[2]; c[3] = m[3]; c[4] = Math.max(c[4], b[4]); break; }
         }
         if (!into) merged.push(b.slice());
       }

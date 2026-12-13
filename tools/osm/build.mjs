@@ -178,6 +178,10 @@ const links = buildLinks();
 // ---------------------------------------------------------------- geometry helpers
 function simplify(pts, tol) { // Douglas-Peucker on [[x,z]...]
   if (pts.length < 4) return pts;
+  if (pts.length > 4 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5) {
+    const ring = simplifyRing(pts.slice(0, -1), tol);
+    return ring.concat([ring[0]]);
+  }
   const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
   const st = [[0, pts.length - 1]];
   while (st.length) {
@@ -395,12 +399,12 @@ for (const e of load('bridges')) {
     bridges.push({ n: nm, k: t.railway ? 'rail' : 'road', layer: +(t.layer || 1), lanes: +(t.lanes || 2), oneway: t.oneway === 'yes' ? 1 : 0, p: s.flatMap((p) => [r1(p[0]), r1(p[1])]) });
   }
 }
-// the elevated AIIMS-Digha corridor (Atal Path) from the roads layer
+// Patli Path, the elevated AIIMS–Digha corridor, from the roads layer
 for (const w of roads) {
   const t = w.tags || {};
   if (!/AIIMS/i.test(t.name || '') || !t.bridge) continue;
   const s = simplify(chainsOf(w).outer[0], 1);
-  bridges.push({ n: 'Atal Path', k: 'road', layer: 2, lanes: 2, oneway: 1, p: s.flatMap((p) => [r1(p[0]), r1(p[1])]) });
+  bridges.push({ n: 'AIIMS–Digha Elevated Road', k: 'road', layer: 2, lanes: 2, oneway: 1, p: s.flatMap((p) => [r1(p[0]), r1(p[1])]) });
 }
 
 // ---------------------------------------------------------------- landcover raster

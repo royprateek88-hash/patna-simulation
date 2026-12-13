@@ -20,19 +20,30 @@ const col = new THREE.Color();
 // lemon and ochre yellow, pista and mint green, sky blue, lilac, peach), grey cement render left unpainted
 // and the odd terracotta or turquoise house.
 const PAINT = [
-  [0xe4dcc6, 6], [0xe2d6b4, 5], [0xd9cfb8, 4], [0xdcd5c8, 3],                 // cream / off-white
-  [0xe2b4a4, 4], [0xe8c3b8, 4], [0xd99b8a, 2], [0xdfa7a0, 2],                 // salmon / pink
-  [0xe6cb7c, 4], [0xdcb766, 3], [0xe9dc9e, 3], [0xd4a85a, 1],                 // lemon / ochre
-  [0xbcd2b0, 3], [0xc8d49c, 2], [0xa9c8b0, 2],                                // mint / pista
-  [0xb0c6d4, 3], [0xc4d2dc, 2], [0x94b6c8, 1], [0x8fc0bb, 1],                 // sky blue / turquoise
-  [0xcdbcd2, 2], [0xecc6a2, 3], [0xc48a6c, 1],                                // lilac / peach / terracotta
-  [0xb3aea4, 4], [0xa8a399, 2],                                               // unpainted cement render
+  [0xdcd4be, 6], [0xd9cdad, 5], [0xd1c7b2, 4], [0xd4cdc0, 3],                 // weathered cream / off-white
+  [0xd2aba0, 4], [0xd8b8ae, 4], [0xc99687, 2], [0xcea09a, 2],                 // muted salmon / terracotta wash
+  [0xd4be84, 4], [0xcab072, 3], [0xd8c998, 3], [0xc59f64, 1],                 // Bihar ochre / sandstone
+  [0xb1bfa7, 3], [0xbac498, 2], [0xa3b7a6, 2],                                // muted sage / pista
+  [0xa6b5bf, 3], [0xb8c3cb, 2], [0x92a9b8, 1], [0x8eb0ac, 1],                 // weathered slate / lime-blue
+  [0xbeb2bd, 2], [0xdcbba0, 3], [0xb98569, 1],                                // faded stone / brick-ochre
+  [0xaea99e, 4], [0xa29d93, 2],                                               // unpainted cement render
 ];
 const PAINT_SUM = PAINT.reduce((a, p) => a + p[1], 0);
 export function paintFor(r) {
   let k = r() * PAINT_SUM;
   for (const [c, w] of PAINT) { k -= w; if (k <= 0) return c; }
   return PAINT[0][0];
+}
+const ZONE_PAINTS = {
+  'ashok-bazaar': [0xd6ccb6, 0xcab076, 0xbc866b, 0xa8a196, 0xd1bfa0, 0xc49582],
+  'commercial-core': [0xd6cfc0, 0xd8d4ca, 0xb0aca4, 0xa3b1ba, 0xcab584, 0xc7c2b7],
+  'boring-patliputra': [0xdcd5c3, 0xd4bca5, 0xb4bfa9, 0xcca89c, 0xcfd1c7, 0xd7c496],
+  'bailey-secretariat': [0xd8cfb8, 0xdedad0, 0xceba88, 0xb87f6c, 0xd2cab6, 0xbeb9ad],
+  'kankarbagh-rajendra': [0xd6ceba, 0xccaf76, 0xc89d8f, 0xaba79d, 0xb0bea6, 0xbec7cd],
+};
+export function paintForZone(zone, r) {
+  const list = ZONE_PAINTS[zone];
+  return list ? list[(r() * list.length) | 0] : paintFor(r);
 }
 
 export class Buf {
@@ -430,9 +441,10 @@ export function patchWalls(mat, ground) {
           float cw = fract(h * 21.1), side = fract(h * 4.7);
           float cov = side < .4 ? step(cp.x, cw * .7) : side < .75 ? step(1. - cw * .7, cp.x) : step(cp.x, cw * .35) + step(1. - cw * .35, cp.x);
           if (cov > 0. && cp.y > .05 && cp.y < 1.) {
-            vec3 cc = vec3(.62 + .3 * fract(h * 31.), .35 + .3 * fract(h * 17.), .25 + .35 * fract(h * 11.));
-            float fold = .7 + .3 * sin(cp.x * 62. + sin(cp.y * 5.) * .8);
-            float print = step(.5, fract(cp.x * 18. + floor(cp.y * 9.) * .5)) * step(.5, fract(cp.y * 9.)) * .12;
+            float cm = fract(h * 17.);
+            vec3 cc = mix(vec3(.56, .52, .45), cm < .5 ? vec3(.45, .49, .43) : vec3(.54, .42, .37), fract(h * 31.));
+            float fold = .72 + .26 * sin(cp.x * 62. + sin(cp.y * 5.) * .8);
+            float print = step(.5, fract(cp.x * 18. + floor(cp.y * 9.) * .5)) * step(.5, fract(cp.y * 9.)) * .10;
             return vec4(cc * fold * (1. - print), 1.);
           }
           return vec4(c * shade, shade);

@@ -192,7 +192,8 @@ export function screenEffects(renderer, compact, force, options = {}) {
               vec3 right = normalize(vec3(inverseView[0][0], inverseView[1][0], inverseView[2][0]));
               vec3 tilted = normalize(n + right * wobble.x + cross(n, right) * wobble.y);
               float confidence;
-              vec3 glossy = reflectionRay(p, tilted, hash(gl_FragCoord.xy), pud, confidence);
+              // Keep the ray's sample phase attached to the pavement as the camera moves.
+              vec3 glossy = reflectionRay(p, tilted, .2 + .6 * noise(world.xz * 1.7), pud, confidence);
               float f = pow(1. - max(0., dot(n, normalize(-p))), 3.);
               float film = mix(.55 + .45 * noise(world.xz * .23), 1., pud);
               float strength = mix(.05 + .62 * f, .3 + .62 * f, pud);
@@ -218,17 +219,22 @@ export function screenEffects(renderer, compact, force, options = {}) {
       color = mix(color, color * color * (3. - 2. * color), .16 * grade);
       float luma = dot(color, vec3(.2126, .7152, .0722));
       float chroma = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
-      color = max(vec3(0.), mix(vec3(luma), color, 1. + grade * (.26 - .20 * smoothstep(.12, .55, chroma))));
+      color = max(vec3(0.), mix(vec3(luma), color, 1. + grade * (.07 - .05 * smoothstep(.12, .55, chroma))));
       float shadowT = 1. - smoothstep(.0, .42, luma), highT = smoothstep(.40, .95, luma);
-      color = max(vec3(0.), color + grade * (vec3(-.010, .002, .016) * shadowT + vec3(.018, .007, -.012) * highT * (.6 + warmth)));
+      color = max(vec3(0.), color + grade * (vec3(.002, .001, -.001) * shadowT + vec3(.010, .004, -.007) * highT * (.6 + warmth)));
       color = mix(color * 12.92, 1.055 * pow(color, vec3(1. / 2.4)) - .055, step(vec3(.0031308), color));
       gl_FragColor = vec4(color, dot(color, vec3(.299, .587, .114)));
     }`, uniforms);
 
   // ---------------------------------------------------------------- to the screen
-  const finish = { source: { value: display.texture }, pixel: { value: new THREE.Vector2() }, time: { value: 0 }, grade: { value: 1 }, sharpen: { value: 0 } };
+  const finish = { source: { value: display.texture }, pixel: { value: new THREE.Vector2() }, time: { value: 0 }, grade: { value: 1 }, sharpen: { value: 0 },
+    cinemaDepth: { value: target.depthTexture }, tint: { value: new THREE.Vector3(1, 1, 1) },
+    cineLens: { value: new THREE.Vector4() }, cineSun: { value: new THREE.Vector2(.5, .5) },
+    cineClip: { value: new THREE.Vector2(.38, 6200) },
+  };
   const finishPass = pass(`
     varying vec2 screenUV; uniform sampler2D source; uniform vec2 pixel; uniform float time, grade, sharpen;
+    uniform sampler2D cinemaDepth; uniform vec3 tint; uniform vec4 cineLens; uniform vec2 cineSun, cineClip;
     float hash(vec2 p){ p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
     void main(){
       // FXAA: find the local edge from the luminance kept in alpha and blend along it
@@ -254,10 +260,33 @@ export function screenEffects(renderer, compact, force, options = {}) {
         vec3 k = -amp * (.04 + .1 * sharpen);
         color = clamp((color + (n + s + w + e) * k) / (1. + 4. * k), 0., 1.);
       }
+      if (cineLens.x > 0.) {
+        float depthValue = texture2D(cinemaDepth, screenUV).r;
+        float distance = cineClip.x * cineClip.y / mix(cineClip.y, cineClip.x, depthValue);
+        float delta = abs(distance - cineLens.x) / max(distance, cineLens.x);
+        float coc = smoothstep(.18, .7, delta);
+        if (coc > 0.) {
+          vec2 spread = pixel * 1.1;
+          vec3 softened = .25 * (texture2D(source, screenUV + spread).rgb + texture2D(source, screenUV - spread).rgb +
+            texture2D(source, screenUV + vec2(spread.x, -spread.y)).rgb +
+            texture2D(source, screenUV - vec2(spread.x, -spread.y)).rgb);
+          color = mix(color, softened, coc * .22);
+        }
+      }
+      if (cineLens.z > 0.) {
+        vec2 dSun = screenUV - cineSun;
+        float rays = .48 + .22 * sin(12. * atan(dSun.y, dSun.x + .0001));
+        float shaft = exp(-length(dSun) * 4.) * rays;
+        float streak = exp(-abs(dSun.y) * 192. - abs(dSun.x) * 3.);
+        color += (shaft * .29 + streak * .31) * cineLens.z * vec3(1., .68, .32);
+      }
+      color = mix(vec3(dot(color, vec3(.2126, .7152, .0722))), color, cineLens.w) * tint;
       // faint lens falloff and sensor grain; the grain also hides banding in the sky
       vec2 q = screenUV - .5;
       color *= 1. - grade * .16 * smoothstep(.25, .95, dot(q, q) * 2.1);
-      color += (.004 + grade * .010) * (hash(gl_FragCoord.xy + fract(time) * vec2(97., 57.)) - .5);
+      float noisePhase = cineLens.y > .5 ? 0. : fract(time);
+      float grain = cineLens.y > .5 ? .0025 : .004 + grade * .010;
+      color += grain * (hash(gl_FragCoord.xy + noisePhase * vec2(97., 57.)) - .5);
       gl_FragColor = vec4(color, 1.);
     }`, finish);
 
@@ -351,6 +380,13 @@ export function screenEffects(renderer, compact, force, options = {}) {
   draw.setAO = (mode) => { aoMode = mode; return aoMode; };
   // fraction of the canvas resolution the world is drawn at (the last step scales it back up)
   draw.setScale = (value) => { scale = Math.max(.3, Math.min(1, value)); finish.sharpen.value = scale < .97 ? Math.min(1, (1 - scale) * 2.4) : 0; };
+  draw.cinematic = (lens, camera) => {
+    finish.tint.value.fromArray(lens?.shot.grade.tint || [1, 1, 1]);
+    finish.cineLens.value.set(lens?.dof || 0, lens ? 1 : 0, lens?.flare || 0, lens?.shot.grade.saturation ?? 1);
+    if (lens?.flare) finish.cineSun.value.copy(lens.flareAt);
+    if (camera) finish.cineClip.value.set(camera.near, camera.far);
+  };
+  draw.cinematic(null);
   draw.uniforms = uniforms; draw.bright = bright;
   Object.defineProperty(draw, 'ao', { get: () => aoMode });
   Object.defineProperty(draw, 'warmth', { get: () => uniforms.warmth.value, set: (value) => { uniforms.warmth.value = value; } });

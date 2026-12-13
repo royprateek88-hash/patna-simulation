@@ -13,8 +13,8 @@ import * as TX from '../core/tex.js';
 import { Tiles } from './batch.js';
 import { GROUND, WATER_Y, CW_IN, CW_OUT, PARAPET } from './data.js';
 import { OpenLane, polyPoints } from './lanes.js';
-import { decodeLinks, LinkIndex } from './links.js';
-import { roadFrame, roadNetwork, sharesRoadNode } from './network.js';
+import { decodeLinks, LinkIndex, vehicleLink } from './links.js';
+import { atalCarriagewayWidth, roadFrame, roadNetwork, sharesRoadNode } from './network.js';
 import { mappedTrack, trainPose } from './jp-rail.js';
 import * as RX from './road-look.js';   // [rx-road]
 import { buildHighwaySigns } from './highway-signs.js';
@@ -25,6 +25,8 @@ export const JP_H = 16.5;     // J.P. Setu road deck (the rail deck inside the t
 export const GS_H = 9.5;      // Gandhi Setu deck over the Ganga Path and the river
 const CROSS = 8.8;            // any flyover passing over the Ganga Path
 const FLY = 7.5;              // city flyover deck above the ground
+// Mapped spans matching the four covered tubular footbridges documented by the fabricator.
+const ATAL_FOOTBRIDGES = new Set([1272593829, 1272593853, 1102803862, 1102803845]);
 const BAR = 0.45;             // crash barrier base
 const STEP = 5;               // deck vertex spacing (m)
 const UP = [0, 1, 0], DOWN = [0, -1, 0];
@@ -196,7 +198,8 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     let kind = 'fly', crossS = null;
     for (const [x, z] of p) if (overGP(x, z, 0)) { crossS = ebS(x, z); break; }
     if (ch.layer >= 2 && len > 1200 && crossS !== null) kind = crossS < 4000 ? 'jp' : 'gs';
-    else if (/atal|AIIMS–Digha/i.test(ch.name)) kind = 'atal';
+    else if (/^Atal Path\b/i.test(ch.name)) kind = 'atal';
+    else if (/^AIIMS.Digha/i.test(ch.name)) kind = 'patli';
     // OSM also maps stretches of the Ganga Path's own viaduct as bridge ways. Those are the carriageway,
     // which is already built: they are not decks, and whatever joins them joins the carriageway.
     // A way that leaves the carriageway and returns to it without straying far is a slip road beside it.
@@ -212,14 +215,15 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     // at the Gandhi Setu's height (navigation clearance on National Waterway 1), not 7.5 m over the riverbed
     d.river = kind === 'fly' && !ch.foot && /Kacchi|Bidupur/i.test(ch.name || '') && len > 1200;
     d.hwV = ch.foot ? Math.max(.8,ch.width/2) : Math.max(1, lanes) * 1.75 + (ch.oneway ? 1.75 : 2.25);
+    if (kind === 'atal' && ch.oneway) d.hwV = atalCarriagewayWidth(lanes) / 2 + BAR;
     decks.push(d);
   }
   const jp = decks.find((d) => d.kind === 'jp');
   const gsList = decks.filter((d) => d.kind === 'gs');
   // northbound / southbound Gandhi Setu by which end is in the city (south)
   for (const d of gsList) d.tag = d.p[0][0] < d.p.at(-1)[0] ? 'gsN' : 'gsS';
-  // the Atal Path elevated corridor (the long layer-2 pair): southbound starts at Digha
-  for (const d of decks) if (d.kind === 'atal' && d.layer >= 2 && cumul(d.p).at(-1) > 2000) d.tag = d.p[0][0] > d.p.at(-1)[0] ? 'atalS' : 'atalN';
+  // Patli Path's elevated pair carries through traffic from Digha toward AIIMS.
+  for (const d of decks) if (d.kind === 'patli' && d.layer >= 2 && cumul(d.p).at(-1) > 2000) d.tag = d.p[0][0] > d.p.at(-1)[0] ? 'patliS' : 'patliN';
   if (jp) jp.tag = 'jp';
 
   for(const d of decks){
@@ -343,7 +347,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     d.y = y;
   }
   for (const d of decks) {
-    d.hw = d.hwV - BAR - .05;
+    d.hw = d.hwV - (d.foot ? .08 : BAR + .05);
     d.endConnected=d.grade.map(Boolean);
   }
   const byNode=new Map();
@@ -457,6 +461,27 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   const embankmentEnds = new Set(links.filter(link => link.embankment)
     .flatMap(link => [link.nodeIds[0], link.nodeIds.at(-1)]));
   const network=roadNetwork(index,linkIndex,streets,tAt);
+  const footSupports = [], portalSupports = [];
+  const landingHeight = new Map(), roadSample = {};
+  for (const d of decks) {
+    if (!d.foot || d.foot === 'steps' || !d.raised?.every(Boolean)) continue;
+    let floor = Math.max(...d.y);
+    for (const [x, z] of d.p) {
+      const main = index.query(x, z, 28, -1, roadSample);
+      if (main && main.u >= CW_IN - .5 && main.u <= CW_OUT + .5) floor = Math.max(floor, main.c.elevation(main.i, main.along) + 5.7);
+      for (const segment of linkIndex.candidates(x, z) || []) {
+        if (vehicleLink(segment.l) && linkIndex.sample(segment, x, z, roadSample) && roadSample.d < roadSample.hw + .5) {
+          floor = Math.max(floor, roadSample.y + 5.7);
+        }
+      }
+    }
+    d.y.fill(floor);
+    for (const node of d.ends) if (node != null) landingHeight.set(node, floor);
+  }
+  for (const d of decks) if (d.foot === 'steps') {
+    const a = landingHeight.get(d.ends[0]) ?? d.y[0], b = landingHeight.get(d.ends[1]) ?? d.y.at(-1);
+    d.y = Float64Array.from(d.s, s => a + (b - a) * s / d.len);
+  }
 
   // ---------------------------------------------------------------- materials
   const deckMat = RX.asphaltLook({ mode: 'deck', wet, low: quality.low });   // [rx-road] markings drawn in the shader from uv + vertex colour
@@ -492,8 +517,100 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   };
   const underDeckLamps = [];
   const bearingColor = cPier.clone().multiplyScalar(FLYOVER_AO);
+  const footSteel = new THREE.Color(0xd6d7d4), footRoof = new THREE.Color(0xe9e9e3);
+  function dressFootbridge(d, F) {
+    if (d.foot === 'steps' || !d.raised?.every(Boolean) || d.len < 5) return;
+    const covered = d.ids.some(id => ATAL_FOOTBRIDGES.has(id));
+    const hw = d.hwV;
+    for (const end of [0, 1]) {
+      for (const inset of [.5, 2.5, 5, 7.5, 10]) {
+        if (inset >= d.len / 2) break;
+        const q = pointAt(d, end ? d.len - inset : inset), ground = tAt(q.x, q.z), top = q.y - .2;
+        const r = .48;
+        if (top - ground < 1.2 || !network.support(q.x, q.z, r, ground - .25, top, d, [], vehicleLink)) continue;
+        const C = T.get(q.x, q.z, 'conc');
+        const steel = T.get(q.x, q.z, 'steel');
+        obox(C, q.x, q.z, q.tx, q.tz, .31, .33, ground - .25, ground + .3, cPier);
+        obox(steel, q.x, q.z, q.tx, q.tz, .22, .24, ground + .3, top, footSteel);
+        obox(steel, q.x, q.z, q.tx, q.tz, .25, hw + .08, top - .24, top + .04, footSteel);
+        footSupports.push({ x: q.x, z: q.z, top, r: .33 });
+        break;
+      }
+    }
+    if (covered) {
+      // The construction photographs show a short concrete median pier that
+      // fans out into dark steel braces below the circular truss.
+      for (const share of [.5, .46, .54, .42, .58]) {
+        const q = pointAt(d, d.len * share), ground = tAt(q.x, q.z), top = q.y - .32;
+        if (top - ground < 4 || !network.support(q.x, q.z, .86, ground - .2, top, d, [], vehicleLink)) continue;
+        const C = T.get(q.x, q.z, 'conc'), steel = T.get(q.x, q.z, 'steel');
+        const cap = ground + Math.min(2.25, (top - ground) * .42);
+        obox(C, q.x, q.z, q.tx, q.tz, .57, .63, ground - .2, cap, cPier);
+        for (const along of [-1, 1]) for (const side of [-1, 1]) {
+          beam(steel, [q.x + q.tx * along * .24 - q.tz * side * .29, cap, q.z + q.tz * along * .24 + q.tx * side * .29],
+            [q.x + q.tx * along * .9 - q.tz * side * (hw - .16), top, q.z + q.tz * along * .9 + q.tx * side * (hw - .16)], .19, cSteel);
+        }
+        footSupports.push({ x:q.x, z:q.z, top:cap, r:.63 });
+        break;
+      }
+    }
+    for (let i = 1; i < F.length; i++) {
+      const a = F[i - 1], b = F[i], steel = T.get((a.x + b.x) / 2, (a.z + b.z) / 2, 'steel');
+      for (const side of [-1, 1]) beam(steel, at(a, side * hw, -.27), at(b, side * hw, -.27), .11, footSteel, .22);
+      if (!covered) continue;
+      // The photographed spans have a shallow white canopy and an exposed tubular spiral.
+      for (let part = 0; part < 6; part++) {
+        const u0 = (part / 3 - 1) * (hw + .13), u1 = ((part + 1) / 3 - 1) * (hw + .13);
+        const rise = u => 2.34 + .58 * Math.sqrt(Math.max(0, 1 - (u / (hw + .13)) ** 2));
+        steel.quad(at(a, u0, rise(u0)), at(a, u1, rise(u1)), at(b, u1, rise(u1)), at(b, u0, rise(u0)), UP, null, footRoof);
+        steel.quad(at(a, u1, rise(u1) - .045), at(a, u0, rise(u0) - .045), at(b, u0, rise(u0) - .045), at(b, u1, rise(u1) - .045), DOWN, null, footRoof);
+      }
+    }
+    if (!covered) return;
+    const spiral = s => {
+      const q = pointAt(d, s), phase = s * Math.PI * 2 / 2.85;
+      const u = Math.sin(phase) * (hw + .12);
+      return [q.x - q.tz * u, q.y + 1.12 + Math.cos(phase) * 1.78, q.z + q.tx * u];
+    };
+    const count = Math.ceil(d.len / .34);
+    let a = spiral(0);
+    for (let i = 1; i <= count; i++) {
+      const b = spiral(d.len * i / count);
+      beam(T.get((a[0] + b[0]) / 2, (a[2] + b[2]) / 2, 'steel'), a, b, .15, footSteel);
+      a = b;
+    }
+  }
+  function portalPier(d, f, top) {
+    const ground = tAt(f.x, f.z), half = d.hwV;
+    if (top - ground < 5.05 || water(f.x, f.z)) return false;
+    // When a service road occupies the space below a flyover, put the
+    // supports outside both carriageways and span them above traffic.
+    for (const extra of [1.4, 3.1, 5.0]) {
+      const reach = half + extra;
+      const from = side => ({ x: f.x + f.lx * side * reach, z: f.z + f.lz * side * reach });
+      const posts = [-1, 1].map(side => {
+        const p = from(side);
+        return { ...p, bottom: tAt(p.x, p.z) - .35, top, r: .68 };
+      });
+      if (posts.some(p => !network.check(p.x, p.z, p.r, p.bottom, p.top, d))) continue;
+      const count = Math.ceil(reach / .75);
+      const cap = Array.from({ length: count * 2 + 1 }, (_, i) => ({
+        ...from((i - count) / count), r: .72, bottom: top - .45, top
+      }));
+      if (!network.support(posts[0].x, posts[0].z, posts[0].r, posts[0].bottom, top, d, [...posts.slice(1), ...cap])) continue;
+      const C = T.get(f.x, f.z, 'conc');
+      for (const p of posts) {
+        obox(C, p.x, p.z, f.tx, f.tz, .47, .49, p.bottom, top - .22, cPier);
+        portalSupports.push({ x:p.x, z:p.z, r:.5, top });
+      }
+      obox(C, f.x, f.z, f.tx, f.tz, .62, reach + .49, top - .45, top, cGird);
+      return true;
+    }
+    return false;
+  }
   function sweep(d) {
     const F = frames(d), hw = d.hwV, n = F.length;
+    if (d.foot) dressFootbridge(d, F);
     const two = !d.oneway, lanesN = Math.max(1, d.lanes || 2);
     const bailey = /Bailey Road/i.test(d.name);
     const truss = d.truss || null;     // [s0, s1] of a steel truss span section (no concrete girder there)
@@ -574,7 +691,10 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
         x: f.x + f.lx * side * capWidth, z: f.z + f.lz * side * capWidth,
         r: Math.hypot(1.4, capWidth * 0.25), bottom: top - (bailey ? 1.7 : 1), top,
       }));
-      if(!network.support(f.x,f.z,d.kind==='gs'?Math.hypot(1.1,hw*.78):1.5,g-.5,top-1,d,cap))continue;
+      if (!network.support(f.x, f.z, d.kind === 'gs' ? Math.hypot(1.1, hw * .78) : 1.5, g - .5, top - 1, d, cap)) {
+        if (d.kind === 'fly') portalPier(d, f, top);
+        continue;
+      }
       const C = T.get(f.x, f.z, 'conc');
       if (d.kind === 'gs') {   // the old Setu: wall piers
         obox(C, f.x, f.z, f.tx, f.tz, 1.1, hw * 0.78, g - 0.5, top - 0.9, cPier);
@@ -816,8 +936,8 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       const q = pointAt(jp, 24); signs.push({ lines: ['जेपी सेतु', 'J.P. SETU · DIGHA – SONPUR'], x: q.x + q.tz * (jp.hwV - 0.8), y: q.y, z: q.z - q.tx * (jp.hwV - 0.8), yaw: Math.atan2(-q.tx, -q.tz), w: 3.6, h: 1.5, bg: '#0d5a2a', post: true });
     }
     for (const d of gsList) if (d.truss) { const q = pointAt(d, d.truss[0] + 10.6); signs.push({ lines: ['महात्मा गांधी सेतु', 'MAHATMA GANDHI SETU'], x: q.x, y: q.y + 4.6, z: q.z, yaw: Math.atan2(-q.tx, -q.tz), w: 4.2, h: 1.6, bg: '#0d5a2a' }); }
-    const atal = (osm.road.links || []).find((l) => l.id === 748845458);
-    if (atal) { const s = sAt(wb, atal.p[0], atal.p[1]); if (s !== null) gantry(['अटल पथ · एम्स ←', 'ATAL PATH · AIIMS ←'], wb, s - 300, '#0b4f9c'); }   // [rx-road]
+    const patli = (osm.road.links || []).find((l) => l.id === 748845458);
+    if (patli) { const s = sAt(wb, patli.p[0], patli.p[1]); if (s !== null) gantry(['पाटलि पथ · एम्स ←', 'PATLI PATH · AIIMS ←'], wb, s - 300, '#0b4f9c'); }
     // distance boards along both carriageways
     const named = [['Digha', 'दीघा'], ['Gandhi Maidan', 'गांधी मैदान'], ['Patna Medical College and Hospital', 'पी.एम.सी.एच.', 'PMCH'], ['Gaighat', 'गायघाट']];
     const pts = named.map(([n, hi, short]) => {
@@ -858,7 +978,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   if (trainGroup) meshes.push(trainGroup);
   for (const d of decks) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of d.p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } d.box = [x0, z0, x1, z1]; }
   const R = {
-    decks, links, linkIndex, network, jp, gsList, meshes, lampPos, rail, deckMat,
+    decks, links, linkIndex, network, jp, gsList, meshes, lampPos, rail, deckMat, footSupports, portalSupports,
     update: (t, dt) => { for (const f of ticks) f(t, dt); },
     routes() {
       const out=[];

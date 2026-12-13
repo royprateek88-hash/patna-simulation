@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { isIOS } from './settings.js';
 import { gltfLoader, initAssetCache, texture as sharedTexture } from './asset-cache.js';
 import { mergeGeometries, mergeVertices } from '../../lib/addons/BufferGeometryUtils.js';
-import { fallbackMotion, getBones, reach } from '../people/rig.js';
+import { CAR_SEATED_TIME, fallbackMotion, getBones, reach } from '../people/rig.js';
 import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
 import { loadPedestrianCast } from '../pedestrians/cast.js';
 import { loadScanReview } from '../pedestrians/scan-review.js';
@@ -29,7 +29,7 @@ export const VARIANTS = {
 };
 // The player's model (tools/assets/make-hero.mjs): built on the man_pattern body and rig.
 export const HERO = { name: 'hero', body: 'man_pattern' };
-export const AVATARS = ['man_tshirt', 'man_kurta', 'woman_saree', 'man_pattern', 'woman_office', 'man_plain', 'man_kurta2', 'teen'];
+export const AVATARS = ['man_tshirt', 'man_kurta', 'woman_saree', 'man_pattern', 'woman_office', 'man_plain', 'man_kurta2', 'man_kurta'];
 
 const ROOT = new URL('../../', import.meta.url).href;
 // every model is Draco-compressed (tools/assets/optimize.mjs); geometry is decoded off the main thread.
@@ -104,7 +104,7 @@ function glassPatch(sh) {
 diffuseColor.a = mix(diffuseColor.a, 0.93, gF * gF * gF);
 #include <opaque_fragment>`);
 }
-const GLASS = new THREE.MeshStandardMaterial(glassOptions);
+const GLASS = new THREE.MeshStandardMaterial({ ...glassOptions, name: 'Vehicle glazing' });
 GLASS.onBeforeCompile = glassPatch; GLASS.customProgramCacheKey = () => 'car-glass';
 // Source models (mostly Sketchfab exports) carry nonsense PBR values: half-metallic tyres, leather and
 // trims, and lamp lenses with roughness 1. Put each surface back to what it is physically.
@@ -129,7 +129,10 @@ function realMaterial(m) {
   // nothing on a car is a perfect diffuser: give flat 'roughness 1' atlases a satin sheen
   if (!m.roughnessMap && m.roughness > 0.9) m.roughness = 0.62;
 }
-const isGlass = (m) => !/tail|headlight|fog|lamp|mirror|cluster|compactor|windshield_text/i.test(m.name)
+// These Fortuner pane slots have supplier-assigned names. The front two
+// panes live in the door assemblies and keep their hinge transforms.
+const fortunerGlazing = /(?:^2020_Toyota_Fortuner_Legender_)(?:parts10SG|tailgate_window_rear9SG)$/;
+const isGlass = (m) => fortunerGlazing.test(m.name) || !/tail|headlight|fog|lamp|mirror|cluster|compactor|windshield_text/i.test(m.name)
   && (!m.color || m.color.r < Math.max(m.color.g, m.color.b) * 1.6 + 0.10)
   && (/glass|windscreen|windshield|window/i.test(m.name) || m.transmission > 0.55 || m.name === 'aiStandardSurface41SG');
 const tiny = (m) => !m.map || !m.map.image || (m.map.image.width || 0) <= 128;
@@ -169,18 +172,21 @@ function prepVehicle(node, fix = {}) {
   // traffic draws every material as its own instanced mesh: keep only the biggest textured ones,
   // the rest collapse to flat average colours (they are small: badges, lamps, trims, interior)
   const triN = new Map();
-  node.traverse((o) => { if (o.isMesh) triN.set(o.material, (triN.get(o.material) || 0) + (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3); });
-  const keepTex = new Set([...triN.entries()].filter(([m]) => m.map && !isGlass(m)).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([m]) => m));
   node.traverse((o) => {
     if (!o.isMesh) return;
     if (fix[o.material.name]) Object.assign(o.material, fix[o.material.name]), o.material.needsUpdate = o.material.userData.real = true;
     if (!isGlass(o.material)) realMaterial(o.material);
+    triN.set(o.material, (triN.get(o.material) || 0) + (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3);
+  });
+  const keepTex = new Set([...triN.entries()].filter(([m]) => m.map && !isGlass(m)).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([m]) => m));
+  node.traverse((o) => {
+    if (!o.isMesh) return;
     const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     g.applyMatrix4(m);
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
     if (!g.attributes.normal) g.computeVertexNormals();
-    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    if (!g.attributes.uv) ensureBoxUV(g);
     const nm = vehiclePartName(o, node);
     // lights4: indicator / fog / reverse lenses keep their own material and light up as signal lamps;
     // the rest of a head / tail cluster is the lamp itself
@@ -195,7 +201,7 @@ function prepVehicle(node, fix = {}) {
       if (w) w.bb.union(g.boundingBox); else wheels.push({ key: nm, bb: g.boundingBox.clone(), node: nm });
     }
     let mat = o.material;
-    if (mat === GLASS || mat === HI_GLASS || isGlass(mat)) mat = GLASS;
+    if (mat === GLASS || mat === HI_GLASS || mat === FORTUNER_GLASS || isGlass(mat)) mat = GLASS;
     else if ((tiny(mat) || !keepTex.has(mat)) && !mat.userData.paint && !mat.transparent && !mat.alphaTest) {
       const c = mat.color.clone(); if (mat.map?.image) c.multiply(avgColor(mat.map.image));
       const n = g.attributes.position.count, col = new Float32Array(n * 3), rm = new Float32Array(n * 2);
@@ -260,6 +266,106 @@ function prepVehicle(node, fix = {}) {
 // Motorbike_02 is the 110 cc automatic scooter (Activa / Jupiter class) built by tools/blender/build_scooter.py,
 // carrying the woman rider of the original traffic pack (see bikeRider).
 export const CARS = ['Scorpio', 'ScorpioS11', 'Bolero', 'Thar', 'Roxx', 'Fortuner', 'Creta', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Auto', 'Erick', 'Truck', 'Bus', 'Motorbike_02'];
+function ensureBoxUV(g, matrix = null) {
+  if (g.attributes.uv) return;
+  if (!g.attributes.normal) g.computeVertexNormals();
+  const pos = g.attributes.position, nor = g.attributes.normal, n = pos.count, uv = new Float32Array(n * 2);
+  const p = new THREE.Vector3(), nm = new THREE.Vector3();
+  const normM = matrix ? new THREE.Matrix3().getNormalMatrix(matrix) : null;
+  for (let i = 0; i < n; i++) {
+    p.fromBufferAttribute(pos, i); nm.fromBufferAttribute(nor, i);
+    if (matrix) { p.applyMatrix4(matrix); nm.applyMatrix3(normM); }
+    const ax = Math.abs(nm.x), ay = Math.abs(nm.y), az = Math.abs(nm.z);
+    if (ax >= ay && ax >= az) { uv[i * 2] = p.z; uv[i * 2 + 1] = p.y; }
+    else if (ay >= az) { uv[i * 2] = p.x; uv[i * 2 + 1] = p.z; }
+    else { uv[i * 2] = p.x; uv[i * 2 + 1] = p.y; }
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
+let _twTex = null;
+function threeWheelerTex() {
+  if (_twTex) return _twTex;
+  const make = (size, repeat, srgb, draw) => {
+    const c = document.createElement('canvas'); c.width = c.height = size;
+    draw(c.getContext('2d'), size);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); t.anisotropy = 4;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const hRand = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+  const canvasMap = (baseRgb) => make(256, 3.2, true, (g, s) => {
+    g.fillStyle = baseRgb; g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 2) {
+      for (let x = 0; x < s; x += 2) {
+        const warp = ((x >> 1) + (y >> 1)) & 1;
+        const n = hRand(x * 13 + y * 57) * 16 - 8;
+        const gr = hRand(((x >> 4) * 31) ^ ((y >> 4) * 17)) * 18 - 9;
+        const d = warp ? 7 + n + gr : -7 + n + gr;
+        g.fillStyle = d >= 0 ? `rgba(255,245,215,${(d / 255).toFixed(3)})` : `rgba(28,22,12,${(-d / 255).toFixed(3)})`;
+        g.fillRect(x, y, 2, 2);
+      }
+    }
+    // subtle sun-fade & dust marbling across rexine fabric panels
+    for (let k = 0; k < 28; k++) {
+      const gx = hRand(k * 7) * s, gy = hRand(k * 19) * s, r = 18 + hRand(k * 23) * 36;
+      const grd = g.createRadialGradient(gx, gy, 0, gx, gy, r);
+      grd.addColorStop(0, k % 2 ? 'rgba(65,52,28,0.08)' : 'rgba(245,220,165,0.06)');
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grd; g.fillRect(0, 0, s, s);
+    }
+  });
+  const canvasBump = make(256, 3.2, false, (g, s) => {
+    g.fillStyle = '#808080'; g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 2) for (let x = 0; x < s; x += 2) {
+      const w = ((x >> 1) + (y >> 1)) & 1 ? 148 : 108;
+      const v = Math.round(w + (hRand(x * 7 + y * 29) - 0.5) * 28);
+      g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, y, 2, 2);
+    }
+  });
+  const enamelMap = (baseHex, flakeHex) => make(256, 1.8, true, (g, s) => {
+    g.fillStyle = baseHex; g.fillRect(0, 0, s, s);
+    for (let k = 0; k < 1800; k++) {
+      g.fillStyle = k % 3 ? flakeHex : 'rgba(0,0,0,0.08)';
+      g.fillRect(hRand(k * 3) * s, hRand(k * 11) * s, 2, 2);
+    }
+    for (let k = 0; k < 20; k++) {
+      const gx = hRand(k * 13) * s, gy = hRand(k * 29) * s, r = 24 + hRand(k * 5) * 44;
+      const grd = g.createRadialGradient(gx, gy, 0, gx, gy, r);
+      grd.addColorStop(0, 'rgba(130,115,92,0.07)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grd; g.fillRect(0, 0, s, s);
+    }
+  });
+  const seatMap = make(256, 3.5, true, (g, s) => {
+    g.fillStyle = '#26201c'; g.fillRect(0, 0, s, s);
+    for (let x = 0; x < s; x += 32) {
+      g.fillStyle = 'rgba(0,0,0,0.34)'; g.fillRect(x, 0, 3, s);
+      g.fillStyle = 'rgba(255,240,220,0.05)'; g.fillRect(x + 3, 0, 2, s);
+    }
+    for (let k = 0; k < 1400; k++) {
+      g.fillStyle = k % 2 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.06)';
+      g.fillRect(hRand(k * 5) * s, hRand(k * 9) * s, 2, 2);
+    }
+  });
+  const floorMap = make(128, 6.0, true, (g, s) => {
+    g.fillStyle = '#1b1c1e'; g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 8) {
+      g.fillStyle = '#252629'; g.fillRect(0, y, s, 4);
+      g.fillStyle = 'rgba(130,118,98,0.10)'; g.fillRect(0, y + 4, s, 2);
+    }
+  });
+  return (_twTex = {
+    autoCanvas: canvasMap('#c7922c'),
+    erkRoof: canvasMap('#aba393'),
+    canvasBump,
+    autoBody: enamelMap('#124420', 'rgba(85,155,105,0.07)'),
+    erkBody: enamelMap('#153a5c', 'rgba(95,145,195,0.08)'),
+    seatMap,
+    floorMap,
+  });
+}
+
 const CAR_FIX = {
   // 'plastic' carries a baked seat-AO atlas whose UVs land on the roof and pillars as zebra stripes:
   // the real Creta has a gloss-black roof and pillars.
@@ -268,16 +374,58 @@ const CAR_FIX = {
   // 11-14SG are the fog / indicator / repeater lamps: flat white diffuse reads as lit bulbs by day.
   Thar: { aiStandardSurface37SG: { color: new THREE.Color(0x6a0a08), roughness: 0.15 }, aiStandardSurface38SG: { metalness: 0, roughness: 0.85, metalnessMap: null, roughnessMap: null },
     ...Object.fromEntries([11, 12, 13, 14].map((n) => [`aiStandardSurface${n}SG`, { color: new THREE.Color(0xaeb2b4), roughness: 0.1, metalness: 0.65 }])) },
-  // three-wheelers: glossy enamelled sheet metal and painted steel rims, not plastic + mirror chrome
-  Auto: { auto_body: { roughness: 0.3, metalness: 0 }, auto_rim: { color: new THREE.Color(0x8d9195), roughness: 0.42, metalness: 0.55 } },
-  Erick: { erk_body: { roughness: 0.3, metalness: 0 }, erk_rim: { color: new THREE.Color(0x8d9195), roughness: 0.42, metalness: 0.55 } },
+  // three-wheelers: authentic Patna forest-green & navy enamelled steel with heavy woven rexine canvas,
+  // ribbed rubber mats, faux-leather seats and tarnished painted rims (no toy lime/yellow plastic)
+  get Auto() {
+    const t = threeWheelerTex();
+    return {
+      auto_body: { color: new THREE.Color(0xffffff), map: t.autoBody, roughness: 0.24, metalness: 0.20, envMapIntensity: 0.88 },
+      auto_canvas: { color: new THREE.Color(0xffffff), map: t.autoCanvas, bumpMap: t.canvasBump, bumpScale: 0.015, roughness: 0.88, metalness: 0, envMapIntensity: 0.30 },
+      auto_seat: { color: new THREE.Color(0xffffff), map: t.seatMap, bumpMap: t.canvasBump, bumpScale: 0.008, roughness: 0.66, metalness: 0, envMapIntensity: 0.35 },
+      auto_floor: { color: new THREE.Color(0xffffff), map: t.floorMap, roughness: 0.90, metalness: 0, envMapIntensity: 0.28 },
+      auto_black: { color: new THREE.Color(0x171819), roughness: 0.86, metalness: 0, envMapIntensity: 0.30 },
+      auto_tyre: { color: new THREE.Color(0x161617), roughness: 0.88, metalness: 0, envMapIntensity: 0.28 },
+      auto_rim: { color: new THREE.Color(0x7c8084), roughness: 0.46, metalness: 0.52, envMapIntensity: 0.68 },
+      auto_chrome: { color: new THREE.Color(0xb2b6ba), roughness: 0.24, metalness: 0.82, envMapIntensity: 0.92 },
+    };
+  },
+  get Erick() {
+    const t = threeWheelerTex();
+    return {
+      erk_body: { color: new THREE.Color(0xffffff), map: t.erkBody, roughness: 0.26, metalness: 0.20, envMapIntensity: 0.88 },
+      erk_roof: { color: new THREE.Color(0xffffff), map: t.erkRoof, bumpMap: t.canvasBump, bumpScale: 0.014, roughness: 0.88, metalness: 0, envMapIntensity: 0.30 },
+      erk_seat: { color: new THREE.Color(0xffffff), map: t.seatMap, bumpMap: t.canvasBump, bumpScale: 0.008, roughness: 0.66, metalness: 0, envMapIntensity: 0.35 },
+      erk_floor: { color: new THREE.Color(0xffffff), map: t.floorMap, roughness: 0.90, metalness: 0, envMapIntensity: 0.28 },
+      erk_black: { color: new THREE.Color(0x171819), roughness: 0.86, metalness: 0, envMapIntensity: 0.30 },
+      erk_tyre: { color: new THREE.Color(0x161617), roughness: 0.88, metalness: 0, envMapIntensity: 0.28 },
+      erk_rim: { color: new THREE.Color(0x7c8084), roughness: 0.46, metalness: 0.52, envMapIntensity: 0.68 },
+      erk_chrome: { color: new THREE.Color(0xb2b6ba), roughness: 0.24, metalness: 0.82, envMapIntensity: 0.92 },
+    };
+  },
 };
 
 // Cars that have a separate full-detail model in assets/models/cars/hi/
 const HI = [SCORPIO_S11, 'Thar', 'Roxx', 'Fortuner', 'Creta', 'Scorpio', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Truck', 'Bus', 'Motorbike_02'];
 // Real car materials: clear-coated paint on the biggest painted surface, proper tinted glass, env reflections.
-const HI_GLASS = new THREE.MeshPhysicalMaterial({ ...glassOptions, clearcoat: 0.46, clearcoatRoughness: 0.16 });
+const HI_GLASS = new THREE.MeshPhysicalMaterial({
+  ...glassOptions, name: 'Vehicle glazing', clearcoat: 0.46, clearcoatRoughness: 0.16,
+});
 HI_GLASS.onBeforeCompile = glassPatch; HI_GLASS.customProgramCacheKey = () => 'car-glass-hi';
+// Front panes are often a single outward-facing surface. The open leaf also
+// exposes the cabin side of that same surface.
+const DOOR_GLASS = GLASS.clone();
+DOOR_GLASS.name = 'Front door glazing'; DOOR_GLASS.side = THREE.DoubleSide;
+DOOR_GLASS.onBeforeCompile = glassPatch; DOOR_GLASS.customProgramCacheKey = GLASS.customProgramCacheKey;
+const HI_DOOR_GLASS = HI_GLASS.clone();
+HI_DOOR_GLASS.name = DOOR_GLASS.name; HI_DOOR_GLASS.side = THREE.DoubleSide;
+HI_DOOR_GLASS.onBeforeCompile = glassPatch; HI_DOOR_GLASS.customProgramCacheKey = HI_GLASS.customProgramCacheKey;
+const FORTUNER_GLASS = new THREE.MeshPhysicalMaterial({
+  ...glassOptions, name: 'Fortuner laminated glass', color: 0x212b32, opacity: .48,
+  roughness: .11, envMapIntensity: 1.2, clearcoat: .55, clearcoatRoughness: .09,
+  side: THREE.DoubleSide,
+});
+FORTUNER_GLASS.onBeforeCompile = glassPatch;
+FORTUNER_GLASS.customProgramCacheKey = () => 'fortuner-glazing';
 const S11_GLASS = new THREE.MeshPhysicalMaterial({
   ...glassOptions, name: 'glass_tint', color: 0x151c22, opacity: .735, roughness: .15,
   envMapIntensity: .77, clearcoat: .32, clearcoatRoughness: .14,
@@ -299,6 +447,11 @@ function polishCar(node, hi = false) {
     for (const tex of [m.map, m.normalMap, m.roughnessMap]) {
       if (tex?.image?.width >= 256) tex.anisotropy = hi ? 8 : 4;
     }
+    if (fortunerGlazing.test(m.name)) { o.material = FORTUNER_GLASS; return; }
+    if (/^door_(driver|passenger)_glass_/.test(o.name) || (isGlass(m) && movingPart(o, node) && !classic)) {
+      o.material = hi ? HI_DOOR_GLASS : DOOR_GLASS;
+      return;
+    }
     if (isGlass(m)) { o.material = classic ? S11_GLASS : hi ? HI_GLASS : GLASS; return; }
     if (classic) {
       m.userData.real = true;
@@ -316,20 +469,21 @@ function polishCar(node, hi = false) {
     // trim use their alpha, roughness and environment reflections in the driving view.
     if (m.transmission > 0) { m.transmission = 0; m.needsUpdate = true; }
     if (m.transparent) { m.depthWrite = false; m.forceSinglePass = true; }
-    if (!noPaint && (bodyPaint.test(m.name) || importedPaint.test(m.name) || (thar && tharPaint.test(m.name)))) {
+    const threeWheelerPaint = /^(auto|erk)_body$/i.test(m.name);
+    if ((!noPaint && (bodyPaint.test(m.name) || importedPaint.test(m.name) || (thar && tharPaint.test(m.name)))) || threeWheelerPaint) {
       if (!swap.has(m)) {
         const p = new THREE.MeshPhysicalMaterial({
           userData: { paint: true }, name: m.name, color: m.color, map: m.map,
-          normalMap: m.normalMap, roughness: thar ? .38 : THREE.MathUtils.clamp(m.roughness, .3, .42),
+          normalMap: m.normalMap, roughness: thar ? .38 : threeWheelerPaint ? .26 : THREE.MathUtils.clamp(m.roughness, .3, .42),
           // automotive paint: a dielectric base coat (light metallic flake) under a full, glass-smooth clear coat
-          roughnessMap: m.roughnessMap, metalness: thar ? .03 : .12, clearcoat: thar ? .81 : 1,
-          clearcoatRoughness: thar ? .115 : .045, specularIntensity: thar ? .39 : .5, envMapIntensity: thar ? .81 : 1, side: m.side,
+          roughnessMap: m.roughnessMap, metalness: thar ? .03 : threeWheelerPaint ? .18 : .12, clearcoat: thar ? .81 : threeWheelerPaint ? .72 : 1,
+          clearcoatRoughness: thar ? .115 : threeWheelerPaint ? .18 : .045, specularIntensity: thar ? .39 : .5, envMapIntensity: thar ? .81 : threeWheelerPaint ? .88 : 1, side: m.side,
         });
         if (thar && m.map) p.color.setRGB(.63, .73, .77);
         swap.set(m, p);
       }
       o.material = swap.get(m);
-    } else if (m.envMapIntensity !== undefined) m.envMapIntensity = Math.max(m.envMapIntensity, 1);
+    } else if (m.envMapIntensity !== undefined && !/^(auto|erk)_(canvas|roof|seat|floor|black|tyre)/i.test(m.name)) m.envMapIntensity = Math.max(m.envMapIntensity, 1);
   });
 }
 // Share original full-detail assets between player cars and nearby traffic.
@@ -344,7 +498,15 @@ async function finishHighModel(name, pending) {
   try {
     const g = await pending;
     const h = g.scene.getObjectByName('veh_' + name) || g.scene, fx = CAR_FIX[name] || {};
-    h.traverse((o) => { if (o.isMesh && fx[o.material.name]) Object.assign(o.material, fx[o.material.name]).userData.real = true; });
+    h.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(h.matrixWorld).invert();
+    h.traverse((o) => {
+      if (!o.isMesh) return;
+      if (fx[o.material.name]) Object.assign(o.material, fx[o.material.name]).userData.real = true;
+      if (/^(Auto|Erick)$/.test(name) && !o.geometry.attributes.uv) {
+        ensureBoxUV(o.geometry, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+      }
+    });
     h.updateMatrixWorld(true);
     polishCar(h, true);
     if (name === SCORPIO_S11) finishScorpioS11(h);
@@ -364,7 +526,11 @@ async function loadVehicles(quality, requested) {
   ]);
   for (const ch of g.scene.children) {
     const name = ch.name.replace(/^veh_/, '');
+    // The bundled Defender is excluded from the playable fleet.
+    if (name === 'SUV_03') continue;
     A.veh[name] = prepVehicle(ch);
+    // These shells have opaque windows baked into the body texture and no cockpit.
+    A.veh[name].exteriorOnly = /^(EV|Hatchback|Luxury|SUV)_/.test(name);
   }
   cars.forEach((g, i) => {
     const node = g.scene.getObjectByName('veh_' + CARS[i]) || g.scene;
@@ -440,7 +606,10 @@ async function loadPeople() {
   const npcMode = new URLSearchParams(location.search).get('npc');
   const scans = npcMode === 'scans' ? loadScanReview(ROOT, loader, loadMotion) : [];
   const adults = npcMode === 'adults' ? loadPedestrianCast(ROOT, loader, loadMotion, { adults: true }) : [];
-  const fetchCast = () => loadPedestrianCast(ROOT, loader, loadMotion).catch(error => {
+  const fetchCast = () => Promise.all([
+    loadPedestrianCast(ROOT, loader, loadMotion, { adults: true }),
+    loadPedestrianCast(ROOT, loader, loadMotion),
+  ]).then(([ad, ped]) => [...ad, ...ped]).catch(error => {
     console.warn('[pedestrians] using the bundled base cast', error.message);
     return [];
   });
@@ -610,7 +779,7 @@ export function statueFigure(who = 1, clip = 'walk', t = 0.32) {
 export function seatedPerson(who, pose = 'sitC') {
   const tpl = who === HERO.name ? A.hero : A.people[who];
   const poses = tpl.seated ||= new Map();
-  if (!poses.has(pose)) poses.set(pose, bakePose(tpl, pose, 0.65 + (who === HERO.name ? 7 : who) * 0.16));
+  if (!poses.has(pose)) poses.set(pose, bakePose(tpl, pose, CAR_SEATED_TIME));
   return poses.get(pose);
 }
 
@@ -691,7 +860,7 @@ export function occupants(variant, type, dims, seed, player = false) {
     const cabin = { side: electric ? 0.48 : 0.56, roof: electric ? 1.69 : 1.55, fore: electric ? 0.99 : 0.92, aft: -1.06 };
     const seats = [seat(0, electric ? 0.83 : 0.74, electric ? 0.41 : 0.32, driver, 0.91, true)];
     if (seed % 5 !== 0) seats.push(seat(0.23, 0.79, -0.49, seed % 2 ? 2 : 4, 0.90));
-    if (seed % 3 === 0) seats.push(seat(-0.23, 0.79, -0.53, 7, 0.73));
+    if (seed % 3 === 0) seats.push(seat(-0.23, 0.79, -0.53, (seed + 1) % 7, 0.90));
     return seats.map((s) => fitSeat(s, cabin));
   }
   if (type === 'bus' || type === 'truck') {
@@ -714,8 +883,8 @@ export function occupants(variant, type, dims, seed, player = false) {
   const seats = [seat(-seatX, cabin.hip, cabin.front, driver, 0.92, true)];
   if (seed % 5 < 3) seats.push(seat(seatX, cabin.hip, cabin.front, seed % 2 ? 4 : 2, 0.91));
   if (seed % 5 === 1 || seed % 5 === 2) {
-    seats.push(seat(w * 0.19, cabin.hip - 0.03, cabin.rear, 7, 0.75));
-    if (seed % 5 === 2) seats.push(seat(-w * 0.19, cabin.hip - 0.03, cabin.rear, 7, 0.68));
+    seats.push(seat(w * 0.19, cabin.hip - 0.03, cabin.rear, (seed + 1) % 7, 0.91));
+    if (seed % 5 === 2) seats.push(seat(-w * 0.19, cabin.hip - 0.03, cabin.rear, (seed + 3) % 7, 0.89));
   }
   return seats.map((s) => fitSeat(s, cabin));
 }

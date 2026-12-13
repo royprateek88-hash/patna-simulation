@@ -9,6 +9,7 @@ import { lampKind, movingPart, collectLamps, buildAux, auxLampMat, beamMaterial,
 import { VehicleDoor } from '../vehicles/door.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
 import { buildInterior } from '../vehicles/car-interior.js';
+import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
 
 let beamMap, plateMesh;
 // The modelled steering wheel (int_wheel_* meshes) goes under a pivot on its column axis so it can turn.
@@ -107,11 +108,13 @@ export function bounds(x, z, r, world, foot, prevX, y) {
   return { x: nx - x, z: nz - z };
 }
 
+const CITY_CAR_POWER = { Alto: .77, Hatchback_01: .65, Hatchback_02: .80, EV_01: .72 };
+
 // Sprung mass per class: w = body natural frequency (rad/s), z = damping ratio, p / r = pitch / roll
-// per m/s² of longitudinal / lateral acceleration. Tall SUVs and autos lean more and settle slower.
+// per m/s² of longitudinal / lateral acceleration.
 const SUSPENSION = {
-  hatch: { w: 10, z: .55, p: .0034, r: .0042 }, sedan: { w: 9.5, z: .55, p: .0036, r: .0046 },
-  suv: { w: 8, z: .5, p: .0044, r: .0062 }, auto: { w: 8.5, z: .45, p: .004, r: .0072 },
+  hatch: { w: 10, z: .66, p: .0034, r: .0042 }, sedan: { w: 9.5, z: .66, p: .0036, r: .0046 },
+  suv: { w: 8, z: .62, p: .0044, r: .0062 }, auto: { w: 8.5, z: .45, p: .004, r: .0072 },
   bus: { w: 6, z: .5, p: .003, r: .0058 }, truck: { w: 6, z: .5, p: .003, r: .0058 }, bike: { w: 12, z: .6, p: .0028, r: 0 },
 };
 
@@ -145,6 +148,7 @@ function sharedHeadlight(scene) {
 export class PlayerVehicle {
   constructor(scene, type, variant, options = {}) {
     this.type = type; this.P = TYPES[type]; this.variant = variant;
+    this.driveForce = this.P.accel * .64 * (CITY_CAR_POWER[variant] ?? 1) / Math.sqrt(this.P.mass);
     const vd = A.veh[variant]; this.dims = { L: vd.L, W: vd.W, H: vd.H };
     this.group = new THREE.Group();
     this.chassis = new THREE.Group();
@@ -155,6 +159,7 @@ export class PlayerVehicle {
     const detailed = options.detailed !== false && vd.hi;
     this.detailed = Boolean(detailed);
     this.trafficOnly = !!options.traffic;
+    const detailedExterior = vd.exteriorOnly && !this.trafficOnly;
     this.paint = new Map(); this.paintColor = options.paint || null;
     const wheelSet = new Set(vd.wheels.map((w) => w.node));
     const src = (detailed || vd.node).clone(true);
@@ -187,11 +192,13 @@ export class PlayerVehicle {
       const signalLens = lampKind(o.material.name) >= 0 && !movingPart(o, src);
       if (k === 'tail') hasTail = true;
       if ((k === 'head' || k === 'tail') && !signalLens) {
-        if (k === 'tail') o.material = this.tailMat;
-        else if (!classic || o.material.name === 'led_white') o.material = this.headMat;
+        const lamp = k === 'tail' ? this.tailMat : this.headMat;
+        if (detailedExterior && o.material.map) detailTrafficLamp(lamp, o.material);
+        if (k === 'tail' || !classic || o.material.name === 'led_white') o.material = lamp;
         o.castShadow = false;
       }
       if (wheelSet.has(k)) wheelObjs.push(o);
+      else if (detailedExterior) o.material = detailTrafficBody(o.material);
       if (type === 'bike' && !wheelSet.has(o.name.split('_')[0]) && (k === 'rider' || /component|^Motor/.test(o.material.name))) (this.riderMeshes ||= []).push(o);
     });
     // wheels go on the chassis group (no body roll), each under a pivot at its centre
@@ -230,7 +237,9 @@ export class PlayerVehicle {
           o.material=loadedMaterials.get(o.material);
         }
       }
-      return { pivot, mesh: spin, contactY, front: w.front, r: (bb.max.y - bb.min.y) / 2, base: pivot.position.clone() };
+      const r = (bb.max.y - bb.min.y) / 2;
+      if (detailedExterior) spin.add(detailTrafficTyre(r, bb.max.x - bb.min.x));
+      return { pivot, mesh: spin, contactY, front: w.front, r, base: pivot.position.clone() };
     });
     const front = this.wheels.filter((w) => w.front), back = this.wheels.filter((w) => !w.front);
     this.frontAxle = front.length ? front.reduce((n, w) => n + w.pivot.position.z, 0) / front.length : vd.L * 0.31;
@@ -327,48 +336,34 @@ export class PlayerVehicle {
     this.steer = 0; this.speed = 0; this.vf = 0; this.slip = 0; this.pitch = 0; this.roll = 0;
     this.driven = false; this.braking = false; this.impact = 0; this.lean = 0;
     this.steerAngle = 0; this.pedal = 0; this.reverseTime = 0; this.travel = 0; this.yawTravel = 0;
-    // turn indicators: nothing lit by default. side +1 = left, -1 = right; manual (Q / E) or auto (a held turn)
-    this.indicator = { side: 0, manual: false, since: 0, held: 0, heldSide: 0, hyaw: 0, yaw: 0, straight: 0, onFor: 0 };
+    this.indicator = { side: 0, since: 0 };
     this.hazard = false;
   }
   // Q / E: indicate left / right (pressing the same side again cancels), X: hazards
   signal(side) {
     const ind = this.indicator;
-    if (ind.side === side && ind.manual) { ind.side = 0; ind.manual = false; return 'Indicator off'; }
-    Object.assign(ind, { side, manual: true, since: performance.now() / 1000, yaw: 0, straight: 0, onFor: 0 });
+    if (ind.side === side) { ind.side = 0; return 'Indicator off'; }
+    ind.side = side;
+    ind.since = performance.now() / 1000;
     return side > 0 ? 'Indicating left' : 'Indicating right';
   }
-  toggleHazard() { this.hazard = !this.hazard; return this.hazard ? 'Hazard lights on' : 'Hazard lights off'; }
-  // A driver's indicators: on for a deliberate, sustained turn or lane change while rolling (> ~8 km/h), never
-  // for small corrections or while standing; cancelled when the wheel comes back straight (self-cancel), and a
-  // stalk set by hand also cancels itself once the turn it was set for is done.
-  updateIndicator(dt, steerIn, forward, yawRate) {
-    const ind = this.indicator, now = performance.now() / 1000, v = Math.abs(forward);
-    if (!this.driven) { ind.side = 0; ind.manual = false; ind.held = 0; return; }
-    const s = Math.sign(steerIn), wheel = this.steer;   // input and the (smoothed) wheel, +1 = left
-    // how long the wheel has been held one way, and how far the car has turned while held
-    if (s && Math.abs(wheel) > 0.35 && s === ind.heldSide) { ind.held += dt; ind.hyaw += yawRate * dt; }
-    else if (s && Math.abs(wheel) > 0.35) { ind.heldSide = s; ind.held = dt; ind.hyaw = yawRate * dt; }
-    else { ind.held = 0; ind.heldSide = 0; ind.hyaw = 0; }
-    if (ind.side) {
-      ind.onFor += dt;
-      ind.yaw += yawRate * dt;
-      ind.straight = Math.abs(wheel) < 0.12 ? ind.straight + dt : 0;
-      const turned = Math.abs(ind.yaw) > 0.5;   // a real turn (~30 deg) was made in the signalled direction
-      if (!ind.manual) {
-        // auto: off once the wheel is straight again (after at least three flashes), or when the car stops
-        if ((ind.straight > 0.25 && ind.onFor > 2) || v < 0.8 || (s && s !== ind.side && Math.abs(wheel) > 0.35)) ind.side = 0;
-      } else if (turned && ind.straight > 0.25) { ind.side = 0; ind.manual = false; }
-      return;
-    }
-    // a held turn (or a lane-change swerve) while rolling: ~0.35 s of the wheel held over, or 5 deg turned
-    if (v > 2.2 && ind.heldSide && ind.held > 0.35 && (Math.abs(wheel) > 0.55 || Math.abs(ind.hyaw) > 0.09)) {
-      Object.assign(ind, { side: ind.heldSide, manual: false, since: now, yaw: ind.hyaw, straight: 0, onFor: 0 });
-    }
+  toggleHazard() {
+    this.hazard = !this.hazard;
+    this.indicator.since = performance.now() / 1000;
+    return this.hazard ? 'Hazard lights on' : 'Hazard lights off';
   }
   get r() { return this.dims.W / 2 + 0.3; }
   getDoor(side) { return this.doors.get(side); }
-  setDriven(d) { this.driven = d; this.driver.visible = d; if (!d && this.headlight?.owner === this) { this.headlight.spot.intensity = 0; this.headlight.owner = null; } for (const m of this.riderMeshes || []) m.visible = d && !this.driver.children.length; }
+  setDriven(d) {
+    this.driven = d;
+    this.driver.visible = d;
+    if (!d) this.indicator.side = 0;
+    if (!d && this.headlight?.owner === this) {
+      this.headlight.spot.intensity = 0;
+      this.headlight.owner = null;
+    }
+    for (const m of this.riderMeshes || []) m.visible = d && !this.driver.children.length;
+  }
   dispose() {
     this.group.removeFromParent();
     for (const geometry of this.ownedGeometry) geometry.dispose();
@@ -392,15 +387,15 @@ export class PlayerVehicle {
     const offRoad = world.offRoad ? world.offRoad(this.x, this.z) : Math.abs(this.x) > 12.8 && Math.abs(this.z) < C.ZEND - 30;
     this.offRoad = offRoad;
     const vmax = P.maxV * (offRoad ? 0.55 : 1);
-    const pedal = !brake ? throttle : 0;
+    const pedal = brake || hand || forward < -.08 ? 0 : throttle;
     const mass = P.mass || 1;
-    this.pedal = THREE.MathUtils.lerp(this.pedal, pedal, 1 - Math.exp(-dt * (pedal ? 5.4 / Math.sqrt(mass) : 9.0)));
-    // steering weighs up with speed: quick to wind on when parking, calm and progressive on the highway;
-    // letting go, the castor self-centres it at the old rate
-    const steerRate = steer ? 5.6 / (1 + Math.abs(forward) / 28) : 8.4;
-    this.steer = THREE.MathUtils.lerp(this.steer, steer, 1 - Math.exp(-dt * steerRate));
-    this.reverseTime = brake && forward < 0.25 ? this.reverseTime + dt : 0;
-    const reversing = brake && this.reverseTime > 0.23 && forward < 0.25;
+    this.pedal = THREE.MathUtils.damp(this.pedal, pedal, pedal ? 6.8 / Math.sqrt(mass) : 16, dt);
+    const steerRate = THREE.MathUtils.lerp(8.2, 4.5, THREE.MathUtils.smoothstep(Math.abs(forward), 3, 25));
+    this.steer = THREE.MathUtils.damp(this.steer, steer, steer ? steerRate : 9.6, dt);
+    // On a shared brake/reverse control, reversing engages after a deliberate
+    // hold at a standstill. Both pedals pressed still act as a brake.
+    this.reverseTime = brake && !throttle && !hand && forward < .08 ? this.reverseTime + dt : 0;
+    const reversing = this.reverseTime >= .30;
     this.reversing = reversing; this.fogLamp = traffic?.env?.fogLamp || 0;
     // env-life: weather grip. envGrip = ENV.traction (wet ~0.7, standing water lower). Deep puddles above
     // ~70 km/h can aquaplane: a brief loss of grip and braking, then the tyres bite again.
@@ -413,36 +408,41 @@ export class PlayerVehicle {
     this.aqua = Math.max(0, (this.aqua || 0) - dt); this.aquaCd = Math.max(0, (this.aquaCd || 0) - dt);
     const aquaK = this.aqua > 0 ? 0.3 : 1;
     let accel = 0;
-    if (hand || (brake && !reversing) || (throttle && forward < -0.18)) {
-      // dry tarmac ~9.6 m/s2; wet ~6.7 (traction 0.7); aquaplaning almost nothing
-      const strength = (hand ? Math.min(P.brake, 7.5) : Math.min(P.brake, offRoad ? 5.6 : 9.6 * (this.envGrip !== undefined ? tr : 1 - wet * 0.17))) * aquaK;
+    const stopping = hand || (brake && !reversing) || (throttle && forward < -.08);
+    if (stopping) {
+      const brakeInput = hand ? 1 : brake || throttle;
+      const gripBrake = hand ? 6.8 : offRoad ? 5.6 : 9.4 * tr;
+      const strength = Math.min(P.brake, gripBrake) * (brakeInput * (1.3 - .3 * brakeInput)) * aquaK;
       accel = -Math.sign(forward) * Math.min(Math.abs(forward) / dt, strength);
-    } else if (reversing) accel = forward > -6.2 ? -P.accel * 0.32 : 0;
-    else {
-      const drag = (this.driven ? 0.68 : 2.8) + forward * forward * 0.0022;
-      const engine = P.accel * 0.69 * THREE.MathUtils.clamp(1 - Math.max(0, forward) / vmax, 0, 1.0);
+    } else if (reversing) {
+      const reverseLimit = offRoad ? 3.8 : 5.5;
+      accel = -brake * P.accel * .32 * THREE.MathUtils.clamp(1 + forward / reverseLimit, 0, 1);
+    } else {
+      const drag = (drive ? .27 : 2.8) + forward * forward * .0014;
+      const ratio = Math.max(0, forward) / vmax;
+      const engine = this.driveForce * THREE.MathUtils.clamp(1 - ratio * ratio, 0, 1);
       accel = this.pedal * engine - Math.sign(forward) * Math.min(Math.abs(forward) / dt, drag);
     }
-    const grade = drive && !hand && !brake ? Math.sin(this.slope || 0) * 9.81 : 0;
+    const grade = drive && !stopping && !reversing ? Math.sin(this.slope || 0) * 9.81 : 0;
     const speed = forward + (accel + grade) * dt;
-    const maxTurn = P.steer / (1 + (Math.abs(speed) / 12) ** 1.55);
+    const grip = (offRoad ? .65 : this.envGrip !== undefined ? .4 + .6 * tr : 1 - wet * .17) * aquaK;
+    const latLimit = 8.0 * grip * Math.min(1.05, P.grip / 11);
+    // Scale the full steering range with available tyre grip. The first part of
+    // a steering press still makes a small correction at motorway speeds.
+    const parkingCurvature = Math.tan(P.steer) / this.wheelbase;
+    const cornerLoad = speed * speed * parkingCurvature / latLimit;
+    const maxTurn = Math.atan(this.wheelbase * parkingCurvature / Math.hypot(1, cornerLoad));
     this.steerAngle = this.steer * maxTurn;
-    // lateral grip falls less than braking grip (keeps it fun): wet traction 0.7 -> 0.82 of the dry limit
-    const grip = (offRoad ? .65 : this.envGrip !== undefined ? 0.4 + 0.6 * tr : 1 - wet * .17) * aquaK;
-    // tyre limit (lateral m/s²): past it the car runs wide (understeer) instead of turning harder
-    const latLimit = 8.2 * grip * Math.min(1.05, P.grip / 11);
-    const yawRate = THREE.MathUtils.clamp(speed * Math.tan(this.steerAngle) / this.wheelbase,
-      -latLimit / Math.max(2, Math.abs(speed)), latLimit / Math.max(2, Math.abs(speed)));
-    const midYaw = this.yaw + (yawRate + this.spin) * dt * 0.5;
+    const yawRate = speed * Math.tan(this.steerAngle) / this.wheelbase;
+    const midYaw = this.yaw + (yawRate + this.spin) * dt * .5;
     this.yaw += (yawRate + this.spin) * dt;
-    this.updateIndicator(dt, steer, speed, yawRate);
     this.spin *= Math.exp(-dt * 5.5);
     const slip = lateral * Math.exp(-dt * P.grip * (hand ? 0.38 : grip));
     this.slip = Math.abs(slip);
     const sin = Math.sin(midYaw), cos = Math.cos(midYaw);
     this.vx = sin * speed + cos * slip; this.vz = cos * speed - sin * slip;
     if (Math.abs(this.vx) + Math.abs(this.vz) < 0.02) this.vx = this.vz = 0;
-    this.braking = (brake && !reversing && forward > 0.15) || hand;
+    this.braking = Boolean(hand || (stopping && Math.abs(forward) > .15));
     this.impact = 0; this.impactVehicle = null;
     const steps = Math.max(1, Math.ceil(Math.hypot(this.vx, this.vz) * dt / 0.32));
     for (let i = 0; i < steps; i++) {
@@ -477,7 +477,28 @@ export class PlayerVehicle {
       this.lean = THREE.MathUtils.damp(this.lean, THREE.MathUtils.lerp(parkedLean, movingLean, support), support ? 7 : 3.6, dt);
       if (this.tipped && support > .9 && Math.abs(this.lean) < .12) this.tipped = 0;
     }
+    this.groundVisuals(world);
     this.render(dt, night);
+  }
+
+  groundVisuals(world, settle = false) {
+    if (!world.driveSurfaceAt || this.trafficOnly) return;
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    if (settle) {
+      const front = world.heightAt(this.x + sin * this.frontAxle, this.z + cos * this.frontAxle, this.y);
+      const back = world.heightAt(this.x + sin * this.backAxle, this.z + cos * this.backAxle, this.y);
+      this.y = THREE.MathUtils.lerp(back, front, -this.backAxle / this.wheelbase);
+      this.slope = -Math.atan2(front - back, this.wheelbase);
+    }
+    const slope = this.slope || 0, c = Math.cos(slope), s = Math.sin(slope);
+    for (const wheel of this.wheels) {
+      const { x, y, z } = wheel.base;
+      const forward = z * c + y * s;
+      const road = world.driveSurfaceAt(this.x + cos * x + sin * forward, this.z - sin * x + cos * forward, this.y);
+      const tyre = this.y + this.lift + y * c - z * s - wheel.r;
+      wheel.roadOffset = THREE.MathUtils.clamp((road + .003 - tyre) / c, -.17, .17);
+    }
+    if (this.contact) this.contact.position.y = world.driveSurfaceAt(this.x, this.z, this.y) - this.y + .013;
   }
 
   showTraffic(v, night) {
@@ -564,11 +585,11 @@ export class PlayerVehicle {
     if (this.steerWheel) this.steerWheel.rotation.z = THREE.MathUtils.clamp(-this.steerAngle * 14, -8.8, 8.8);
     this.interior?.update(this.speed, night);
     for (const w of this.wheels) {
+      w.pivot.position.y = w.base.y + (w.roadOffset || 0);
       if (w.contactY) {
-        const load=.018+cl(w.base.z*this.pitch*.25 - w.base.x*this.roll*.26,.014);
-        w.pivot.position.y=w.base.y-load;
+        if (w.roadOffset === undefined) w.pivot.position.y -= .018 + cl(w.base.z*this.pitch*.25 - w.base.x*this.roll*.26,.014);
         const slope=this.slope||0;
-        w.contactY.value=this.y+this.lift+w.base.y*Math.cos(slope)-w.base.z*Math.sin(slope)-w.r-.014;
+        w.contactY.value=this.y+this.lift+w.pivot.position.y*Math.cos(slope)-w.base.z*Math.sin(slope)-w.r+.004;
       }
       const tangent = Math.tan(this.steerAngle);
       w.pivot.rotation.y = w.front ? Math.atan2(tangent, 1 - w.pivot.position.x * tangent / this.wheelbase) : 0;

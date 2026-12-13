@@ -22,6 +22,7 @@ export class EngineDSP {
     this.profile({ cylinders: 4, exhaust: .5, grit: .5, turbo: 0, idle: 750, limit: 4500 });
   }
   profile(p) {
+    if (p.recording !== this.p?.recording) this.samples = null;
     this.p = p;
     if (p.recording === 'fortuner-diesel') {
       this.fortuner ??= new FortunerEngine(this.rate);
@@ -49,6 +50,8 @@ export class EngineDSP {
     if (!t.gain && this.gain < .00015) { out.fill(0); return; }
     const sample = this.samples, release = p.turbo && Math.max(0, this.boost - t.load * .9);
     const grainStep = 1 / (GRAIN * sr);
+    const grainLength = GRAIN * this.sampleRate * 1.65;
+    const available = sample ? sample.length - grainLength - 2 : 0;
     for (let i = 0; i < out.length; i++) {
       this.rpm += (t.rpm * t.doppler - this.rpm) * smooth;
       this.wet += (t.wet - this.wet) * smooth;
@@ -84,27 +87,26 @@ export class EngineDSP {
       } else {
         // Motor commutation and inverter whine. No combustion or fake EV idle.
         this.motor = (this.motor + this.rpm * 6 / (60 * sr)) % 1;
-        engine = (Math.sin(TAU * this.motor) * .15 + Math.sin(TAU * this.motor * 3) * .035) *
+        engine = (Math.sin(TAU * this.motor) * .15 + Math.sin(TAU * this.motor * 3) * .035) * p.exhaust *
           Math.min(1, this.speed * .55) * (.3 + this.load * .7 + this.brake * .35);
       }
-      if (sample?.length && p.cylinders) {
+      if (available > 0) {
         // Two half-overlapped Hann grains with independently scrambled starts.
-        // Only use the recorded mechanical texture under the synthesized pulses.
         const old = this.grain;
         this.grain += grainStep;
-        const length = GRAIN * this.sampleRate * 1.65;
-        if (old < .5 && this.grain >= .5) this.grainB = (this.random() + 1) * .5 * (sample.length - length - 2);
+        if (old < .5 && this.grain >= .5) this.grainB = (this.random() + 1) * .5 * available;
         if (this.grain >= 1) {
           this.grain -= 1;
-          this.grainA = (this.random() + 1) * .5 * (sample.length - length - 2);
+          this.grainA = (this.random() + 1) * .5 * available;
         }
         const phaseB = (this.grain + .5) % 1;
         const ratio = GRAIN * this.sampleRate * Math.min(1.65, .72 + this.rpm / (p.limit * 1.2));
         const mix = .5 - .5 * Math.cos(TAU * this.grain);
         this.recordGain += (1 - this.recordGain) * smooth;
+        const level = p.cylinders ? .20 + this.load * .29 : Math.min(1, this.speed * .22) * (.025 + this.load * .09);
         engine += (sample[(this.grainA + this.grain * ratio) | 0] * mix +
           sample[(this.grainB + phaseB * ratio) | 0] * (1 - mix)) *
-          (.16 + this.load * .24) * this.recordGain;
+          level * this.recordGain;
       }
       const velocity = Math.min(1, this.speed / 26);
       const roll = velocity * (this.pink * (.11 + this.wet * .13) + this.dirt * (.25 + this.rough * .5));

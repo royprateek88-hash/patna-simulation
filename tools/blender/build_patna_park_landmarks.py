@@ -1,6 +1,8 @@
 """Build Golghar and Karuna Stupa from the supplied Patna aerial references.
 
 Run from the repository root with Blender -b --factory-startup --python tools/blender/build_patna_park_landmarks.py.
+To export only Golghar, pass -- tools/sources/patna-junction --golghar-only.
+Compress the exported model with node tools/assets/optimize.mjs --only=assets/models/landmarks/golghar.glb.
 Coordinates and dimensions are in metres, with the model origin at ground level.
 """
 import math
@@ -82,23 +84,27 @@ def golghar():
             for mat, face in [('tread',surface),('pink_stone',riser),('pink_stone',cheek),('sandstone_trim',rail),
                               ('sandstone_trim',inside),('sandstone_trim',outer)]:
                 mesh.quad(mat,face)
-            # Black tubular wrought-iron handrail above the parapet
+            # A continuous handrail with posts at alternate treads.
+            lo, hi = width - .14, width - .095
+            top, bottom = .83, .792
+            mesh.quad('wrought_iron', [point(t0, lo, y0 + top), point(t0, hi, y0 + top),
+                                      point(t1, hi, y1 + top), point(t1, lo, y1 + top)])
+            for edge in (lo, hi):
+                mesh.quad('wrought_iron', [point(t0, edge, y0 + bottom), point(t1, edge, y1 + bottom),
+                                          point(t1, edge, y1 + top), point(t0, edge, y0 + top)])
             if i % 2 == 0:
-                p_top0 = point(t0, width - .11, y0 + .92)
-                p_top1 = point(t1, width - .11, y1 + .92)
-                p_bot0 = point(t0, width - .11, y0 + .56)
-                mesh.quad('wrought_iron', [p_bot0, point(t0, width - .07, y0 + .56), point(t0, width - .07, y0 + .92), p_top0])
-                mesh.quad('wrought_iron', [point(t0, width - .11, y0 + .90), point(t1, width - .11, y1 + .90), p_top1, p_top0])
+                mesh.quad('wrought_iron', [point(t0, lo, y0 + .56), point(t0, hi, y0 + .56),
+                                          point(t0, hi, y0 + bottom), point(t0, lo, y0 + bottom)])
             # Iconic cantilevered stone ledge slabs sticking outward along stair cheeks (ref_1.jpg)
             if i > 12 and i < 138 and i % 14 == 4:
                 t_a, t_b = i / steps, min(1.0, (i + 2.2) / steps)
                 ya, yb = .4 + t_a * 28.51, .4 + t_b * 28.51
                 for dy_s in (.10, .24):
                     mesh.quad('sandstone_trim', [point(t_a, width - .02, ya + dy_s), point(t_a, width + .52, ya + dy_s), point(t_b, width + .52, yb + dy_s), point(t_b, width - .02, yb + dy_s)])
-    # Weathered arched bottom doorway surround with black iron gate
-    yaw=math.pi/2-bearing
-    for mat,rad,half,height,depth in [('sandstone_trim',17.21,1.25,3.85,.42),('dark_opening',17.52,.84,3.15,.14)]:
-        mesh.obox(mat,rad*math.cos(bearing),rad*math.sin(bearing),yaw,half,depth,0.55,height)
+    # The west gate is visible in the 2023 ground-level photograph. Both
+    # openings sit on the conical wall, with a shallow arch and iron grille.
+    for doorway in (bearing, -3.04):
+        golghar_gate(doorway)
     # Vintage black Victorian park lampposts around the circular promenade (ref_2.jpg)
     for k in range(8):
         a = k * TAU / 8 + .25
@@ -107,6 +113,44 @@ def golghar():
         mesh.cyl('wrought_iron', lx, lz, .55, 3.6, .08, .055, seg=8)
         mesh.cyl('park_lamp_glow', lx, lz, 3.6, 4.08, .15, .22, seg=8)
         mesh.cyl('wrought_iron', lx, lz, 4.08, 4.28, .24, .04, seg=8)
+
+
+def golghar_gate(bearing):
+    sill, spring, half = .65, 2.43, .95
+
+    def surface(offset, height, projection):
+        radius = radius_at(height)
+        return polar(radius + projection, bearing + offset / radius, height)
+
+    # A dark recessed face and the lime surround follow the dome curvature.
+    for i in range(18):
+        a, b = math.pi * i / 18, math.pi * (i + 1) / 18
+        center = surface(0, spring, .041)
+        inner = [surface(half * math.cos(t), spring + half * math.sin(t), .045) for t in (a, b)]
+        outer = [surface((half + .23) * math.cos(t), spring + (half + .23) * math.sin(t), .096)
+                 for t in (a, b)]
+        mesh.quad('dark_opening', [center, *inner])
+        mesh.quad('sandstone_trim', [inner[0], outer[0], outer[1], inner[1]])
+    mesh.quad('dark_opening', [surface(t, y, .051) for t, y in
+                               [(-half, sill), (half, sill), (half, spring), (-half, spring)]])
+    for side in (-1, 1):
+        mesh.quad('sandstone_trim', [surface(t, y, .097) for t, y in
+                  [(side * half, sill), (side * (half + .23), sill),
+                   (side * (half + .23), spring), (side * half, spring)]])
+    for i in range(-6, 7):
+        offset = i * .139
+        cap = spring + math.sqrt(half ** 2 - offset ** 2)
+        mesh.quad('entrance_grille', [surface(t, y, .123) for t, y in
+                  [(offset - .014, sill), (offset + .014, sill),
+                   (offset + .014, cap), (offset - .014, cap)]])
+    for y in (sill + .57, spring - .24):
+        mesh.quad('entrance_grille', [surface(t, h, .137) for t, h in
+                  [(-half, y), (half, y), (half, y + .043), (-half, y + .043)]])
+    yaw = math.pi / 2 - bearing
+    for i, height in enumerate((.22, .43, .65)):
+        r = 18.43 - .20 * i
+        mesh.obox('tread', r * math.cos(bearing), r * math.sin(bearing),
+                  yaw, .97, .32, .01, height)
 
 
 def stupa():
@@ -275,22 +319,24 @@ if __name__ == '__main__':
         brick_tex, grass_tex = park_textures()
         golghar()
         defs={k:dict(color=mesh.srgb(v),rough=.90,cull=False,tex=plas_col,normal=plas_nor,nstrength=.45) for k,v in {
-            'pink_stone':0xd8cbb9,'sandstone_trim':0xe6dbd0,'tread':0xbeb1a3,'planter_wall':0xddd2c2}.items()}
+            'pink_stone':0xc1a08a,'sandstone_trim':0xc3ab95,'tread':0xaaa399,'planter_wall':0xd0b5a6}.items()}
         defs['dark_opening']=dict(color=mesh.srgb(0x241d19),rough=.92,cull=False)
+        defs['entrance_grille']=dict(color=mesh.srgb(0xb38a73),metal=.26,rough=.61,cull=False)
         defs['wrought_iron']=dict(color=mesh.srgb(0x1d1f22),metal=.75,rough=.45,cull=False)
         defs['brick_walk']=dict(tex=brick_tex,rough=.86,normal=conc_nor,nstrength=.35,cull=False)
         defs['park_grass']=dict(tex=grass_tex,rough=.94,normal=conc_nor,nstrength=.25,cull=False)
         defs['park_lamp_glow']=dict(color=mesh.srgb(0xfff1d6),rough=.3,emit=mesh.srgb(0xffe1a8))
         defs['weathered_lime']=dict(tex=str(texture),normal=str(normal),nstrength=.52,rough=.94)
         mesh.export('golghar',defs)
-        mesh.MESHES.clear()
-        stupa()
-        defs={k:dict(color=mesh.srgb(v),rough=.71) for k,v in {
-            'apron':0xb1aaa0,'stone':0x787775,'pale_edge':0xd0cdc2,'dome_stone':0x85837d,
-            'mullion':0x3d4742,'glass':0x283a35}.items()}
-        defs['apron'].update(tex=conc_col, normal=conc_nor, nstrength=.48)
-        defs['stone'].update(tex=conc_col, normal=conc_nor, nstrength=.52)
-        defs['pale_edge'].update(tex=plas_col, normal=plas_nor, nstrength=.28)
-        defs['dome_stone'].update(tex=plas_col, normal=plas_nor, nstrength=.36, rough=.86)
-        defs['glass'].update(rough=.23,metal=.25)
-        mesh.export('karuna-stupa',defs)
+        if '--golghar-only' not in sys.argv:
+            mesh.MESHES.clear()
+            stupa()
+            defs={k:dict(color=mesh.srgb(v),rough=.71) for k,v in {
+                'apron':0xb1aaa0,'stone':0x787775,'pale_edge':0xd0cdc2,'dome_stone':0x85837d,
+                'mullion':0x3d4742,'glass':0x283a35}.items()}
+            defs['apron'].update(tex=conc_col, normal=conc_nor, nstrength=.48)
+            defs['stone'].update(tex=conc_col, normal=conc_nor, nstrength=.52)
+            defs['pale_edge'].update(tex=plas_col, normal=plas_nor, nstrength=.28)
+            defs['dome_stone'].update(tex=plas_col, normal=plas_nor, nstrength=.36, rough=.86)
+            defs['glass'].update(rough=.23,metal=.25)
+            mesh.export('karuna-stupa',defs)

@@ -193,6 +193,7 @@ export class Streamer {
     if (!fade) {
       fade = mat.clone();
       fade.defines = { ...mat.defines, TILE_FADE: key };
+      fade.onBeforeCompile = mat.onBeforeCompile;
       const origKey = mat.customProgramCacheKey?.bind(mat);
       fade.customProgramCacheKey = () => (origKey ? origKey() : '') + '|tf' + key;
       fade.needsUpdate = true;

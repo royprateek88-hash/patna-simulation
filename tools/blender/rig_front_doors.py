@@ -15,6 +15,7 @@ Outline values are Blender coordinates (x right/left, y = backwards, z up), meas
 """
 from collections import defaultdict
 from pathlib import Path
+import re
 import sys
 
 import bmesh
@@ -28,7 +29,8 @@ from rig_scorpio_doors import marker, parent_at, prism
 # of the window frame and the frame top; hollow = shell without a modelled cabin
 DOORS = {
     'Swift':   dict(yh=-.80, yl=.235, yt=.30, zs=.31, zb=1.02, ya=-.33, zt=1.46),
-    'Scorpio': dict(yh=-.90, yl=.125, zs=.44, zb=1.22, ya=-.46, zt=1.64),
+    # The pane extends below the belt into the door and across the latch cut.
+    'Scorpio': dict(yh=-.90, yl=.125, zs=.44, zb=1.22, ya=-.46, zt=1.64, pane_overlap=.56),
     'Alto':    dict(yh=-.71, yl=.28, yt=.34, zs=.31, zb=1.0, ya=-.15, zt=1.38),
     'Creta':   dict(yh=-.82, yl=.24, yt=.31, zs=.45, zb=1.15, ya=-.15, zt=1.56),
     'Baleno':  dict(yh=-.76, yl=.28, yt=.31, zs=.32, zb=1.0, ya=-.33, zt=1.41),
@@ -66,6 +68,61 @@ def planes(d):
 
 def inside(p, pl, pad=0.0):
     return all((p - co).dot(no) > -pad for co, no in pl)
+
+
+def door_glass(obj, side, d):
+    """Find whole front panes before plane cuts split their original topology."""
+    pl = planes(d)
+    glass = set()
+    for i, mat in enumerate(obj.data.materials):
+        if not mat or re.search('tail|headlight|fog|lamp|mirror|cluster|windscreen|windshield', mat.name, re.I):
+            continue
+        if re.search('glass|window|41SG', mat.name, re.I) or any(
+            n.type == 'BSDF_PRINCIPLED' and n.inputs['Transmission Weight'].default_value > .5
+            for n in (mat.node_tree.nodes if mat.node_tree else ())
+        ):
+            glass.add(i)
+    if not glass:
+        return set()
+
+    mw = obj.matrix_world
+    coords = [mw @ v.co for v in obj.data.vertices]
+    # glTF duplicates vertices at normal and UV seams. Join adjacent faces by
+    # position within each glass material, while keeping their original attributes.
+    adjacency = defaultdict(list)
+    remaining = {}
+    for f in obj.data.polygons:
+        if f.material_index not in glass or side * (mw @ f.center).x < .34:
+            continue
+        keys = [(f.material_index, *(round(n * 4000) for n in coords[i])) for i in f.vertices]
+        remaining[f.index] = keys
+        for key in keys:
+            adjacency[key].append(f.index)
+
+    selected = set()
+    while remaining:
+        first = next(iter(remaining))
+        stack = [first]
+        queued = {first}
+        for index in stack:
+            for key in remaining.pop(index):
+                for j in adjacency.pop(key, ()):
+                    if j in remaining and j not in queued:
+                        queued.add(j)
+                        stack.append(j)
+        points = [mw @ obj.data.polygons[i].center for i in stack]
+        if min(side * v.x for v in points) < .38:
+            continue
+        if max(v.z for v in points) - min(v.z for v in points) < .09:
+            continue
+        if max(v.y for v in points) - min(v.y for v in points) < .13:
+            continue
+        # Most of a front pane lies inside the door outline. Its bonded rim
+        # can reach past those planes and sits inboard of the outer sash.
+        count = sum(inside(v, pl, .034) and v.z > d['zb'] - .12 for v in points)
+        if count >= len(points) * d.get('pane_overlap', .73):
+            selected.update(stack)
+    return selected
 
 
 def cut(obj, side, d):
@@ -139,7 +196,16 @@ def build(src, dst, variant):
     lining = material(variant + ' cabin lining', (.028, .027, .026, 1), .85)
     seatm = material(variant + ' seat cloth', (.05, .047, .045, 1), .9)
     for side, role in [(-1, 'driver'), (1, 'passenger')]:
-        for o in objs: cut(o, side, d)
+        panes = []
+        for o in objs:
+            selected = door_glass(o, side, d)
+            if selected:
+                pane = o.copy(); pane.data = o.data.copy(); coll.objects.link(pane)
+                pane.name = f'door {role} glass {o.name}'
+                retain(pane, lambda i: i in selected)
+                retain(o, lambda i: i not in selected)
+                panes.append(pane)
+            cut(o, side, d)
         sel, outer = pick(objs, side, d)
         n = sum(len(s) for s in sel.values())
         if n < 20: raise RuntimeError(f'{variant}: no door faces on the {role} side')
@@ -149,6 +215,7 @@ def build(src, dst, variant):
         pivot = bpy.data.objects.new('front_door_' + role, None); coll.objects.link(pivot)
         pivot.parent = root; pivot.location = (side * skin, d['yh'], zp)
         bpy.context.view_layer.update()
+        for pane in panes: parent_at(pane, pivot)
         for o in objs:
             if not sel[o.name]: continue
             leaf = o.copy(); leaf.data = o.data.copy(); coll.objects.link(leaf)
@@ -182,7 +249,9 @@ def build(src, dst, variant):
         print(variant, role, 'door faces', n, 'skin x', round(skin, 3))
     dst.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=str(dst), export_format='GLB', export_yup=True, export_apply=True,
-                              export_cameras=False, export_lights=False)
+                              export_cameras=False, export_lights=False,
+                              export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=6,
+                              export_draco_position_quantization=16)
 
 
 if __name__ == '__main__':

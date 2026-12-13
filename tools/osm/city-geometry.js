@@ -86,6 +86,84 @@ export function carriageways(streets, widthOf, maxCls = 4) {
   return { at, boxClear };
 }
 
+// Elevated bridges, flyovers, ramps and junction links with vertex heights `ys`.
+// A building collides only if it enters [roadY - 2.2, roadY + 4.5], allowing low structures cleanly beneath high viaducts.
+export function elevatedCarriageways(items) {
+  const grid = new Map();
+  for (const it of items) {
+    const pts = it.pts, ys = it.ys, half = it.half;
+    if (!pts || pts.length < 2) continue;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1], dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+      if (len < 0.05) continue;
+      const yA = ys?.[i] ?? null, yB = ys?.[i + 1] ?? null;
+      const seg = { ax, az, bx, bz, dx, dz, len, yA, yB, half, name: it.name || '', kind: it.kind || 'bridge', minY: it.minY ?? -10 };
+      for (let gx = Math.floor((Math.min(ax, bx) - half) / 40); gx <= Math.floor((Math.max(ax, bx) + half) / 40); gx++)
+        for (let gz = Math.floor((Math.min(az, bz) - half) / 40); gz <= Math.floor((Math.max(az, bz) + half) / 40); gz++) {
+          const k = gx * 100003 + gz; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(seg);
+        }
+    }
+  }
+  const atHeight = (x, z, bBase, bTop, margin = 0.25, groundY = -10) => {
+    for (const g of grid.get(Math.floor(x / 40) * 100003 + Math.floor(z / 40)) || []) {
+      const t = Math.max(0, Math.min(1, ((x - g.ax) * g.dx + (z - g.az) * g.dz) / (g.len * g.len)));
+      if (Math.hypot(x - g.ax - g.dx * t, z - g.az - g.dz * t) >= g.half - margin) continue;
+      const roadY = g.yA != null && g.yB != null ? g.yA + (g.yB - g.yA) * t : groundY;
+      if (bBase <= roadY + 4.5 && bTop >= roadY - 2.2) return { ...g, roadY };
+    }
+    return null;
+  };
+  const lowClear = (x0, z0, x1, z1, groundAt, step = 1.5, margin = 0.2, bH = 4.5) => {
+    const nx = Math.max(1, Math.ceil((x1 - x0) / step)), nz = Math.max(1, Math.ceil((z1 - z0) / step));
+    const maxY = Math.max(4.5, bH + 1.9);
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) {
+      const x = x0 + (x1 - x0) * i / nx, z = z0 + (z1 - z0) * j / nz, gy = groundAt(x, z);
+      for (const g of grid.get(Math.floor(x / 40) * 100003 + Math.floor(z / 40)) || []) {
+        const t = Math.max(0, Math.min(1, ((x - g.ax) * g.dx + (z - g.az) * g.dz) / (g.len * g.len)));
+        if (Math.hypot(x - g.ax - g.dx * t, z - g.az - g.dz * t) >= g.half - margin) continue;
+        const roadY = g.yA != null && g.yB != null ? g.yA + (g.yB - g.yA) * t : gy;
+        if (roadY < gy + maxY) return false;
+      }
+    }
+    return true;
+  };
+  return { atHeight, lowClear };
+}
+
+// Collect all bridges, junction links, and Patna Junction flyovers/ramps in city coordinates with vertex heights.
+export function collectElevatedWays(W, widthOf, pjMap, toCity) {
+  const items = [];
+  for (const d of W.bridges?.decks || []) {
+    if (!d.p || d.p.length < 2) continue;
+    const pts = Array.isArray(d.p[0]) ? d.p : (() => {
+      const out = []; for (let i = 0; i < d.p.length; i += 2) out.push([d.p[i], d.p[i + 1]]); return out;
+    })();
+    const ys = d.y ? Array.from(d.y) : pts.map(([x, z]) => W.deckAt?.(x, z) ?? W.groundAt(x, z));
+    items.push({ pts, ys, half: d.hw ?? d.hwV ?? 4.2, name: d.name || '', kind: d.kind || 'bridge' });
+  }
+  for (const l of W.osm?.road?.links || []) {
+    if (!l.p || l.p.length < 4) continue;
+    const pts = []; for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]);
+    const ys = pts.map(([x, z]) => W.deckAt?.(x, z) ?? W.groundAt(x, z));
+    items.push({ pts, ys, half: l.hw ?? widthOf({ cls: l.streetClass ?? 1, w: l.w }) / 2, name: l.n || '', kind: 'link' });
+  }
+  if (pjMap?.streets && pjMap?.streetY && toCity) {
+    for (let k = 0; k < pjMap.streets.length; k++) {
+      const sy = pjMap.streetY[k]; if (!sy) continue;
+      const flat = pjMap.streets[k][2], cls = pjMap.streets[k][0];
+      const pts = []; let x = 0, z = 0;
+      for (let i = 0; i < flat.length; i += 2) {
+        x += flat[i]; z += flat[i + 1];
+        const c = toCity(x / 10, z / 10);
+        pts.push([c.x, c.z]);
+      }
+      const ys = pts.map(([px, pz], i) => W.groundAt(px, pz) + (sy[i] || 0) / 100);
+      items.push({ pts, ys, half: widthOf({ cls }) / 2, name: 'Patna Junction Flyover', kind: 'pj_flyover' });
+    }
+  }
+  return items;
+}
+
 // The ground plans of the rebuilt landmarks: every triangle of their meshes projected to the ground and rasterised
 // (walls, canopies and overhangs included), as a set of cellKey()s.
 export const LANDMARK_MESH = /^(Sabhyata Dwar|Biscomaun Bhawan|Gyan Bhawan|Bapu Sabhagar|Shri Krishna Memorial Hall|Kargil Chowk|Gandhi statue|dome_stone)/;

@@ -975,7 +975,18 @@ def export(name, defs):
             d = dict(defs[mname]); mats[mname] = material(mname, **d)
         me = bpy.data.meshes.new(name + '_' + mname)
         verts = [(p[0], -p[2], p[1]) for p in mesh.v]
-        me.from_pydata(verts, [], mesh.f)
+        faces = mesh.f
+        if name == 'golghar' and mname == 'weathered_lime':
+            # The dome's face loops keep distinct UVs across the wrap seam.
+            # Share their geometric vertices so shading follows the curved shell.
+            positions = {}
+            remap = []
+            for vertex in verts:
+                key = tuple(round(value, 6) for value in vertex)
+                remap.append(positions.setdefault(key, len(positions)))
+            verts = list(positions)
+            faces = [[remap[index] for index in face] for face in faces]
+        me.from_pydata(verts, [], faces)
         uvl = me.uv_layers.new(name='UVMap')
         k = 0
         for poly, uvs in zip(me.polygons, mesh.uv):

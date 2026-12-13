@@ -14,6 +14,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 A = lambda p: os.path.join(ROOT, 'assets/osm', p)
 CLASS_W = [17, 13, 10]
 RANK = {'trunk': 0, 'primary': 0, 'secondary': 1, 'tertiary': 2}
+# Phase I's mapped frontage roads run along the outside of the divided mainline.
+# The named carriageways carry 2 or 3 tagged lanes. The opposite Digha carriageway
+# loses its name in the source, but retains its alignment and one-way direction.
+ATAL_SERVICE = {219561232, 219561568, 219570868, 315604580, 997093625, 999814881, 1075074860, 1497919718}
+ATAL_UNNAMED_MAIN = 1089984035
+ATAL_PHASE_TWO = {1316093392, 1316093393}
 
 def ring(flat):
     out, x, z = [], 0, 0
@@ -58,6 +64,7 @@ def width_of(w, cls):
     r = RANK[w['hw'].replace('_link', '')]
     return ([8.5, 7.5, 6.5] if oneway else [12, 10, 8])[r], 'default'
 
+source_by_id = {w['id']: w for w in ways}
 out, stats = {}, collections.Counter()
 for row in streets:
     cls, br, flat = row[0], row[1], row[2]
@@ -72,11 +79,23 @@ for row in streets:
             d, wi, sense = nearest(ax + (bx - ax) * t, az + (bz - az) * t, (bx - ax) / L, (bz - az) / L)
             if d < 4: votes[wi] += 1; along[wi] += sense
     key = '%.1f,%.1f/%.1f,%.1f' % (*pts[0], *pts[-1])
-    if not votes: stats['unmatched'] += 1; continue
-    wi = votes.most_common(1)[0][0]; w = ways[wi]
+    if len(row) > 4 and isinstance(row[4], int) and row[4] in source_by_id:
+        w = source_by_id[row[4]]
+        along_sign = 1
+    else:
+        if not votes: stats['unmatched'] += 1; continue
+        wi = votes.most_common(1)[0][0]; w = ways[wi]
+        along_sign = 1 if along[wi] >= 0 else -1
     width, basis = width_of(w, cls)
     width = round(max(5.0, min(CLASS_W[cls], width)), 1)
-    sense = {'yes': 1, '1': 1, '-1': -1}.get(w['oneway'], 0) * (1 if along[wi] >= 0 else -1)
+    sense = {'yes': 1, '1': 1, '-1': -1}.get(w['oneway'], 0) * along_sign
     out[key] = [width, basis, sense]; stats[basis] += 1; stats['oneway' if sense else 'twoway'] += 1
+    if w['id'] in ATAL_SERVICE:
+        out[key].append({'kind': 'atal-service', 'outside': -sense})
+    elif w['id'] == ATAL_UNNAMED_MAIN or w['id'] in ATAL_PHASE_TWO or w['n'].startswith('Atal Path') and w['hw'] == 'primary' and sense:
+        lanes = int(w['lanes'] or 2)
+        if w['id'] == ATAL_UNNAMED_MAIN and basis == 'default':
+            out[key][:2] = [round(lanes * 3.3 + 1.0, 1), 'paired:lanes']
+        out[key].append({'kind': 'atal-main', 'lanes': lanes})
 json.dump({'src': 'OpenStreetMap contributors, ODbL 1.0 (lanes / width tags)', 'widths': out}, open(A('city/street-widths.json'), 'w'), separators=(',', ':'))
 print(dict(stats))

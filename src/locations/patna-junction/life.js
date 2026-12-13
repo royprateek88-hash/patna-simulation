@@ -15,7 +15,7 @@ import { ensureSceneryRows } from '../../realmap/promenade.js';
 import { pointIn, centroid } from '../../realmap/houses.js';
 import { forecourtAt, FC_AXIS, FC_FRONT, AUTO_BAY_U, templeAutoBays } from './forecourt.js';
 
-const MEN = [0, 1, 3, 5, 6], WOMEN = [2, 4], TEEN = 7;
+const MEN = [0, 1, 3, 5, 6], WOMEN = [2, 4];
 const CH = 60;   // area cells (m)
 
 // A ninth crowd template: man_plain's body and clips, the outfit top dyed railway-porter red, a brass armband
@@ -294,6 +294,7 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
     const budget = () => list.length < areaLimit && crowd.people.length + list.length < layout.capacity - 8;
     const add = (zone, x, z, o = {}) => {
       const p = { districtLayout: layout, zone, x, z, y: standAt(x, z, (ctx.baseY || 0)+2), yaw: o.yaw ?? rr(-Math.PI, Math.PI), mode: 'stand', spd: 0, v: rr(1.1, 1.5), timer: rr(0, 6), path: [], hp: 3, area: a, ar: a.kind, tpl: R() < 0.28 ? WOMEN[(R() * 2) | 0] : MEN[(R() * MEN.length) | 0], lx: x, lz: z, keep: rr(0, 0.22), ...o };   // keep: a station is busy at every hour (crowd.js envTick)
+      if (W.pedestrianRoadAt?.(x, z, p.y)) return;
       list.push(p); return p;
     };
     const n = Math.round(a.area * a.density * (quality.low ? 0.5 : 1));

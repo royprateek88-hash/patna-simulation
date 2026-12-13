@@ -115,6 +115,14 @@ export async function runEngineChecks(win, scenario) {
       assert(v.s >= 0 && v.s <= traffic.paths[v.lane].len, 'Car escaped its mapped route');
       assert([v.x, v.y, v.z, v.yaw, v.speed].every(Number.isFinite), 'Traffic produced a non-finite pose');
     }
+    const lane = traffic.paths.findIndex(p => p.name === 'Ganga Path westbound' && p.mainline);
+    const path = traffic.paths[lane], adjacent = traffic.paths[path.adjacent];
+    const position = path.sample(path.len * .62, {});
+    const receiving = adjacent.sample(adjacent.nearest(position.x, position.z, adjacent.len * .62), {});
+    const switching = { ...position, lane, s: path.len * .62, dims: car.dims };
+    const occupied = { ...receiving, dims: car.dims, speed: 2 };
+    assert(!traffic.laneClear(switching, path.adjacent, [occupied], true),
+      'A mapped lane change ignored a vehicle in the receiving lane');
     notes.push('Real-map pedestrian obstacles, stacked road levels, and traffic route bounds');
   } else if (scenario === 'simulation-bailey') {
     const source = { x: car.x, y: car.y, z: car.z };

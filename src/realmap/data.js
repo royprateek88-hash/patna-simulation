@@ -83,7 +83,16 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     const local=new Set(cityBridges.stationIds);
     bridges.bridges=bridges.bridges.filter(b=>!local.has(b.id)).concat(cityBridges.bridges);
   }
-  if(additions){const ids=new Set(additions.bridges.map(b=>b.id));bridges.bridges=bridges.bridges.filter(b=>!ids.has(b.id)).concat(additions.bridges);}
+  if (additions) {
+    const ids = new Set(additions.bridges.map(b => b.id));
+    bridges.bridges = bridges.bridges.filter(b => !ids.has(b.id)).concat(additions.bridges);
+    if (additions.pois) poi.pois.push(...additions.pois);
+  }
+  // OSM labels these two Phase II decks and their Digha approaches only as "Flyover".
+  // The map bake uses 9100000001–4 for the approaches (OSM 1316093394/5 and 1206596815/6).
+  const atalPhaseTwo = new Set([1076754973, 1094674760, 1316093394, 1316093395, 1206596815, 1206596816,
+    9100000001, 9100000002, 9100000003, 9100000004]);
+  for (const way of [...bridges.bridges, ...road.links]) if (atalPhaseTwo.has(way.id)) way.n = 'Atal Path Phase II';
   return { road, cityRoutes, buildings: buildings?.b || [], mapBuildings: () => json('buildings.json', base).then(v => v.b),
     streets: Object.assign(streets.s,replacements).concat(extra, additions?.streets || []), poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
     streetMesh, district, chunkBase, waterways: waterways?.w || [], streetWidths: streetWidths?.widths || null };
@@ -96,6 +105,14 @@ export function streetKey(flat) {
   let x = 0, z = 0;
   for (let i = 0; i < flat.length; i += 2) { x += flat[i]; z += flat[i + 1]; }
   return [flat.slice(0, 2).join(','), [x, z].join(',')].sort().join('/');
+}
+
+// Some embankment links were exported before the city added their street rows.
+// The exact endpoints are still shared, and the link owns the grade and asphalt.
+export function linkStreetKey(link) {
+  if (link.streetKey) return link.streetKey;
+  if (!link.embankment) return null;
+  return [link.p.slice(0, 2), link.p.slice(-2)].map(p => p.map(v => Math.round(v * 10)).join(',')).sort().join('/');
 }
 
 // ---------------------------------------------------------------- carriageways

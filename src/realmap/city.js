@@ -43,9 +43,16 @@ export const insideFootprint = (pts, x, z) => {
 export const STREET_W = STREET_WIDTHS;
 export function decodeStreets(list, junctionStreets, widths) {
   return list.filter(([, , flat]) => !junctionStreets?.has(streetKey(flat)))
-    .map(([cls, br, flat, name]) => {
-      const s = { cls, br, pts: ring(flat), name }, w = widths && cls <= 2 && !br && widths[streetWidthKey(s.pts)];
-      if (w) { s.w = w[0]; s.wsrc = w[1]; if (w[2]) s.ow = w[2]; }   // ow: one way along (1) or against (-1) pts
+    .map(([cls, br, flat, name, way, profile]) => {
+      const s = { cls, br, pts: ring(flat), name }, w = profile || widths && cls <= 2 && !br && widths[streetWidthKey(s.pts)];
+      if (Number.isInteger(way)) s.sourceWay = way;
+      if (w) {
+        s.w = w[0]; s.wsrc = w[1]; if (w[2]) s.ow = w[2];   // one way along (1) or against (-1) pts
+        if (w[3]) {
+          s.crossSection = w[3];
+          if (!s.name) s.name = w[3].kind === 'atal-main' ? 'Atal Path' : 'Atal Path Service Road';
+        }
+      }
       return s;
     });
 }
@@ -206,7 +213,7 @@ export function buildTanks(tanks) {
 // ---------------------------------------------------------------- signboards
 // Places a sign with the real OSM name on the facade nearest each POI, facing the closest street.
 // POIs with no footprint nearby get a small two-storey shop building at their real location.
-export function placeSigns(pois, buildings, streetGrid, R) {
+export function placeSigns(pois, buildings, streetGrid, R, { mappedOnly = false } = {}) {
   const grid = new SpatialGrid(40);
   buildings.forEach((b) => { const [x0, z0, x1, z1] = bbox(b.pts); grid.addBox(x0, z0, x1, z1, b); });
   const extra = [], signs = [];
@@ -225,6 +232,10 @@ export function placeSigns(pois, buildings, streetGrid, R) {
     let pick = null, ps = 1e9;
     for (const b of grid.around(p.x, p.z, 30)) {
       const pts = b.pts, n = pts.length;
+      if (mappedOnly && !insideFootprint(pts, p.x, p.z)) {
+        const match = b.name && b.name.toLowerCase() === p.n.toLowerCase();
+        if (!match) continue;
+      }
       for (let i = 0; i < n; i++) {
         const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], L = Math.hypot(bx - ax, bz - az);
         if (L < 3.2) continue;
@@ -238,6 +249,7 @@ export function placeSigns(pois, buildings, streetGrid, R) {
       }
     }
     if (!pick) {
+      if (mappedOnly) continue;
       // no mapped footprint: a small shop at the real spot, front to the street
       let fx = 1, fz = 0;
       if (st && st[2] > 0.5) { fx = st[0] / st[2]; fz = st[1] / st[2]; }
@@ -258,9 +270,9 @@ export function placeSigns(pois, buildings, streetGrid, R) {
     const width = Math.min(pick.L - 0.6, Math.max(3.2, 2 + p.n.length * 0.46), 11);
     let t = Math.max(width / 2 + 0.2, Math.min(pick.L - width / 2 - 0.2, pick.t));
     const x = pick.ax + pick.ux * t + pick.nx * 0.18, z = pick.az + pick.uz * t + pick.nz * 0.18;
-    const yBase = GROUND + 3.1 + slot * 1.7;
-    if (yBase + 1.2 > GROUND + pick.b.h) continue;
-    signs.push({ p, x, z, y: yBase, w: width, h: 1.5, nx: pick.nx, nz: pick.nz, col: colourFor(p, R) });
+    const yBase = GROUND + (mappedOnly ? 2.4 : 3.1) + slot * 1.7;
+    if (yBase + (mappedOnly ? .65 : 1.2) > GROUND + pick.b.h) continue;
+    signs.push({ p, x, z, y: yBase, w: width, h: mappedOnly ? .8 : 1.5, nx: pick.nx, nz: pick.nz, col: colourFor(p, R) });
   }
   return { signs, extra };
 }
@@ -324,26 +336,42 @@ export function buildSignMeshes(signs) {
   return meshes;
 }
 
-// Shop-front strip texture: 4 bays per repeat, a mix of rolling shutters and lit open shops.
+// Shop-front strip texture: 4 bays per repeat, a mix of weathered shutters and recessed Indian market interiors.
 export function shopTextures() {
   const W = 1024, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
   const e = document.createElement('canvas'); e.width = W; e.height = H;
   const g = c.getContext('2d'), ge = e.getContext('2d');
   ge.fillStyle = '#000'; ge.fillRect(0, 0, W, H);
-  const goods = ['#c43b2c', '#e0b03a', '#2f6db0', '#3c8f4a', '#d77a2a', '#8e3d8e', '#f2efe6'];
+  const goods = ['#8a7860', '#6d583d', '#968f80', '#743e35', '#445a47', '#384c5e', '#a18248', '#5e4d41'];
+  const signs = [['#962b2b', '#f2ece0'], ['#244d7a', '#f2ece0'], ['#265c3e', '#f2ece0'], ['#b9932f', '#221810']];
   for (let k = 0; k < 4; k++) {
     const X = k * 256;
-    g.fillStyle = '#5a5650'; g.fillRect(X, 0, 256, H);              // pillars / lintel
-    g.fillStyle = '#3e3b37'; g.fillRect(X, 0, 256, 30);
+    g.fillStyle = '#756f64'; g.fillRect(X, 0, 256, H);              // pillars / lintel
+    g.fillStyle = '#4c4740'; g.fillRect(X, 0, 256, 30);
+    const [bg, fg] = signs[k];
+    g.fillStyle = bg; g.fillRect(X + 10, 4, 236, 22);
+    g.fillStyle = fg; for (let w = 0; w < 6; w++) g.fillRect(X + 24 + w * 34, 12, 22, 5);
+    g.fillStyle = 'rgba(70,58,42,.24)'; g.fillRect(X + 10, 21, 236, 5);
     const open = k === 1 || k === 3;
     if (!open) {
-      for (let y = 34; y < H - 6; y += 6) { g.fillStyle = y % 12 ? '#8c8f92' : '#73767a'; g.fillRect(X + 12, y, 232, 6); }
-      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(X + 12, H - 14, 232, 8);
+      const base = k === 0 ? '#6e726e' : '#526258';
+      g.fillStyle = base; g.fillRect(X + 12, 34, 232, H - 38);
+      for (let y = 34; y < H - 6; y += 6) { g.fillStyle = y % 12 ? '#7b7f7b' : '#616562'; g.fillRect(X + 12, y, 232, 5); }
+      g.fillStyle = 'rgba(42,36,28,.35)'; g.fillRect(X + 12, H - 22, 232, 18);
     } else {
-      g.fillStyle = '#2a2420'; g.fillRect(X + 12, 34, 232, H - 40);
-      for (let r = 0; r < 4; r++) for (let q = 0; q < 9; q++) { g.fillStyle = goods[(r * 3 + q * 5 + k) % goods.length]; g.fillRect(X + 18 + q * 25, 44 + r * 46, 20, 34); }
-      ge.fillStyle = '#ffd9a0'; ge.globalAlpha = 0.75; ge.fillRect(X + 12, 34, 232, H - 40); ge.globalAlpha = 1;
-      g.fillStyle = 'rgba(255,240,200,.15)'; g.fillRect(X + 12, 34, 232, 10);
+      const dg = g.createLinearGradient(0, 34, 0, H - 6);
+      dg.addColorStop(0, '#0c0b09'); dg.addColorStop(0.55, '#191511'); dg.addColorStop(1, '#26201a');
+      g.fillStyle = dg; g.fillRect(X + 12, 34, 232, H - 40);
+      for (let r = 0; r < 3; r++) {
+        g.fillStyle = '#47392b'; g.fillRect(X + 16, 78 + r * 34, 224, 4);
+        for (let q = 0; q < 9; q++) { g.fillStyle = goods[(r * 3 + q * 5 + k) % goods.length]; g.fillRect(X + 20 + q * 24, 56 + r * 34, 16, 22); }
+      }
+      g.fillStyle = '#4c3e30'; g.fillRect(X + 12, 186, 232, 64);
+      g.fillStyle = '#2e383b'; g.fillRect(X + 16, 198, 224, 24);
+      g.fillStyle = '#756654'; g.fillRect(X + 12, 184, 232, 6);
+      g.fillStyle = '#6f7370'; g.fillRect(X + 12, 34, 232, 22);
+      ge.fillStyle = '#3b2d1c'; ge.fillRect(X + 16, 56, 224, 128);
+      ge.fillStyle = '#ffdfb0'; ge.fillRect(X + 34, 58, 188, 7);
     }
   }
   const mk = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return t; };

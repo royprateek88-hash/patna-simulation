@@ -34,6 +34,10 @@ const flatOf = (pts) => { const f = []; let px = 0, pz = 0; for (const [x, z] of
 const area = (r) => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
 function simplify(pts, tol) {
   if (pts.length < 4) return pts;
+  if (pts.length > 4 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5) {
+    const ring = simplifyRing(pts.slice(0, -1), tol);
+    return ring.concat([ring[0]]);
+  }
   const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
   const st = [[0, pts.length - 1]];
   while (st.length) {

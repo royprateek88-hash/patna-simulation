@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { riverSurface, riverDepthTexture } from '../world/river.js';
 import { GROUND, WATER_Y } from './data.js';
 import { Tiles } from './batch.js';
+import { streetWidth } from './network.js';
 import { splatMaterial, fbm2 } from '../render/ground-pbr.js';   // [rx-ground]
 import { registerWater } from '../env/wet.js';   // [wet] seasonal river level
 
@@ -37,6 +38,43 @@ export class Terrain {
   }
   at(x, z) {
     return gridHeight(this, x, z);
+  }
+  fitInlandRoadbeds(streets, inRiver) {
+    // The land raster is too coarse to preserve a narrow road between ponds.
+    // Fit the height grid to sampled at-grade carriageways wherever the raster
+    // would submerge them. Open river and mapped bridge decks keep their levels.
+    const { x0, z0, G, nx, nz, h, land } = this;
+    const raise = new Set();
+    for (const street of streets) {
+      if (street.br || street.cls > 4) continue;
+      const half = streetWidth(street) / 2;
+      for (let i = 1; i < street.pts.length; i++) {
+        const [ax, az] = street.pts[i - 1], [bx, bz] = street.pts[i];
+        const dx = bx - ax, dz = bz - az, length = Math.hypot(dx, dz);
+        if (length < .05) continue;
+        const n = Math.ceil(length / Math.min(4, land.cell / 2));
+        for (let k = 0; k <= n; k++) {
+          const x = ax + dx * k / n, z = az + dz * k / n;
+          if (inRiver(x, z) || this.at(x, z) >= WATER_Y + .05) continue;
+          if (!land.waterFrac(x, z, 1)) continue;
+          for (const offset of [0, -half, half]) {
+            const gx = Math.floor((x - x0 - dz / length * offset) / G);
+            const gz = Math.floor((z - z0 + dx / length * offset) / G);
+            if (gx < 0 || gz < 0 || gx + 1 >= nx || gz + 1 >= nz) continue;
+            for (let u = gx; u <= gx + 1; u++) for (let v = gz; v <= gz + 1; v++) {
+              if (!inRiver(x0 + u * G, z0 + v * G)) raise.add(u * nz + v);
+            }
+          }
+        }
+      }
+    }
+    let count = 0;
+    for (const k of raise) {
+      if (h[k] >= GROUND - .12) continue;
+      h[k] = GROUND - .12;
+      count++;
+    }
+    return count;
   }
   // 1 km tiles of the height grid (only tiles within `keep(x, z)`; cells where `skip(i, j)` are drawn elsewhere)
   meshes(material, TILE = 1000, keep = () => true, skip = null) {

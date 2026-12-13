@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 
+// The instanced occupants and live avatars meet in the same frame of the seated clip.
+export const CAR_SEATED_TIME = .68;
+
 const current = new THREE.Vector3(), desired = new THREE.Vector3();
 const rotation = new THREE.Quaternion(), parentRotation = new THREE.Quaternion();
 

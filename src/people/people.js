@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
 import { A } from '../core/assets.js';
 
-import { getBones, reach } from './rig.js';
+import { CAR_SEATED_TIME, getBones, reach } from './rig.js';
 import { GroundReaction } from './reaction.js';
 import { gaitName } from '../pedestrians/gait.js';
 import { applyWardrobe, poseFace } from '../pedestrians/cast.js';
@@ -257,7 +257,7 @@ export class Avatar {
     }
     // the pelvis keeps its natural roll and twist (the legs hang from it); the spine's root takes out the
     // chest's swing, then the neck the head's
-    for (const [name, at, w] of [['Spine2', 'Spine', k], ['Head', 'Neck', k * 0.8]]) {
+    for (const [name, at, w] of [['Spine2', 'Spine', k * 0.65], ['Head', 'Neck', k * 0.55]]) {
       const m = this.bones[name], b = this.bones[at] || m; if (!m) continue;
       m.getWorldQuaternion(q); rel.copy(rootQ).invert().multiply(q);
       const n = s.n[name] ||= rel.clone();
@@ -297,6 +297,9 @@ export class Avatar {
       fwd += (Math.sin(g * 2.3) * 0.022 + Math.sin(g * 0.9 + this.seed) * 0.018) * fw;
       up += (-0.05 + Math.abs(Math.sin(g * 4.4)) * 0.018) * stance;
       twist += (Math.sin(g * 1.7 + this.seed) * 0.05 - 0.12) * fw;   // bladed: lead shoulder toward the opponent
+    } else if (flinch <= 0.02 && !this.pt && this.cur === 'idle') {
+      const g = this.gt + this.seed;
+      twist += Math.sin(g * 0.55) * 0.025;
     }
     if (flinch > 0.02) {
       const k = Math.sin(Math.PI * flinch);
@@ -966,7 +969,7 @@ function seatedRig(template, style) {
     if (style === 'bike') poseRider(root, 'ride');
     else if (template.clips.sitC) {
       const mixer = new THREE.AnimationMixer(root);
-      mixer.clipAction(template.clips.sitC).play(); mixer.setTime(.68);
+      mixer.clipAction(template.clips.sitC).play(); mixer.setTime(CAR_SEATED_TIME);
     } else poseRider(root, 'sit');
     const pose = Object.entries(getBones(root)).map(([name, bone]) => [name, bone.quaternion.clone()]);
     cache.set(style, pose);
