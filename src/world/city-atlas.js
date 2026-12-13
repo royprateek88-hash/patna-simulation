@@ -16,7 +16,8 @@ const PX = CPX / CELL_M, SIZE = CELLS * CPX;
 export const CELL = {
   win: [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [7, 0]],   // upper-floor window bays on plaster
   balconyDoor: [5, 0], bathroom: [6, 0],
-  shopShut: [[0, 1], [4, 1]], shopOpen: [[1, 1], [5, 1], [0, 6], [1, 6], [2, 6], [3, 6]], door: [2, 1], groundWin: [3, 1], posters: [6, 1], stairOpen: [7, 1],
+  textiles: [[4,6],[5,6],[6,6],[7,6]],
+  shopShut: [[0, 1], [4, 1], [0,7], [1,7], [2,7], [3,7]], shopOpen: [[1, 1], [5, 1], [0, 6], [1, 6], [2, 6], [3, 6]], door: [2, 1], groundWin: [3, 1], posters: [6, 1], stairOpen: [7, 1],
   side: [[0, 2], [1, 2], [2, 2], [3, 2], [6, 2], [7, 2]], sideWin: [[4, 2], [5, 2]],
   brick: [0, 3], brickWin: [1, 3], brickGrill: [2, 3], brickDoor: [3, 3], frameOpen: [4, 3], brickPlain: [5, 3], cement: [6, 3], cementWin: [7, 3],
   bwall: [0, 4], bwallBrick: [1, 4], gate: [2, 4], bwallAd: [3, 4], roof: [4, 4], parapetIn: [5, 4], tin: [6, 4], tinBlue: [7, 4],
@@ -448,6 +449,31 @@ export function buildAtlas({ low = false } = {}) {
     }
   }
 
+  // Bakarganj fabric shops. Use the unused atlas bays rather than new materials.
+  shopNo = 14;
+  for (let i=0; i<CELL.textiles.length; i++) {
+    shop(CELL.textiles[i],true,i+1);
+    const colours=['#e0a636','#992e47','#237467','#6c3867','#d9b984','#284c7b','#af4424'];
+    for (let j=0;j<12;j++) {
+      const x=.25+j*.225;
+      const h=.72+R()*.45;
+      rect(x,1.96-h,.216,h,colours[(j+i*2)%7]);
+      shade(x,1.96-h,.05,h,'#130f12',.37);
+      rect(x,2.02-h,.215,.036,'#edbb62');
+      rect(x,2.08-h,.215,.012,'#f2da93');
+    }
+    for(let k=0;k<6;k++) for(let j=0,n=2+Math.floor(R()*4);j<n;j++){
+      const x=.24+.45*k+R()*.024,y=.73+j*.063;
+      rect(x,y,.42,.058,colours[(i+j+k*3)%7]);
+      rect(x+.33,y,.027,.055,'#dfc78a');
+    }
+    E.fillStyle='#463523'; E.fillRect(X(.2),Y(3.02),2.8*PX,.52*PX);
+  }
+  for(let i=2;i<CELL.shopShut.length;i++) {
+    shopNo=i+3;
+    shop(CELL.shopShut[i],false,i+1);
+  }
+
   // pack an RGB canvas + a mask canvas (as alpha; canvases premultiply, so alpha travels separately)
   const pack = (ctx, mask) => {
     const n = ctx.canvas.width;
@@ -483,6 +509,10 @@ const SHOPS = [
   ['श्री राम वस्त्रालय', 'SHREE RAM VASTRALAYA', 'cloth'], ['आनंद फोटो स्टूडियो', 'ANAND PHOTO STUDIO', 'photo'],
   ['गंगा सत्तू घर', 'GANGA SATTU GHAR', 'sweets', 'PATNA  •  FRESH SATTU'], ['मगध लिट्टी भंडार', 'MAGADH LITTI BHANDAR', 'sweets', 'PATNA  •  DESI GHEE'],
   ['सिलाव खाजा घर', 'SILAO KHAJA GHAR', 'sweets', 'PATNA  •  FRESH SWEETS'], ['पटना चाय दुकान', 'PATNA CHAI DUKAN', 'sweets', 'PATNA  •  TEA & SNACKS'],
+  ['मगध साड़ी घर','MAGADH SAREE GHAR','cloth','BAKARGANJ  •  PATNA'],
+  ['पटना रेडीमेड','PATNA READYMADE','cloth','BARI PATH  •  PATNA'],
+  ['हथुआ वस्त्रालय','HATHWA VASTRALAYA','cloth','BAKARGANJ  •  PATNA'],
+  ['गंगा हैंडलूम','GANGA HANDLOOM','cloth','BARI PATH  •  PATNA'],
 ];
 const KIND_COL = { kirana: '#e0a030', medical: '#2f9a4a', mobile: '#3a7ad0', hardware: '#8a8f96', sweets: '#e06a2a', tailor: '#b04a8a', electric: '#e0c020', cloth: '#c0303a', photo: '#404a5a' };
 const KIND_EN = { kirana: 'Daily needs', medical: 'All medicines available', mobile: 'Recharge · Repair', hardware: 'Pipe · Paint · Tools', sweets: 'Pure ghee mithai', tailor: 'Gents & ladies', electric: 'Wiring · Fan · LED', cloth: 'Saree · Suit', photo: 'Passport photo' };

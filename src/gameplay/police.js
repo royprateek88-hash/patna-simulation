@@ -59,6 +59,7 @@ export class Police {
     if (!this.grid) {
       this.grid = new Map();
       for (const path of this.traffic.paths) {
+        if (path.residential) continue; // short-lived local simulation slots
         const step = Math.max(1, Math.round(10 / path.spacing));
         for (let i = 0; i < path.n; i += step) {
           const key = Math.floor(path.x[i] / 96) * 65536 + Math.floor(path.z[i] / 96);

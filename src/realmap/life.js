@@ -1,3 +1,4 @@
+import { streetBoards } from './street-boards.js';
 // People and riverfront life on the real-scale map (agent real-life).
 // realLife(scene, world, quality) -> { crowd, life } replaces realmap.noCrowd / noLife in main.js.
 //  - the promenade (promenade.js) along the river-side carriageway, at grade from Digha to the Collectorate
@@ -20,6 +21,8 @@ import { vehicleCaster } from '../vehicles/vehicle-shadows.js';
 import { Land, CW_IN, PARAPET, WATER_Y } from './data.js';
 import { buildPromenade, RoadFrame, PU0, PU1, PY, LEDGE, STAIR_END, STAIR_W } from './promenade.js';
 import { layoutChowpati, buildChowpati, chowDensity, stallLocal } from './chowpati.js';   // digha2
+import { marketRoads, addTextiles, installMarket, inBazaar } from './market.js';
+import { streetWidth } from './network.js';
 import { streetCrowdLayout, streetThelaSpots } from './bailey-road.js';
 import { StateStore } from '../stream/state.js';   // sim14: persistent entity state
 
@@ -31,7 +34,7 @@ const RAIL_STAND = PU1 - LEDGE - 0.32;
 // busy stretches by distance from Digha: [s0, s1, busy]
 const BUSY = [[150, 1850, 1], [1850, 5550, 0.6], [5550, 6450, 0.4]];   // digha2: the chowpati runs Digha -> LCT Ghat
 const LABELS = ['LITTI CHOKHA', 'CHAI', 'MOMOS', 'GOLGAPPA', 'BHUTTA', 'CHAAT', 'KULHAD CHAI', 'SATTU SHARBAT', 'PAAN', 'MAGGI', 'ICE GOLA', 'JHAL MURI', 'CHOWMEIN'];
-const HINDI = { 'LITTI CHOKHA': 'लिट्टी चोखा', CHAI: 'चाय', MOMOS: 'मोमो', GOLGAPPA: 'गोलगप्पा', BHUTTA: 'भुट्टा', CHAAT: 'चाट', 'KULHAD CHAI': 'कुल्हड़ चाय', 'SATTU SHARBAT': 'सत्तू शरबत', PAAN: 'पान', MAGGI: 'मैगी', 'ICE GOLA': 'बर्फ गोला', 'JHAL MURI': 'झालमुड़ी', CHOWMEIN: 'चाउमीन' };
+const HINDI = { FRUITS: 'फल सब्ज़ी', SAMOSA: 'समोसा', CHANA: 'चना', 'LITTI CHOKHA': 'लिट्टी चोखा', CHAI: 'चाय', MOMOS: 'मोमो', GOLGAPPA: 'गोलगप्पा', BHUTTA: 'भुट्टा', CHAAT: 'चाट', 'KULHAD CHAI': 'कुल्हड़ चाय', 'SATTU SHARBAT': 'सत्तू शरबत', PAAN: 'पान', MAGGI: 'मैगी', 'ICE GOLA': 'बर्फ गोला', 'JHAL MURI': 'झालमुड़ी', CHOWMEIN: 'चाउमीन' };
 
 export function busyAt(s) {
   let b = 0.14;
@@ -156,11 +159,22 @@ export function realLife(scene, world, quality = {}) {
       stalls.push({ x, z, y: W.groundAt(x, z), th: yawX(-g.fx, -g.fz), s: f.s, u: f.u, face: Math.atan2(-g.fx, -g.fz), kind: 'ghat', ghat: q, label: LABELS[(R() * LABELS.length) | 0] });
     }
   }
-  const streetFrontages = [...(W.baileyRoad?.footways ?? []), ...(W.cityStreetActivity?.footways ?? [])];
+  const mapped = [...(W.baileyRoad?.footways ?? []), ...(W.cityStreetActivity?.footways ?? [])];
+  const streetFrontages = W.unifiedCity ? marketRoads(W, mapped) : mapped;
   const roadsideStalls = W.unifiedCity ? streetThelaSpots(W, streetFrontages, quality) : [];
+  if (W.unifiedCity) {
+    let variant = 0;
+    for (const st of roadsideStalls) if (st.label === 'FRUITS' || inBazaar(st.x,st.z)) {
+      st.model = inBazaar(st.x,st.z) ? 'cloth' : 'produce';
+      st.variant = variant++ % 3;
+    }
+    addTextiles(W, streetFrontages, roadsideStalls, quality);
+    installMarket(scene, W, roadsideStalls, quality);
+    streetBoards(scene, W, quality);
+  }
   if (roadsideStalls.length) W.stallSpots?.push(...roadsideStalls);
   const vendorStalls = [...stalls, ...roadsideStalls];
-  for (const st of vendorStalls) if (!st.chow) W.addOBB(st.x, st.z, 0.82, 1.22, st.th);   // chowpati.js adds its own
+  for (const st of vendorStalls) if (!st.chow) W.addOBB(st.x, st.z, 0.82, 1.22, st.th).top = st.y + 2.5;   // chowpati.js adds its own
   // the thela model (instanced, streamed) + its steam and lamps
   installThelas(scene, W, vendorStalls.filter((st) => !st.model || st.model === 'thela').map((st) => ({ x: st.x, z: st.z, y: st.y, yaw: st.th })));
   buildChowpati(scene, W, chow, quality);
@@ -168,8 +182,9 @@ export function realLife(scene, world, quality = {}) {
     const byLabel = new Map();
     for (const st of vendorStalls) {
       if (st.kind === 'band' || (st.model && st.model !== 'thela')) continue;
-      const g = new THREE.PlaneGeometry(1.93, 0.48).rotateY(st.th - Math.PI / 2);
-      g.translate(st.x - 0.965 * Math.cos(st.th), st.y + 2.27, st.z + 0.965 * Math.sin(st.th));
+      const face = st.side || 1;
+      const g = new THREE.PlaneGeometry(1.93, 0.48).rotateY(st.th - face * Math.PI / 2);
+      g.translate(st.x - face * 0.965 * Math.cos(st.th), st.y + 2.27, st.z + face * 0.965 * Math.sin(st.th));
       if (!byLabel.has(st.label)) byLabel.set(st.label, []);
       byLabel.get(st.label).push(g);
     }
@@ -269,7 +284,7 @@ export function realLife(scene, world, quality = {}) {
       for (const road of streetFrontages) {
         const commercial = /^(fraser|dak ?bung|east |west |boring|bailey|ashok|kankarbagh|exhibition|rajendra)/i.test(road.name || '');
         if (!commercial || road.pts.length < 2) continue;
-        const curb = (W.streetWidths?.[road.cls] ?? 10) / 2;
+        const curb = streetWidth(road) / 2;
         for (let i = 1; i < road.pts.length; i++) {
           const [ax, az] = road.pts[i - 1], [bx, bz] = road.pts[i];
           const len = Math.hypot(bx - ax, bz - az);
@@ -372,6 +387,7 @@ export function realLife(scene, world, quality = {}) {
   if (W.zoneAt) {
     const z0 = W.zoneAt, zq = {};
     W.zoneAt = (z, x) => {
+      if (W.unifiedCity && inBazaar(x,z)) return "Hathwa Market · Bakarganj";
       const f = F.near(x, z, zq.i ?? -1, zq);
       for (const b of bands) if (f.i >= 0 && f.s > b.s0 && f.s < b.s1) { const [lo, hi] = bandU(b, f.s); if (f.u > lo - 4 && f.u < hi + 4) return b.name; }
       return z0(z, x);

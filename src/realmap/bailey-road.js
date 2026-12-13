@@ -1,6 +1,8 @@
 // Nehru Path traffic follows the baked OSM centerlines and the renderer's deck elevations.
 // Some through lanes and surface connectors have missing or inconsistent OSM names.
 import { rng } from '../core/geo.js';
+import { neighbourhoodTraffic } from './neighbourhood.js';
+import { inBazaar } from './market.js';
 import { SpatialGrid } from './city.js';
 import { OpenLane, polyPoints } from './lanes.js';
 import { roadFrame, streetWidth } from './network.js';
@@ -257,6 +259,7 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
     const lane = routes[i], id = firstLane + i;
     for (let j = 0; j < lane.n; j += 40) index.addBox(lane.x[j], lane.z[j], lane.x[j], lane.z[j], id);
   }
+  const neighbourhood = W.unifiedCity && neighbourhoodTraffic(traffic,W);
   const eligible = traffic.vehicles.filter(v => !v.parked && v.lane < traffic.bubble.lanes &&
     (v.type === 'bike' || v.type === 'auto' || COMPACT.test(v.variant)));
   let due = 0, mix = 0, lastX, lastZ;
@@ -292,7 +295,9 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
       lastX = focus.x; lastZ = focus.z;
       nearby.clear();
       windows.clear();
-      for (const id of index.around(focus.x, focus.z, REACH + 20, nearby)) {
+      index.around(focus.x, focus.z, REACH + 20, nearby);
+      if (neighbourhood) neighbourhood(focus, borrowed, nearby);
+      for (const id of nearby) {
         const lane = traffic.paths[id];
         const s = lane.nearest(focus.x, focus.z, lane.len * .5, lane.n);
         const point = lane.sample(s, sample);
@@ -300,6 +305,11 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
         if (dist > REACH) continue;
         const lo = Math.max(5, s - BEHIND), hi = Math.min(lane.len - 8, s + AHEAD);
         if (hi - lo < 44) continue;
+        if (lane.residential) {
+          if (Math.abs(point.y - focus.y) > 3 || dist > 98) continue;
+          windows.set(id, { s, lo, hi, rank:dist+24, busy:false, target:traffic.dens>.55?2:1, count:0, filling:false });
+          continue;
+        }
         const rank = dist + (lane.curbLane ? 0 : 9);
         const spacing = traffic.quality.low ? 32 : lane.general ? 29 : lane.curbLane ? 21 : 24;
         // Concentrate autos and two-wheelers on the nearest busy streets.
@@ -335,7 +345,8 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
         while (win.count < limit && borrowed.size < cap) {
           // Take cars that are not being simulated first; a running one only from well away from the player, so
           // the corridor the player drives along (the Ganga Path beside a side street) keeps its own traffic.
-          const v = take(MIX[mix++ % MIX.length]);
+          const residential = traffic.paths[id].residential;
+          const v = take(residential ? (win.count ? 'auto' : 'bike') : MIX[mix++ % MIX.length]);
           if (!v) break;
           const home = { lane: v.lane, offset: v.latOff, base: v.latBase };
           borrowed.set(v, home);
@@ -397,17 +408,37 @@ export function streetThelaSpots(W, roads, quality) {
 export function streetCrowdLayout(W, roads, quality, stalls) {
   const grid = new SpatialGrid(100), near = new Set(), slots = new Set(), active = new Set();
   const R = rng(4352), cap = quality.low ? 65 : 130;
-  for (const road of roads) {
+  const frontages = new Set(roads);
+  const streets = new Set([...frontages, ...(W.streets || [])]);
+  for (const road of streets) {
+    const local = !frontages.has(road);
+    if (local && (road.br || road.cls < 3 || road.cls > 4)) continue;
     const curb = streetWidth(road) / 2;
     const market = /^(fraser|dak ?bung|east |west |boring|bailey|ashok|kankarbagh|station|rajendra|exhibition)/i.test(road.name || '');
-    const busy = market ? 0.96 : road.cls <= 2 ? 0.78 : 0.48;
+    const bazaar = road.pts.some(([x,z]) => inBazaar(x,z));
+    const busy = market || bazaar ? 0.96 : road.cls <= 2 ? 0.78 : 0.48;
+    const spacing = local ? (quality.low ? 66 : 40)
+      : bazaar ? (quality.low ? 9 : 5.5)
+      : market ? (quality.low ? 15 : 10) : (quality.low ? 18 : 13);
+    // Carry spacing across bends so extra OSM vertices don't increase crowd density.
+    let remaining = 10, localSide = 1;
     for (let i = 1; i < road.pts.length; i++) {
       const [ax, az] = road.pts[i - 1], [bx, bz] = road.pts[i];
       const len = Math.hypot(bx - ax, bz - az);
+      if (local && len < remaining + 4.2) {
+        remaining = Math.max(4.2, remaining - len);
+        continue;
+      }
       if (len < 9) continue;
       const dx = (bx - ax) / len, dz = (bz - az) / len;
       // Stagger the starting points on opposite sides of the road.
-      for (const side of road.crossSection?.outside ? [-road.crossSection.outside] : [-1, 1]) for (let s = side > 0 ? 4.2 : 8.5; s < len - 4.2; s += quality.low ? 18 : 13) {
+      const sides = road.crossSection?.outside ? [-road.crossSection.outside] : local ? [1] : [-1, 1];
+      for (const edge of sides) for (let s = local ? remaining : edge > 0 ? 4.2 : 8.5; s < len - 4.2; s += spacing) {
+        const side = local && !road.crossSection?.outside ? localSide : edge;
+        if (local) {
+          remaining = Math.max(4.2, s + spacing - len);
+          localSide *= -1;
+        }
         const offset = side * (curb + 1.18);
         const x = ax + dx * s + dz * offset, z = az + dz * s - dx * offset;
         const key = Math.round(x / 5) + ':' + Math.round(z / 5);
@@ -432,11 +463,15 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
     const y = W.terrainAt(x, z);
     return known(x, z) && !onCarriageway(x, z) && !W.containsBuilding?.(x, z, .55) && !W.bounds(x, z, .45, true, x, y);
   };
-  let next = 0;
+  let next = 0, lastX, lastZ, arrivalUntil = 0;
   const layout = {
     stream(crowd, focus, t) {
       if (t < next) return;
       next = t + .45;
+      // Refill the immediate vicinity after a map jump as pavement tiles appear.
+      // Otherwise the no-pop-in rule keeps every nearby vendor hidden indefinitely.
+      if (lastX === undefined || Math.hypot(focus.x-lastX,focus.z-lastZ)>180) arrivalUntil=t+4;
+      lastX=focus.x; lastZ=focus.z;
       const distance = ({ x, z }) => Math.hypot(x - focus.x, z - focus.z);
       const count = active.size;
       // a slot that turns out to be on asphalt once its tile streams in (a teleport, a fast drive) closes too
@@ -452,7 +487,7 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
       candidates.sort((a, b) => distance(a) - distance(b) + (a.vendor ? -28 : 0) + (b.vendor ? 28 : 0));
       const addPerson = (person) => {
         crowd.initPerson(person);
-        if (crowd.shouldDefer?.(person)) { person.away = true; person.envSeen = true; crowd.away.push(person); }
+        if ((t > arrivalUntil || distance(person) > 60) && crowd.shouldDefer?.(person)) { person.away = true; person.envSeen = true; crowd.away.push(person); }
         else crowd.people.push(person);
         crowd.envFresh = true;
       };
@@ -463,12 +498,12 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
         if (slot.vendor) {
           const st = slot.stall;
           const kTry = [
+            [st.x + st.dz * st.side * 1.38, st.z - st.dx * st.side * 1.38],
             [x, z],
-            [st.x + st.dx * 1.15, st.z + st.dz * 1.15],
-            [st.x - st.dx * 1.15, st.z - st.dz * 1.15],
-            [st.x + st.dz * st.side * 1.35, st.z - st.dx * st.side * 1.35],
+            [st.x + st.dx * 1.75, st.z + st.dz * 1.75],
+            [st.x - st.dx * 1.75, st.z - st.dz * 1.75],
           ];
-          const kPos = kTry.find(([kx, kz]) => clearStrip(kx, kz));
+          const kPos = kTry.find(([kx, kz]) => clear(kx, kz));
           if (!kPos) continue;
           active.add(slot);
           const [kx, kz] = kPos;
@@ -480,18 +515,21 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
             hp: 3, path: [], keep: R() * 0.25, busy: 0.96, tpl: 1,
           };
           addPerson(keeper);
-          // Add 1-2 locals having tea / buying snacks around clear stall frontage
-          const custCount = R() < .68 ? 2 : 1;
+          // Keep shoppers facing merchandise and leave the seller room to work.
+          const shopping = st.model === 'cloth' || st.model === 'produce';
+          const custCount = shopping && !quality.low ? 3 : R() < .68 ? 2 : 1;
           for (let ci = 0, added = 0; ci < 4 && added < custCount; ci++) {
-            const cx = st.x + st.dz * st.side * (1.2 + (ci % 2) * .45) + st.dx * ((ci - 1.5) * .85);
-            const cz = st.z - st.dx * st.side * (1.2 + (ci % 2) * .45) + st.dz * ((ci - 1.5) * .85);
-            if (!clear(cx, cz)) continue;
+            const side = shopping ? -1 : 1;
+            const offset = side * (1.38 + (ci % 2) * .22);
+            const cx = st.x + st.dz * st.side * offset + st.dx * ((ci - 1.5) * .86);
+            const cz = st.z - st.dx * st.side * offset + st.dz * ((ci - 1.5) * .86);
+            if (Math.hypot(cx-kx,cz-kz) < .72 || !clear(cx, cz)) continue;
             const cy = W.walkAt(cx, cz, W.terrainAt(cx, cz));
             added++;
             addPerson({
               districtLayout: layout, sidewalk: slot, x: cx, z: cz, y: cy,
               yaw: Math.atan2(st.x - cx, st.z - cz), look: Math.atan2(st.x - cx, st.z - cz),
-              zone: 'stall', ar: 'sidewalk', mode: 'stand', act: added === 1 ? 'eat' : 'talk', spd: 0,
+              zone: 'stall', ar: 'sidewalk', mode: 'stand', act: shopping ? (added === 1 ? 'idle2' : 'talk') : added === 1 ? 'eat' : 'talk', spd: 0,
               v: 1.05 + R() * .3, timer: 3 + R() * 9, hp: 3, path: [], keep: R() * .65, busy: 0.96, tpl: (R() * 7) | 0, keeper,
             });
           }
@@ -544,10 +582,12 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
     standY: p => W.walkAt(p.x, p.z, p.y),
     decide(p, { go, stand }) {
       const { x, z, dx, dz, yaw, vendor, stall, minD = -8, maxD = 8 } = p.sidewalk;
-      if (vendor) { stand(4, 12, yaw); return true; }
+      if (vendor && p.zone === 'keeper') {
+        stand(4, 12, Math.atan2(stall.x-p.x,stall.z-p.z)); p.act = 'serve'; return true;
+      }
       if (p.zone === 'stall' && stall) {
         stand(4, 14, Math.atan2(stall.x - p.x, stall.z - p.z) + (R() - .5) * .6);
-        p.act = p.mate || R() < .55 ? 'talk' : 'eat';
+        p.act = p.mate || R() < .55 ? 'talk' : stall.model ? 'idle2' : 'eat';
         return true;
       }
       if (p.fixedSpot) {

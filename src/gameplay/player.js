@@ -443,7 +443,7 @@ export class PlayerVehicle {
     this.vx = sin * speed + cos * slip; this.vz = cos * speed - sin * slip;
     if (Math.abs(this.vx) + Math.abs(this.vz) < 0.02) this.vx = this.vz = 0;
     this.braking = Boolean(hand || (stopping && Math.abs(forward) > .15));
-    this.impact = 0; this.impactVehicle = null;
+    this.impact = 0; this.impactVehicle = null; this.impactContact = null;
     const steps = Math.max(1, Math.ceil(Math.hypot(this.vx, this.vz) * dt / 0.32));
     for (let i = 0; i < steps; i++) {
       this.x += this.vx * dt / steps; this.z += this.vz * dt / steps;
@@ -523,7 +523,8 @@ export class PlayerVehicle {
       const d = Math.hypot(push.x, push.z);
       if (d < 1e-6) return;
       const nx = push.x / d, nz = push.z / d;
-      const ovx = other ? (other.speed || 0) * Math.sin(other.yaw) : 0, ovz = other ? (other.speed || 0) * Math.cos(other.yaw) : 0;
+      const ovx = other?.wreck?.vx ?? other?.vx ?? (other ? (other.speed || 0) * Math.sin(other.yaw) : 0);
+      const ovz = other?.wreck?.vz ?? other?.vz ?? (other ? (other.speed || 0) * Math.cos(other.yaw) : 0);
       const vn = (this.vx - ovx) * nx + (this.vz - ovz) * nz;
       if (vn >= 0) return;
       // no bounce at a push: leaning on a wall or a stopped car at walking pace rests against it instead of
@@ -536,7 +537,13 @@ export class PlayerVehicle {
       const keep = 1 - 0.18 * THREE.MathUtils.smoothstep(hit, 2, 12);
       const tx = this.vx - (this.vx * nx + this.vz * nz) * nx, tz = this.vz - (this.vx * nx + this.vz * nz) * nz;
       this.vx += nx * dv - tx * (1 - keep); this.vz += nz * dv - tz * (1 - keep);
-      if (hit > this.impact) { this.impact = hit; this.impactVehicle = other ?? null; this.impactN = { x: nx, z: nz }; }
+      // The other vehicle's centre can be several metres outside this body.
+      // Limit the moment arm and place sound and fragments on the contact edge.
+      off = THREE.MathUtils.clamp(off, -L/2 + rad, L/2 - rad);
+      if (hit > this.impact) {
+        this.impact = hit; this.impactVehicle = other ?? null; this.impactN = { x: nx, z: nz };
+        this.impactContact = { x:this.x + off*fx - nx*rad, z:this.z + off*fz - nz*rad };
+      }
       this.spin += off * (nx * fz - nz * fx) * hit * 0.11 * share;
       // the body pitches and rolls with the blow (nose dips on a frontal hit, the cabin rocks on a side hit)
       const jolt = Math.min(hit, 14) * share;

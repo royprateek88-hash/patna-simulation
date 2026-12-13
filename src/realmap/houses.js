@@ -8,6 +8,7 @@
 //    slab bands, corner piers, balconies, parapets, stair rooms, water tanks, rebar, clothes lines and a
 //    soft contact shadow on the ground.
 import * as THREE from 'three';
+import { inBazaar } from './market.js';
 import { rng } from '../core/geo.js';
 import { streetFootpath, streetWidth } from './network.js';
 import { HouseKit, FH, PLINTH, houseMaterials, paintFor, paintForZone } from '../world/city-houses.js';
@@ -133,7 +134,8 @@ function polyHouse(K, b, ctx) {
   const aptCell = kind === 'inst' ? CELL.apt[R() < 0.5 ? 0 : 2] : CELL.apt[(R() * 4) | 0];
   const halfBrick = kind === 'plaster' && floors > 1 && R() < 0.18;
   const balcony = !shed && !brick && floors > 1 && R() < 0.45, cage = balcony && R() < 0.45;
-  const shopHouse = b.type === 3 || b.shop;
+  const fabricMarket = inBazaar(cx,cz);
+  const shopHouse = b.type === 3 || b.shop || fabricMarket;
   // lowest ground under the footprint: the plinth reaches down to it
   let base = 0; for (const [x, z] of pts) base = Math.min(base, ctx.groundAt(x, z) - GROUND);
   base -= 0.35;
@@ -187,6 +189,11 @@ function polyHouse(K, b, ctx) {
           else if (cement) cell = r < 0.5 ? CELL.cementWin : CELL.cement;
           else if (f === 0 && lane) cell = r < 0.2 ? CELL.door : r < 0.5 ? CELL.posters : sideA;
           else { cell = r < (lane ? 0.25 : 0.4) ? pick(R, CELL.sideWin) : r < 0.55 ? CELL.bathroom : r < (lane ? 0.62 : 0.8) ? winA : sideA; win = cell === winA; }
+        }
+        if (fabricMarket && role === 'street' && f === 0 && k !== door &&
+            !gallery && !isBrick && L/nb > 2 && hash2(cx+k,cz+i) < .8) {
+          cell = CELL.textiles[(s.seed + i + k) & 3];
+          win = false;
         }
         const v0 = f === 0 ? (PLINTH * 0.6 - PLINTH) / FH : 0;
         K.face(W, bl, br, y0, y1, cell, c, v0, 1);

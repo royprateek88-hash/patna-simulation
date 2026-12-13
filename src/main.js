@@ -25,6 +25,7 @@ import { TYPES } from './vehicles/vehicles.js';
 import { CHUNK_SIZE } from './stream/api.js';   // sim14: vehicles left behind are filed per chunk
 import { Avatar, PUNCH_CONTACT, PUNCH_LENGTH } from './people/people.js';
 import { HUD } from './ui/hud.js';
+import { impactEffects } from './render/impact.js';
 import { citySignals } from './realmap/signals.js';
 import { CHECK_SPEED } from './realmap/checkpoints.js';
 import { Police } from './gameplay/police.js';
@@ -1006,6 +1007,7 @@ function walkerNearCars() {
   return _walkerCars;
 }
 let crashAt = -1, crashPeak = 0;
+const fragments = impactEffects(scene, quality);
 let started = false, t = 0, last = performance.now(), hornCd = 0, mapClock = 0;
 let hp = 100, wasted = 0, flash = 0, punchCd = 0, punchAt = 0, punchSide = 1;
 // health bar + hit vignette
@@ -1149,8 +1151,12 @@ function step(dt, draw = true) {
   weather.splash(dt, { car, carActive: mode === 'car', walker, traffic, renderer });   // [wet] tyre spray
   for (const p of parked) p.update(dt, inputCache, world, traffic, solidCars, traffic.lights ?? traffic.night);
   // one crash per hit: a car scraping along a wall reports an impact every tick
-  if (car.impact > 3 && (t - crashAt > .22 || car.impact > crashPeak * 1.6)) { sound.crash(car.impact, car.impactContact ? { ...car.impactContact, y: car.y + .55 } : car); crashAt = t; crashPeak = car.impact; }
-  else if (car.impact < 1) crashPeak = 0;
+  if (car.impact > 3 && (t - crashAt > .22 || car.impact > crashPeak * 1.6)) {
+    sound.crash(car.impact, car.impactContact ? { ...car.impactContact, y: car.y + .55 } : car);
+    fragments.burst(car, ENV.wetness);
+    crashAt = t; crashPeak = car.impact;
+  } else if (car.impact < 1) crashPeak = 0;
+  fragments.update(dt);
   const driving = mode === 'car' && !captureFocus && !police.detained;
   if (traffic.signals?.crossing(driving ? car : null)) police.report('red');
   if (driving) {

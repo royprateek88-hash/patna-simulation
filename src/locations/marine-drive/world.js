@@ -1,3 +1,4 @@
+import { marketSpawn } from '../../realmap/market.js';
 import { drawPatrolMarkers } from '../../ui/hud.js';
 import { isUnifiedCity } from '../geography.js';
 import { cityTransform } from '../patna-junction/geo.js';
@@ -882,6 +883,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   W.spawn = (params) => {
     const at = params.get('at'), s = Number(params.get('s'));
     if (Number.isFinite(s) && params.has('s')) { const i = Math.max(4, Math.min(eb.n - 5, Math.round(s / (eb.len / eb.n)))); return W.poseAt(eb.x[i], eb.z[i], 1, 3.1); }
+    if (at === 'hathwa-market' && W.unifiedCity) {
+      const pose = marketSpawn(W);
+      if (pose) return pose;
+    }
     if (at === 'atal-path') {
       const lane = atalDriveLane(W);
       if (lane) {

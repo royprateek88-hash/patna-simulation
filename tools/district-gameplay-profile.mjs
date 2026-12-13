@@ -3,6 +3,7 @@
 import { launch, openPage } from './headless.mjs';
 
 const settled = process.argv.includes('--settled');
+const market = process.argv.includes('--market');
 const allPresets = ['low', 'balanced', 'high', 'ultra'];
 const requested = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
 if (requested.some(preset => !allPresets.includes(preset))) throw Error('Unknown quality preset');
@@ -15,9 +16,10 @@ await context.addInitScript(() => {
 });
 
 try {
-  for (const q of presets) for (const loc of ['marine-drive', 'patna-junction']) {
+  for (const q of presets) for (const loc of market ? ['marine-drive'] : ['marine-drive', 'patna-junction']) {
     const start = performance.now();
     const query = new URLSearchParams({ debug: '', autostart: '', loc, q, mode: 'custom', hour: '15', weather: 'monsoon' });
+    if (market) query.set('at', 'hathwa-market');
     const { page, net, errors } = await openPage(context, '?' + query);
     try {
       await page.waitForFunction(() => window.__game && !document.getElementById('loading'), null, { timeout: 120000 });
@@ -86,7 +88,7 @@ try {
         await cdp.send('HeapProfiler.collectGarbage');
         retainedHeapMiB = (await cdp.send('Runtime.getHeapUsage')).usedSize / 1048576;
       }
-      console.log(JSON.stringify({ q, loc, loadMs, loadMB, heapMiB: heap.usedSize / 1048576, retainedHeapMiB, ...result, errors }));
+      console.log(JSON.stringify({ q, loc, at:query.get('at'), loadMs, loadMB, heapMiB: heap.usedSize / 1048576, retainedHeapMiB, ...result, errors }));
       if (q === 'high' && !settled) {
         await page.screenshot({ path: new URL('./results/' + loc + '-high.jpg', import.meta.url).pathname, type: 'jpeg', quality: 82 });
       }
