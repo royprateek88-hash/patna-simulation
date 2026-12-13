@@ -1408,7 +1408,7 @@ function playFrame(now) {
       }
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
       const cap = pixelLimit();
-      const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR)) : Math.min(cap, quality.low ? .8 : 1);
+      const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR)) : Math.min(cap, quality.low ? .8 : post && quality.budget >= 1 ? .88 : 1);
       let next = renderScale;
       if (missed > (quality.ultra ? .12 : .23) && now - lastChange > (quality.ultra ? 1200 : 2800)) {
         quality.budget = Math.min(2, quality.budget + 1);

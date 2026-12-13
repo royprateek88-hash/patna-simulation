@@ -55,13 +55,16 @@ export function extrude(T, b, col, base = GROUND - 0.4, inset = 0) {
   }
   // ground-floor shop fronts (shutters / open shops) on commercial buildings
   if (b.type === 3 || b.shop) {
-    const S = T.get(cx, cz, 'shop'); let u = 0;
+    const S = T.get(cx, cz, 'shop');
+    // Keep signs intact at corners, including buildings with fractional seeds.
+    let u = seed % 4;
     for (let i = 0; i < n; i++) {
       const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], L = Math.hypot(bx - ax, bz - az);
       if (L < 3) continue;
       const ox = (bz - az) / L * 0.06, oz = -(bx - ax) / L * 0.06, y0 = GROUND, y1 = GROUND + 3.0;
-      const u0 = u + (b.seed || 0), u1 = u0 + L / 3.6; u = u1;
-      S.quad([ax + ox, y0, az + oz], [bx + ox, y0, bz + oz], [bx + ox, y1, bz + oz], [ax + ox, y1, az + oz], [ox, 0, oz], [[u0 / 4, 0], [u1 / 4, 0], [u1 / 4, 1], [u0 / 4, 1]]);
+      const u0 = u, u1 = u0 + Math.round(L / 3.6); u = u1;
+      // From outside a CCW footprint, B is screen-left.
+      S.quad([ax + ox, y0, az + oz], [bx + ox, y0, bz + oz], [bx + ox, y1, bz + oz], [ax + ox, y1, az + oz], [ox, 0, oz], [[u1 / 4, 0], [u0 / 4, 0], [u0 / 4, 1], [u1 / 4, 1]]);
     }
   }
   // flat roof (slightly darker; uv points at a window-free texel)

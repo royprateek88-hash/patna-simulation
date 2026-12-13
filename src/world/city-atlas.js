@@ -16,7 +16,7 @@ const PX = CPX / CELL_M, SIZE = CELLS * CPX;
 export const CELL = {
   win: [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [7, 0]],   // upper-floor window bays on plaster
   balconyDoor: [5, 0], bathroom: [6, 0],
-  shopShut: [[0, 1], [4, 1]], shopOpen: [[1, 1], [5, 1]], door: [2, 1], groundWin: [3, 1], posters: [6, 1], stairOpen: [7, 1],
+  shopShut: [[0, 1], [4, 1]], shopOpen: [[1, 1], [5, 1], [0, 6], [1, 6], [2, 6], [3, 6]], door: [2, 1], groundWin: [3, 1], posters: [6, 1], stairOpen: [7, 1],
   side: [[0, 2], [1, 2], [2, 2], [3, 2], [6, 2], [7, 2]], sideWin: [[4, 2], [5, 2]],
   brick: [0, 3], brickWin: [1, 3], brickGrill: [2, 3], brickDoor: [3, 3], frameOpen: [4, 3], brickPlain: [5, 3], cement: [6, 3], cementWin: [7, 3],
   bwall: [0, 4], bwallBrick: [1, 4], gate: [2, 4], bwallAd: [3, 4], roof: [4, 4], parapetIn: [5, 4], tin: [6, 4], tinBlue: [7, 4],
@@ -171,7 +171,7 @@ export function buildAtlas({ low = false } = {}) {
   // emblem, sun-fade, sheen, creases and dust; a thin angle-iron frame
   let shopNo = 0;
   const board = (x, y, w, h, bg, fg) => {
-    const [hi, en, kind] = SHOPS[shopNo++ % SHOPS.length];
+    const [hi, en, kind, locality] = SHOPS[shopNo++ % SHOPS.length];
     raw(x - 0.03, y - 0.03, w + 0.06, h + 0.06, '#5c5b56');
     const x0 = X(x), y0 = Y(y + h), pw = w * PX, ph = h * PX;
     const g = C.createLinearGradient(x0, y0, x0 + pw * 0.4, y0 + ph);
@@ -194,7 +194,7 @@ export function buildAtlas({ low = false } = {}) {
     fit(en, ph * 0.2, '"Helvetica Neue", Arial, sans-serif');
     C.fillStyle = shadeHex(fg, 0.92); C.fillText(en, tx, y0 + ph * 0.64);
     C.font = `bold ${ph * 0.12}px "Helvetica Neue", Arial, sans-serif`; C.fillStyle = '#ffe680';
-    C.fillText(`Mob: 9${(R() * 1e9 | 0).toString().padStart(9, '7')}  ·  ${KIND_EN[kind] || ''}`, x0 + pw / 2, y0 + ph * 0.9);
+    C.fillText(locality || `Mob: 9${(R() * 1e9 | 0).toString().padStart(9, '7')}  ·  ${KIND_EN[kind] || ''}`, x0 + pw / 2, y0 + ph * 0.9);
     C.restore();
     // sun fade, sheen, creases from the frame ropes, dust at the bottom
     shade(x, y, w, h, '#ffffff', 0.08 + R() * 0.08);
@@ -393,6 +393,61 @@ export function buildAtlas({ low = false } = {}) {
   cell(CELL.aptShop); plaster(); shutter(0.15, 0, W - 0.3, 2.4, '#848782'); shade(0.15, 0, W - 0.3, 0.35, '#4a3f30', 0.28); board(0.05, 2.5, W - 0.1, 0.55, '#962b2b', '#f2ece0');
   cell(CELL.aptBlank); plaster('#e9e5dc', 4);
 
+  // Use spare atlas cells, preserving the original random sequence for other walls.
+  shopNo = 10;
+  for (let i = 2; i < CELL.shopOpen.length; i++) {
+    shop(CELL.shopOpen[i], true, i + 2);
+    // Hanging sachet strips with crimped foil edges above the counter.
+    for (let j = 0; j < 3; j++) for (let n = 0; n < 5 - j; n++) {
+      const x = .28 + j * .16, y = 1.76 - n * .17;
+      rect(x, y, .135, .16, ['#b23e22', '#426539', '#d99b36'][(i + j) % 3]);
+      rect(x, y + .045, .135, .046, '#e1cf9d');
+      rect(x, y + .15, .135, .01, '#b8ae9d');
+    }
+    // Distinct counter silhouettes under the tube light.
+    rect(.27, .74, 2.66, .46, '#251f18');
+    const oval = (x, y, w, h, color) => {
+      C.fillStyle = color; C.beginPath();
+      C.ellipse(X(x), Y(y), w * PX, h * PX, 0, 0, Math.PI * 2); C.fill();
+    };
+    if (i === 2 || i === 5) {
+      const metal = i === 5 ? '#aa7040' : '#a6aea8';
+      for (const x of [.91, 1.52]) {
+        rect(x, .75, .46, .53, metal);
+        shade(x + .05, .75, .055, .53, '#fff', .48);
+        shade(x + .34, .75, .12, .53, '#000', .32);
+        oval(x + .23, 1.28, .23, .055, '#d5c9ac');
+        rect(x + .17, 1.32, .12, .05, '#282626');
+        rect(x + .19, .84, .13, .06, '#d6c8a5');
+      }
+      for (let j = 0; j < 5; j++) {
+        rect(2.12 + .15 * j, .74, .11, .16, i === 5 ? '#b86539' : '#a0c2c4');
+        rect(2.11 + .15 * j, .89, .13, .025, '#edd1a3');
+      }
+    } else {
+      rect(.79, .74, 2.06, .06, '#afa28b');
+      for (let row = 0; row < 3; row++) for (let j = 0; j < 10 - row; j++) {
+        const x = .92 + .2 * j + row * .1, y = .88 + row * .135;
+        if (i === 3) {
+          oval(x, y, .097, .09, '#a26028');
+          oval(x - .012, y + .02, .078, .059, '#d79948');
+          oval(x + .022, y + .043, .025, .018, '#623018');
+        } else {
+          rect(x - .09, y - .07, .18, .13, '#c88842');
+          rect(x - .09, y + .018, .18, .036, '#f4cf8e');
+        }
+      }
+    }
+    // Backlit Hindi menu strip across the counter front.
+    const menu = ['सत्तू शरबत  •  नींबू पानी', 'लिट्टी चोखा  •  घी लिट्टी', 'खाजा  •  तिलकुट', 'कुल्हड़ चाय  •  समोसा'][i - 2];
+    rect(.27, .12, 2.66, .31, '#59281b', 0, '#37180d');
+    for (const ctx of [C, E]) {
+      ctx.save(); ctx.fillStyle = '#ffdf95'; ctx.textAlign = 'center';
+      ctx.font = 'bold 16px ' + DEVA;
+      ctx.fillText(menu, X(1.6), Y(.21), 195); ctx.restore();
+    }
+  }
+
   // pack an RGB canvas + a mask canvas (as alpha; canvases premultiply, so alpha travels separately)
   const pack = (ctx, mask) => {
     const n = ctx.canvas.width;
@@ -426,6 +481,8 @@ const SHOPS = [
   ['न्यू बिहार स्वीट्स', 'NEW BIHAR SWEETS', 'sweets'], ['साहू किराना भंडार', 'SAHU KIRANA BHANDAR', 'kirana'],
   ['पटना टेलर्स', 'PATNA TAILORS', 'tailor'], ['जय माता दी इलेक्ट्रिकल्स', 'JAI MATA DI ELECTRICALS', 'electric'],
   ['श्री राम वस्त्रालय', 'SHREE RAM VASTRALAYA', 'cloth'], ['आनंद फोटो स्टूडियो', 'ANAND PHOTO STUDIO', 'photo'],
+  ['गंगा सत्तू घर', 'GANGA SATTU GHAR', 'sweets', 'PATNA  •  FRESH SATTU'], ['मगध लिट्टी भंडार', 'MAGADH LITTI BHANDAR', 'sweets', 'PATNA  •  DESI GHEE'],
+  ['सिलाव खाजा घर', 'SILAO KHAJA GHAR', 'sweets', 'PATNA  •  FRESH SWEETS'], ['पटना चाय दुकान', 'PATNA CHAI DUKAN', 'sweets', 'PATNA  •  TEA & SNACKS'],
 ];
 const KIND_COL = { kirana: '#e0a030', medical: '#2f9a4a', mobile: '#3a7ad0', hardware: '#8a8f96', sweets: '#e06a2a', tailor: '#b04a8a', electric: '#e0c020', cloth: '#c0303a', photo: '#404a5a' };
 const KIND_EN = { kirana: 'Daily needs', medical: 'All medicines available', mobile: 'Recharge · Repair', hardware: 'Pipe · Paint · Tools', sweets: 'Pure ghee mithai', tailor: 'Gents & ladies', electric: 'Wiring · Fan · LED', cloth: 'Saree · Suit', photo: 'Passport photo' };

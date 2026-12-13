@@ -66,8 +66,8 @@ export class OpenLane {
   }
   nearest(x, z, guess, win = 60) {
     let best = guess, bd = 1e18; const g = Math.round(this.wrap(guess) / STEP);
-    for (let k = -win; k <= win; k++) {
-      const i = g + k; if (i < 0 || i >= this.n) continue;
+    const end = Math.min(this.n - 1, g + win);
+    for (let i = Math.max(0, g - win); i <= end; i++) {
       const d = (this.x[i] - x) ** 2 + (this.z[i] - z) ** 2;
       if (d < bd) { bd = d; best = i * STEP; }
     }
