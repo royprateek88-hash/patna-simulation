@@ -1021,7 +1021,8 @@ export class Traffic {
       if (v.stuck > STUCK_GHOST && v.leadKind === 'zone') { v.wait += 4; v.stuck = STUCK_GHOST - 3; }
       const travelled = Math.hypot(v.x - oldX, v.z - oldZ);
       const turnRate = angleDelta(v.yaw, oldYaw) / Math.max(dt, 0.001);
-      v.roll = THREE.MathUtils.lerp(v.roll || 0, -turnRate * v.speed * 0.0034, 1 - Math.exp(-dt * 7));
+      const bank = v.type === 'bike' ? THREE.MathUtils.clamp(-Math.atan(turnRate*v.speed/9.81), -.49, .49) : -turnRate*v.speed*.0034;
+      v.roll = THREE.MathUtils.damp(v.roll || 0, bank, 7, dt);
       v.distance = (v.distance || 0) + travelled;
       v.wrot = (v.wrot + travelled / v.wr) % (Math.PI * 2);
     }
@@ -1231,7 +1232,7 @@ export class Traffic {
       v.wasFar = Boolean(far);
       const group = far ? v.renderFar : v.renderNear;
       e.set((v.pitch || 0) - (v.accel || 0) * 0.0024, v.yaw,
-        v.type === 'bike' && !v.parked ? -Math.sin(v.yaw - v.pyaw) * 1.15 : (v.roll || 0), 'YXZ');
+        v.type === 'bike' && v.parked ? .14 : (v.roll || 0), 'YXZ');
       q.setFromEuler(e);
       p.set(v.x, v.y + (far ? v.farLift : v.lift), v.z);
       if (far) sc.fromArray(v.farScale); else sc.set(1, 1, 1);
@@ -1240,7 +1241,7 @@ export class Traffic {
       const sig = v.hazard ? 2 : v.sig, blinkOn = sig && !v.parked && (blinkPhase + (v.hazard ? 0 : v.id * 0.37)) % 1 < 0.5;
       const ind = blinkOn ? 4 + night : 0, fogOn = fogLamp > 0.05 && !v.parked && v.type !== 'bike' ? 0.6 + 1.6 * fogLamp : 0;
       const sigL = blinkOn && (sig === 2 || sig > 0) ? ind : 0, sigR = blinkOn && (sig === 2 || sig < 0) ? ind : 0;
-      if (useDetail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night); }
+      if (useDetail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night, this.age); }
       else {
         const slot = group.n++;
         group.nearShadow ||= d < 52;

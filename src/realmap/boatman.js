@@ -31,17 +31,21 @@ export function createBoatman(scene, template) {
       group.matrix.identity();
       group.updateMatrixWorld(true);
       for (const [joint, rotation] of rest) joint.quaternion.copy(rotation);
+      // Longer loaded stroke, quicker return. Knees compress before the pull.
+      phase -= .24 * Math.cos(phase);
       const swing = Math.cos(phase),
         lift = Math.max(0, -Math.sin(phase));
       const dip = 0.5 + 0.5 * Math.sin(phase);
       man.root.position.set(0.06, 0.65, -2.97 + 0.087 * swing);
+      b.Hips.rotateY(-.105 * Math.cos(phase+.3));
       b.Spine.rotateX(0.11 + 0.2 * dip);
+      b.Spine2.rotateZ(.08 * Math.sin(phase-.31));
       b.Spine1.rotateY(-0.17 * swing);
       b.Head.rotateX(-0.12 * dip);
-      b.Head.rotateY(-0.39 + 0.1 * swing);
+      b.Head.rotateY(-0.39 + 0.16 * Math.cos(phase+.42));
       man.root.updateMatrixWorld(true);
       b.Hips.getWorldPosition(point);
-      man.root.position.y += 1.49 - 0.065 * dip - point.y;
+      man.root.position.y += 1.49 - 0.081 * (.5+.5*Math.sin(phase+.32)) - point.y;
       man.root.updateMatrixWorld(true);
       for (const sign of [1, -1]) {
         const side = sign > 0 ? 'Left' : 'Right';

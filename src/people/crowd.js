@@ -629,7 +629,7 @@ export class Crowd {
       // SIM_MID m every 4th, with the time they skipped (at those distances a 15-30 Hz step is under a pixel).
       const dt = this.simDt(p, frameDt, tick, focus, threats, camera);
       if (!dt) continue;
-      const beforeX = p.x, beforeZ = p.z;
+      const beforeX = p.x, beforeZ = p.z, beforeYaw = p.yaw;
       const personality = this.personality(p);
       if (p.umb || p.umbO) { p.umbO = Math.max(0, Math.min(1, (p.umbO || 0) + (p.umb && (this.raining || this.hot) && p.mode !== 'fight' && p.mode !== 'down' && p.mode !== 'getup' && p.mode !== 'dodge' ? dt : -dt) * 1.6)); }
       { const L = p.zone === 'follow' && p.lead ? p.lead : p, cov = this.raining && L.rs === 'cover' && !p.inShelter && !L.inShelter && (L.shelter || L.leaving) && (p.mode === 'walk' || p.mode === 'follow' || p.mode === 'stand');
@@ -952,7 +952,14 @@ export class Crowd {
       }
       const forward = Math.sin(p.yaw) * (p.x - beforeX) + Math.cos(p.yaw) * (p.z - beforeZ);
       const distance = normalMove ? Math.min(Math.max(0, forward), Math.hypot(stepX, stepZ)) : 0;
+      const priorPace = p.animSpeed || 0;
       p.animSpeed = distance / Math.max(dt, 0.001);
+      if (p.av) {
+        const balance = p.balance ||= {lean:0,turn:0};
+        const interval = Math.max(dt, .001);
+        balance.turn = THREE.MathUtils.damp(balance.turn, THREE.MathUtils.clamp(ang(p.yaw-beforeYaw)*.064/interval,-.27,.27), 8, dt);
+        balance.lean = THREE.MathUtils.damp(balance.lean, THREE.MathUtils.clamp((p.animSpeed-priorPace)*.017/interval,-.10,.15), 7, dt);
+      } else p.balance = null;
       p.escapeStuck = p.mode === 'flee' && p.escape?.length && p.animSpeed < .18 ? (p.escapeStuck || 0) + dt : 0;
       p.crossStuck = p.mode === 'crossing' && p.animSpeed < .18 ? (p.crossStuck || 0) + dt : 0;
       if (distance > 0) {

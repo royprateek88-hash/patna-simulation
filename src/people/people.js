@@ -55,8 +55,12 @@ function uprightSpine(bones, yaw, speed, lean = 0, weight = 1) {
 export const gaitFor = gaitName;
 
 export function advanceGait(p, tpl, distance, speed, gait, scale = 1) {
-  const name = gaitFor(tpl, speed, gait);
-  const stride = (tpl.gaits[name]?.stride || 1.25) * scale;
+  // Interpolate step length through the same speed bands as the mixer.
+  // A small speed fluctuation around a clip boundary must not double cadence.
+  let length = tpl.gaits[gait]?.stride || tpl.gaits.walk?.stride || 1.25;
+  if (tpl.gaits.run) length = THREE.MathUtils.lerp(length, tpl.gaits.run.stride, THREE.MathUtils.smoothstep(speed, 2.15, 2.95));
+  if (tpl.gaits.sprint) length = THREE.MathUtils.lerp(length, tpl.gaits.sprint.stride, THREE.MathUtils.smoothstep(speed, 3.4, 4.3));
+  const stride = length * scale;
   p.phase = ((p.phase ?? p.ph ?? 0) + distance / stride + 1) % 1;
 }
 
@@ -141,7 +145,7 @@ export class Avatar {
     // three.js only rewrites a bone when its clip value changes, so the IK edits of one frame survive into the
     // next on any track that holds still (the cast's idle legs are constant). The pose the mixer last keyed is
     // restored before every update. The scan and adult rigs also use it to relax their fitted sole offsets.
-    if (tpl.scan || tpl.adults || tpl.pedestrian) this.clipPose = Object.values(this.bones).map(bone => [bone, bone.quaternion.clone()]);
+    this.clipPose = Object.values(this.bones).map(bone => [bone, bone.quaternion.clone()]);
     if (tpl.scan || tpl.adults) this.keyedPose = this.clipPose;
     this.feet = ['Left', 'Right'].map((side) => ({
       thigh: this.bones[side + 'UpLeg'], shin: this.bones[side + 'Leg'], ankle: this.bones[side + 'Foot'],
@@ -180,6 +184,36 @@ export class Avatar {
     reach(this.bones[`${side}Arm`], this.bones[`${side}ForeArm`], this.bones[`${side}Hand`], point, pole, influence);
   }
 
+  bikeContacts(v, influence = 1) {
+    const {bar, ankle} = v.bikeFit;
+    for (let i = 0; i < 2; i++) {
+      const sign = i ? -1 : 1;
+      target.set(sign * bar[0], bar[1], bar[2]);
+      if (v.bars) target.sub(v.bars.position);
+      this.gripBar(i ? 'Right' : 'Left', target, v.bars || v.body, influence);
+      target.set(sign * ankle[0], ankle[1], ankle[2]);
+      if (!i && v.bootDown && influence === 1) {
+        target.x += .074 * v.bootDown;
+        target.z += (.02 - target.z) * v.bootDown;
+        target.y += (.077 - target.y) * v.bootDown;
+      }
+      const f = this.feet[i];
+      pole.set(sign * .2, .18, 1).transformDirection(v.body.matrixWorld);
+      reach(f.thigh, f.shin, f.ankle, v.body.localToWorld(target), pole, influence);
+      if (influence === 1) this.restFoot(i, v.body);
+    }
+  }
+
+  riderTurn(steering, bank, tuck = 0) {
+    const b = this.bones;
+    b.Spine1.rotateY(steering * .75);
+    b.Spine.rotateX(Math.abs(steering) * .54);
+    b.Head.rotateX(-.15 - tuck * .68 - Math.abs(steering) * .23);
+    b.Head.rotateZ(-bank * .48);
+    b.Head.rotateY(-steering * .45);
+    b.Spine.updateMatrixWorld(true);
+  }
+
   gripBar(side, bar, frame, influence) {
     // The wrist sits behind the rubber. Align the knuckles over its top,
     // then wrap the fingers around the front edge.
@@ -188,7 +222,9 @@ export class Avatar {
     hand.getWorldPosition(current);
     const length = middle.getWorldPosition(palm).distanceTo(current);
     wristGoal.copy(bar); wristGoal.y += .044; wristGoal.z += .014 - length;
-    this.handTo(side, frame.localToWorld(wristGoal), influence);
+    frame.localToWorld(wristGoal);
+    pole.set(side === 'Left' ? .45 : -.45, -.92, -.18).transformDirection(frame.matrixWorld);
+    reach(this.bones[side+'Arm'], this.bones[side+'ForeArm'], hand, wristGoal, pole, influence);
     middle.getWorldPosition(palm).sub(hand.getWorldPosition(current)).normalize();
     fingers.set(0, -.13, 1).transformDirection(frame.matrixWorld);
     hand.getWorldQuaternion(pq);
@@ -255,7 +291,12 @@ export class Avatar {
     this.bones.Head?.rotateY(look);
     if (hip && this.bones.Hips) {
       this.bones.Hips.getWorldPosition(current);
-      this.root.position.addScaledVector(target.subVectors(hip, current), placement);
+      target.copy(hip);
+      if (this.root.parent && !this.root.parent.isScene) {
+        this.root.parent.worldToLocal(current);
+        this.root.parent.worldToLocal(target);
+      }
+      this.root.position.addScaledVector(target.sub(current), placement);
     }
     this.root.updateMatrixWorld(true);
   }
@@ -681,6 +722,19 @@ export class Avatar {
       if ((this.w[want] || 0) < 0.02 && !this.tpl.gaits[want]) a.time = Math.random() * a.getClip().duration;
       this.cur = want;
     }
+    // Both clips sample the same footfall phase, including while changing pace.
+    let other = null, share = 0;
+    if (speed > 2.15 && speed < 2.95 && this.tpl.gaits.run) {
+      const run = THREE.MathUtils.smoothstep(speed, 2.15, 2.95);
+      other = want === 'run' ? gaitFor(this.tpl, 1, gait) : 'run';
+      share = want === 'run' ? 1-run : run;
+    } else if (speed > 3.4 && speed < 4.3 && this.tpl.gaits.run && this.tpl.gaits.sprint) {
+      const sprint = THREE.MathUtils.smoothstep(speed, 3.4, 4.3);
+      other = want === 'sprint' ? 'run' : 'sprint';
+      share = want === 'sprint' ? 1-sprint : sprint;
+    }
+    if (other && other !== want && this.tpl.clips[other]) this.act[other] ||= this.mixer.clipAction(this.tpl.clips[other]).play();
+    else share = 0;
     const landing = motion.landing;
     if (landing) {
       const a = this.act.land ||= this.mixer.clipAction(this.tpl.clips.land).setLoop(THREE.LoopOnce, 1).play();
@@ -688,8 +742,8 @@ export class Avatar {
       a.time = Math.min(landing.time, this.tpl.clips.land.duration * .95);
     }
     for (const [name, action] of Object.entries(this.act)) {
-      const target = landing ? (name === 'land' ? landing.weight : name === want ? 1 - landing.weight : 0)
-        : name === want ? 1 : 0;
+      const gaitWeight = name === want ? 1 - share : name === other ? share : 0;
+      const target = landing ? (name === 'land' ? landing.weight : gaitWeight * (1 - landing.weight)) : gaitWeight;
       const w = THREE.MathUtils.lerp(this.w[name] || 0, target, landing ? 1 - Math.exp(-dt * 18) : k);
       this.w[name] = w < 0.003 ? 0 : w;
       action.enabled = this.w[name] > 0;
@@ -709,6 +763,19 @@ export class Avatar {
     if (this.clipPose) for (const [bone, pose] of this.clipPose) pose.copy(bone.quaternion);
     poseFace(this, motion, speed, act);
     if (motion.steady) this.steady(motion.steady * THREE.MathUtils.smoothstep(speed, 0.1, 0.7) * (1 - THREE.MathUtils.smoothstep(speed, 1.9, 2.5)) * (1 - this.fw), dt);
+    if (!fighting && !this.pt && !landing && flinch < .02 && motion.standing && speed < .5) {
+      // A slow weight transfer, with the rib cage counterbalancing the hips.
+      // Foot planting below is applied last so the soles stay in place.
+      const t = this.gt * tempo + this.seed;
+      const rest = 1 - THREE.MathUtils.smoothstep(speed, .04, .5);
+      const tilt = Math.sin(t * .94 + .45 * Math.sin(t*.47)) * .026 * rest;
+      const inhale = Math.sin(t * 1.69) * .013 * rest;
+      this.bones.Hips?.rotateZ(tilt);
+      this.bones.Spine?.rotateZ(-tilt * .76);
+      this.bones.Spine1?.rotateX(inhale);
+      this.bones.Head?.rotateX(-inhale);
+      this.bones.Head?.rotateZ(-tilt * .24);
+    }
     if (motion.balance) {
       const { lean = 0, turn = 0 } = motion.balance;
       // the acceleration lean fades out at a run: the run clips carry their own, and adding it bent runners double
@@ -918,10 +985,11 @@ export class AvatarPool {
       const poseTime = Math.min(p.poseTime, 0.25); p.poseTime = 0;
       thaw(a);
       this._curY = p.y;
-      a.move(f > 0 ? 0 : p.animSpeed || 0, poseTime, f > 0 ? 'idle' : p.act || 'idle', p.gait, p.head, {
+      a.move(f > 0 ? 0 : p.animSpeed || 0, poseTime, f > 0 ? 'idle' : p.act || 'idle', p.gait, (p.head || 0) + (p.balance?.turn || 0) * .55, {
         phase: p.phase ?? p.ph, groundAt: levelAware ? this._boundGround : groundAt,
         lockFeet: d2 < 22 ** 2 && !down, onStep: d2 < 12 ** 2 && !down ? this.onStep : undefined, fighting: p.mode === 'fight', flinch: p.flinch, down,
         idle: p.idle, tempo: p.tempo, heavy: p.heavy, facePhase: p.ph,
+        balance: !down && !f && p.mode !== 'sit' && p.mode !== 'fight' ? p.balance : null,
         standing: p.mode === 'stand' && /^(idle|idle2|talk|talkI|phoneI|phone|fold|agree|yes|no|headShake)$/.test(p.act || 'idle'),
         alignFeet: Boolean(a.tpl.pedestrian) && d2 < 12 ** 2,
         reaction: f > 0 && d2 < 22 ** 2 ? {time:p.mode === 'getup' ? p.upT : p.downT, recovering:p.mode === 'getup',vx:p.kx,vz:p.kz} : null,
@@ -1019,18 +1087,28 @@ function seatedRig(template, style) {
 }
 
 // Bake a low-cost distant rider, expressed relative to the hips and facing +Z.
-export function bakePose(tpl, pose = 'ride') {
+export function bakePose(tpl, pose = 'ride', fit) {
   const root = SkeletonUtils.clone(tpl.root);
   const B = poseRider(root, pose === 'commuter' ? 'ride' : pose);
   const hips = (B('Hips') || root).getWorldPosition(new THREE.Vector3());
   if (pose === 'commuter') {
-    const local = (x,y,z) => new THREE.Vector3(x,y-.872,z+.17).add(hips);
+    const { bar, ankle } = fit;
+    B('Spine').rotateX(fit.pitch);
+    B('Head').rotateX(-.15);
+    B('Spine').updateMatrixWorld(true);
+    const local = (x,y,z) => new THREE.Vector3(x,y-fit.hip,z+.17).add(hips);
     for (const [side,sign] of [['Left',1],['Right',-1]]) {
-      reach(B(side+'Arm'), B(side+'ForeArm'), B(side+'Hand'), local(sign*.307,1.083,.176), new THREE.Vector3(sign*.45,-1,0));
-      reach(B(side+'UpLeg'), B(side+'Leg'), B(side+'Foot'), local(sign*.204,.39,-.058), new THREE.Vector3(sign*.28,.18,1));
+      reach(B(side+'Arm'), B(side+'ForeArm'), B(side+'Hand'), local(sign*bar[0],bar[1]+.043,bar[2]-.056), new THREE.Vector3(sign*.45,-1,0));
+      reach(B(side+'UpLeg'), B(side+'Leg'), B(side+'Foot'), local(sign*ankle[0],ankle[1],ankle[2]), new THREE.Vector3(sign*.28,.18,1));
     }
   }
   const out = [];
+  if (pose === 'commuter') {
+    const at = B('Head').getWorldPosition(new THREE.Vector3()).sub(hips);
+    const geo = new THREE.SphereGeometry(.132, 12, 8, 0, 2*Math.PI, 0, 1.95).scale(.94,1,1.08);
+    geo.translate(at.x, at.y+.105, at.z+.008);
+    out.push({geo, mat:new THREE.MeshStandardMaterial({color:0x242429,roughness:.27})});
+  }
   root.traverse((o) => {
     if (!o.isSkinnedMesh) return;
     o.skeleton.update();

@@ -1,8 +1,9 @@
+import { bikes } from '../vehicles/bike-specs.js';
 import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import * as C from '../core/config.js';
 import { TYPES } from '../vehicles/vehicles.js';
-import { A, lampGlowMat, vehiclePartName } from '../core/assets.js';
+import { A, wearHelmet, bikeRider, lampGlowMat, vehiclePartName } from '../core/assets.js';
 import { Avatar, advanceGait, bakePose } from '../people/people.js';
 import { contactMaterial, vehicleCaster } from '../vehicles/vehicle-shadows.js';
 import { tharPlate } from '../core/tex.js';
@@ -12,6 +13,7 @@ import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
 import { buildInterior } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
 
+const trafficHip = new THREE.Vector3();
 let beamMap, plateMesh;
 // The modelled steering wheel (int_wheel_* meshes) goes under a pivot on its column axis so it can turn.
 function steeringPivot(src) {
@@ -148,7 +150,7 @@ function sharedHeadlight(scene) {
 
 export class PlayerVehicle {
   constructor(scene, type, variant, options = {}) {
-    this.type = type; this.P = TYPES[type]; this.variant = variant;
+    this.type = type; this.P = bikes[variant] ? { ...TYPES[type], maxV: bikes[variant].maxV, accel: bikes[variant].accel } : TYPES[type]; this.variant = variant;
     this.driveForce = this.P.accel * .64 * (CITY_CAR_POWER[variant] ?? 1) / Math.sqrt(this.P.mass);
     const vd = A.veh[variant]; this.dims = { L: vd.L, W: vd.W, H: vd.H };
     this.group = new THREE.Group();
@@ -163,7 +165,7 @@ export class PlayerVehicle {
     const detailedExterior = vd.exteriorOnly && !this.trafficOnly;
     this.paint = new Map(); this.paintColor = options.paint || null;
     const wheelSet = new Set(vd.wheels.map((w) => w.node));
-    const src = (detailed || vd.node).clone(true);
+    const src = (vd.closeBike?.() || detailed || vd.node).clone(true);
     src.position.set(0, 0, 0); src.rotation.set(0, 0, 0); src.scale.set(1, 1, 1); src.updateMatrixWorld(true);
     // lamp unit by day: clear lens over a chrome reflector, not a flat cream disc
     this.headMat = new THREE.MeshStandardMaterial(classic
@@ -194,6 +196,12 @@ export class PlayerVehicle {
       if (k === 'tail') hasTail = true;
       if ((k === 'head' || k === 'tail') && !signalLens) {
         const lamp = k === 'tail' ? this.tailMat : this.headMat;
+        if (vd.closeBike && k === 'head') {
+          lamp.map = o.material.map;
+          lamp.color.setHex(0xffffff);
+          lamp.metalness = .18;
+          lamp.emissiveMap = lamp.map;
+        }
         if (detailedExterior && o.material.map) detailTrafficLamp(lamp, o.material);
         if (k === 'tail' || !classic || o.material.name === 'led_white') o.material = lamp;
         o.castShadow = false;
@@ -296,13 +304,13 @@ export class PlayerVehicle {
         : { bar: [.307, 1.04, .232], ankle: [.205, .344, -.064] };
       this.bars = src.getObjectByName('commuter_fork');
       if (this.bars) {
-        this.bikeFit.ankle = [.204, .39, -.058];
+        this.bikeFit = bikes[variant];
         // Keep the axle fixed to the fork as it sweeps around the steering head.
         const front = this.wheels.find(w => w.front);
         this.bars.add(front.pivot);
         front.pivot.position.copy(front.base).sub(this.bars.position);
       }
-      this.driver.position.set(0, this.bars ? .872 : scooter ? .855 : .856, scooter ? -.14 : -.17);
+      this.driver.position.set(0, this.bars ? this.bikeFit.hip : scooter ? .855 : .856, scooter ? -.14 : -.17);
       if (!this.trafficOnly && this.riderMeshes?.length && A.hero) {
         for (const {geo, mat} of (A.hero.ride ||= bakePose(A.hero, 'ride'))) {
           const mesh = new THREE.Mesh(geo, mat);
@@ -310,6 +318,14 @@ export class PlayerVehicle {
           this.driver.add(mesh);
         }
       }
+    }
+    if (this.trafficOnly && this.bars) {
+      const rider = bikeRider(variant);
+      this.trafficRider = new Avatar(A.people[rider.who]);
+      wearHelmet(this.trafficRider, rider.helmet);
+      for (const mesh of this.riderMeshes || []) mesh.visible = false;
+      this.group.add(this.trafficRider.root);
+      this.trafficRider.root.visible = false;
     }
     this.driver.visible = false;
     this.body.add(this.driver);
@@ -386,6 +402,7 @@ export class PlayerVehicle {
     for (const m of this.riderMeshes || []) m.visible = d && !this.driver.children.length;
   }
   dispose() {
+    this.trafficRider?.dispose();
     this.group.removeFromParent();
     for (const seat of this.passengers || []) seat.occupant?.dispose();
     for (const geometry of this.ownedGeometry) geometry.dispose();
@@ -526,13 +543,28 @@ export class PlayerVehicle {
     if (this.contact) this.contact.position.y = world.driveSurfaceAt(this.x, this.z, this.y) - this.y + .013;
   }
 
-  showTraffic(v, night) {
+  showTraffic(v, night, clock = 0) {
     this.x = v.x; this.y = v.y; this.z = v.z; this.yaw = v.yaw;
     this.slope = v.pitch || 0; this.steerAngle = v.steer || 0; this.pitch = -(v.accel || 0) * 0.0024;
     this.roll = v.roll || 0; this.braking = v.braking; this.driven = !v.parked; this.lampSig = v.lampSig;
     for (const mat of this.paint.values()) mat.color.copy(v.pcol);
     for (const wheel of this.wheels) wheel.mesh.rotation.x = (v.distance || 0) / wheel.r % (Math.PI * 2);
+    if (this.type === 'bike') this.lean = v.parked ? .14 : v.roll || 0;
     this.render(0, night);
+    const av = this.trafficRider;
+    if (!av) return;
+    av.root.visible = !v.parked;
+    if (v.parked) return;
+    const root = av.root;
+    root.position.set(0, 0, 0);
+    root.quaternion.multiplyQuaternions(this.chassis.quaternion, this.body.quaternion);
+    this.bootDown = 1 - THREE.MathUtils.smoothstep(v.speed || 0, .18, 1.35);
+    const tuck = THREE.MathUtils.clamp((v.accel || 0) * .006, -.03, .05);
+    const breath = .012 * Math.sin(clock * 2.5 + av.seed);
+    this.driver.getWorldPosition(trafficHip);
+    av.seatPose('bike', 1, trafficHip, this.bikeFit.pitch + tuck + breath, 0, this.steerAngle * .55);
+    av.riderTurn(this.steerAngle, this.lean, tuck);
+    av.bikeContacts(this);
   }
 
   collide(world, traffic, others) {
@@ -801,7 +833,7 @@ export class Walker {
     const turnStride = this.ground && actualSpeed > .12 && actualSpeed < .45 ? Math.abs(turn) * .24 : 0;
     const gait = inp.crouch ? 'walkF' : 'walk2';
     if (this.ground && (distance > .0001 || turnStride > .0001)) advanceGait(this, this.av.tpl, (distance + turnStride) * (back ? -1 : 1), actualSpeed, gait);
-    this.group.position.set(this.x, this.y, this.z); this.group.rotation.y = this.yaw;
+    this.group.position.set(this.x, this.y, this.z); this.group.rotation.set(0, this.yaw, 0);
     // a blow snaps the guard up and keeps it there for a few seconds, like a real person would
     if ((this.flinch || 0) > (this._fl || 0) + 0.5) { this.alert = 3; this.heavyHit = Math.random() < 0.3; }
     this.alert = Math.max(0, (this.alert || 0) - dt);
