@@ -1,5 +1,6 @@
 # Procedural leaf-spray atlas for the Patna roadside plants (all geometry made here, CC0).
 #   "/Applications/Blender.app/Contents/MacOS/Blender" -b --factory-startup --python tools/blender/plant_cards.py -- <out.png>
+#   cwebp -quiet -q 93 -alpha_q 100 -m 6 <out.png> -o assets/tex/trees/plant_cards.webp
 # 4 x 2 cells of 512 px, each a 1 m x 1 m spray seen from the front, stem base at the bottom centre:
 #   0 oleander (kaner) green   1 oleander with pink and white flowers   2 bougainvillea (magenta bracts)
 #   3 peepal (heart leaves with drip tips)   4 ashoka / polyalthia (long wavy drooping leaves)
@@ -63,22 +64,33 @@ def leaf(cell, m, base, direction, normal, L, W, shape, col, fold=0.25, curl=0.0
     """leaf from base along direction (unit), lamina in plane spanned by direction x side; shape(t)->half width"""
     bm = mesh_for(cell, m); cl = bm.loops.layers.color['col']
     d = direction.normalized(); side = d.cross(normal).normalized(); nn = side.cross(d).normalized()
+    # A narrow raised midrib, lighter growing tip and rippled margins.
+    # Bake the relief into the atlas, never into the runtime leaf mesh.
     rows = []
+    phase = base.x * 41 + base.z * 57
     for k in range(n + 1):
-        t = k / n; w = shape(t) * W
+        t = k / n
+        w = shape(t) * W * (1 + .066 * math.sin(phase + t * 22))
         c = base + d * (t * L) + nn * (curl * L * t * t) + side * (wave * L * 0.03 * math.sin(t * 9))
-        mid = c + nn * (fold * w * 0.0)
-        rows.append([bm.verts.new(c - side * w + nn * fold * w), bm.verts.new(mid), bm.verts.new(c + side * w + nn * fold * w)])
-    for k in range(n):
-        for a in range(2):
-            vs = [rows[k][a], rows[k][a + 1], rows[k + 1][a + 1], rows[k + 1][a]]
-            try: f = bm.faces.new(vs)
-            except ValueError: continue
-            for lp in f.loops:
-                isMid = lp.vert in (rows[0][1],) or any(lp.vert is r[1] for r in rows)
-                tip = 1.0
-                cc = [min(1, x * (1.18 if isMid else 1.0)) for x in col]
-                lp[cl] = (*cc, 1)
+        row = []
+        for u in (-1, -.095, 0, .095, 1):
+            ripple = math.sin(t * 18 + phase + u) * .08 * abs(u)
+            relief = fold * abs(u) + ripple + (.08 if u == 0 else 0)
+            pt = c + side * (u * w) + nn * (relief * w)
+            shade = .7 + .36 * t + .13 * u + .065 * math.sin(phase + 13 * t)
+            if u == 0: shade *= 1.68
+            tint = (1.18, 1.08, .72) if u == 0 else (1, 1, 1)
+            if m == M_PET:
+                tint = (1, .46 + .62 * t, .51 + .56 * t)
+                shade = .72 + .45 * t
+            row.append((bm.verts.new(pt), tuple(min(1, x * shade * y) for x,y in zip(col, tint))))
+        rows.append(row)
+    for lo, hi in zip(rows, rows[1:]):
+        for a in range(4):
+            corners = (lo[a], lo[a+1], hi[a+1], hi[a])
+            face = bm.faces.new([v for v,_ in corners])
+            for lp, (_, rgb) in zip(face.loops, corners):
+                lp[cl] = (*rgb, 1)
 
 def stem(cell, m, pts, r0, r1, col=(1, 1, 1)):
     bm = mesh_for(cell, m); cl = bm.loops.layers.color['col']; sides = 5; ring = []
@@ -143,15 +155,19 @@ def oleander_flower(p, k, col=(0.95, 0.45, 0.62)):
     c = jit(col, 0.15) if R.random() < 0.75 else (0.97, 0.95, 0.92)
     for f in range(3):
         cp = p + Vector(((R.random() - 0.5) * 0.09, -0.05, (R.random() - 0.3) * 0.08))
+        stem(k, M_STEM, [p, cp], .002, .001, (.24, .29, .08))
+        stem(k, M_PET, [cp, cp + FRONT * .018], .006, .004, (1, .72, .22))
         for i in range(5):
             ang = i * 6.283 / 5 + f
             dirn = Vector((math.cos(ang), -0.25, math.sin(ang))).normalized()
             leaf(k, M_PET, cp, dirn, Vector((0, -1, 0)), 0.03, 0.016, petal, c, fold=0.05, n=4)
 
 def bougain(p, k):
-    for f in range(4):
+    for f in range(3):
         cp = p + Vector(((R.random() - 0.5) * 0.12, -0.06, (R.random() - 0.3) * 0.1))
-        c = jit((0.78, 0.12, 0.42), 0.18)
+        c = jit((0.83, 0.17, 0.39), 0.46)
+        stem(k, M_STEM, [p, cp], .002, .001, (.24, .29, .08))
+        stem(k, M_PET, [cp, cp + FRONT * .02], .005, .004, (1, .94, .71))
         for i in range(3):
             ang = i * 2.094 + f * 0.7
             dirn = Vector((math.cos(ang), -0.3, math.sin(ang))).normalized()
@@ -161,9 +177,8 @@ def bougain(p, k):
 bushy(0, (0.16, 0.27, 0.10), 0.15, 0.014, lance, 70)
 bushy(1, (0.16, 0.27, 0.10), 0.15, 0.014, lance, 63, flowers=oleander_flower)
 # 2 bougainvillea: small oval leaves, magenta bract clusters all over
-R2 = R
 bushy(2, (0.2, 0.32, 0.11), 0.06, 0.022, oval, 84, flowers=bougain, whorl=2)
-for _ in range(26): bougain(cellO(2) + Vector((0.5 + (R.random() - 0.5) * 0.75, 0, 0.25 + R.random() * 0.62)), 2)
+# Keep flower clusters attached to the stems instead of suspended between them.
 # 3 peepal: heart leaves with long drip tips on long petioles, spread out, glossy, lighter green
 O = cellO(3) + Vector((0.5, 0, 0.03))
 for b in range(5):
@@ -216,6 +231,17 @@ for q in range(520):
     depth = r / 0.44
     leaf(7, M_LEAF, p, dirn, nrm, 0.07, 0.022, oval, jit((0.17 + depth * 0.06, 0.28 + depth * 0.06, 0.1), 0.3), fold=0.2, n=4)
 
+# Fit each whole species into its cell so stems, leaves and flowers stay
+# together. Leave a gutter to avoid colour leaking into neighbouring mips.
+for cell in range(8):
+    verts = [v for (k, _), (bm, _) in bm_all.items() if k == cell for v in bm.verts]
+    origin = cellO(cell)
+    for axis in (0, 2):
+        lo = min(v.co[axis] for v in verts)
+        hi = max(v.co[axis] for v in verts)
+        if lo < origin[axis] + .019 or hi > origin[axis] + .981:
+            for vert in verts:
+                vert.co[axis] = origin[axis] + .019 + (vert.co[axis] - lo) * .962 / (hi - lo)
 for (cell, mname), (bm, m) in bm_all.items():
     me = bpy.data.meshes.new(f'c{cell}{mname}'); bm.to_mesh(me); me.materials.append(m)
     ob = bpy.data.objects.new(me.name, me); scene.collection.objects.link(ob)
