@@ -110,6 +110,7 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
         vec2 fUV = vec2(fW.x, -fW.y);                         // texture space (images are not flipped)
         vec2 fDX = dFdx(fUV), fDY = dFdy(fUV);
         float fMpp = length(fDX) + length(fDY);
+        float fDetail = 1. - smoothstep(.038, .07, fMpp);
         float fFine = 1. - smoothstep(.008, .03, fMpp);
         float fHy = vPW.y - uFGround;
         float fArea = fNoise(vPW.xz * .017 + 7.3);           // how grimy this bit of town is
@@ -125,8 +126,8 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
         float fLow = 1. - smoothstep(.6, 4.5, fHy);
         float fOld = smoothstep(.32, .7, fNoise(vPW.xz * .045 + 1.7));   // only some houses are in bad repair
         float fTh = 1.02 - (.12 + .1 * fLow) * fOld - .04 * fLow;
-        float fSp = ${far ? '0.' : 'fMpp < .07 ? smoothstep(fTh, fTh + .012, fBn) * (1. - fHz) : 0.'};
-        float fRim = ${far ? '0.' : 'fMpp < .07 ? smoothstep(fTh - .035, fTh, fBn) * (1. - fSp) * (1. - fHz) : 0.'};
+        float fSp = ${far ? '0.' : 'fMpp < .07 ? smoothstep(fTh, fTh + .012, fBn) * (1. - fHz) * fDetail : 0.'};
+        float fRim = ${far ? '0.' : 'fMpp < .07 ? smoothstep(fTh - .035, fTh, fBn) * (1. - fSp) * (1. - fHz) * fDetail : 0.'};
         float fFn = fNoise(fW * vec2(.3, .45) + fNF.xz * 9.) * .7 + (fMpp < .06 ? fNoise(fW * 1.9) : .5) * .3;
         float fFade = smoothstep(.48, .74, fFn) * (.5 + .5 * fArea);
         float wP = fSw.r * (1. - fSp), wB = fSw.g + fSw.r * fSp, wC = fSw.b, wS = fSw.a;
@@ -137,7 +138,7 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
           if (fMpp < .07 ${far ? '|| length(vViewPosition) < 420.' : ''}) {
             vec4 a = fSA(0, fUV, fDX, fDY), a2 = fSA(0, fUV * .29 + vec2(.37, .61), fDX * .29, fDY * .29);
             vec3 det = mix(a.rgb, a2.rgb, .45) / uFMean[0];
-            pc = fPaint * mix(vec3(1.), det, ${far ? '.92' : '.8'});
+            pc = fPaint * mix(vec3(1.), det, ${far ? '.92' : '.96 * fDetail'});
             fR += mix(a.a, .92, .55) * wP;
           } else {
             pc = fPaint;
@@ -147,9 +148,9 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
           ${far ? '' : `if (fMpp < .08) {
           vec4 g = fSA(1, fUV, fDX, fDY);
           vec3 cem = g.rgb / uFMean[1] * vec3(.42, .40, .36);
-          pc *= mix(vec3(1.), g.rgb / uFMean[1], .22);   // trowel marks and patchy render under the paint
+          pc *= mix(vec3(1.), g.rgb / uFMean[1], .26 * fDetail);   // trowel marks and patchy render under the paint
           float bare = max(fRim, smoothstep(.70, .86, fFn) * fArea * .8);
-          pc = mix(pc, cem, bare) * (1. - .45 * smoothstep(fTh - .012, fTh, fBn) * (1. - fSp)); }`}
+          pc = mix(pc, cem, bare * fDetail) * (1. - .45 * fDetail * smoothstep(fTh - .012, fTh, fBn) * (1. - fSp)); }`}
           pc *= fAtl.rgb;
           // dust film: Patna plaster is never clean, the pastel sits under a warm grey haze
           pc = mix(pc, vec3(dot(pc, vec3(.3, .59, .11))) * vec3(1.02, .97, .88), .18 + .14 * fArea) * (.84 - .08 * fArea);
@@ -179,7 +180,7 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
           // Roof colour comes from the building. Keep each slab continuous across its footprint.
           fCol = roofTex * mix(vec3(.78), .64 + .54 * fPaint, .66);
         }` : ''}
-        fTN = normalize(fTn); fRg = fR; fAO = fA;
+        fTN = normalize(mix(vec3(0., 0., 1.), fTn, 1. - smoothstep(.032, .055, fMpp))); fRg = fR; fAO = fA;
         // ---- subtle weathering under slab lines (clean architectural restraint)
         float fG = 1. - wR * .7;
         float fS = (fHy - ${F(plinth)}) / ${F(storey)};

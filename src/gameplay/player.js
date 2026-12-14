@@ -356,6 +356,18 @@ export class PlayerVehicle {
   get r() { return this.dims.W / 2 + 0.3; }
   getDoor(side) { return this.doors.get(side); }
   setDriven(d) {
+    // Custom plates are fitted after construction.
+    if (d && !this.plateLamp) {
+      // The rear registration lamp shares the printed map so the lettering
+      // stays dark. Only this car's rear plate responds to its running lights.
+      const rear = this.body.getObjectByName('plate_rear');
+      if (rear?.material?.name === 'hsrp_plate') {
+        const plate = this.plateLamp = rear.material = rear.material.clone();
+        plate.emissiveMap = plate.map;
+        plate.emissive.setHex(0xfff4df);
+        plate.emissiveIntensity = 0;
+      }
+    }
     this.driven = d;
     this.driver.visible = d;
     if (!d) this.indicator.side = 0;
@@ -371,6 +383,7 @@ export class PlayerVehicle {
     for (const geometry of this.ownedGeometry) geometry.dispose();
     this.interior?.dispose();
     for (const material of this.tyreMaterials) material.dispose();
+    this.plateLamp?.dispose();
     this.headMat.dispose(); this.tailMat.dispose(); this.centerStopMat?.dispose(); this.beamMat.dispose(); this.auxMat?.dispose();
     this.contact?.geometry.dispose(); this.beam.geometry.dispose();
     if (this.headlight?.owner === this) { this.headlight.spot.intensity = 0; this.headlight.owner = null; }
@@ -617,6 +630,7 @@ export class PlayerVehicle {
       }
     }
     const on = this.driven ? 1 : 0;
+    if (this.plateLamp) this.plateLamp.emissiveIntensity = .19 * night * on;
     const head = this.synth ? night * 9 * on : 0.28 + on * (0.4 + night * 9);
     if (this.synth) this.headMat.color.setRGB(head, head * .95, head * .82);
     else this.headMat.emissiveIntensity = night * on * 9;

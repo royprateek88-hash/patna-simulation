@@ -63,7 +63,7 @@ function plateTextures(text = PLATE_TEXT) {
   const map = new THREE.CanvasTexture(c), bump = new THREE.CanvasTexture(cs);
   map.colorSpace = THREE.SRGBColorSpace;
   for (const t of [map, bump]) t.anisotropy = 8;
-  const _plate = new THREE.MeshStandardMaterial({ name: 'hsrp_plate', map, bumpMap: bump, bumpScale: 2.5, roughness: 0.38, metalness: 0.15, envMapIntensity: 0.75 });
+  const _plate = new THREE.MeshStandardMaterial({ name: 'hsrp_plate', map, bumpMap: bump, bumpScale: 0.0012, roughness: 0.38, metalness: 0.15, envMapIntensity: 0.75 });
   _plates.set(text, _plate);
   return _plate;
 }

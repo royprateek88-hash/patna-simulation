@@ -271,6 +271,7 @@ The tools serve the checkout from disk to a headless GPU-backed Chromium, so no 
 | Command | What it checks |
 |---|---|
 | `node tools/road-sweep.mjs --streets lanes.jsonl` | Checks static car clearance at intervals up to 1 m on loaded local and service roads. Reports side or heading adjustments, end stops and flooding. Requires a dry reset within 50 m on land or 180 m when submerged. |
+| `node tools/graphics-check.mjs [output-directory]` | Checks WebGL programs and rendered frames across four presets at Marine Drive and Patna Junction. Optionally saves PNGs. Frame timings are short samples in headless Chromium. |
 | `node tools/garage-memory-check.mjs` | Alternates Swift and Fortuner 30 times through the garage and checks plate geometry reuse and renderer counts. |
 | `node tools/mobile-endurance.mjs` | Samples touch Chromium frame times with normal and throttled CPU, then simulates 30 minutes with sparse rendering and checks memory after garbage collection. |
 | `node tools/free-roam-check.mjs` | Exercises every loaded vehicle on a clear straight, then checks city and flyover resets, detention and mixed keyboard inputs with traffic enabled. |
