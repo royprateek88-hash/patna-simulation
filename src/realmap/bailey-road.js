@@ -402,7 +402,7 @@ export function streetThelaSpots(W, roads, quality) {
             const x = ax + dx * along + dz * side * distance, z = az + dz * along - dx * side * distance;
             const key = Math.floor(x / (market ? 20 : 30)) + ':' + Math.floor(z / (market ? 20 : 30));
             const y = W.terrainAt(x, z) + 0.15;
-            if (cells.has(key) || W.streetCls(x, z, 1.35) >= 0
+            if (cells.has(key) || W.dividerAt?.(x, z) || W.streetCls(x, z, 1.35) >= 0
                 || W.trafficSurfaceAt(x, z, y, .55) || W.containsBuilding?.(x, z, .75)
                 || W.landClassAt(x, z) === 1 || W.overheadAt(x, z) != null) continue;
             const th = Math.atan2(dx, dz);

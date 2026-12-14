@@ -136,7 +136,7 @@ export function asphaltLook(opts = {}) {
         #else
           float nl = max(1., floor(vColor.b * 8. + .5)), lw = (Wd - .8) / nl, loc = mod(A - .4, lw) - lw * .5;
           laneC = abs(loc);
-          trk = exp(-pow(laneC / .75, 2.)) * step(.45, A) * step(A, Wd - .45);
+          trk = exp(-pow(abs(laneC - .76) / .39, 2.)) * step(.45, A) * step(A, Wd - .45);
           deckJoint = rxBand(S + .065, 30., .13, fs);
         #endif
         // ---- junctions nearby (subtle oil/rubber darkening)
@@ -183,6 +183,23 @@ export function asphaltLook(opts = {}) {
         trk = 0.;
       #endif
       // ---- compose cleanly
+      // Paired tyre polish and rough tar repairs follow the road's chainage,
+      // so a bend or the next streamed batch doesn't restart the pattern.
+      #if RX_MODE > 0 && RX_LOW == 0
+        float roadDetail=1.-smoothstep(32.,106.,rxDist);
+        vec2 crackUV=vec2(A, S);
+        float crackWidth=max(.002,fa+.06*fs);
+        if(roadDetail>0.){
+          float chip=clamp((ad.g-.12)*3.5,-.4,.4);
+          float scar=A-Wd*.32+.11*(rxN(crackUV*vec2(1.,.5))-.5)+.045*chip;
+          float lengthMask=smoothstep(.39,.72,rxN(vec2(floor(S/32.),2.7)));
+          float seal=rxCov(scar,.024,crackWidth)*lengthMask*roadDetail;
+          float shoulder=1.-smoothstep(.07,.52+chip*.24,min(A,Wd-A));
+          col=mix(col,vec3(.032,.029,.026),seal*.78);
+          col=mix(col,vec3(.18,.135,.087),shoulder*(.19+chip*.24)*roadDetail);
+          trk*=1.+.25*chip*roadDetail;
+        }
+      #endif
       col *= 1. - trk * .18;
       col = mix(col, col * .68, oil * .55);
       vec3 dustC = vec3(.22, .19, .15);

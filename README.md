@@ -43,6 +43,8 @@ The game itself has no dependencies to install. Only the offline tools in `tools
 
 ## Playing
 
+Phones show touch controls automatically. Drag the centre of the steering wheel sideways or rotate its rim. The right thumb can brake while the left keeps steering. Hold Brake at a stop to reverse. On foot the wheel becomes a movement stick. Add `?mobile=1` to try the controls on desktop with automatic quality set to Low.
+
 When the page opens, choose where to start:
 
 - **Marine Drive** starts you in the driver's seat of a Toyota Fortuner on Ganga Path.
@@ -52,7 +54,7 @@ Both choices load the **same world**. The choice only decides where you start, a
 
 | | Keyboard and mouse | Gamepad | Touch |
 |---|---|---|---|
-| Drive | **W** / **S**, **A** / **D**, **Space** handbrake | triggers, left stick | left thumb steers; Gas, Brake, Handbrake |
+| Drive | **W** / **S**, **A** / **D**, **Space** handbrake | triggers, left stick | hold the wheel to drive, turn to steer, release to coast. Brake, Handbrake |
 | On foot | **W A S D**, **Shift** sprint, **Space** jump, **E** punch | left stick | left thumb walks; Jump, Punch, Crouch |
 | Get in or out | **F** | X | In · Out |
 | Camera | mouse, **C** cycles views, **V** first person | | drag to look, Cam |

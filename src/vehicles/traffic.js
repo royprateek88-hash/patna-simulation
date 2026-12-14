@@ -1,3 +1,4 @@
+import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import { WET } from '../env/wet.js';
 import { turn } from '../core/interp.js';
@@ -376,7 +377,7 @@ export class Traffic {
     for (const part of vd.parts) {
       let geo = part.geo, mat = part.mat;
       const tint = mat.userData.paint && !mat.map;
-      if (tint) { mat = mat.clone(); mat.color.set(0xffffff); }
+      if (tint) { mat = copyFinish(mat); mat.color.set(0xffffff); }
       if (part.wheel && geo.attributes.wc) {
         geo = geo.clone();
         geo.setAttribute('wspin', new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2).setUsage(THREE.DynamicDrawUsage));
@@ -1199,7 +1200,10 @@ export class Traffic {
       const useDetail = detail && detail._warmed;
       const cutoff = this.paths[v.lane]?.localSpeed ? (this.quality.low ? 38 : 57)
         : this.quality.ultra ? 205 : this.quality.high ? 145 : this.quality.low ? 58 : 118;
-      const far = !useDetail && v.renderFar && d > cutoff + (v.wasFar ? -12 : 12);
+      // Keep simulation density unchanged under load. Switch distant cars
+      // to their lightweight mesh earlier, with hysteresis at the boundary.
+      const lodRange = this.quality.low ? cutoff * (1 - .125 * (this.quality.budget || 0)) : cutoff;
+      const far = !useDetail && v.renderFar && d > lodRange + (v.wasFar ? -12 : 12);
       v.wasFar = Boolean(far);
       const group = far ? v.renderFar : v.renderNear;
       e.set((v.pitch || 0) - (v.accel || 0) * 0.0024, v.yaw,

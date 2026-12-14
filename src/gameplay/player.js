@@ -1,3 +1,4 @@
+import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import * as C from '../core/config.js';
 import { TYPES } from '../vehicles/vehicles.js';
@@ -177,7 +178,7 @@ export class PlayerVehicle {
       o.receiveShadow = !o.material.transparent;
       // a taken traffic car keeps the colour it was painted in traffic
       if ((this.trafficOnly || options.paint) && o.material.userData.paint && !o.material.map) {
-        if (!this.paint.has(o.material)) this.paint.set(o.material, o.material.clone());
+        if (!this.paint.has(o.material)) this.paint.set(o.material, copyFinish(o.material));
         o.material = this.paint.get(o.material);
         if (options.paint) o.material.color.copy(options.paint);
       }
@@ -213,7 +214,7 @@ export class PlayerVehicle {
     const tireBase = Math.min(...[...wheelBounds.values()].map((b) => b.min.y));
     this.lift = wheelBounds.size ? 0.027 - tireBase : vd.lift;
     this.tyreMaterials = [];
-    const loadTyres = this.detailed && !this.trafficOnly && (variant === 'Thar' || variant === 'Roxx');
+    const loadTyres = this.detailed && !this.trafficOnly && ['suv','hatch','sedan'].includes(type);
     this.wheels = vd.wheels.filter((w) => wheelBounds.has(w.node)).map((w) => {
       const bb = wheelBounds.get(w.node);
       const pivot = new THREE.Group();

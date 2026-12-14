@@ -302,7 +302,7 @@ export function realLife(scene, world, quality = {}) {
             const bx0 = ax + dx * along + dz * side * (curb + 1.45), bz0 = az + dz * along - dx * side * (curb + 1.45);
             const y0 = W.terrainAt(bx0, bz0);
             const cell = Math.floor(bx0 / 35) + ':' + Math.floor(bz0 / 35);
-            if (!standCells.has(cell) && W.streetCls(bx0, bz0, 1.25) < 0
+            if (!standCells.has(cell) && !W.dividerAt?.(bx0, bz0) && W.streetCls(bx0, bz0, 1.25) < 0
                 && !W.trafficSurfaceAt?.(bx0, bz0, y0, 0.6) && !W.containsBuilding?.(bx0, bz0, 0.85)
                 && !W.bounds?.(bx0, bz0, 0.9, true, bx0, y0)
                 && W.landClassAt(bx0, bz0) !== 1 && W.overheadAt(bx0, bz0) == null) {
