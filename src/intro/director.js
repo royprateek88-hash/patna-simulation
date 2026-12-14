@@ -152,11 +152,16 @@ export async function createIntro({ camera, world, quality, query, sound, traffi
       eye.y = (world.waterline?.() ?? eye.y - 1) + 1.03;
       const boat = world.river?.cinematicBoat?.();
       if (boat) {
-        eye.x += boat.x - boat.ox;
-        eye.z += boat.z - boat.oz;
-        aim.x = mix(aim.x, boat.x, .89);
-        aim.z = mix(aim.z, boat.z, .89);
-        aim.y = eye.y + .1;
+        // Track the stern from the pole side and close on the stroke.
+        const side = 12.8 - 7.3 * movement;
+        const along = -4.7 + 3.9 * movement;
+        eye.x = boat.x + side * boat.dz + along * boat.dx;
+        eye.z = boat.z - side * boat.dx + along * boat.dz;
+        eye.y += .34 * movement;
+        const stern = .55 + 1.85 * movement;
+        aim.x = boat.x - stern * boat.dx;
+        aim.z = boat.z - stern * boat.dz;
+        aim.y = eye.y - .10;
       }
     }
     if (shot.followBike && !light && !calm) {

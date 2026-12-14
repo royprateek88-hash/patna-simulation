@@ -41,13 +41,23 @@ export function buildRoad(cws, mats, tileSize = 500, opts = {}) {
   const P = (c, i, off, y) => [c.x[i] + c.nx[i] * off, y + c.elevation(i), c.z[i] + c.nz[i] * off];
   for (const c of cws) {
     const open = opts.openings.get(c);
+    // Store the next junction's chainage once per segment. Both carriageways
+    // are sampled in travel order. No extra decal surfaces above the asphalt.
+    const approach = new Float32Array(c.n);
+    let next = Infinity;
+    for (let k = c.n - 2; k >= 0; k--) {
+      if ((open.outer[k] && !open.outer[k-1]) || (open.inner[k] && !open.inner[k-1])) next = c.s[k];
+      if (next - c.s[k] < 65) approach[k] = next;
+    }
     for (let i = 0; i + 1 < c.n; i++) {
       const j = i + 1, mx = (c.x[i] + c.x[j]) / 2, mz = (c.z[i] + c.z[j]) / 2;
       const v0 = c.s[i] / 24, v1 = c.s[j] / 24;
       const bridge = c.b[i] === 1;
       const out = [c.nx[i], 0, c.nz[i]], inn = [-c.nx[i], 0, -c.nz[i]];
       // asphalt
-      T.get(mx, mz, 'road').quad(P(c, i, CW_IN, 0.02), P(c, i, CW_OUT, 0.02), P(c, j, CW_OUT, 0.02), P(c, j, CW_IN, 0.02), UP, [[0, v0], [1, v0], [1, v1], [0, v1]]);
+      T.get(mx, mz, 'road').quad(P(c, i, CW_IN, 0.02), P(c, i, CW_OUT, 0.02), P(c, j, CW_OUT, 0.02), P(c, j, CW_IN, 0.02), UP,
+        [[0, v0], [1, v0], [1, v1], [0, v1]],
+        {r: open.inner[i] || open.median[i] ? 0 : 1, g: open.outer[i] ? 0 : 1, b: approach[i]});
       // outer parapet (New Jersey style block, 1.0 m); [real-river] opts.gap opens it at the at-grade ghats
       if (withParapets && !(opts.gap && opts.gap(c, i))) parapet(T, c, i, j, 1);
       // median side

@@ -382,7 +382,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         }
       }
       const chunks = new Map();
-      for (const p of roadStudPoints(cws, (c, i) => openings.get(c).median[i])) { const k = p.ci + ':' + Math.floor(p.s / 600); let a = chunks.get(k); if (!a) chunks.set(k, a = []); a.push(p); }
+      for (const p of roadStudPoints(cws, (c, i) => openings.get(c).median[i] || openings.get(c).inner[i] || openings.get(c).outer[i])) { const k = p.ci + ':' + Math.floor(p.s / 600); let a = chunks.get(k); if (!a) chunks.set(k, a = []); a.push(p); }
       let nStud = 0;
       for (const pts of chunks.values()) for (const m of RX.buildStuds(pts, onNight)) { add(m); stream.items.push({ mesh: m, range: 320, c: m.boundingSphere.center, r: m.boundingSphere.radius }); nStud += m.count / 2; }
       stats.studs = nStud;

@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { A, pbrTop } from '../core/assets.js';
 import * as TX from '../core/tex.js';
 import { countryBoat, naavMaterial, naavBoatman, NAAV_DRAFT } from '../world/patna-props.js';   // [rx-water]
+import { createBoatman } from './boatman.js';
 import { buildRiverLife } from './river-life.js';   // [rx-water]
 import { tintPatch } from '../core/geo.js';   // [rx-water]
 import { WET, WU, waterY as liveWaterY } from '../env/wet.js';   // [wet] seasonal level, rain-soaked sand
@@ -783,7 +784,10 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       mesh.instanceColor.needsUpdate = true;
     }
   };
+  const rowers = [];
   const placeBoats = (t, dt, camera = null) => {
+    let activeRowers = 0;
+    for (const rower of rowers) rower.group.visible = false;
     let bi = 0, wi = 0;
     const ci = [0, 0];
     if (camera) {
@@ -816,7 +820,11 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
         lantern.position.copy(bo.position);
         lantern.rotation.copy(bo.rotation);
       }
-      if (b.crewKind !== undefined) {
+      if (!b.beached && camera && activeRowers < (quality.low ? 2 : 5) &&
+          Math.hypot(camX - b.x, camZ - b.z) < 95 && A.people?.[1]) {
+        const rower = rowers[activeRowers++] ??= createBoatman(scene, A.people[1]);
+        rower.pose(bo.matrix, t * (1.66 + b.v * .29) + b.ph);
+      } else if (b.crewKind !== undefined) {
         const ck = b.crewKind, idx = ci[ck]++;
         crew[ck].setMatrixAt(idx, bo.matrix);
         const arr = crew[ck].instanceColor.array, cc = b.crewColor;

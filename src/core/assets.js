@@ -1,3 +1,4 @@
+import { commuterBike } from '../vehicles/commuter.js';
 import { roadPaint } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import { isIOS } from './settings.js';
@@ -26,7 +27,7 @@ export const VARIANTS = {
   auto: ['Auto', 'Erick', 'Auto', 'Erick', 'Auto'],
   bus: ['Bus'],
   truck: ['Truck'],
-  bike: ['Motorbike_02', 'Motorbike_03'],
+  bike: ['Motorbike_02', 'Motorbike_03', 'SplendorPlus'],
 };
 // The player's model (tools/assets/make-hero.mjs): built on the man_pattern body and rig.
 export const HERO = { name: 'hero', body: 'man_pattern' };
@@ -180,7 +181,7 @@ function prepVehicle(node, fix = {}) {
   node.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(node.matrixWorld).invert();
   const byMat = new Map(), head = [], tail = [], wheels = [], auxIn = [];
-  const bike = /Motorbike|Activa|Bullet/.test(node.name);
+  const bike = /Motorbike|Activa|Bullet|SplendorPlus/.test(node.name);
   const box = new THREE.Box3();
   // traffic draws every material as its own instanced mesh: keep only the biggest textured ones,
   // the rest collapse to flat average colours (they are small: badges, lamps, trims, interior)
@@ -845,7 +846,7 @@ function helmetFit(tpl) {
     tpl.root.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(tpl.root), at = head.getWorldPosition(new THREE.Vector3());
     // centred between the head bone and the crown, a touch forward
-    const world = new THREE.Matrix4().compose(new THREE.Vector3(at.x, (at.y + box.max.y) / 2 - 0.005, at.z + 0.012), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
+    const world = new THREE.Matrix4().compose(new THREE.Vector3(at.x, (at.y + box.max.y) / 2 + 0.026, at.z + 0.004), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
     const local = head.matrixWorld.clone().invert().multiply(world);
     fit = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() };
     local.decompose(fit.position, fit.quaternion, fit.scale);
@@ -932,6 +933,7 @@ async function loadStreetKit(people) {
   for (const tex of unused) tex.dispose();
   A.thela = meshes[0];
   const { bakePose } = await import('../people/people.js');
+  A.veh.SplendorPlus = prepVehicle(commuterBike(bakePose(A.people[1], 'commuter')));
   for (const [i, name] of codes.entries()) {
     const node = meshes[i + 1].getObjectByName('veh_' + name);
     if (name !== 'Nexon') {
