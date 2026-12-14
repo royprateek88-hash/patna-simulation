@@ -565,7 +565,7 @@ export class PlayerVehicle {
       const off = (k / (n - 1) * 2 - 1) * (L / 2 - rad);
       let cx = this.x + fx * off, cz = this.z + fz * off;
       for (const o of world.near(cz)) {
-        const p = circleOBB(cx, cz, rad, o, tmp, this.y);
+        const p = circleOBB(cx, cz, rad, o, tmp, this.y, this.dims.H);
         if (p) { apply(p, off); cx += p.x; cz += p.z; }
       }
       const b = bounds(cx, cz, rad, world, false, undefined, this.y);

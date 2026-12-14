@@ -35,7 +35,7 @@ export const LANDMARK_MODELS = [
     approx: 'placement of the glazing and the canopy span' },
   { id: 'bapu', n: 'Bapu Sabhagar', x: 44, z: 411, clear: 22,
     verified: 'circular OSM footprint about 104 m across, 22 m (Google Open Buildings 2.5D), 5,000-seat hall (Wikipedia)',
-    approx: 'facade and roof: no openly licensed exterior photograph found; modelled as a stone drum with a glazed band under a shallow dome' },
+    approx: 'north-south span fitted between the service lanes, stone drum with a glazed band under a shallow dome' },
   { id: 'skm', n: 'Shri Krishna Memorial Hall', x: 16.1, z: 686.4, clear: 40,
     verified: 'circular OSM footprint about 64 m across (way 315604518), a broad low white dome ringed by small vaulted entrance hoods on slender posts (Commons photograph)',
     approx: 'hood count, span and height; dome height' },
