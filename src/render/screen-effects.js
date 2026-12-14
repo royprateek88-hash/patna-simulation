@@ -215,7 +215,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
       // Film look on top of AgX (which alone is flat and desaturated, the "base" look): deeper mids and a
       // toe that holds the blacks (punch), vibrance that lifts dull colours more than vivid ones, and a
       // split tone, cool in the shadows and warm in the highlights, stronger in the golden hour.
-      color = pow(max(color, vec3(0.)), vec3(1. + .16 * grade)) * (1. + .07 * grade);
+      color = pow(max(color, vec3(0.)), vec3(1. + .105 * grade)) * (1. + .055 * grade);
       color = mix(color, color * color * (3. - 2. * color), .16 * grade);
       float luma = dot(color, vec3(.2126, .7152, .0722));
       float chroma = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
@@ -249,8 +249,16 @@ export function screenEffects(renderer, compact, force, options = {}) {
         dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), vec2(-8.), vec2(8.)) * pixel;
         vec4 a = .5 * (texture2D(source, screenUV + dir * (1. / 3. - .5)) + texture2D(source, screenUV + dir * (2. / 3. - .5)));
         vec4 b = a * .5 + .25 * (texture2D(source, screenUV - dir * .5) + texture2D(source, screenUV + dir * .5));
-        color = b.a < low || b.a > high ? a.rgb : b.rgb;
-      } else if (sharpen > 0.) {
+        // Preserve thin lettering and trim when FXAA crosses a second edge.
+        vec4 filtered = b.a < low || b.a > high ? a : b;
+        float loss = abs(filtered.a - middle.a) / (high - low);
+        color = mix(filtered.rgb, middle.rgb, .46 * smoothstep(.15, .5, loss));
+      } else if (sharpen == 0.) {
+        // Native resolution: reuse the FXAA taps for bounded luma detail.
+        float fine = middle.a - .25 * (nw + ne + sw + se);
+        float gain = .47 * smoothstep(.005, .024, high - low);
+        color += clamp(fine * gain, -.014, .014);
+      } else {
         // the world was drawn below the canvas resolution: contrast-adaptive sharpening restores the
         // texture detail lost to the upscale (weaker where the neighbourhood is already contrasty)
         vec3 n = texture2D(source, screenUV + vec2(0., -pixel.y)).rgb, s = texture2D(source, screenUV + vec2(0., pixel.y)).rgb;
@@ -285,7 +293,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
       vec2 q = screenUV - .5;
       color *= 1. - grade * .16 * smoothstep(.25, .95, dot(q, q) * 2.1);
       float noisePhase = cineLens.y > .5 ? 0. : fract(time);
-      float grain = cineLens.y > .5 ? .0025 : .004 + grade * .010;
+      float grain = cineLens.y > .5 ? .0025 : grade * .0055;
       color += grain * (hash(gl_FragCoord.xy + noisePhase * vec2(97., 57.)) - .5);
       gl_FragColor = vec4(color, 1.);
     }`, finish);

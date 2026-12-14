@@ -10,7 +10,7 @@
 // and the colliders in model space; place(name) may move a model, but a place within 30 m / 0.12 rad of the
 // OSM one is treated as the same spot and snapped to it (the footprints are what the city cut out).
 import * as THREE from 'three';
-import { landmarkWindows } from '../../realmap/batch.js';
+import { concourseGlass, landmarkWindows, stationSpill, weatherSurface } from '../../realmap/batch.js';
 import { AUTO_BAY_U, FC_FRONT, forecourtAt } from './forecourt.js';
 
 const BASE = new URL('../../../assets/locations/patna-junction/models/', import.meta.url).href;
@@ -73,6 +73,8 @@ export async function loadLandmarks(scene, opts = {}) {
   const low = !!opts.quality?.low;
   const group = new THREE.Group(); group.name = 'patna-junction landmarks'; scene.add(group);
   const glowMats = [], flags = [], colliders = [];
+  const stationNight = { value: 0 };
+  const ground = { value: opts.groundY ?? 0 };
   const saffronTime = { value: 0 };
 
   const loadOne = async (name) => {
@@ -89,7 +91,12 @@ export async function loadLandmarks(scene, opts = {}) {
         const m = o.material, n = m.name.replace(/\.\d{3}$/, '');
         m.vertexColors = o.geometry.hasAttribute('color');
         if (!patched.has(m)) {
-          if (n.startsWith('window_lit') && o.geometry.hasAttribute('uv')) {
+          if (m.map) m.map.anisotropy = low ? 2 : 8;
+          if (/^(plaster_|terracotta_red|porch_cream|concrete|shikhara_white)/.test(n)) {
+            weatherSurface(m, ground);
+          } else if (n === 'concourse_glass') {
+            concourseGlass(m);
+          } else if (n.startsWith('window_lit') && o.geometry.hasAttribute('uv')) {
             m.emissive.setHex(0xffffff);
             landmarkWindows(m);
           } else if (n === 'flag_saffron') {
@@ -104,6 +111,9 @@ export async function loadLandmarks(scene, opts = {}) {
             m.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|dhwaja';
           }
           if (m.envMapIntensity !== undefined) m.envMapIntensity = n === 'gold' || n.startsWith('steel') ? 1.15 : 0.78;
+          if (name === 'station' && /^(plaster_|terracotta_red|porch_cream|decal_station|jali)/.test(n)) {
+            stationSpill(m, stationNight);
+          }
           patched.add(m);
         }
         const overlay = /^decal|^grime/.test(n);
@@ -153,6 +163,7 @@ export async function loadLandmarks(scene, opts = {}) {
   let night = 0;
   const setNight = (v) => {
     night = v;
+    stationNight.value = v;
     for (const m of glowMats) {
       const [d, n, cut = 0] = m.userData.glow;
       const amt = cut ? Math.max(0, (v - cut) / (1 - cut)) : v;

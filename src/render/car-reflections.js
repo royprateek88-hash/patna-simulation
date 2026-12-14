@@ -22,14 +22,14 @@ export class CarReflections {
     // lamp materials are driven live by PlayerVehicle.render(): leave them shared
     const own = new Map(), live = new Set([car.headMat, car.tailMat, car.beamMat]);
     car.group.traverse((o) => {
-      if (!o.isMesh || !o.material || live.has(o.material) || o.material.isMeshBasicMaterial || o.material.envMapIntensity === undefined) return;
-      // only surfaces that mirror the street (paint, chrome, glass, lenses); rough trim and the
-      // cabin stay on the sky probe, so the interior isn't lit by the bright street capture
-      const m0 = Array.isArray(o.material) ? o.material[0] : o.material;
-      if (/(^|_)int(_|\d|$)|seat|interior|leather|lether/i.test(o.name + ' ' + m0.name)) return;
-      if (!(m0.userData.paint || m0.clearcoat > 0 || m0.metalness > 0.5 || m0.roughness < 0.3 || m0.transparent)) return;
+      if (!o.isMesh || !o.material) return;
+      // A single mesh can have both glossy panels and matte interior slots.
+      // Inspect each slot independently and keep animated lamps shared.
       const list = Array.isArray(o.material) ? o.material : [o.material];
       const out = list.map((m) => {
+        if (!m || live.has(m) || m.isMeshBasicMaterial || m.envMapIntensity === undefined) return m;
+        if (/(^|_)int(_|\d|$)|seat|interior|leather|lether/i.test(o.name + ' ' + m.name)) return m;
+        if (!(m.userData.paint || m.clearcoat > 0 || m.metalness > 0.5 || m.roughness < 0.3 || m.transparent)) return m;
         if (!own.has(m)) { const c = m.clone(); c.userData = { ...m.userData, probeOf: m, envI: m.envMapIntensity };
           // clone() drops shader patches (tinted glass etc.): carry them over
           c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; own.set(m, c); }
@@ -44,7 +44,7 @@ export class CarReflections {
     if (!this.car) return;
     this.car.group.traverse((o) => {
       if (!o.isMesh || !o.material) return;
-      const back = (m) => m.userData?.probeOf || m;
+      const back = (m) => m?.userData?.probeOf || m;
       o.material = Array.isArray(o.material) ? o.material.map(back) : back(o.material);
     });
     for (const m of this.mats) m.dispose();

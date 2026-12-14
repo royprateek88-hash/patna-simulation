@@ -56,11 +56,15 @@ export function weatherSurface(material, ground) {
         float fade = 1. - smoothstep(110. * 110., 180. * 180., weatherDist);
         vec3 wn = abs(normalize(vWeatherNormal));
         vec2 uvM = wn.y > .65 ? vWeatherPosition.xz : wn.x > wn.z ? vWeatherPosition.zy : vWeatherPosition.xy;
-        microGrain = mix(.5, weatherMicro(uvM * 18.0), fade);
+        float grainFade = 1. - smoothstep(.019, .062, length(fwidth(uvM)));
+        microGrain = mix(.5, weatherMicro(uvM * 18.0), fade * grainFade);
         float height = vWeatherPosition.y - uWeatherGround;
         float wallOnly = 1. - smoothstep(.45, .8, wn.y);
         float baseDust = (1. - smoothstep(0.0, 0.55, height)) * step(-0.2, height) * wallOnly * fade;
-        diffuseColor.rgb *= (1. - baseDust * .14) * mix(.97, 1.03, microGrain);
+        float runoff = weatherMicro(uvM * vec2(3.4, .24));
+        float stain = smoothstep(.54, .92, runoff) * wallOnly * fade;
+        diffuseColor.rgb *= mix(vec3(1.), vec3(.74, .68, .57), baseDust)
+          * (1. - .14 * stain) * mix(.9, 1.1, microGrain);
       }`,
     rough: 'roughnessFactor = clamp(roughnessFactor + (microGrain - .5) * .12, .18, .96);',
   });
@@ -78,6 +82,41 @@ export const WINDOW_GLSL = `
     vec3 bulb = tone < .62 ? vec3(1., .47, .20) : vec3(1., .81, .64);
     return bulb * step(.35, lit) * mix(.5, 1.26, tone);
   }`;
+
+// Warm spill under the station fascia, including the printed signs.
+// Reuse the shaded albedo so the pools retain lettering and plaster detail.
+export function stationSpill(material, night) {
+  return worldShader(material, 'station-spill', {
+    uniforms: { uStationNight: night },
+    worldPosition: false,
+    vertex: 'varying vec2 vStationXY;',
+    passVertex: 'vStationXY = position.xy;',
+    declarations: 'uniform float uStationNight; varying vec2 vStationXY;',
+    emission: `
+      float down = 5.3 - vStationXY.y;
+      float side = mod(vStationXY.x + 3.3, 6.6) - 3.3;
+      float wash = exp(-.28 * abs(down) - side * side / (1.8 + max(0., down)));
+      totalEmissiveRadiance += uStationNight * diffuseColor.rgb * vec3(1., .85, .66)
+        * (.048 + .24 * wash) * (1. - smoothstep(9., 12., vStationXY.y));`,
+  });
+}
+
+// Both station LODs share the 5.65–8.45 m window band. Use model height
+// for the transom so it survives district rotation and changes of LOD.
+export function concourseGlass(material) {
+  return worldShader(material, 'concourse', {
+    worldPosition: false,
+    vertex: 'varying float vPaneHeight;',
+    passVertex: 'vPaneHeight = position.y - 5.65;',
+    declarations: 'varying float vPaneHeight;',
+    color: `
+      float panePixel = max(.001, fwidth(vPaneHeight));
+      float rail = clamp((.036 + .5 * panePixel - abs(vPaneHeight - 2.09)) / panePixel, 0., 1.);
+      float sky = smoothstep(.14, 2.7, vPaneHeight);
+      diffuseColor.rgb *= mix(vec3(.22,.29,.35), vec3(.64,.84,1.02), sky) * (1. - .81 * rail);`,
+    emission: 'totalEmissiveRadiance *= (.52 + .33 * sky) * (1. - .94 * rail);',
+  });
+}
 
 export function landmarkWindows(material) {
   return worldShader(material, 'windows', {

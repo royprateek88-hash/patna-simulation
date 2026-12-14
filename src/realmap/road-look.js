@@ -85,6 +85,18 @@ function inject(mat, key, { uniforms, decl = '', color = '', rough = '', normal 
 // texture sets (loaded in assets.js, [rx-road] block); fall back to the older sets if missing
 const T = () => A.tex.rx || {};
 
+// Neutralise the warm scan before applying dust. Fade the extra stone
+// contrast at grazing angles where subpixel detail would shimmer.
+const BITUMEN = /* glsl */`
+vec3 bitumen(vec3 scan, float macroTone, vec2 metres) {
+  float stone = dot(scan, vec3(.25, .65, .10));
+  float resolved = 1. - smoothstep(.025, .16, length(fwidth(metres)));
+  float grit = clamp((stone - .052) * 6., -.22, .24);
+  vec3 base = mix(vec3(stone), scan, .18) * vec3(.97, 1.04, 1.12);
+  return base * mix(.71, 1.36, smoothstep(.055, .23, macroTone)) * (1. + grit * resolved);
+}
+`;
+
 // ---------------------------------------------------------------- asphalt
 // mode 'gp': the Ganga Path carriageway, uv = (0..1 across from the median edge over 11 m, s / 24)
 // mode 'deck': a bridge / flyover deck, uv = (lateral offset m, s m), vertex colour = (half width / 16, two-way, lanes / 4)
@@ -105,7 +117,8 @@ export function asphaltLook(opts = {}) {
     // [wet] reflective when wet (screen-effects.js WET_MASK), mirror in puddles; only the road top, never a face turned from the sky
     last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 2.0 + wPud : 1.0;',
     uniforms: { ...u, ...WU },
-    decl: `uniform sampler2D rxAD, rxAN, rxAR, rxSD, rxMD; uniform float rxWet; uniform vec4 rxJ[24]; uniform vec4 rxDrift;
+    decl: `${BITUMEN}
+      uniform sampler2D rxAD, rxAN, rxAR, rxSD, rxMD; uniform float rxWet; uniform vec4 rxJ[24]; uniform vec4 rxDrift;
       ${WET_DECL}
       ${WET_GLSL}
       #define RX_MODE ${M}
@@ -117,8 +130,7 @@ export function asphaltLook(opts = {}) {
       vec3 ad = texture2D(rxAD, tuv).rgb;
       float macroTone = dot(texture2D(rxMD, P / 43.).rgb, vec3(.25, .65, .10));
       // The close scan supplies aggregate and the aerial scan supplies cured patches and tyre wear.
-      vec3 col = mix(vec3(dot(ad, vec3(.25, .65, .10))), ad, .43);
-      col *= mix(.75, 1.21, smoothstep(.06, .23, macroTone));
+      vec3 col = bitumen(ad, macroTone, P);
       float deckJoint = 0.;
       float A = 0., Wd = 11., S = 0., trk = 0., laneC = 9., paintY = 0., paintW = 0., sandA = 0., dustF = 0., ao = 1.;
       float oil = 0., wearF = .5;
@@ -206,6 +218,10 @@ export function asphaltLook(opts = {}) {
       col = mix(col, dustC, dustF * .45);
       vec3 wpaint = mix(vec3(.54, .54, .52), vec3(.78, .79, .77), wearF);
       vec3 ypaint = vec3(.72, .48, .04);
+      float paintGrain = clamp((ad.g - .05) * 2.3, -.095, .11)
+        * (1. - smoothstep(.025, .14, length(fwidth(P))));
+      wpaint *= 1. + paintGrain;
+      ypaint *= 1. + paintGrain;
       col = mix(col, wpaint, paintW);
       col = mix(col, ypaint, paintY);
       if (sandA > .001) {
@@ -584,7 +600,8 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
   inject(mat, 'street4' + (low ? 'L' : '') + (coverage ? 'Fallback' : ''), {
     last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 1.85 + wPud : 1.0;',
     uniforms: { rxAD: { value: asp.map }, rxAN: { value: asp.nor }, rxAR: { value: asp.rough }, rxCD: { value: conc.map }, rxCN: { value: conc.nor }, rxMD: { value: macro.map }, ...WU, ...maskUniforms },
-    decl: `uniform sampler2D rxAD, rxAN, rxAR, rxCD, rxCN, rxMD;
+    decl: `${BITUMEN}
+      uniform sampler2D rxAD, rxAN, rxAR, rxCD, rxCN, rxMD;
       ${coverage ? 'uniform sampler2D rxRoadCoverage; uniform vec2 rxRoadOrigin, rxRoadExtent; uniform float rxRoadTile;' : ''}
       ${WET_DECL}\n${WET_GLSL}`,
     color: /* glsl */`
@@ -602,8 +619,7 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
       float isDirt = step(.095, diffuseColor.r - diffuseColor.b) * (1. - max(isPaint, isFoot));
       vec3 aggregate = texture2D(rxAD, asphaltUV).rgb;
       float macros = dot(texture2D(rxMD, P / 27.).rgb, vec3(.25, .65, .10));
-      vec3 roadCol = mix(vec3(dot(aggregate, vec3(.25, .65, .10))), aggregate, .48)
-        * mix(.77, 1.28, smoothstep(.055, .23, macros));
+      vec3 roadCol = bitumen(aggregate, macros, P);
       roadCol *= mix(vec3(.89, .91, .94), vec3(1.12, 1.1, 1.07), smoothstep(.021, .056, lum));
       vec3 dust = vec3(.22, .18, .13) * mix(.76, 1.16, smoothstep(.06, .23, macros));
       roadCol = mix(roadCol, dust, max(isShoulder * .6, isDirt * .9));
@@ -683,7 +699,7 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
     `,
     normal: low ? '' : /* glsl */`
       { vec3 tn = mix(texture2D(rxAN, asphaltUV).xyz, texture2D(rxCN, footUV).xyz, isFoot) * 2. - 1.;
-        float ns = .44 * (1. - isPaint * .5) * (1. - smoothstep(30., 135., rxDist));
+        float ns = .52 * (1. - isPaint * .5) * (1. - smoothstep(30., 135., rxDist));
         vec3 wn = normalize(vec3(tn.x * ns, 1., -tn.y * ns));
         vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
         normal = normalize(normal + (normalize((viewMatrix * vec4(wn, 0.)).xyz) - up)); }
