@@ -14,7 +14,7 @@ try {
   for (const preset of presets.length ? presets : ['balanced', 'ultra']) {
     const { page, errors, net } = await openPage(context, '?debug&intro=full&q=' + preset + '&live=0');
     try {
-      await page.locator('#cineGate button').click({ timeout: 120000 });
+      await page.locator('#cineBegin').click({ timeout: 120000 });
       if (output) {
         await fs.mkdir(output, { recursive: true });
         const samples = { river: 3.8, sunrise: 5, atal: 2.6, bailey: 5, golghar: 1.6, court: 1.6, maidan: 1.6,

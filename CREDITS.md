@@ -201,4 +201,4 @@ Sabhyata Dwar, Biscomaun Bhawan, Gyan Bhawan, Bapu Sabhagar, Shri Krishna Memori
 
 ## Live opening cinematic
 
-The live cinematic uses the same city models and textures credited above. Its original Web Audio score and synthesized river, bell, horn, rain, station, thunder and splash cues are by Patna Simulation contributors and distributed under the MIT license. No external recordings are used.
+The Kurji loading still and video were rendered in Patna Simulation with `tools/loading-shot.mjs`. The live cinematic uses the same city models and textures credited above. Its original Web Audio score and synthesized river, bell, horn, rain, station, thunder and splash cues are by Patna Simulation contributors and distributed under the MIT license. No external recordings are used.

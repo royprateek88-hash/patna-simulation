@@ -68,7 +68,7 @@ const rememberSpawn = id => { settings.location = id; saveSettings(); };
 const showTitle = unified && !Q.has('capture') && !Q.has('autostart');
 const showCinematic = showTitle && Q.get('intro') !== '0';
 if (!unified) createLocationPicker({ current: selected, query: Q, remember: rememberSpawn });
-else document.getElementById('loadPlace').textContent = 'Patna';
+
 let cinematicActive = false;
 installAtmosphericDepth();
 const canvas = document.getElementById('c');
@@ -1752,7 +1752,6 @@ async function runOpening() {
             } catch (error) { console.warn('[cinematic station]', error); }
             finally { clearTimeout(deadline); }
           }
-          loading.dataset.choosing = 'true';
           return prepared;
         },
         onWarm({ focus, shot, progress }) {
@@ -1890,10 +1889,10 @@ async function runOpening() {
     startEl.classList.add('hidden');
     delete loading.dataset.choosing;
     bootMark('chosen');
-    document.getElementById('loadPlace').textContent = 'Patna';
+    loading.dataset.entering = 'true';
     const changeCar = variant !== startingCar && Object.hasOwn(A.veh, variant);
     if (changeCar) {
-      loadProgress(.95, 'Preparing ' + starterCarName(variant));
+      loadProgress(.98, 'Preparing ' + starterCarName(variant));
       if (!quality.low) await loadHi(variant);
       const previous = car;
       car = makeStartingCar(variant);

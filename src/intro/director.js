@@ -90,6 +90,7 @@ export async function createIntro({ camera, world, quality, query, sound, traffi
     onFrame(apply(first, 0), 1 / 60);
     previousPosition = false;
   }
+  document.getElementById('loading').dataset.choosing = 'true';
   root.hidden = false;
   gate.hidden = false;
   gate.querySelector('button').focus({ preventScroll: true });
@@ -251,6 +252,7 @@ export async function createIntro({ camera, world, quality, query, sound, traffi
   }
 
   gate.querySelector('button').addEventListener('click', play, options);
+  document.getElementById('gateSkip').addEventListener('click', () => close('skip'), options);
   skip.addEventListener('click', () => close('skip'), options);
   root.addEventListener('click', event => {
     if (event.target.closest('button')) return;
@@ -259,6 +261,7 @@ export async function createIntro({ camera, world, quality, query, sound, traffi
   }, options);
   window.addEventListener('keydown', event => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || ['Tab', 'Shift', 'Control', 'Meta', 'Alt'].includes(event.key)) return;
+    if (stage === 'gate' && event.target.closest?.('#gateSkip') && ['Space', 'Enter'].includes(event.code)) return;
     if (stage === 'gate' && event.code !== 'Escape') return play(event);
     if (event.code !== 'Escape' && event.code !== 'Enter' && event.code !== 'NumpadEnter') return;
     event.preventDefault(); event.stopImmediatePropagation();

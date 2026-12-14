@@ -14,7 +14,7 @@ try {
     await page.emulateMedia({ reducedMotion: reduce });
     let navigations = 0;
     page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
-    await page.locator('#cineGate button').waitFor({ timeout: 120000 });
+    await page.locator('#cineBegin').waitFor({ timeout: 120000 });
     assert.equal(await page.evaluate(() => window.__intro.variant), expected);
     await page.keyboard.press(key);
     if (i !== 0) {
