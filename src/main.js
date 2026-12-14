@@ -21,7 +21,7 @@ import { Crowd } from './people/crowd.js';
 import { LifeFX } from './world/drive-life.js';
 import { PlayerVehicle, Walker } from './gameplay/player.js';
 import { CarReflections } from './render/car-reflections.js';
-import { circleOBB, sameLevel, vehicleBox, separatePedestrian } from './core/collision.js';
+import { boxesOverlap, circleOBB, sameLevel, vehicleBox, separatePedestrian } from './core/collision.js';
 import { TYPES } from './vehicles/vehicles.js';
 import { CHUNK_SIZE } from './stream/api.js';   // sim14: vehicles left behind are filed per chunk
 import { Avatar, PUNCH_CONTACT, PUNCH_LENGTH } from './people/people.js';
@@ -1034,11 +1034,48 @@ crowd.pool.onStep = pos => {
   if (sound.on && mode === 'foot' && sound.ears?.distanceToSquared(pos) < 25) sound.play(footSurface(pos), pos, .08);
 };
 function resetCar() {
-  if (mode !== 'car' || interactions.active) return;
-  if (REAL) { world.resetPose(car); car.vx = car.vz = 0; car.spin = 0; hud.toast('Back on the road'); return; }
-  const side = car.x >= 0 ? 1 : -1;
-  car.x = side * C.LANE_X[1]; car.z = Math.max(-C.ROAD_END + 40, Math.min(C.ROAD_END - 40, car.z));
-  car.yaw = side > 0 ? 0 : Math.PI; car.vx = car.vz = 0; car.spin = 0;
+  if (mode !== 'car' || interactions.active || police?.detained || wasted) return;
+  if (REAL) {
+    const occupied = (p) => {
+      const box = vehicleBox({ ...p, dims: car.dims });
+      box.hw += 0.25;
+      box.hl += 0.5;
+      const overlaps = (v) =>
+        v !== car && v.dims && sameLevel(p.y, car.dims.H, v) && boxesOverlap(box, vehicleBox(v));
+      return (
+        traffic.near(p.x, p.z, 20).some(overlaps) ||
+        parked.some(overlaps) ||
+        world.parked.some(overlaps) ||
+        police?.active.some(overlaps) ||
+        crowd.people.some((person) => Math.abs(person.y - p.y) < 1.5 && circleOBB(person.x, person.z, 0.45, box))
+      );
+    };
+    if (world.resetPose(car, occupied) === false) return hud.toast('No clear lane nearby');
+  } else {
+    const side = car.x >= 0 ? 1 : -1;
+    car.x = side * C.LANE_X[1];
+    car.z = Math.max(-C.ROAD_END + 40, Math.min(C.ROAD_END - 40, car.z));
+    car.yaw = side > 0 ? 0 : Math.PI;
+  }
+  Object.assign(car, {
+    vx: 0,
+    vz: 0,
+    spin: 0,
+    speed: 0,
+    vf: 0,
+    steer: 0,
+    steerAngle: 0,
+    pedal: 0,
+    reverseTime: 0,
+    reversing: false,
+    slope: 0,
+    pitch: 0,
+    roll: 0,
+    pitchV: 0,
+    rollV: 0,
+    aqua: 0,
+  });
+  camS.init = false;
   hud.toast('Back on the road');
 }
 
@@ -1153,7 +1190,7 @@ function step(dt, draw = true) {
   if (career?.stalled) { inputCache.up=inputCache.down=0; inputCache.hand=true; }
   if (!started || police?.detained) { inputCache.up = inputCache.down = inputCache.steer = 0; inputCache.hand = false; }
 
-  if (police?.detained) { inputCache.mx=inputCache.mz=0; inputCache.jump=false; once.delete('KeyF'); once.delete('KeyE'); once.delete('Mouse0'); }
+  if (police?.detained || wasted) { inputCache.mx=inputCache.mz=0; inputCache.jump=false; once.delete('KeyF'); once.delete('KeyE'); once.delete('Mouse0'); }
 
   // fists: E / left click on foot
   if ((once.has('KeyE') || once.has('Mouse0')) && started && mode === 'foot' && punchCd <= 0 && !wasted && !interactions.active) {

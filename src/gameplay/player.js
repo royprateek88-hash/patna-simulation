@@ -443,7 +443,9 @@ export class PlayerVehicle {
     this.slip = Math.abs(slip);
     const sin = Math.sin(midYaw), cos = Math.cos(midYaw);
     this.vx = sin * speed + cos * slip; this.vz = cos * speed - sin * slip;
-    if (Math.abs(this.vx) + Math.abs(this.vz) < 0.02) this.vx = this.vz = 0;
+    // Heavy vehicles gain less than 0.02 m/s per tick from rest. Only
+    // settle passive motion, otherwise throttle and reverse never engage.
+    if (!throttle && !reversing && Math.hypot(this.vx, this.vz) < 0.02) this.vx = this.vz = 0;
     this.braking = Boolean(hand || (stopping && Math.abs(forward) > .15));
     this.impact = 0; this.impactVehicle = null; this.impactContact = null;
     const steps = Math.max(1, Math.ceil(Math.hypot(this.vx, this.vz) * dt / 0.32));
@@ -663,7 +665,7 @@ export class Walker {
     const len = Math.hypot(mx, mz);
     const back = !inp.goal && mz < -.1 && Math.abs(mx) < .5;
     // wading: the deeper the water, the slower the stride (no sprinting once it is over the knees)
-    const wade = Math.min(1.05, world.waterDepth?.(this.x, this.z) || 0);
+    const wade = Math.min(1.05, world.waterDepth?.(this.x, this.z, this.y) || 0);
     const run = inp.run && wade < .45;
     const limit = (inp.guarding ? 1.05 : inp.crouch ? .83 : back ? 1.04 : run ? 5.15 : inp.jog || inp.run ? 2.75 : 1.45) * (1 - wade * .5);
     let target = 0, dx = 0, dz = 0, facing = this.yaw;

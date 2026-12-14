@@ -84,7 +84,7 @@ try {
   assert.equal((await state()).run.i, 0);
   await atStop();
   assert.equal(await page.evaluate(() => __game.car.variant), 'Fortuner');
-  if (!mobile) {
+  {
     await page.reload();
     await ready();
     await board();
@@ -166,6 +166,22 @@ try {
     assert.equal((await state()).cash, balance - 800);
     assert.equal((await state()).fuel, 100);
     assert.equal((await state()).health, 100);
+    // Interrupt a live service job. The mission must release its priority,
+    // marker and loan vehicle without crediting a successful delivery.
+    await act('tab1');
+    await act('rescue');
+    await atStop();
+    const startCash = (await state()).cash;
+    await page.evaluate(() => {
+      __game.police.report('checkpoint', 2);
+      __step(1 / 60, [], false);
+    });
+    assert.equal((await state()).run, null);
+    assert.equal((await state()).cash, startCash);
+    assert.ok(await page.evaluate(() => !__game.career.priority && !__game.fullmap.waypoint?.mission));
+    await page.evaluate(() => __game.police.clear());
+    await board();
+    await act('tab2');
     await act('leave');
     assert.equal(await page.locator('#storyBadge').innerText(), 'J　Story');
   }

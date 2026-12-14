@@ -1,4 +1,4 @@
-import { circleFootprint } from '../../core/collision.js';
+import { circleFootprint, circleOBB } from '../../core/collision.js';
 import { cityMedians } from '../../realmap/city-medians.js';
 import { marketSpawn } from '../../realmap/market.js';
 import { drawPatrolMarkers } from '../../ui/hud.js';
@@ -248,7 +248,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const hw = streetWidth(s) / 2;
     for (let i = 0; i + 1 < s.pts.length; i++) {
       const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1];
-      sClsGrid.addBox(Math.min(ax, bx) - hw, Math.min(az, bz) - hw, Math.max(ax, bx) + hw, Math.max(az, bz) + hw, [ax, az, bx, bz, s.cls, hw]);
+      sClsGrid.addBox(Math.min(ax, bx) - hw, Math.min(az, bz) - hw, Math.max(ax, bx) + hw, Math.max(az, bz) + hw, [ax, az, bx, bz, s.cls, hw, s.br]);
     }
   }
   const sClsSet = new Set();
@@ -596,7 +596,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // throw them several metres back ashore the moment the bed fell 1.2 m below the city ground.)
   const WADE = { foot: 1.05, car: 0.4 };
   W.waterline = () => waterY(WATER_Y);
-  W.waterDepth = (x, z) => land.classAt(x, z) === 1 && river.ghatAt(x, z) === null ? Math.max(0, (river.model.inR(x, z) ? waterY(WATER_Y) : WATER_Y) - terrain.at(x, z)) : 0;
+  // Terrain depth is useful for the shoreline. A pedestrian on a raised
+  // crossing only wades if water actually reaches the surface underfoot.
+  W.waterDepth = (x, z, feet) => {
+    if (land.classAt(x, z) !== 1 || river.ghatAt(x, z) !== null) return 0;
+    const level = river.model.inR(x, z) ? waterY(WATER_Y) : WATER_Y;
+    return Math.max(0, level - (feet ?? terrain.at(x, z)));
+  };
   const riverLimit = (x, z, foot) => {
     const limit = foot ? WADE.foot : WADE.car, excess = W.waterDepth(x, z) - limit;
     if (excess <= 0) return null;
@@ -929,10 +935,81 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     // real-roads: default spawn at the Digha end, on the eastbound shoulder, J.P. Setu crossing ahead
     { const i = Math.max(4, Math.min(eb.n - 5, Math.round(640 / (eb.len / eb.n)))); return W.poseAt(eb.x[i], eb.z[i], 1, 3.1); }
   };
-  W.resetPose = (car) => {
-    const r = index.query(car.x, car.z, 50000, -1, {});
-    const c = r.c, i = Math.max(4, Math.min(c.n - 5, r.i)), off = LANES[1];
-    car.x = c.x[i] + c.nx[i] * off; car.y = c.elevation(i); car.z = c.z[i] + c.nz[i] * off; car.yaw = Math.atan2(c.tx[i], c.tz[i]);
+  // Recover on the nearest clear lane, retaining the current deck at crossings.
+  W.resetPose = (car, occupied = () => false) => {
+    const { x, z, y, yaw, dims } = car;
+    const radius = dims.W / 2 + 0.1;
+    const choices = [];
+    function candidate(px, pz, level, heading) {
+      const score = Math.hypot(px - x, pz - z) + 6 * Math.abs(level - y) + (1 - Math.cos(yaw - heading)) * 2;
+      choices.push({ x: px, z: pz, y: level, yaw: heading, score });
+    }
+    const main = index.query(x, z, 35, -1, {});
+    if (main) {
+      const c = main.c;
+      for (const di of [0, -2, 2, -4, 4]) {
+        const i = Math.max(4, Math.min(c.n - 5, main.i + di));
+        for (const off of LANES)
+          candidate(c.x[i] + c.nx[i] * off, c.z[i] + c.nz[i] * off, c.elevation(i), Math.atan2(c.tx[i], c.tz[i]));
+      }
+    }
+    const link = linkIndex.query(x, z, y, {}, vehicleLink);
+    function project(ax, az, bx, bz, hw, deck) {
+      const dx = bx - ax,
+        dz = bz - az,
+        len = Math.hypot(dx, dz);
+      if (len < 0.05 || hw < radius) return;
+      const fx = dx / len,
+        fz = dz / len,
+        along = (x - ax) * fx + (z - az) * fz;
+      const direction = Math.atan2(dx, dz);
+      const heading = Math.cos(yaw - direction) < 0 ? direction + Math.PI : direction;
+      const lane = Math.min(1.85, hw - radius);
+      for (const shift of [0, -7, 7]) {
+        const t = Math.max(0, Math.min(len, along + shift));
+        if (shift && (t === 0 || t === len)) continue;
+        for (const offset of [lane, -lane, 0]) {
+          const px = ax + t * fx + offset * fz,
+            pz = az + t * fz - offset * fx;
+          if (Math.hypot(px - x, pz - z) > 50) continue;
+          const level = deck
+            ? deck.l.y[deck.i] + ((deck.l.y[deck.i + 1] - deck.l.y[deck.i]) * t) / len
+            : W.groundAt(px, pz);
+          candidate(px, pz, level, heading);
+        }
+      }
+    }
+    if (link) {
+      const [a, b] = link.l.p.slice(link.i, link.i + 2);
+      project(a[0], a[1], b[0], b[1], link.hw, link);
+    }
+    for (const [ax, az, bx, bz, cls, hw, bridge] of sClsGrid.around(x, z, 50)) {
+      if (!bridge && cls <= 4) project(ax, az, bx, bz, hw);
+    }
+    for (const p of choices.sort((a, b) => a.score - b.score)) {
+      const fx = Math.sin(p.yaw),
+        fz = Math.cos(p.yaw);
+      const clear = [-1, 0, 1].every((k) => {
+        const off = k * Math.max(0, dims.L / 2 - radius),
+          px = p.x + off * fx,
+          pz = p.z + off * fz;
+        // Deep flat river beds can have no push vector. They are still
+        // unsafe spawn points even when the street map extends offshore.
+        if (W.waterDepth(px, pz, p.y) > WADE.car) return false;
+        return (
+          Math.abs(W.heightAt(px, pz, p.y) - p.y) < 1 &&
+          !W.bounds(px, pz, radius, false, px, p.y) &&
+          !W.near(pz).some((o) => circleOBB(px, pz, radius, o, {}, p.y, dims.H))
+        );
+      });
+      if (!clear || occupied(p)) continue;
+      car.x = p.x;
+      car.z = p.z;
+      car.y = p.y;
+      car.yaw = p.yaw;
+      return true;
+    }
+    return false;
   };
 
   // ---------- traffic lanes (phase 3) ----------

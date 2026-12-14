@@ -11,6 +11,7 @@ import { launch, openPage } from './headless.mjs';
 const outFile = process.argv[2];
 const out = outFile ? fs.createWriteStream(outFile) : null;
 const { browser, context } = await launch({ width: 640, height: 360 });
+let recovered = 0, noLane = 0;
 let buildings = 0, solids = 0, water = 0, dividers = 0, props = 0, samples = 0, unpublished = 0;
 try {
   const { page, errors } = await openPage(context, '?capture&loc=patna-junction&q=low');
@@ -56,8 +57,21 @@ try {
         }
         if (kind) hits.push([Math.round(sx * 10) / 10, Math.round(sz * 10) / 10, cls, name, kind]);
       }
-      return { key, published: tile.published === true, samples: list.length, hits };
+      // One full-size car per published tile, plus every flooded sample.
+      const recovery = [];
+      for (const [px,pz] of [[x,z], ...hits.filter(h=>h[4]==='water')]) {
+        const body = {x:px,z:pz,y:W.terrainAt(px,pz),yaw:0,dims:{L:4.8,W:1.9,H:1.85}};
+        if (W.waterDepth(px,pz)>.4 && (W.waterDepth(px,pz,0)!==0 || W.waterDepth(px,pz,body.y)<=.4))
+          throw Error('Water depth ignored elevation at '+[px,pz]);
+        const ok = W.resetPose(body);
+        const distance = Math.hypot(body.x-px,body.z-pz);
+        if (ok && (!(distance<=50) || W.waterDepth(body.x,body.z,body.y)>.4))
+          throw Error('Invalid recovery at '+[px,pz]);
+        recovery.push([px,pz,ok,distance]);
+      }
+      return { key, recovery, published: tile.published === true, samples: list.length, hits };
     }, key);
+    for (const [, , ok] of r.recovery) ok ? recovered++ : noLane++;
     samples += r.samples; if (!r.published) unpublished++;
     for (const h of r.hits) {
       if (h[4] === 'building') { buildings++; console.log('building on street', key, JSON.stringify(h)); }
@@ -68,7 +82,7 @@ try {
     }
     out?.write(JSON.stringify(r) + '\n');
   }
-  console.log(JSON.stringify({ tiles: keys.length, samples, unpublished, buildings, water, dividers, props, otherSolids: solids }));
-  if (!samples || buildings || props || unpublished) process.exitCode = 1;
+  console.log(JSON.stringify({ tiles: keys.length, samples, recovered, noLane, unpublished, buildings, water, dividers, props, otherSolids: solids }));
+  if (!samples || buildings || props || unpublished || noLane) process.exitCode = 1;
   if (errors.length) { console.error(errors.join('\n')); process.exitCode = 1; }
 } finally { out?.end(); await browser.close(); }
