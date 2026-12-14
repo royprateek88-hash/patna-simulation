@@ -12,6 +12,9 @@ try {
   },null,{timeout:90000});
   const frames = await page.evaluate(async () => {
     const T = await import('/lib/three.module.min.js');
+    const {WU} = await import('/src/env/wet.js');
+    WU.uWetWind.value.set(1,0,0);
+    WU.uWetW.value = 0;
     const parts = window.__game.scene.getObjectByName('near trees').children;
     const n = 5, cell = 192, r = new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});
     r.setSize(n*cell,n*cell); r.setClearColor(0,0);

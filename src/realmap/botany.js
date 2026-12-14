@@ -24,7 +24,7 @@ class Builder {
       const k = band ? band(p.y) : 1;
       for (let i = 0; i <= sides; i++) {
         const t = i * TAU / sides, n = x.clone().multiplyScalar(Math.cos(t)).addScaledVector(y, Math.sin(t));
-        const r = radii[j] * (0.95 + 0.07 * Math.sin(i * 2.7 + j));
+        const r = radii[j] * (0.95 + 0.07 * Math.sin((i % sides) * 2.7 + j));
         this.vert(p.clone().addScaledVector(n, r), n, i / sides * Math.max(1, Math.round(circ / 1.4)), dist / 1.4, [col[0] * k, col[1] * k, col[2] * k]);
         if (j && i) { const q = base + j * (sides + 1) + i; this.I.push(q - sides - 2, q - sides - 1, q, q - sides - 2, q, q - 1); }
       }
@@ -103,37 +103,41 @@ function ashoka(seed) {
   const H = 10.6 + R() * 1.6, lean = v((R() - 0.5) * 0.35, 0, (R() - 0.5) * 0.35);
   const trunk = lerpPts(v(0, -0.4, 0), v(lean.x, H - 0.9, lean.z), 7, v((R() - 0.5) * 0.25, 0, (R() - 0.5) * 0.25));
   W.tube(trunk, [0.28, 0.23, 0.19, 0.16, 0.13, 0.10, 0.06, 0.03], 9, [0.90, 0.86, 0.80]); flare(W, R, 0.22, 5);
-  const crownStart = 2.8, crownC = v(lean.x * 0.65, crownStart + (H - crownStart) * 0.48, lean.z * 0.65);
-  // Tiered spreading-to-gently-arching branches leaving clean pedestrian clearance underneath
+  const crownStart = 3.4, crownC = v(lean.x * 0.65, crownStart + (H - crownStart) * 0.48, lean.z * 0.65);
+  // Columnar false ashoka with drooping sprays growing along ascending limbs.
   const tiers = 7;
   for (let t = 0; t < tiers; t++) {
     const f = t / (tiers - 1), h = crownStart + f * (H - crownStart - 0.9);
-    const ti = Math.min(trunk.length - 1, Math.max(1, Math.round((h / H) * (trunk.length - 1))));
-    const origin = trunk[ti].clone(); origin.y = h;
-    const reach = (1.35 + 1.15 * Math.sin(Math.PI * (0.18 + f * 0.72)) * (1 - f * 0.32));
-    const branches = t < 2 ? 4 : t < 5 ? 4 : 3;
+    const u = (h + .4) / (H - .5) * (trunk.length - 1);
+    const ti = Math.min(trunk.length - 2, Math.floor(u));
+    const origin = trunk[ti].clone().lerp(trunk[ti + 1], u - ti);
+    const reach = .35 + (1 - f * f) * (.66 + .38 * Math.sin(Math.PI * f));
+    const branches = t < 5 ? 4 : 3;
     for (let b = 0; b < branches; b++) {
       const a = b * TAU / branches + t * 0.95 + (R() - 0.5) * 0.45;
       const dir = v(Math.cos(a), 0, Math.sin(a));
-      const tip = origin.clone().addScaledVector(dir, reach * (0.85 + R() * 0.3)).add(v(0, 0.45 - f * 0.15 + (R() - 0.5) * 0.35, 0));
+      const tip = origin.clone().addScaledVector(dir, reach * (0.85 + R() * 0.3)).add(v(0, .78 + R() * .32, 0));
       const bPts = lerpPts(origin, tip, 3, v(0, 0.25, 0));
       W.tube(bPts, [0.09, 0.065, 0.04, 0.02], 5, [0.88, 0.84, 0.78]);
       for (let q = 0; q < 9; q++) {
-        const u = 0.28 + R() * 0.78;
-        const p = origin.clone().lerp(tip, u).add(v((R() - 0.5) * 0.95, (R() - 0.5) * 0.7, (R() - 0.5) * 0.95));
-        const out = p.clone().sub(crownC); out.y *= 0.45; if (out.lengthSq() < 0.01) out.copy(dir); out.normalize();
-        const axis = out.clone().multiplyScalar(0.75).add(v((R() - 0.5) * 0.45, -0.22 + R() * 0.55, (R() - 0.5) * 0.45)).normalize().multiplyScalar(1.05 + R() * 0.45);
-        const olive = [0.57 + R() * 0.10, 0.67 + R() * 0.09, 0.46 + R() * 0.08];
-        L.card(p, axis, v(-out.z, (R() - 0.5) * 0.45, out.x), 1.1 + R() * 0.4, q % 3 === 0 ? CARD.FILLER : CARD.ASHOKA, ao(p, crownC, 2.8, (H - crownStart) * 0.55, olive), 0.14);
+        const u = .65 + (q + R()) * 2.35 / 9, j = Math.floor(u);
+        const p = bPts[j].clone().lerp(bPts[j + 1], u - j);
+        const yaw = a + (R() - .5) * 1.8;
+        const axis = v(Math.cos(yaw), -1.5 - R(), Math.sin(yaw)).normalize().multiplyScalar(1.23 + R() * .5);
+        const olive = [.72 + R() * .13, .8 + R() * .14, .61 + R() * .08];
+        L.card(p, axis, v(-Math.sin(yaw), 0, Math.cos(yaw)), 1 + R() * .4,
+          q % 3 === 0 ? CARD.FILLER : CARD.ASHOKA, ao(p, crownC, 1.7, (H - crownStart) * .55, olive), .14, q % 3 !== 0);
       }
     }
   }
-  // Top crown tuft
+  // A young leader carries the last, shorter ring of hanging leaves.
+  const leader = trunk[trunk.length - 1].clone().add(v(0, 1.43, 0));
+  W.tube([trunk[trunk.length - 1], leader], [.03, .009], 5, [.88, .84, .78]);
   for (let k = 0; k < 10; k++) {
-    const a = k * TAU / 10 + R() * 0.5, dir = v(Math.cos(a), 0, Math.sin(a));
-    const p = v(lean.x + dir.x * (0.2 + R() * 0.7), H - 0.6 + (R() - 0.5) * 0.9, lean.z + dir.z * (0.2 + R() * 0.7));
-    const axis = dir.clone().multiplyScalar(0.55).add(v(0, 0.7, 0)).normalize().multiplyScalar(1.0 + R() * 0.4);
-    L.card(p, axis, v(-dir.z, 0, dir.x), 1.0 + R() * 0.35, CARD.ASHOKA, ao(p, crownC, 2.8, (H - crownStart) * 0.55, [0.62, 0.71, 0.50]), 0.14);
+    const a = k * 2.4 + R() * .3, dir = v(Math.cos(a), 0, Math.sin(a));
+    const p = leader.clone().add(v(0, -.075 * k, 0));
+    const axis = dir.clone().multiplyScalar(.24 + k * .048).add(v(0, -.74 - R() * .32, 0));
+    L.card(p, axis, v(-dir.z, 0, dir.x), .72 + k * .035, CARD.ASHOKA, [.87, .96, .67], .1, true);
   }
   return { wood: W.build(false), leaves: L.build(true) };
 }
@@ -178,8 +182,17 @@ function palm(seed) {
       const tint = dead ? [0.68, 0.52, 0.30] : ao(p, crown, 4, 3, [0.72, 0.78, 0.56]).map((x) => 0.55 + 0.45 * x);
       // each third of the frond uses the matching third of the frond card
       const b0 = L.P.length / 3;
-      L.card(p, ax, v(-dir.z, 0, dir.x), (2.7 - s * 0.55) * (dead ? 0.6 : 1), CARD.PALM, tint, 0.05);
-      for (let k = b0; k < L.P.length / 3; k++) L.U[k * 2 + 1] = (s + L.U[k * 2 + 1]) / segs;
+      L.card(p, ax, v(-dir.z, 0, dir.x), dead ? 1.5 : 2.55, CARD.PALM, tint, 0);
+      // The atlas already tapers. Match edge positions and normals across the arch.
+      for (let k = b0; k < L.P.length / 3; k++) {
+        const t = (s + L.U[k * 2 + 1]) / segs;
+        L.U[k * 2 + 1] = t;
+        if ((k - b0) % 3 !== 1) L.P[k * 3 + 1] -= .34 * Math.sin(Math.PI * t);
+        if (s && k < b0 + 3) {
+          const n = v().fromArray(L.N, k * 3).add(v().fromArray(L.N, (k - 3) * 3)).normalize();
+          n.toArray(L.N, k * 3); n.toArray(L.N, (k - 3) * 3);
+        }
+      }
       p = p.clone().add(ax); el -= 0.45 + R() * 0.2;
     }
   }
@@ -201,6 +214,7 @@ export function barkTexture() {
   }
   return barkTex;
 }
-export function barkMaterial() {
-  return new THREE.MeshStandardMaterial({ map: barkTexture(), vertexColors: true, roughness: 0.95 });
+export function barkMaterial(low = false) {
+  const bark = barkTexture();
+  return new THREE.MeshStandardMaterial({ map: bark, bumpMap: low ? null : bark, bumpScale: .012, vertexColors: true, roughness: .95 });
 }

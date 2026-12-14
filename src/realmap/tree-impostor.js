@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { leafLight } from './leaf-light.js';
 import { treeViews } from './tree-views.js';
 
 // Each view is baked around the same model-space centre and at the same scale.
@@ -8,6 +9,7 @@ export function treeImpostor(kinds, texture) {
   texture.colorSpace = THREE.SRGBColorSpace;
   const material = new THREE.MeshStandardMaterial({map:texture, alphaTest:.36, alphaToCoverage:true, roughness:1});
   material.onBeforeCompile = shader => {
+    leafLight(shader);
     shader.uniforms.treeShape = {value:shapes.map(({center,side}) => new THREE.Vector4(...center,side))};
     shader.vertexShader = 'attribute float treeKind; uniform vec4 treeShape[5];\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       vec4 shape = treeShape[int(treeKind)];

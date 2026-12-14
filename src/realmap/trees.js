@@ -6,9 +6,11 @@
 // Species are the same tree shaped and tinted: neem (dense, dark), peepal (broad, lighter), eucalyptus
 // (tall, narrow, grey-green). Shrubs reuse the leaf-cluster cards as small domes.
 import * as THREE from 'three';
+import { WU } from '../env/wet.js';
 import { GROUND } from './data.js';
 import { streetWidth } from './network.js';
 import { loader } from '../core/assets.js';
+import { leafLight } from './leaf-light.js';
 import { treeImpostor } from './tree-impostor.js';
 import { BOTANY, barkMaterial } from './botany.js';
 
@@ -40,6 +42,7 @@ export const speciesTint = (k) => SPECIES[k][3];
 export function impostorMaterial(key, color = 0xffffff, map = null) {
   const im = new THREE.MeshStandardMaterial({ map: map || treeTextures().imp, alphaTest: 0.4, alphaToCoverage: true, roughness: 1, color });
   im.onBeforeCompile = (sh) => {
+    leafLight(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `
       vec3 transformed = vec3(position);
       #ifdef USE_INSTANCING
@@ -89,9 +92,11 @@ function canopyGeometry(clusters, scale, cardMin) {
     n.set(nx, ny, nz).normalize();
     for (let q = 0; q < 2; q++) {
       a.crossVectors(up, n); if (a.lengthSq() < 1e-3) a.set(1, 0, 0); a.normalize();
-      if (q) a.applyAxisAngle(n, Math.PI / 2);
+      // Cross the second spray through the crown instead of rotating it
+      // in the same plane, which leaves a paper-thin profile edge-on.
+      if (q) a.lerp(n, .78).normalize();
       b.crossVectors(n, a).normalize();
-      if (q) b.lerp(up, 0.5).normalize();
+      if (q) b.applyAxisAngle(a, .32 * Math.sin(k * 2.4));
       const base = P.length / 3, u0 = (k + q) % 2 ? 0.5 : 0;
       for (const [s, t] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
         v.set(x, y, z).multiplyScalar(scale).addScaledVector(a, s * sz / 2).addScaledVector(b, t * sz / 2);
@@ -108,28 +113,44 @@ function canopyGeometry(clusters, scale, cardMin) {
   g.setIndex(I); g.computeBoundingSphere();
   return g;
 }
-const windU = { value: 0 };
-// Near instances fade through alpha coverage to keep the canopy stable as the camera moves.
+// World-space wind is projected back into each plant's rotated frame.
+// Colour and depth use the same displacement so leaf shadows follow gusts.
+function leafMotion(sh, wind, fade) {
+  sh.uniforms.plantWind = WU.uWetWind;
+  sh.uniforms.plantTime = WU.uWetT;
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', `#include <common>
+      uniform vec3 plantWind;
+      uniform float plantTime;
+      ${fade ? 'attribute float fade; varying float vFade;' : ''}`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec2 anchor = instanceMatrix[3].xz;
+        vec2 along = vec2(dot(plantWind.xy, normalize(instanceMatrix[0].xz)),
+                          dot(plantWind.xy, normalize(instanceMatrix[2].xz)));
+      #else
+        vec2 anchor = modelMatrix[3].xz;
+        vec2 along = plantWind.xy;
+      #endif
+      float height = max(0., position.y);
+      float phase = dot(anchor, vec2(.21, .17));
+      float gust = .58 + .36 * sin(plantTime * 1.56 + phase + height * .14);
+      float flutter = sin(plantTime * 4.21 + phase + dot(position, vec3(2.7,1.3,2.1)));
+      float flex = min(plantWind.z, 12.) * .004 * ${wind.toFixed(2)};
+      transformed.xz += along * flex * height * (gust + .17 * flutter);
+      ${fade ? 'vFade = fade;' : ''}`);
+  if (fade) sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vFade;')
+    .replace('#include <alphatest_fragment>', 'diffuseColor.a *= vFade;\n#include <alphatest_fragment>');
+}
+
 export function foliageMaterial(key, wind = 1, fade = false) {
-  const m = new THREE.MeshStandardMaterial({ map: treeTextures().cards, alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.92 });
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uWind = windU;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + (fade ? '\nattribute float fade; varying float vFade;' : ''))
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          vec3 wp0 = instanceMatrix[3].xyz;
-        #else
-          vec3 wp0 = vec3(0.);
-        #endif
-        float sway = sin(uWind * 1.3 + wp0.x * .21 + position.y * .35) * .5 + sin(uWind * 2.9 + wp0.z * .17 + position.x) * .25;
-        transformed.xz += vec2(.7, .5) * sway * .012 * ${wind.toFixed(2)} * max(position.y, 0.);${fade ? '\n        vFade = fade;' : ''}`);
-    // leaf cards: keep the bent crown normals on both faces
-    // light passes through a crown: the normal leans toward the sun so the far side is dim, not black
-    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);\n#if NUM_DIR_LIGHTS > 0\nnormal = normalize(normal + directionalLights[0].direction * .8);\n#endif');
-    if (fade) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;')
-      .replace('#include <alphatest_fragment>', 'diffuseColor.a *= vFade;\n#include <alphatest_fragment>');
+  const m = new THREE.MeshStandardMaterial({ map: treeTextures().cards, alphaTest: .45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .92 });
+  m.onBeforeCompile = sh => {
+    leafMotion(sh, wind, fade);
+    leafLight(sh);
   };
-  m.customProgramCacheKey = () => 'neemLeaf' + key + (fade ? 'F' : '');
+  m.customProgramCacheKey = () => 'neemLeaf' + key + wind + (fade ? 'F' : '');
   return m;
 }
 export function shrubGeometry(R) {
@@ -141,7 +162,7 @@ export function shrubGeometry(R) {
   }
   return canopyGeometry(cl, 1, 0.75);
 }
-export const tickFoliage = (t) => { windU.value = t; };
+
 
 let woodP = null;
 function loadWood() {
@@ -279,6 +300,8 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     if (kd.k === 0) {
       const canopy = new THREE.InstancedMesh(canopyGeometry(CLUSTERS, BASE, 2.6), foliageMaterial('tree', 1, true), K);
       canopy.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: treeTextures().cards, alphaTest: 0.45 });
+      canopy.customDepthMaterial.onBeforeCompile = sh => leafMotion(sh, 1, true);
+      canopy.customDepthMaterial.customProgramCacheKey = () => 'neemDepth';
       kd.leaf = canopy;
       loadWood().then((parts) => {
         for (const p of parts) { const w = new THREE.InstancedMesh(p.geo, p.mat, K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; w.userData.species = kd.name; group.add(w); kd.near.push(w); }
@@ -287,8 +310,8 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     } else {
       const geo = BOTANY[kd.name].build(BOTANY[kd.name].seed);
       kd.leaf = new THREE.InstancedMesh(geo.leaves, cardFoliageMaterial('tree' + kd.name, { vertexColors: true, fade: true, wind: kd.k === 4 ? 1.4 : 1, alphaTest: 0.45 }), K);
-      kd.leaf.customDepthMaterial = cardDepthMaterial(0.45);
-      const w = new THREE.InstancedMesh(geo.wood, barkMaterial(), K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; w.userData.species = kd.name; group.add(w); kd.near.push(w);
+      kd.leaf.customDepthMaterial = cardDepthMaterial(.45, kd.k === 4 ? 1.4 : 1, true);
+      const w = new THREE.InstancedMesh(geo.wood, barkMaterial(quality.low), K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; w.userData.species = kd.name; group.add(w); kd.near.push(w);
     }
     kd.leaf.userData.species = kd.name;
     kd.leaf.geometry.setAttribute('fade', kd.fade);
@@ -338,7 +361,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
   };
   const focus = (fx, fz) => {
     const now = performance.now() / 1000;
-    windU.value = now;
+
     if (last) {
       for (const kd of kinds) {
         if (!kd.leaf || !kd.used) continue;
@@ -426,7 +449,7 @@ const CELL_UV = /* glsl */`
 const KEEP_ALPHA = `
   { vec2 tdx = dFdx(vMapUv * vec2(2048., 1024.)), tdy = dFdy(vMapUv * vec2(2048., 1024.));
     float lod = max(0., .5 * log2(max(dot(tdx, tdx), dot(tdy, tdy))));
-    diffuseColor.a = min(1., diffuseColor.a * (1. + lod * .45)); }`;
+    diffuseColor.a = min(1., diffuseColor.a * (1. + min(lod, 4.) * .29)); }`;
 // One median bush: three crossed spray cards of the instance's species round a core of dense filler cards,
 // stems entering the soil at y = 0 (the base is sunk 6 cm). About 1 m tall and wide before instance scaling.
 // Normals are bent round the crown so the whole bush shades as one mass.
@@ -465,36 +488,32 @@ export function hedgeGeometry() {
 export function cardFoliageMaterial(key, { wind = 1, alphaTest = 0.5, foot = 0.7, vertexColors = false, fade = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ map: plantCards(), alphaTest, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.88, vertexColors });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uWind = windU;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nattribute float cellFix;\nattribute float aCell;\nvarying float vFoot;' + (fade ? '\nattribute float fade; varying float vFade;' : ''))
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\n' + CELL_UV + '\nvMapUv = cellUv;')
+    leafMotion(sh, wind, fade);
+    leafLight(sh);
+    cardUV(sh);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vFoot;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          vec3 wp0 = instanceMatrix[3].xyz;
-        #else
-          vec3 wp0 = vec3(0.);
-        #endif
-        float sway = sin(uWind * 1.7 + wp0.x * .31 + wp0.z * .23 + position.y) * .6 + sin(uWind * 3.3 + wp0.z * .4) * .3;
-        transformed.xz += vec2(.6, .5) * sway * .02 * ${wind.toFixed(2)} * max(position.y, 0.);
-        vFoot = clamp(position.y / ${foot.toFixed(2)}, 0., 1.);${fade ? '\n        vFade = fade;' : ''}`);
+        vFoot = clamp(position.y / ${foot.toFixed(2)}, 0., 1.);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFoot;')
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);\n#if NUM_DIR_LIGHTS > 0\nnormal = normalize(normal + directionalLights[0].direction * .6);\n#endif')
-      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(.42, 1., smoothstep(0., 1., vFoot));' + KEEP_ALPHA)
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(.42, 1., smoothstep(0., 1., vFoot));')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(.35, 1., vFoot);');
-    if (fade) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;')
-      .replace('#include <alphatest_fragment>', 'diffuseColor.a *= vFade;\n#include <alphatest_fragment>');
   };
-  m.customProgramCacheKey = () => 'cardLeaf' + key + (fade ? 'F' : '') + (vertexColors ? 'V' : '');
+  m.customProgramCacheKey = () => 'cardLeaf' + key + wind + ':' + foot + (fade ? 'F' : '') + (vertexColors ? 'V' : '');
   return m;
 }
-export function cardDepthMaterial(alphaTest = 0.5) {
+function cardUV(sh) {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float cellFix;\nattribute float aCell;')
+    .replace('#include <uv_vertex>', '#include <uv_vertex>\n' + CELL_UV + '\nvMapUv = cellUv;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + KEEP_ALPHA);
+}
+export function cardDepthMaterial(alphaTest = .5, wind = .6, fade = false) {
   const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: plantCards(), alphaTest });
-  d.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float cellFix;\nattribute float aCell;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\n' + CELL_UV + '\nvMapUv = cellUv;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + KEEP_ALPHA);
+  d.onBeforeCompile = sh => {
+    leafMotion(sh, wind, fade);
+    cardUV(sh);
   };
-  d.customProgramCacheKey = () => 'cardDepth';
+  d.customProgramCacheKey = () => 'cardDepth' + wind + (fade ? 'F' : '');
   return d;
 }
 // planted soil bed: dark, crumbly, damp toward the plants (vertex colour carries the contact shade)
