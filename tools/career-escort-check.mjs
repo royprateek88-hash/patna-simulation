@@ -16,18 +16,20 @@ try {
         home: false,
         fuel: 100,
         health: 100,
-        run: { id: 'escort', i: 0, left: 200, pose: { x: -262, y: -10, z: 166, yaw: Math.PI } },
+        run: { id: 'escort', i: 0, left: 240, pose: { x: -262, y: -10, z: 166, yaw: Math.PI } },
       }),
     ),
   );
   const { page, errors } = await openPage(
     context,
-    '?capture&loc=patna-junction&q=low&mode=custom&hour=15&traffic=0',
+    '?capture&loc=patna-junction&q=low&mode=custom&hour=15&traffic=44',
   );
   await page.waitForFunction(() => window.__game?.career, null, { timeout: 120000 });
   await page.keyboard.press('j');
   await page.locator('[data-do="join"]').click();
-  const result = await page.evaluate(() => {
+  const result = await page.evaluate(async () => {
+    const { driver } = await import('/tools/career-driver.js');
+    const pilot = driver(__game);
     const c = __game.career;
     const route = [
       [-262, 166],
@@ -98,15 +100,12 @@ try {
       still = 0,
       last = 0;
     const stages = [];
-    for (; k < 12500 && c.state.run; k++) {
+    for (; k < 15000 && c.state.run; k++) {
       const v = __game.car,
         r = c.state.run,
         d = ([x, z]) => Math.hypot(x - v.x, z - v.z);
       if (stages.at(-1) !== r.i) stages.push(r.i);
       for (let j = i + 1; j < Math.min(path.length, i + 7); j++) if (d(path[j]) < d(path[i])) i = j;
-      const [x, z] = path[Math.min(i + 5, path.length - 1)];
-      const angle = Math.atan2(x - v.x, z - v.z) - v.yaw,
-        steer = Math.sin(angle) - v.steer * 0.06;
       const [ax, az] = path[Math.min(i + 12, path.length - 1)];
       const turn = Math.abs(Math.sin(Math.atan2(ax - v.x, az - v.z) - v.yaw));
       const speed =
@@ -117,15 +116,14 @@ try {
               Math.max(6, 16 - turn * 36),
               Math.sqrt(10 * Math.max(0, d(route.at(-1)) - 6)),
             );
-      const keys = speed === 0 ? ['Space'] : v.speed < speed ? ['KeyW'] : v.speed > speed + 1 ? ['KeyS'] : [];
-      if (Math.abs(steer) > 0.02) keys.push(steer > 0 ? 'KeyA' : 'KeyD');
+      const keys = pilot.follow(path, i, speed);
       __step(1 / 60, keys, k % 360 === 0);
       if (c.escort) gap = Math.max(gap, Math.hypot(c.escort.x - v.x, c.escort.z - v.z));
       peak = Math.max(peak, v.impact);
       stuck = v.speed < 0.1 ? stuck + 1 : 0;
       still = last === i ? still + 1 : 0;
       last = i;
-      if (still > 240 || stuck > 200 || d(path[i]) > 22) break;
+      if (still > 900 || stuck > 900 || d(path[i]) > 22) break;
     }
     const { x, y, z } = __game.car;
     const w = __game.world,
@@ -137,6 +135,7 @@ try {
       .slice(0, 5);
     const traffic = __game.traffic.near(x, z, 10).map((o) => [o.x, o.z, o.variant]);
     return {
+      seen: pilot.seen.size,
       obs,
       traffic,
       yaw: v.yaw,
@@ -157,6 +156,7 @@ try {
     };
   });
   console.log(result, errors);
+  assert.ok(result.seen > 0, 'No moving traffic near escort');
   assert.equal(result.chapter, 4);
   assert.ok(result.gap > 7 && result.gap < 15);
   assert.ok(result.peak < 3);
