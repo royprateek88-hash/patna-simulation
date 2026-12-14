@@ -261,7 +261,7 @@ function biscomaun(scene, W, terrain, night) {
   mk(arc, stoneLook({ map: arcMap, roughness: 0.84 }, { grain: 0.3, streaks: 0 }), 'Biscomaun Bhawan arcade');
   mk(render, M.render, 'Biscomaun Bhawan bands');
   night.push((n) => { M.glass.emissiveIntensity = n * 1.6; });
-  W.addOBB(L.x, L.z, 20, 20, 0);
+  W.addOBB(L.x, L.z, 21, 21, 0, g0, slabTop + 5.2 - g0).footprint = BISCOMAUN;
 }
 function scale(ring, grow) {
   let cx = 0, cz = 0; for (const [x, z] of ring) { cx += x; cz += z; } cx /= ring.length; cz /= ring.length;
@@ -320,7 +320,8 @@ function gyanBhawan(scene, W, terrain, night) {
   const pl = new THREE.PlaneGeometry(9, 2.2); pl.rotateY(yawFor(ux, uz) + Math.PI / 2);
   pl.translate(172.1, g0 + H - 3, 333.0);
   const sign = new THREE.Mesh(pl, new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.4, metalness: 0.6, color: 0xd9b66a })); sign.name = 'Gyan Bhawan lettering'; scene.add(sign);
-  for (const [x, z, hw, hl, yw] of [[87, 312, 34, 18, Math.atan2(ux, uz)], [151, 330, 12, 34, Math.atan2(ux, uz)]]) W.addOBB(x, z, hw, hl, yw);
+  // Preserve recesses and corners of both wings along the access lanes.
+  W.addOBB(114, 324, 67, 47, 0, g0, H + 1.1).footprint = GYAN;
 }
 function letters(text) {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 256; const g = c.getContext('2d');
@@ -343,8 +344,19 @@ function bapuSabhagar(scene, W, terrain) {
   // entrance canopy facing the maidan (south)
   k.box('render', 4.0, 0.6, 26, -R - 4, 6.4, 0, WHITE);
   for (const c of [-11, -4, 4, 11]) k.cyl('render', 0.35, 0.35, 1.1, 6.4, -R - 5.5, c, WHITE, 12);
-  emit(scene, 'Bapu Sabhagar', k, 0, L.x, g0, L.z);
-  for (const yw of [0, Math.PI / 4]) W.addOBB(L.x, L.z, R * 0.92, R * 0.92, yw);
+  // Two mapped service lanes flank the drum. Fit its north-south span
+  // between them, preserving the east-west span and the height of the hall.
+  const cx = 41.5, scale = .81;
+  for (const mesh of emit(scene, 'Bapu Sabhagar', k, 0, cx, g0, L.z)) {
+    mesh.scale.x = scale;
+    mesh.position.x = cx * (1 - scale);
+  }
+  const podium = R + 1.6;
+  const wall = W.addOBB(cx, L.z, podium * scale, podium, 0, g0, H);
+  wall.footprint = Array.from({length:96}, (_,i) => {
+    const angle = i * Math.PI / 48;
+    return [cx + scale * podium * Math.cos(angle), L.z + podium * Math.sin(angle)];
+  });
 }
 
 // ---------------------------------------------------------------- Shri Krishna Memorial Hall

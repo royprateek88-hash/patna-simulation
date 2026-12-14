@@ -1,3 +1,4 @@
+import { circleFootprint } from '../../core/collision.js';
 import { cityMedians } from '../../realmap/city-medians.js';
 import { marketSpawn } from '../../realmap/market.js';
 import { drawPatrolMarkers } from '../../ui/hud.js';
@@ -567,18 +568,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       }
     }
     for (const b of candidates) {
-      const pts = b.pts, n = pts.length;
-      let inside = false, bd = 1e9, bx = 0, bz = 0;
-      for (let i = 0, j = n - 1; i < n; j = i++) {
-        const [xi, zi] = pts[i], [xj, zj] = pts[j];
-        if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
-        const dx = xi - xj, dz = zi - zj, t = Math.max(0, Math.min(1, ((x - xj) * dx + (z - zj) * dz) / (dx * dx + dz * dz || 1)));
-        const cx = xj + dx * t, cz = zj + dz * t, d = Math.hypot(x - cx, z - cz);
-        if (d < bd) { bd = d; bx = cx; bz = cz; }
-      }
-      if (!inside && bd >= r) continue;
-      const nx = (x - bx) / (bd || 1), nz = (z - bz) / (bd || 1), k = inside ? -(bd + r) : r - bd;
-      px += nx * k; pz += nz * k; x += nx * k; z += nz * k;
+      if (b.h != null && y > GROUND + b.h + 1) continue;
+      const push = circleFootprint(x, z, r, b.pts);
+      if (!push) continue;
+      px += push.x; pz += push.z; x += push.x; z += push.z;
     }
     return px || pz ? { x: px, z: pz } : null;
   };
@@ -638,7 +631,11 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       if (linkIndex.levelAt(x, z, link.y, -r - 0.1, link.l, 0.9, foot ? undefined : vehicleLink)) return null;
       // A parapet belongs to its own deck. A street under the deck can be
       // laterally closer to this parapet than to any other raised ribbon.
-      if (Math.abs(y - link.y) < 1.25 && link.y - terrain.at(x, z) > 1.2) {
+      // At the base of a ramp the old vertical tolerance overlapped the
+      // ground. Never pull a body fully outside the ribbon onto its deck.
+      const ground = terrain.at(x, z);
+      const besideRamp = link.d >= link.hw + r && Math.abs(y - ground) + .08 < Math.abs(y - link.y);
+      if (!besideRamp && Math.abs(y - link.y) < 1.25 && link.y - ground > 1.2) {
         const k = limit / link.d;
         const push = { x: (x - link.px) * (k - 1), z: (z - link.pz) * (k - 1) };
         if (!db || Math.hypot(push.x, push.z) < Math.hypot(db.x, db.z)) return push;
@@ -691,8 +688,12 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   };
 
   // ---------- OBBs (fx / props); buildings are off the drivable corridor ----------
-  W.addOBB = (x, z, hw, hl, yaw = 0) => {
+  W.addOBB = (x, z, hw, hl, yaw = 0, base, height) => {
     const o = { x, z, hw, hl, c: Math.cos(yaw), s: Math.sin(yaw) };
+    if (Number.isFinite(base) && Number.isFinite(height)) {
+      o.bottom = base;
+      o.top = base + height;
+    }
     const r = Math.abs(o.s) * hw + Math.abs(o.c) * hl + 8;
     for (let k = Math.floor((z - r) / 20); k <= Math.floor((z + r) / 20); k++) { if (!W.grid.has(k)) W.grid.set(k, []); W.grid.get(k).push(o); }
     W.obbs.push(o); return o;

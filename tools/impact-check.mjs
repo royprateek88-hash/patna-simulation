@@ -8,6 +8,17 @@ try {
     const { impactEffects } = await import('/src/render/impact.js');
     const { car, scene } = window.__game;
     const check = (ok,message) => {if(!ok) throw Error(message);};
+    const { circleOBB } = await import('/src/core/collision.js');
+    const wall = { x:0,z:0,c:1,s:0,hw:5,hl:5,bottom:0,top:2,
+      footprint:[[-5,-5],[5,-5],[5,0],[0,0],[0,5],[-5,5],[-5,-5]] };
+    const hit = (x,z,y=0,h) => circleOBB(x,z,.5,wall,{},y,h);
+    check(!hit(3,3),'Empty corner inside bounding box blocked');
+    check(!hit(.1,2,-3) && !hit(.1,2,3),'Prop blocked another deck');
+    check(hit(.1,2,-3,3.5)?.x > .39,'Tall vehicle missed overhead obstacle');
+    for (let i=0;i<2;i++) {
+      check(hit(0,2)?.x === .5 && hit(-.1,2)?.x > .59,'Wall failed to push outward');
+      wall.footprint.reverse();
+    }
     const other = {x:0,z:car.dims.L-.08,y:car.y,yaw:0,speed:0,dims:car.dims,type:car.type,parked:true};
     const world = {near:()=>[],bounds:()=>null};
     const traffic = {near:()=>[]};

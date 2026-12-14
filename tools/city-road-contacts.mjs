@@ -2,6 +2,7 @@
 import { launch, openPage } from './headless.mjs';
 
 const samples = [
+  ['Ground lane beside ramp', -5862.605357, 11244.285714],
   ['Bailey Road through', -1667.6244, -2659.8870],
   ['Bailey Road surface', -1390.6080, -2144.7534],
   ['Ashok Rajpath', -182.5079, 2568.7056],
@@ -17,13 +18,17 @@ try {
   await page.waitForFunction(() => window.__game, null, { timeout: 120000 });
   let coldCases = 0;
   for (const [road, x, z] of samples) {
-    const result = await page.evaluate(async ({ x, z }) => {
+    const result = await page.evaluate(async ({ road, x, z }) => {
       const g = window.__game, world = g.world;
       const y = world.terrainAt(x, z) + .045;
       const contact = () => world.bounds(x, z, .35, false, x, y);
       const tile = world.streetTiles.byKey.get(Math.floor(x / 500) + ':' + Math.floor(z / 500));
       const initiallyPublished = tile.published === true;
       const before = contact();
+      if (road === 'Ground lane beside ramp') {
+        if (world.bounds(x,z,.35,true,x,y) || world.bounds(x,z,1,false,x,y)) throw Error('Ground lane pulled onto ramp');
+        if (!world.bounds(x,z,.35,false,x,y+1.2)) throw Error('Raised parapet lost contact');
+      }
       g.setSceneryFocus({ x, z, y });
       g.camera.position.set(x, y + 9, z - 7);
       g.camera.lookAt(x, y, z + 15);
@@ -33,7 +38,7 @@ try {
         await new Promise(requestAnimationFrame);
       }
       return { initiallyPublished, before, ready: tile.published === true, after: contact() };
-    }, { x, z });
+    }, { road, x, z });
     if (!result.initiallyPublished) coldCases++;
     console.log(JSON.stringify({ road, ...result }));
     if (!result.ready || result.before || result.after) process.exitCode = 1;

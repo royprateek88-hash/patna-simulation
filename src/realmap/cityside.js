@@ -351,7 +351,7 @@ export function addHouseColliders(W, allB, index) {
     const [cx, cz] = centroid(b.pts), r = index.query(cx, cz, 160, -1, q);
     if (!r) continue;
     const o = minRect(b.pts); if (!o) continue;
-    const ob = W.addOBB(o.x, o.z, o.hw, o.hl, o.yaw); ob.top = GROUND + b.h + 1; colliders.push(ob);
+    const ob = W.addOBB(o.x, o.z, o.hw, o.hl, o.yaw); ob.top = GROUND + b.h + 1; ob.footprint = b.pts; colliders.push(ob);
   }
   return colliders;
 }

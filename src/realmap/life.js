@@ -180,7 +180,7 @@ export function realLife(scene, world, quality = {}) {
   }
   if (roadsideStalls.length) W.stallSpots?.push(...roadsideStalls);
   const vendorStalls = [...stalls, ...roadsideStalls];
-  for (const st of vendorStalls) if (!st.chow) W.addOBB(st.x, st.z, 0.82, 1.22, st.th).top = st.y + 2.5;   // chowpati.js adds its own
+  for (const st of vendorStalls) if (!st.chow) W.addOBB(st.x, st.z, 0.82, 1.22, st.th, st.y, 2.5);   // chowpati.js adds its own
   // the thela model (instanced, streamed) + its steam and lamps
   installThelas(scene, W, vendorStalls.filter((st) => !st.model || st.model === 'thela').map((st) => ({ x: st.x, z: st.z, y: st.y, yaw: st.th })));
   buildChowpati(scene, W, chow, quality);
@@ -354,7 +354,7 @@ export function realLife(scene, world, quality = {}) {
         }
       }
     }
-    for (const b of bikes) W.addOBB(b.x, b.z, 0.42, 1.05, b.yaw);
+    for (const b of bikes) W.addOBB(b.x, b.z, 0.42, 1.05, b.yaw, b.y, 1.4);
     const rows = (list, bike) => {
       const by = {};
       for (const v of list) (by[v.variant] ||= []).push(v);

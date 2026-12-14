@@ -323,7 +323,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
   const iron = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 });
   instanceRow(W, scene, lampBody, iron, lamps, 520, true);
   instanceRow(W, scene, glowG, glowMat, lamps, 520);
-  lamps.forEach((l, k) => { W.addOBB(l.x, l.z, 0.2, 0.2); if (k % 2 === 0) W.lampPos.push([l.x + Math.cos(l.yaw) * 0.66, PY + 3.9, l.z - Math.sin(l.yaw) * 0.66, 0.45]); });
+  lamps.forEach((l, k) => { W.addOBB(l.x, l.z, 0.2, 0.2, 0, PY, 4.2); if (k % 2 === 0) W.lampPos.push([l.x + Math.cos(l.yaw) * 0.66, PY + 3.9, l.z - Math.sin(l.yaw) * 0.66, 0.45]); });
   // green slatted bench with cast-iron ends; local +z = facing direction, seat top at 0.45
   const green = 0x2f5a3c, bparts = [];
   for (let k = 0; k < 3; k++) bparts.push(paint(box(1.8, 0.04, 0.12, 0, 0.43, -0.16 + k * 0.15), green));
@@ -334,7 +334,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
   }
   const benchG = merge(bparts);
   instanceRow(W, scene, benchG, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.15 }), benches, 260, true);
-  benches.forEach((bn) => W.addOBB(bn.x, bn.z, 0.92, 0.32, bn.yaw));
+  benches.forEach((bn) => W.addOBB(bn.x, bn.z, 0.92, 0.32, bn.yaw, PY, 1));
   // granite planter with a brass fence, shrubs and a sapling; local x = along the road
   const pparts = [paint(box(3.0, 0.5, 1.3, 0, 0.25, 0), 0x222325), paint(box(3.1, 0.07, 1.4, 0, 0.53, 0), 0x77736d), paint(box(2.8, 0.05, 1.1, 0, 0.55, 0), 0x4e3d2c)];
   for (const sx of [-1.35, -0.45, 0.45, 1.35]) for (const sz of [-0.55, 0.55]) pparts.push(paint(cyl(0.015, 0.015, 0.38, 5, sx, 0.75, sz), 0xc9a64a));
@@ -343,7 +343,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
   // a young tree tied to a bamboo stake, as in the photo (its crown and the shrubs are leaf clusters below)
   pparts.push(paint(cyl(0.02, 0.03, 2.4, 5, 0.25, 1.75, 0.05), 0x8a7650), paint(cyl(0.025, 0.035, 1.9, 5, 0.2, 1.5, 0), 0x5a4a36));
   instanceRow(W, scene, merge(pparts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), planters, 320, true);
-  planters.forEach((p) => W.addOBB(p.x, p.z, 0.7, 1.55, p.heading));
+  planters.forEach((p) => W.addOBB(p.x, p.z, 0.7, 1.55, p.heading, PY, 1.2));
   { // [polish3] planter shrubs and the sapling's crown: leaf-cluster domes (trees.js) instead of faceted blobs
     const geo = shrubGeometry(R), mat = foliageMaterial('planter', 0.5), spots = [], o = new THREE.Object3D(), col = new THREE.Color();
     for (const p of planters) {

@@ -25,6 +25,21 @@ export function locations(world) {
   ]) {
     points[id] = { name, ...world.spawn(new URLSearchParams({ s })) };
   }
+  // Junction traffic joins the westbound carriageway. The race comes from
+  // Digha on the other side of a continuous median. Keep the two stops on
+  // their respective carriageways, including their own deck elevations.
+  const westbound = world.cws[1];
+  for (const id of ['drive', 'ghat']) {
+    const p = points[id];
+    const i = world.index.nearestOn(westbound, p.x, p.z);
+    points[id + 'West'] = {
+      name: p.name + ' · westbound',
+      x: westbound.x[i] + westbound.nx[i] * 1.85,
+      z: westbound.z[i] + westbound.nz[i] * 1.85,
+      y: westbound.elevation(i),
+      yaw: Math.atan2(westbound.tx[i], westbound.tz[i]),
+    };
+  }
   return points;
 }
 
@@ -52,7 +67,7 @@ export const story = [
     'Fortuner',
     2500,
     0,
-    '=junction =drive',
+    '=junction =driveWest',
     'Chabi Junction pe hai. Fortuner Marine Drive tak pahucha do.',
   ),
   route(
@@ -111,7 +126,7 @@ export const story = [
     'Ertiga',
     6000,
     420,
-    '+junction +fraser -ghat',
+    '+junction +fraser -ghatWest',
     'Sooraj doobne se pehle poore parivaar ko ghat le chalo.',
     { sunset: true },
   ),
@@ -138,7 +153,7 @@ export const story = [
     'Patna Ka King',
     'Fortuner',
     15000,
-    600,
+    1080,
     '=junction >dak >maidan >bailey >boring >drive =ghat',
     'Junction se Ganga tak. Aaj poora Patna tumhe jaanega.',
     { rep: 90, hour: 17 },

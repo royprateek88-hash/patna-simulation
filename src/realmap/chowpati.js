@@ -652,7 +652,7 @@ export function buildChowpati(scene, W, layout, quality = {}) {
     const bm = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe0b0, emissiveIntensity: 0.1 });
     waveMaterial(bm); W.nightSet.push((n) => { bm.emissiveIntensity = 0.1 + n * 4; });
     scene.add(new THREE.Mesh(bg, bm));
-    W.addOBB(e.x, e.z, 0.35, 3.2, e.yaw || 0);
+    W.addOBB(e.x, e.z, 0.35, 3.2, e.yaw || 0, e.y, 2.6);
   }
   S.update({ position: new THREE.Vector3(1e9, 0, 1e9), quaternion: new THREE.Quaternion(), updateMatrixWorld() {}, projectionMatrix: new THREE.Matrix4(), matrixWorldInverse: new THREE.Matrix4() }, true);
   return { kit };
@@ -706,7 +706,7 @@ export function layoutChowpati(W, prom, F, ctx) {
             chairs.push({ x: q.x, y: PY, z: q.z, yaw: ty + yy + rr(-0.25, 0.25), s: ts + ds, u: tu + du, face: Math.atan2(tp.x - q.x, tp.z - q.z), seat: true });
           }
         }
-        { const q = F.at(c, BACK - 1.0); W.addOBB(q.x, q.z, 0.6, 2.2, yawX(q.nx, q.nz)); }
+        { const q = F.at(c, BACK - 1.0); W.addOBB(q.x, q.z, 0.6, 2.2, yawX(q.nx, q.nz), PY, 1.2); }
         sinceBay = 0; s += 5.6; continue;
       }
       if (sinceJeep > rr(140, 220) && d > 0.7 && free(s + 2.2, 2.2)) {
@@ -717,14 +717,14 @@ export function layoutChowpati(W, prom, F, ctx) {
       }
       if (sinceBin > 35 && free(s + 0.6, 0.6)) {
         const q = F.at(s + 0.6, BACK - 0.3); extras.push({ kind: 'bin', x: q.x, y: PY, z: q.z, yaw: yawX(q.nx, q.nz) });
-        W.addOBB(q.x, q.z, 0.25, 0.55, yawX(q.nx, q.nz)); sinceBin = 0; s += 1.4; continue;
+        W.addOBB(q.x, q.z, 0.25, 0.55, yawX(q.nx, q.nz), PY, 1); sinceBin = 0; s += 1.4; continue;
       }
       const model = pickR(R, MIX), k = model === 'thela' ? null : (kitCache[model] ||= KIT[model]());
       const half = model === 'thela' ? 1.25 : k.short ? 1.0 : 1.32;
       if (!free(s + half, half)) { s += 1.2; continue; }
       const st = addStall(s + half, model, half);
-      if (model !== 'thela') W.addOBB(...(() => { const q = stallLocal(st, -0.35, 0); return [q.x, q.z]; })(), 0.45, half - 0.05, st.th);
-      else W.addOBB(st.x, st.z, 0.82, 1.22, st.th);
+      if (model !== 'thela') W.addOBB(...(() => { const q = stallLocal(st, -0.35, 0); return [q.x, q.z]; })(), 0.45, half - 0.05, st.th, st.y, 2.5);
+      else W.addOBB(st.x, st.z, 0.82, 1.22, st.th, st.y, 2.5);
       lastFood = FOOD.includes(model) ? st : lastFood;
       const gap = d >= 1 ? rr(0.25, 1.1) : rr(0.6, 4 / Math.max(0.2, d));
       s += half * 2 + gap; sinceBay += half * 2 + gap; sinceJeep += half * 2 + gap; sinceBin += half * 2 + gap;
@@ -754,14 +754,14 @@ export function layoutChowpati(W, prom, F, ctx) {
       if (ctx.blocked?.(p.x, p.z)) { s += 4; continue; }
       const st = { x: p.x, z: p.z, y, th: yawX(-p.nx, -p.nz), s: s + half, u, face: p.yaw + Math.PI, kind: 'band', band: b, model, chow: true, half, noBikes: true, label: pickR(R, k.labels) };
       stalls.push(st);
-      W.addOBB(...(() => { const q = stallLocal(st, -0.35, 0); return [q.x, q.z]; })(), 0.45, half - 0.05, st.th);
+      W.addOBB(...(() => { const q = stallLocal(st, -0.35, 0); return [q.x, q.z]; })(), 0.45, half - 0.05, st.th, st.y, 2.5);
       s += half * 2 + rr(0.4, 1.6);
     }
     // kids' corner by the first stairs: trampoline, merry-go-round, a shooting stall
     const [lo] = ctx.bandU(b, st0.s + 30);
     const put = (kind, ds, du, r, extra = {}) => {
       const q = F.at(st0.s + ds, lo + du), y = W.groundAt(q.x, q.z);
-      extras.push({ kind, x: q.x, y, z: q.z, yaw: yawX(-q.nx, -q.nz), ...extra }); W.addOBB(q.x, q.z, r, r, 0);
+      extras.push({ kind, x: q.x, y, z: q.z, yaw: yawX(-q.nx, -q.nz), ...extra }); W.addOBB(q.x, q.z, r, r, 0, y, 2.5);
     };
     put('trampoline', 26, 15, 1.75); put('swing', 40, 16, 1.9); put('shoot', 54, 12.5, 1.0, { label: 'shoot' });
     put('trampoline', -34, 15, 1.75); put('swing', -48, 17, 1.9, { label: 'rides', bo: [-1.9, 2.4, 0] });

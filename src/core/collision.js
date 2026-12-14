@@ -1,12 +1,15 @@
 // Circle and oriented footprint tests shared by walking, driving and traffic.
-// y (optional): the body's height; colliders with a top (ground props under a bridge deck) are skipped above it.
-export function circleOBB(px, pz, r, o, out = {}, y) {
-  if (y !== undefined && o.top !== undefined && y > o.top) return null;
+// A prop can sit above a service lane or below a flyover. Callers with a
+// known body height supply it. Unbounded walls keep their 2D behaviour.
+export function circleOBB(px, pz, r, o, out = {}, y, height = 1.8) {
+  if (y !== undefined && (y > o.top || y + height < o.bottom)) return null;
   const dx = px - o.x, dz = pz - o.z;
   const u = dx * o.c - dz * o.s, w = dx * o.s + dz * o.c;
   const cu = Math.max(-o.hw, Math.min(o.hw, u)), cw = Math.max(-o.hl, Math.min(o.hl, w));
   const nu = u - cu, nw = w - cw, d2 = nu * nu + nw * nw;
   if (d2 >= r * r) return null;
+  // The oriented box is only a broad phase for irregular buildings.
+  if (o.footprint) return circleFootprint(px, pz, r, o.footprint, out);
   let pu, pw;
   if (d2 > 1e-8) {
     const d = Math.sqrt(d2), k = (r - d) / d;
@@ -17,6 +20,32 @@ export function circleOBB(px, pz, r, o, out = {}, y) {
     pw = eu < ew ? 0 : (ew + r) * Math.sign(w || 1);
   }
   out.x = pu * o.c + pw * o.s; out.z = -pu * o.s + pw * o.c;
+  return out;
+}
+
+export function circleFootprint(x, z, r, pts, out = {}) {
+  const n = pts.length;
+  let inside = false, bd = Infinity, bx = 0, bz = 0, edgeX = 0, edgeZ = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const [xi, zi] = pts[i], [xj, zj] = pts[j];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+    const dx = xi - xj, dz = zi - zj, t = Math.max(0, Math.min(1, ((x - xj) * dx + (z - zj) * dz) / (dx * dx + dz * dz || 1)));
+    if (!dx && !dz) continue;
+    const cx = xj + dx * t, cz = zj + dz * t, d = Math.hypot(x - cx, z - cz);
+    if (d < bd) { bd = d; bx = cx; bz = cz; edgeX = dx; edgeZ = dz; }
+  }
+  if (!inside && bd >= r) return null;
+  // At exact contact there is no centre-to-edge vector. Use the outward
+  // normal for the polygon's winding, including closed rings with a repeated vertex.
+  if (bd < 1e-8) {
+    let area = 0;
+    for (let i = 0, j = n - 1; i < n; j = i++) area += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+    const scale = (area < 0 ? -r : r) / Math.hypot(edgeX, edgeZ);
+    out.x = edgeZ * scale; out.z = -edgeX * scale;
+    return out;
+  }
+  const nx = (x - bx) / bd, nz = (z - bz) / bd, k = inside ? -(bd + r) : r - bd;
+  out.x = nx * k; out.z = nz * k;
   return out;
 }
 

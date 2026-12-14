@@ -75,6 +75,8 @@ For longer driving regressions, run these from the repository root after install
 
 | Command | Test coverage |
 |---|---|
+| `node tools/career-city-check.mjs` | Chapters 1, 2 and 5–10 plus all four jobs. Each run starts at its pickup with ambient traffic off. Keyboard input drives the route at 60 Hz with sparse rendering, then the test checks payout and chapter progress. Append IDs to select runs, e.g. `7 10 14` (jobs are 11–14). |
+| `node tools/road-sweep.mjs roads.jsonl` | Samples loaded ground-level street centrelines in classes 0–4 at intervals up to 10 or 20 m. Fails on building or prop contacts and unpublished tiles. Reports water and median contacts separately. |
 | `node tools/career-race-check.mjs` | Chapter 3 from the Digha approach to Bans Ghat with 44 traffic vehicles requested per lane. The driver checks the loan car stays until braking. |
 | `node tools/career-escort-check.mjs` | Chapter 4 from a saved West Gandhi Maidan pickup, around the ground and out to Exhibition Road. Checks for wall collisions and convoy separation with ambient traffic set to zero. |
 | `node tools/career-approach-check.mjs` | The last 22 metres of each city stop in a Fortuner, using separate starting positions. |

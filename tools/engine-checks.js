@@ -48,6 +48,21 @@ export async function runEngineChecks(win, scenario) {
     assert(!g.fullmap.open, 'Escape did not close the map');
     press('KeyR');
     assert(car.speed < 0.2 && Number.isFinite(car.y), 'Reset retained vehicle motion');
+    step(40, ['KeyW', 'KeyS']);
+    assert(!car.reversing && car.speed < .2, 'Opposite pedals moved the stopped vehicle');
+    step(12, ['KeyS']);
+    assert(!car.reversing && car.speed < .2, 'Short brake tap engaged reverse');
+    step(55, ['KeyS']);
+    assert(car.reversing && car.vf < -.45, 'Deliberate reverse hold failed');
+    step(40, ['Space', 'KeyS']);
+    assert(!car.reversing && car.speed < .2, 'Handbrake failed to cancel reverse');
+    step(30, ['KeyA']);
+    const left = car.steer;
+    step(30, ['KeyD']);
+    assert(left * car.steer < -.5, 'Steering direction did not reverse');
+    step(45);
+    assert(Math.abs(car.steer) < .01, 'Steering stuck after release');
+    notes.push('Brake tap, reverse, conflicting pedals, handbrake and steering release');
     notes.push('Six camera modes, wheel rotation, moving shadow at 120 Hz, map pause, reset');
   } else if (scenario === 'simulation-walk') {
     press('KeyF');
@@ -71,6 +86,13 @@ export async function runEngineChecks(win, scenario) {
     assert(walker.ground && finitePose(walker.group), 'Jump did not land on a finite pose');
     for (let i = 0; i < 13; i++) win.__advance(0.045);
     assert(finitePose(walker.group), 'Character pose failed after slow frames');
+    step(60, ['KeyW','KeyS','KeyA','KeyD']);
+    assert(walker.speed < .1, 'Opposite walking inputs caused drift');
+    step(42, ['KeyS']);
+    assert(walker.speed > .6 && walker.speed < 1.2, 'Backpedal speed out of range');
+    step(42, ['KeyW','KeyA']);
+    assert(walker.speed > 1.15 && walker.speed < 1.6, 'Diagonal walking speed out of range');
+    notes.push('Opposing directions, backpedal and diagonal speed');
     notes.push('Real-map exit, distance-based gait, sprint, crouch, jump and slow frames');
   } else if (scenario === 'simulation-weather') {
     const { core, ENV } = win.__env;
