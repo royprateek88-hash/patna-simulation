@@ -520,7 +520,7 @@ const menu = createMenu({ settings, save: saveSettings, apply: applySettings, qu
   onToggle: (open) => { sound.pause(open); clearInput(); touch.show(started && !open && !fullmap.open); if (!open && !touch.state.active) lockPointer(); } });
 const touch = createTouch({
   enabled: mobile,
-  press: (code) => { if (code === 'Pause') menu.toggle(); else if (started) once.add(code); },
+  press: (code) => { if (code === 'Pause') menu.toggle(); else if (started) pressAction(code); },
 });
 // leaving the game (Esc out of mouse look, another window) pauses it
 document.addEventListener('pointerlockchange', () => {
@@ -530,6 +530,14 @@ document.addEventListener('pointerlockchange', () => {
 // ---------- input ----------
 const keys = new Set();
 const once = new Set();
+function pressAction(code) {
+  // Browsers may require a fresh keyboard or touch gesture after suspension.
+  if (code === 'KeyH' && started && mode === 'car' && !fullmap.open && settings.sound) {
+    if (!sound.on) sound.toggle();
+    else if (sound.ctx?.state !== 'running') sound.wake();
+  }
+  once.add(code);
+}
 addEventListener('keydown', (e) => {
   if (menu.open) { if (e.code === 'Escape') { e.preventDefault(); menu.toggle(false); } return; }
   if (e.code === 'Escape' && started && !fullmap.open && !interactions.active && !envPanel.open && !Q.has('capture')) { menu.toggle(true); return; }
@@ -541,7 +549,7 @@ addEventListener('keydown', (e) => {
     settings.sound = sound.toggle(); saveSettings(); hud.toast(settings.sound ? 'Sound on' : 'Sound off');
     return;
   }
-  if (!e.repeat && !keys.has(e.code)) once.add(e.code);
+  if (!e.repeat && !keys.has(e.code)) pressAction(e.code);
   keys.add(e.code);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -905,7 +913,17 @@ function promoteTraffic(v) {
   pv.passengers = (v.seats || []).slice(1).map(st => {
     const g = new THREE.Group();
     g.position.set(st.x,st.y,st.z); g.scale.setScalar(st.scale); g.userData.who = st.who;
-    for (const mesh of seatedPerson(st.who,'sitC')) g.add(mesh.clone());
+    // Door-equipped vehicles hand the same rig from the seat to the exit
+    // animation and then to the crowd. Ordinary traffic stays instanced.
+    if (pv.doors.size) {
+      const avatar = new Avatar(A.people[st.who]);
+      avatar.shadow(true);
+      avatar.seatPose('car', 1, new THREE.Vector3());
+      g.add(avatar.root);
+      g.occupant = avatar;
+    } else {
+      for (const mesh of seatedPerson(st.who,'sitC')) g.add(mesh.clone());
+    }
     pv.body.add(g); return g;
   });
   traffic.hide(v);
@@ -965,8 +983,15 @@ const interactions = new VehicleInteractions({
   },
   // a front passenger put out with the driver: the seated figure's own person as a full rig
   unseat(v, group) {
-    const who = group.userData.who ?? 2, avatar = new Avatar(A.people[who]);
-    avatar.shadow(true); scene.add(avatar.root);
+    const who = group.userData.who;
+    const avatar = group.occupant || new Avatar(A.people[who]);
+    if (group.occupant) {
+      scene.attach(avatar.root);
+      group.occupant = null;
+    } else {
+      avatar.shadow(true);
+      scene.add(avatar.root);
+    }
     return { avatar, who, scale: group.scale.x };
   },
   reseat(rider) { rider.avatar.root.removeFromParent(); rider.avatar.dispose(); },

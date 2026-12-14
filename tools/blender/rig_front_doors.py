@@ -39,7 +39,9 @@ DOORS = {
     'Innova':  dict(yh=-.99, yl=.08, yt=.13, zs=.31, zb=1.20, ya=-.49, zt=1.61),
     'Thar':    dict(yh=-.59, yl=.40, zs=.61, zb=1.21, ya=-.49, zt=1.72),
     'Roxx':    dict(yh=-.59, yl=.25, zs=.55, zb=1.20, ya=-.49, zt=1.74),
-    'Bolero':  dict(yh=-.665, yl=.145, zs=.55, zb=1.24, ya=-.47, zt=1.58, hollow=True),
+    # The Bolero's glass is part of the body atlas. The mirror projects
+    # past the pane, so the usual skin depth leaves window faces on the body.
+    'Bolero':  dict(yh=-.665, yl=.145, zs=.55, zb=1.24, ya=-.47, zt=1.58, hollow=True, depth=.25),
 }
 DEPTH = .16   # how far inside the skin the leaf reaches (skin + door card, not the seats)
 
@@ -155,7 +157,7 @@ def pick(objs, side, d):
             outer[k] = max(outer[k], side * c.x)
             lst.append((f.index, k, side * c.x))
         cand[o.name] = lst
-    return {name: {i for i, k, x in lst if x > max(outer[k], outer[k - 1], outer[k + 1]) - DEPTH} for name, lst in cand.items()}, outer
+    return {name: {i for i, k, x in lst if x > max(outer[k], outer[k - 1], outer[k + 1]) - d.get('depth', DEPTH)} for name, lst in cand.items()}, outer
 
 
 def retain(obj, keep):

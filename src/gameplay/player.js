@@ -367,6 +367,7 @@ export class PlayerVehicle {
   }
   dispose() {
     this.group.removeFromParent();
+    for (const seat of this.passengers || []) seat.occupant?.dispose();
     for (const geometry of this.ownedGeometry) geometry.dispose();
     this.interior?.dispose();
     for (const material of this.tyreMaterials) material.dispose();
