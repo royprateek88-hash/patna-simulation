@@ -28,6 +28,7 @@ import { HUD } from './ui/hud.js';
 import { impactEffects } from './render/impact.js';
 import { citySignals } from './realmap/signals.js';
 import { CHECK_SPEED } from './realmap/checkpoints.js';
+import { CockpitArms } from './vehicles/cockpit-arms.js';
 import { Police } from './gameplay/police.js';
 import { Z_BLACK, addPlates } from './vehicles/scorpio-s11.js';
 import { randomPlate } from './vehicles/plates.js';
@@ -553,6 +554,7 @@ const camS = { mode: 0, yaw: startOnFoot ? walker.yaw : 0, uYaw: 0, uPitch: 0.0,
 const reducedMotion = Q.get('motion') === '0' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 let motionAmount = reducedMotion ? 0 : THREE.MathUtils.clamp(Number(Q.get('shake') ?? settings.shake) || 0,0,1);
 const MODES = ['Chase cam', 'Far chase', 'Hood cam', 'Drone (aerial)', 'Cinematic', 'First person'];
+let cockpitArms;
 const exteriorOnlyCar = () => mode === 'car' && A.veh[car.variant].exteriorOnly === true;
 let dragging = false, dragId = -1, lx = 0, ly = 0;
 const lockPointer = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* the browser asks for a fresh click */ } };
@@ -651,6 +653,9 @@ function updateCamera(dt) {
   const first = m === 5;
   car.driver.visible = false;
   walker.group.visible = !first && !walker.av.faded;
+  const showArms = first && mode === 'car' && !!car.interior && !interactions.active && !walker.av.faded;
+  if (showArms) cockpitArms ??= new CockpitArms(walker.av);
+  cockpitArms?.show(showArms);
   const near = first ? .095 : .38;
   if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
   if (first) {
@@ -1611,6 +1616,7 @@ if (Q.has('capture') || Q.has('debug')) {
     city, ENV, sun, post, sound, get pacing() { return { halfRate, refresh, renderScale }; },
     setSceneryFocus(point) {
       if (!Q.has('capture')) return;
+      if (point) cockpitArms?.show(false);
       captureFocus = point ? { ...point, vx: 0, vz: 0, speed: 0 } : null;
       car.group.visible = !point;
       car.setDriven(!point && mode === 'car');

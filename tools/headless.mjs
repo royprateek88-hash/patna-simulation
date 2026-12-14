@@ -13,10 +13,11 @@ const TYPES = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary',
 };
 
-export async function launch({ width = 1280, height = 720 } = {}) {
+export async function launch({ width = 1280, height = 720, scale = 1, mobile = false } = {}) {
   const { chromium } = require('playwright-core');
   const browser = await chromium.launch({ headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
-  const context = await browser.newContext({ viewport: { width, height } });
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale,
+    ...(mobile ? { screen: { width, height }, isMobile: true, hasTouch: true } : {}) });
   return { browser, context };
 }
 

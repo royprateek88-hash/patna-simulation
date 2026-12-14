@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { launch, openPage } from './headless.mjs';
 
-const { browser } = await launch();
-const screen = { width: 844, height: 390 };
-const context = await browser.newContext({ viewport: screen, screen, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const { browser, context } = await launch({ width: 844, height: 390, scale: 2, mobile: true });
 const { page, errors } = await openPage(context, '?capture&autostart&mode=custom&time=day&loc=marine-drive&at=rajpath-upper');
 try {
   await page.waitForFunction(() => window.__game && document.querySelector('#touch .wheel'), null, { timeout: 120000 });
