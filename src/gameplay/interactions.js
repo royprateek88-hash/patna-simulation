@@ -443,7 +443,18 @@ export class VehicleInteractions {
     this.seatLook = THREE.MathUtils.damp(this.seatLook, v.vf < -.4 ? -.82 : clamp(steering * 1.05, -.4, .4), 5, dt);
     this.prepareWalker(hip, v.yaw, dt, v.driver.scale.x);
     const breath = Math.sin(this.driverClock * 2.9) * .012;
-    av.seatPose(bike ? 'bike' : 'car', 1, hip, clamp((v.accelLong || 0) * .016, -.14, .12) + breath, v.body.rotation.z * .72, this.seatLook);
+    // The handlebar is attached to the frame mesh. Carry the rider
+    // through the same bank and pitch before solving both arms.
+    if (bike) v.body.getWorldQuaternion(w.group.quaternion);
+    av.seatPose(bike ? 'bike' : 'car', 1, hip, bike ? .14 + breath : clamp((v.accelLong || 0) * .016, -.14, .12) + breath, bike ? 0 : v.body.rotation.z * .72, this.seatLook);
+    if (v.bars) {
+      // Rotate the shoulder line into a tight turn so the outside arm
+      // can still reach the grip at full steering lock.
+      av.bones.Spine1.rotateY(steering * .75);
+      av.bones.Spine.rotateX(Math.abs(steering) * .29);
+      av.bones.Head.rotateY(-steering * .45);
+      av.bones.Spine.updateMatrixWorld(true);
+    }
     this.drivingHands(v, av);
     if (!v.interaction && ['Thar','Roxx','ScorpioS11'].includes(v.variant) && v.vf > 0) {
       const gear = [3.8,8.9,14,21,31].filter(speed=>v.vf>speed).length;
@@ -461,6 +472,16 @@ export class VehicleInteractions {
   drivingHands(v, av, influence = 1) {
     const bike = v.type === 'bike', wheel = v.steerWheel;
     for (const [name, side] of [['Left',1],['Right',-1]]) {
+      if (bike && v.bikeFit) {
+        const {bar, ankle} = v.bikeFit;
+        grip.set(side * bar[0], bar[1], bar[2]);
+        if (v.bars) grip.sub(v.bars.position);
+        av.gripBar(name, grip, v.bars || v.body, influence);
+        foot.set(side * ankle[0], ankle[1], ankle[2]);
+        av.footTo(side > 0 ? 0 : 1, v.body.localToWorld(foot), influence);
+        if (influence === 1) av.restFoot(side > 0 ? 0 : 1, v.body);
+        continue;
+      }
       if (!bike && wheel) {
         const r = wheel.userData.rimRadius * .93;
         // Riders regrip as the rim passes the bottom of the wheel.

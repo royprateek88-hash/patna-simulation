@@ -853,10 +853,17 @@ export class Traffic {
         v.bendLane = v.lane;
         v.bendTimer = .16 + .08 * v.rank;
         const ahead = Math.max(8, v.speed * 1.8);
-        const heading = path.sample(path.wrap(v.s + ahead), this._bendSample ||= {}).yaw;
-        const turn = Math.abs(angleDelta(heading, v.pyaw));
+        // Check each half independently. An S-bend can have the same
+        // heading at both ends even when the first corner is tight.
+        const sample = this._bendSample ||= {};
+        const middle = path.sample(path.wrap(v.s + ahead * .5), sample).yaw;
+        const heading = path.sample(path.wrap(v.s + ahead), sample).yaw;
+        const entry = Math.abs(angleDelta(middle, v.pyaw));
+        const exit = Math.abs(angleDelta(heading, middle));
         const grip = v.type === 'bus' || v.type === 'truck' ? 1.65 : v.type === 'bike' ? 2.8 : 2.25;
-        v.bendLimit = turn < .06 ? Infinity : Math.max(3, Math.sqrt(grip * ahead / turn));
+        const limit2 = angle => angle < .035 ? Infinity : grip * ahead * .5 / angle;
+        // Keep two m/s² of comfortable braking distance for the second half.
+        v.bendLimit = Math.max(3, Math.sqrt(Math.min(limit2(entry), limit2(exit) + 2 * ahead)));
       }
       target = Math.min(target, v.bendLimit * (1 - .19 * WET.wet));
       let signalGap = Infinity;

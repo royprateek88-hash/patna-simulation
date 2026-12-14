@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
 import { A } from '../core/assets.js';
 
-import { CAR_SEATED_TIME, getBones, reach } from './rig.js';
+import { CAR_SEATED_TIME, getBones, reach, aimJoint } from './rig.js';
 import { GroundReaction } from './reaction.js';
 import { gaitName } from '../pedestrians/gait.js';
 import { applyWardrobe, poseFace } from '../pedestrians/cast.js';
@@ -180,6 +180,31 @@ export class Avatar {
     reach(this.bones[`${side}Arm`], this.bones[`${side}ForeArm`], this.bones[`${side}Hand`], point, pole, influence);
   }
 
+  gripBar(side, bar, frame, influence) {
+    // The wrist sits behind the rubber. Align the knuckles over its top,
+    // then wrap the fingers around the front edge.
+    const hand = this.bones[side + 'Hand'], middle = this.bones[side + 'HandMiddle1'];
+    if (!hand || !middle) return this.handTo(side, frame.localToWorld(bar), influence);
+    hand.getWorldPosition(current);
+    const length = middle.getWorldPosition(palm).distanceTo(current);
+    wristGoal.copy(bar); wristGoal.y += .044; wristGoal.z += .014 - length;
+    this.handTo(side, frame.localToWorld(wristGoal), influence);
+    middle.getWorldPosition(palm).sub(hand.getWorldPosition(current)).normalize();
+    fingers.set(0, -.13, 1).transformDirection(frame.matrixWorld);
+    hand.getWorldQuaternion(pq);
+    q.setFromUnitVectors(palm, fingers).multiply(pq);
+    hand.parent.getWorldQuaternion(pq);
+    hand.quaternion.slerp(pq.invert().multiply(q), influence);
+    hand.updateMatrixWorld(true);
+    fingers.set(1, 0, 0).transformDirection(frame.matrixWorld);
+    for (const finger of ['Index','Middle','Ring','Pinky']) {
+      const key = side + 'Hand' + finger;
+      rotWorld(this.bones[key + '1'], fingers, .53 * influence);
+      rotWorld(this.bones[key + '2'], fingers, .87 * influence);
+      rotWorld(this.bones[key + '3'], fingers, .67 * influence);
+    }
+  }
+
   contactHand(side, handle, outside, influence = 1) {
     const arm=this.bones[side+'Arm'], fore=this.bones[side+'ForeArm'], hand=this.bones[side+'Hand'];
     if (!arm || !fore || !hand || influence<=0) return Infinity;
@@ -206,6 +231,14 @@ export class Avatar {
     arm.getWorldPosition(upper); fore.getWorldPosition(lower);
     this.doorContact.reach = upper.distanceTo(lower)+lower.distanceTo(current);
     return this.doorContact.error;
+  }
+
+  restFoot(index, frame) {
+    const {ankle,toe} = this.feet[index];
+    if (!ankle || !toe) return;
+    ankle.getWorldPosition(current);
+    target.set(0,-.29,1).transformDirection(frame.matrixWorld).add(current);
+    aimJoint(ankle,toe,target);
   }
 
   footTo(index, point, influence = 1) {
@@ -988,8 +1021,15 @@ function seatedRig(template, style) {
 // Bake a low-cost distant rider, expressed relative to the hips and facing +Z.
 export function bakePose(tpl, pose = 'ride') {
   const root = SkeletonUtils.clone(tpl.root);
-  const B = poseRider(root, pose);
+  const B = poseRider(root, pose === 'commuter' ? 'ride' : pose);
   const hips = (B('Hips') || root).getWorldPosition(new THREE.Vector3());
+  if (pose === 'commuter') {
+    const local = (x,y,z) => new THREE.Vector3(x,y-.872,z+.17).add(hips);
+    for (const [side,sign] of [['Left',1],['Right',-1]]) {
+      reach(B(side+'Arm'), B(side+'ForeArm'), B(side+'Hand'), local(sign*.307,1.083,.176), new THREE.Vector3(sign*.45,-1,0));
+      reach(B(side+'UpLeg'), B(side+'Leg'), B(side+'Foot'), local(sign*.204,.39,-.058), new THREE.Vector3(sign*.28,.18,1));
+    }
+  }
   const out = [];
   root.traverse((o) => {
     if (!o.isSkinnedMesh) return;

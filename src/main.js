@@ -668,6 +668,9 @@ function updateCamera(dt) {
   const first = m === 5;
   car.driver.visible = false;
   walker.group.visible = !first && !walker.av.faded;
+  const riding = mode === 'car' && car.type === 'bike';
+  if (riding && !walker.helmet) walker.helmet = wearHelmet(walker.av, 0x292b30);
+  if (walker.helmet) walker.helmet.visible = riding;
   const showArms = first && mode === 'car' && !!car.interior && !interactions.active && !walker.av.faded;
   if (showArms) cockpitArms ??= new CockpitArms(walker.av);
   cockpitArms?.show(showArms);
@@ -849,7 +852,7 @@ function nearestEnterable() {
   return best;
 }
 // What the F prompt calls the vehicle: the model for cars, the kind for two- and three-wheelers.
-const MODEL_NAMES = { ScorpioS11: 'Scorpio S11', Roxx: 'Thar Roxx', Motorbike_02: 'scooter', Motorbike_03: 'motorbike', Auto: 'auto', Erick: 'e-rickshaw' };
+const MODEL_NAMES = { SplendorPlus: 'Hero Splendor Plus', ScorpioS11: 'Scorpio S11', Roxx: 'Thar Roxx', Motorbike_02: 'scooter', Motorbike_03: 'motorbike', Auto: 'auto', Erick: 'e-rickshaw' };
 const takeLabel = (n) => {
   const name = MODEL_NAMES[n.v.variant] || (n.v.type === 'bike' ? 'bike' : n.v.type === 'auto' ? 'auto' : n.v.variant);
   if (n.kind === 'own') return n.v.type === 'bike' ? 'F  Get on the ' + name : 'F  Get in the ' + name;

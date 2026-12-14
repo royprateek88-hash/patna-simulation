@@ -104,7 +104,7 @@ vec3 bitumen(vec3 scan, float macroTone, vec2 metres) {
 export function asphaltLook(opts = {}) {
   const { mode = 'gp', wet = { value: 0 }, low = false, base = {} } = opts;
   const { asphalt: pbr, macro } = T();
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04, envMapIntensity: 0.42, vertexColors: mode !== 'gp', ...base });
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04, envMapIntensity: 0.42, vertexColors: true, ...base });
   const junctions = Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, 0, 0));
   const u = {
     rxAD: { value: pbr.map }, rxAN: { value: pbr.nor }, rxAR: { value: pbr.rough },
@@ -162,18 +162,35 @@ export function asphaltLook(opts = {}) {
           * (1. - smoothstep(.25, 1., max(fa*24.,fs*3.7)));
         #if RX_MODE == 1
           float dsh = rxBand(S, 9., 3.6, fs);
-          paintY = max(rxCov(A - .27 + en, .075, fa), rxCov(A - 7.68 + en, .075, fa));
-          paintW = max(rxCov(A - 10.62 + en, .075, fa), rxCov(A - 3.9 + en, .075, fa) * dsh);
+          float edgeGuide = rxBand(S, 3., 1.15, fs);
+          paintY = max(rxCov(A - .27 + en, .075, fa) * vColor.r, rxCov(A - 7.68 + en, .075, fa) * vColor.g);
+          paintW = max(rxCov(A - 10.62 + en, .075, fa) * vColor.g, rxCov(A - 3.9 + en, .075, fa) * dsh);
+          float mergeGuide = max(rxCov(A - .27,.075,fa)*(1.-vColor.r), rxCov(A - 7.68,.075,fa)*(1.-vColor.g));
+          paintW = max(paintW, mergeGuide * edgeGuide);
+          // Two through arrows in each travel lane, 20 and 45 m before a junction.
+          float toJoin = vColor.b - S;
+          float alongArrow = min(abs(toJoin-20.),abs(toJoin-45.));
+          float acrossArrow = min(abs(A-2.05),abs(A-5.75));
+          float ahead = toJoin < 32.5 ? 20. - toJoin : 45. - toJoin;
+          float shaft = rxCov(acrossArrow,.105,fa)*rxCov(ahead+.52,1.36,fs);
+          float pointWidth = max(0., (1.93-ahead)*.41);
+          float arrowhead = rxCov(acrossArrow,pointWidth,fa+fs*.41)*rxCov(ahead-1.24,.69,fs);
+          paintW=max(paintW,max(shaft,arrowhead)*(1.-smoothstep(65.,135.,rxDist))*step(alongArrow,2.2));
         #else
-          paintY = max(rxCov(A - .30 + en, .07, fa), rxCov(A - (Wd - .30) + en, .07, fa));
-          if (vColor.g > .5) {
+          // Deck flags retain the two-way bit while opening just the joining edge.
+          float flags = floor(vColor.g + .5);
+          float twoWay = mod(flags,2.);
+          float leftEdge = 1.-mod(floor(flags*.5),2.);
+          float rightEdge = 1.-mod(floor(flags*.25),2.);
+          paintY = max(rxCov(A - .30 + en, .07, fa)*leftEdge, rxCov(A - (Wd - .30) + en, .07, fa)*rightEdge);
+          if (twoWay > .5 && flags < 2.) {
             paintY = max(paintY, max(rxCov(A - (Wd * .5 - .12) + en, .05, fa), rxCov(A - (Wd * .5 + .12) + en, .05, fa)));
           }
           if (nl > 1.5) {
             float dsh = rxBand(S, 9., 3.6, fs);
             float b = mod(A - .4 + lw * .5, lw) - lw * .5;
-            float centerMask = vColor.g > .5 ? smoothstep(.35, .6, abs(A - Wd * .5)) : 1.;
-            paintW = max(paintW, rxCov(b + en, .07, fa) * dsh * step(.6, A) * step(A, Wd - .6) * centerMask);
+            float centerMask = twoWay > .5 ? smoothstep(.35, .6, abs(A - Wd * .5)) : 1.;
+            paintW = max(paintW, rxCov(b + en, .07, fa) * (flags > 1.5 ? 0. : dsh) * step(.6, A) * step(A, Wd - .6) * centerMask);
           }
         #endif
         wearF = mix(rxN(vec2(A * 3.5, S * .8)), .5, smoothstep(.25, 1., max(fa*3.5,fs*.8)));

@@ -287,22 +287,30 @@ export class PlayerVehicle {
         for (const mesh of seatedPerson(HERO.name, 'drive')) this.driver.add(mesh.clone());
       }
     }
-    if (!this.trafficOnly && type === 'bike' && this.riderMeshes?.length) {
-      // The model's own rider is the stranger you took it from: you ride it yourself. Bake the
-      // player's avatar in the riding pose and fit it where the original rider sat.
-      const box = new THREE.Box3(), mb = new THREE.Box3();
-      for (const o of this.riderMeshes) { o.geometry.computeBoundingBox(); box.union(mb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); }
-      const tpl = A.hero, parts = tpl && (tpl.ride ||= bakePose(tpl, 'ride'));
-      if (parts) {
-        const pb = new THREE.Box3();
-        for (const { geo } of parts) { geo.computeBoundingBox(); pb.union(geo.boundingBox); }
-        const k = THREE.MathUtils.clamp((box.max.y - box.min.y) / (pb.max.y - pb.min.y), 0.8, 1.05);
-        this.driver.scale.setScalar(k);
-        this.driver.position.set((box.min.x + box.max.x) / 2 - (pb.min.x + pb.max.x) / 2 * k, box.min.y - pb.min.y * k + 0.02, (box.min.z + box.max.z) / 2 - (pb.min.z + pb.max.z) / 2 * k);
-        for (const { geo, mat } of parts) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; this.driver.add(m); }
+    if (type === 'bike') {
+      // Contact points measured on the two shells in body space. The stock
+      // riders' bounds include helmets and shoes, not just the seat.
+      const scooter = variant === 'Motorbike_02' || /Activa/i.test(variant);
+      this.bikeFit = scooter
+        ? { bar: [.283, 1.025, .300], ankle: [.121, .389, .105] }
+        : { bar: [.307, 1.04, .232], ankle: [.205, .344, -.064] };
+      this.bars = src.getObjectByName('commuter_fork');
+      if (this.bars) {
+        this.bikeFit.ankle = [.204, .39, -.058];
+        // Keep the axle fixed to the fork as it sweeps around the steering head.
+        const front = this.wheels.find(w => w.front);
+        this.bars.add(front.pivot);
+        front.pivot.position.copy(front.base).sub(this.bars.position);
+      }
+      this.driver.position.set(0, this.bars ? .872 : scooter ? .855 : .856, scooter ? -.14 : -.17);
+      if (!this.trafficOnly && this.riderMeshes?.length && A.hero) {
+        for (const {geo, mat} of (A.hero.ride ||= bakePose(A.hero, 'ride'))) {
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.castShadow = true;
+          this.driver.add(mesh);
+        }
       }
     }
-    if (type === 'bike' && !this.driver.children.length) this.driver.position.set(0, vd.H * .60, -.19);
     this.driver.visible = false;
     this.body.add(this.driver);
     let hasLamp = false; src.traverse((o) => { if (o.isMesh && vehiclePartName(o, src) === 'head') hasLamp = true; });
@@ -606,6 +614,7 @@ export class PlayerVehicle {
     if (this.contact) this.contact.rotation.x = this.chassis.rotation.x;
     this.body.rotation.set(cl(this.pitch, 0.035), 0, this.type === 'bike' ? this.lean : cl(this.roll, 0.055));
     // about 14:1 steering ratio; the pivot z axis points away from the driver, so a left turn is a negative (anticlockwise) angle
+    if (this.bars) this.bars.rotation.y = this.steerAngle;
     if (this.steerWheel) this.steerWheel.rotation.z = THREE.MathUtils.clamp(-this.steerAngle * 14, -8.8, 8.8);
     this.interior?.update(this.speed, night);
     for (const w of this.wheels) {
@@ -621,7 +630,10 @@ export class PlayerVehicle {
         const travel = (this.travel - this.yawTravel * w.pivot.position.x) / Math.cos(w.pivot.rotation.y);
         w.mesh.rotation.x = (w.mesh.rotation.x + travel / w.r) % (Math.PI * 2);
       }
-      if (this.type === 'bike') {
+      if (this.bars && w.front) {
+        w.pivot.position.copy(w.base).sub(this.bars.position);
+        w.pivot.rotation.set(0, 0, 0);
+      } else if (this.type === 'bike') {
         // the frame leans about the contact line, so each wheel centre swings with it; leaning a
         // wheel about its own hub left it standing while the frame slid sideways off it
         const c = Math.cos(this.lean), sn = Math.sin(this.lean), b = w.base;
@@ -709,7 +721,15 @@ export class Walker {
     this.stumble = Math.max(0, (this.stumble || 0) - dt);
     if (this.stumble) target *= .32;
     if (this.av.pt > 0) target = Math.min(target, 0.28);
-    const traction = Math.max(.18, Math.cos(deltaYaw));
+    // Face into a turn before pushing off. Keep arrival steering precise
+    // for door interactions, which can require a lateral step.
+    const traction = inp.goal ? Math.max(.18, Math.cos(deltaYaw)) : Math.max(0, Math.cos(deltaYaw));
+    if (!inp.goal && len > .01) {
+      const heading = this.yaw + THREE.MathUtils.clamp(deltaYaw - turn, -.19, .19);
+      const amount = Math.min(1, len) * (back ? -1 : 1);
+      dx = Math.sin(heading) * amount;
+      dz = Math.cos(heading) * amount;
+    }
     target *= traction;
     this.vx = THREE.MathUtils.damp(this.vx, dx * target, target ? 8 : 11, dt);
     this.vz = THREE.MathUtils.damp(this.vz, dz * target, target ? 8 : 11, dt);
@@ -787,7 +807,7 @@ export class Walker {
     this.alert = Math.max(0, (this.alert || 0) - dt);
     this.flinch = Math.max(0, (this.flinch || 0) - dt * 3.6); this._fl = this.flinch;
     this.balance.lean = THREE.MathUtils.damp(this.balance.lean, THREE.MathUtils.clamp((this.speed - priorSpeed) / dt * .020, -.13, .22) + (inp.crouch ? .22 : 0) + (this.stumble ? .16 : 0), 8, dt);
-    this.balance.turn = THREE.MathUtils.damp(this.balance.turn, turn / dt * .12, 7, dt);
+    this.balance.turn = THREE.MathUtils.damp(this.balance.turn, THREE.MathUtils.clamp(turn / dt * .075, -.28, .28), 7, dt);
     this.crouchHeight = THREE.MathUtils.damp(this.crouchHeight || 0,inp.crouch ? Math.min(.23,.095+actualSpeed*.19) : 0,10,dt);
     this.group.position.y -= this.crouchHeight;
     this.airTime = this.ground ? 0 : (this.airTime || 0) + dt;

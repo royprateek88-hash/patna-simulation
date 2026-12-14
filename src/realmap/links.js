@@ -352,6 +352,19 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
       const y0 = l.y[i] + asphaltHeight, y1 = l.y[j] + asphaltHeight;
       const [ax, az] = l.p[i], [bx, bz] = l.p[j], mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
       const uv = marked ? [[-hw, l.s[i]], [hw, l.s[i]], [hw, l.s[j]], [-hw, l.s[j]]] : null;
+      if (marked) {
+        // Only interrupt paint at actual branch nodes, not every OSM way split.
+        const s = (l.s[i] + l.s[j]) * .5;
+        let mask = 0;
+        for (const e of sideJoins) {
+          if (Math.abs(s - e.s) > e.reach) continue;
+          const cross = e.dx * frames[i][0] + e.dz * frames[i][1];
+          if (Math.abs(cross) > .15) mask |= cross < 0 ? 2 : 4;
+        }
+        if ((s < hw && endsAt.get(l.nodeIds[0])?.length >= 3) ||
+            (l.s[last] - s < hw && endsAt.get(l.nodeIds[last])?.length >= 3)) mask = 6;
+        laneData.g = (l.ow ? 0 : 1) + mask;
+      }
       tiles.get(mx, mz, marked ? 'marked' : 'link').quad(p(i, -hw, y0), p(i, hw, y0), p(j, hw, y1), p(j, -hw, y1),
         [0, 1, 0], uv, laneData);
       const steps = Math.ceil(length / 4);

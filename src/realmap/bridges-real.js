@@ -1,3 +1,4 @@
+import { roundRampBends } from './ramp-curves.js';
 // Drivable bridges and flyovers of the real map, at their OpenStreetMap geometry (assets/osm/bridges.json).
 //  - J.P. Setu (Digha–Sonpur): road on top of a steel truss with the railway inside it, the concrete approach from the
 //    Digha junction (at Ganga Path level) climbing over the Ganga Path, and a train running the rail line.
@@ -458,6 +459,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     });
     if(extra.size){records=records.map((r,i)=>extra.has(i)?{...r,pins:[...(r.pins||[]),...extra.get(i)]}:r);links=decode(records);}
   }
+  roundRampBends(links);
   const linkIndex=new LinkIndex([...links,...decks]);
   const embankmentEnds = new Set(links.filter(link => link.embankment)
     .flatMap(link => [link.nodeIds[0], link.nodeIds.at(-1)]));
