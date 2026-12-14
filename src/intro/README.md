@@ -1,5 +1,9 @@
 # Patna Simulation opening
 
+Before the live opening, the loader shows a still of JP Ganga Path near Kurji. A muted 10-second orbit rendered in the game plays once while assets load. Desktop uses a 1280 × 720 clip and touch uses 768 × 432. Reduced motion, data saver, slow networks and constrained devices retain the still. Loading never waits for the movie. Begin starts the live sequence and Skip intro opens the car picker.
+
+Run `node tools/loading-shot.mjs` with FFmpeg installed to recapture the still and both video sizes. Run `node tools/loading-check.mjs /tmp/patna-loading` for responsive layout, progress, playback, fallback and error checks. The captures use a test progress value. Run `node tools/intro-ux-check.mjs` for the live transition into gameplay.
+
 The opening uses the populated game world, its live Three.js camera, and the normal street streamer. The title grid is drawn from the same OSM centrelines. The entrance is gesture-gated for Web Audio. Escape skips from the gate or during playback. The live frame remains behind the single Play button and car chooser. Direct links using `?autostart`, and gameplay capture tools, bypass the opening.
 
 | Time | Location | Camera and sound |

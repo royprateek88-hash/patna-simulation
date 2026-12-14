@@ -1,13 +1,10 @@
-import { LOCATIONS, COMPACT } from '../locations/index.js';
+import { LOCATIONS } from '../locations/index.js';
 
 // The city picker resolves a spawn before the shared world starts. Legacy maps use their own entry point.
 export function createLocationPicker({ current, query, remember }) {
   const start = document.getElementById('start');
   const list = document.getElementById('places');
-  // the loading screen names the place being built
-  const where = document.getElementById('loadPlace');
   list?.removeAttribute('hidden'); document.getElementById('locationLabel')?.removeAttribute('hidden');
-  if (where) where.textContent = current === COMPACT ? 'Compact drive · Marine Drive' : `${current.name} · ${current.subtitle}`;
   if (!start || !list) return { cards: [] };
 
   const go = (entry) => {

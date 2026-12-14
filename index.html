@@ -113,32 +113,19 @@ body{--game-width:100vw;--game-height:100dvh;--safe-left:env(safe-area-inset-lef
 }
 canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .hidden{display:none!important}
-#loading{position:fixed;inset:0;display:grid;place-items:center;font:700 14px var(--body);letter-spacing:.3em;color:#9aa;z-index:30;background:#05070b}
-#loading>div{text-align:center;letter-spacing:normal}
-#loading .load{width:min(420px,72vw)}
-#loading .mark{font:900 34px var(--disp);letter-spacing:.06em;color:#f4f8f7;font-style:italic}
-#loading .mark span{color:var(--acc)}
-#loading .bar{height:3px;margin:22px 0 12px;background:#1c262c;overflow:hidden;border-radius:2px}
-#loading .bar i{display:block;height:100%;background:var(--acc);transform:scaleX(0);transform-origin:0 50%;transition:transform .25s ease-out}
-#loadStage{font:600 11px var(--body);letter-spacing:.22em;text-transform:uppercase;color:#8a96a6}
 #loading button{margin-top:10px;padding:9px 18px;border:1px solid #87979b;background:#172228;color:#f4f8f7;font:inherit;cursor:pointer}
 #loading button:focus-visible{outline:2px solid #f4f8f7;outline-offset:3px}
 
-#loadPercent{float:right;font-variant-numeric:tabular-nums;color:#fff}
-#loading .bar{height:4px;margin:24px 0 10px}
-#start,#loading{background:linear-gradient(90deg,rgba(6,13,17,.94),rgba(6,13,17,.76) 32%,rgba(6,13,17,.06) 80%),linear-gradient(0deg,rgba(6,13,17,.76),transparent 46%)}
+#start{background:linear-gradient(90deg,rgba(6,13,17,.94),rgba(6,13,17,.76) 32%,rgba(6,13,17,.06) 80%),linear-gradient(0deg,rgba(6,13,17,.76),transparent 46%)}
 #loading:not([data-choosing])~#start{visibility:hidden}
 #loading[data-choosing]:not([data-failed]){display:none}
-#start,#loading{position:fixed;inset:0;padding:calc(var(--safe-top) + 5%) calc(var(--safe-right) + 6%) calc(var(--safe-bottom) + 4%) calc(var(--safe-left) + 6%);overflow:auto}
+#start{position:fixed;inset:0;padding:calc(var(--safe-top) + 5%) calc(var(--safe-right) + 6%) calc(var(--safe-bottom) + 4%) calc(var(--safe-left) + 6%);overflow:auto}
 #start{z-index:20;display:flex;flex-direction:column;align-items:flex-start}
-#loading{place-items:center start}
-#loading>div{text-align:left}
-#loading .load{width:min(390px,80%)}
-#loading .mark,#start h1{font:900 clamp(38px,calc(var(--game-height) * .105),100px)/.86 var(--disp);letter-spacing:-.065em;color:#fff;margin:0}
-#loading .mark span,#start h1 span{display:block;font-size:.54em;line-height:1.4;letter-spacing:.08em;color:var(--acc)}
+#start h1{font:900 clamp(38px,calc(var(--game-height) * .105),100px)/.86 var(--disp);letter-spacing:-.065em;color:#fff;margin:0}
+#start h1 span{display:block;font-size:.54em;line-height:1.4;letter-spacing:.08em;color:var(--acc)}
 #start h1{margin:auto 0 0;text-transform:uppercase}
 #start .menu{margin:auto 0 0;width:min(680px,100%);padding-top:20px}
-#start h2,#loading .place{font:700 12px/1.4 var(--body);letter-spacing:.14em;text-transform:uppercase;color:#e6e6df;margin:0 0 8px}
+#start h2{font:700 12px/1.4 var(--body);letter-spacing:.14em;text-transform:uppercase;color:#e6e6df;margin:0 0 8px}
 #places[hidden]{display:none}
 #places{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:560px}
 #places button.place{position:relative;padding:18px 32px 16px 16px;gap:6px;background:linear-gradient(120deg,#20343be8,#0b1419ed);border-radius:5px}
@@ -153,28 +140,12 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #places .place:hover,#places .place:focus-visible{background:#324145;outline:2px solid white;outline-offset:1px}
 #start .go{margin-top:14px;cursor:pointer;color:#151410;background:var(--acc);border:0;border-radius:2px;padding:11px 24px;font:800 15px var(--body)}
 .devNotice{color:#d8dada;font:500 13px/1.4 var(--body);letter-spacing:normal;margin-top:14px}
-#loading .place{margin-top:18px}
 .keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 18px;margin-top:26px;max-width:900px;font-size:12.5px;color:#aab3bf}
 .keys b{display:inline-block;min-width:22px;padding:2px 6px;margin-right:8px;border:1px solid #4a5564;border-radius:4px;color:#fff;font:700 11px var(--body);text-align:center}
 
 /* ---------- title and loading ---------- */
-#start,#loading{--acc:#8fe3d6;--ink:#f5f2ea}
-#loading .load{width:min(560px,86%)}
-#loading .place{margin-top:22px;color:#dfe6e4;letter-spacing:.26em;font-size:11.5px}
-#loading .place:empty{display:none}
-#loadTip{display:block;min-height:3.1em;margin-top:22px;max-width:520px;font:500 14.5px/1.55 var(--body);color:#e8ebe7;transition:opacity .5s ease;text-shadow:0 1px 10px rgba(0,0,0,.5)}
-#loadTip:before{content:"TIP";display:inline-block;margin-right:12px;padding:2px 7px;border:1px solid rgba(143,227,214,.6);border-radius:2px;color:var(--acc);font:800 10px/1.5 var(--body);letter-spacing:.22em;vertical-align:2px}
-#loadTip:empty{display:none}
-#loading .bar{position:relative;height:2px;margin:26px 0 12px;background:rgba(255,255,255,.16);overflow:hidden;border-radius:2px}
-#loading .bar i{background:linear-gradient(90deg,#d9f6f0,#fff);box-shadow:0 0 12px rgba(190,245,236,.75)}
-#loading .bar:after{content:"";position:absolute;inset:0;width:30%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:barSheen 2.2s ease-in-out infinite}
-@keyframes barSheen{from{transform:translateX(-110%)}to{transform:translateX(360%)}}
-#loadStage{font:600 10.5px var(--body);letter-spacing:.26em;color:#b9c4c2}
-#loadPercent{font:700 12px var(--body);letter-spacing:.08em;color:var(--ink)}
-#loading .devNotice,#start .devNotice{color:#b9c2c0;font-size:12px}
-#loading:after{content:"";position:fixed;right:calc(var(--safe-right) + 4.5%);bottom:calc(var(--safe-bottom) + 5%);width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.18);border-top-color:#f5f2ea;animation:loadSpin 1s linear infinite}
-#loading[data-failed]:after{display:none}
-@keyframes loadSpin{to{transform:rotate(360deg)}}
+#start{--acc:#8fe3d6;--ink:#f5f2ea}
+#start .devNotice{color:#b9c2c0;font-size:12px}
 #start h2{color:#dfe6e4;letter-spacing:.26em;font-size:11.5px}
 #places button.place{background:rgba(10,18,22,.46);border:1px solid rgba(255,255,255,.22);border-radius:4px;backdrop-filter:blur(10px) saturate(1.2);-webkit-backdrop-filter:blur(10px) saturate(1.2)}
 #places button.here{background:rgba(143,227,214,.12);border-color:rgba(143,227,214,.75);box-shadow:inset 3px 0 var(--acc)}
@@ -184,7 +155,6 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 .starter-car select{width:100%;min-height:44px;padding:9px 12px;border:1px solid #657073;border-radius:4px;background:#142126;color:#f5f2ea;color-scheme:dark;font:650 15px var(--body)}
 .starter-car select:focus-visible{outline:2px solid #f5f2ea;outline-offset:2px}
 #start .go{background:var(--ink);color:#0b1114}
-@media (prefers-reduced-motion:reduce){#loading .bar:after{animation:none}}
 @media (max-height:520px){#loadTip{display:none}}
 
 #pause{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:rgba(4,7,11,.62);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);padding:16px}
@@ -346,14 +316,11 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
 #cineBlack{position:absolute;inset:0;background:#05080b;z-index:-1;pointer-events:none}
 #cinematic[data-mode="play"]::before,#cinematic[data-mode="play"]::after{content:"";position:absolute;left:0;right:0;height:clamp(12px,5.5vh,62px);background:#040609;pointer-events:none}
 #cinematic::before{top:0}#cinematic::after{bottom:0}
-#cineGate,#cineTitle{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;text-align:center}
-#cineGate{background:radial-gradient(ellipse at 50% 60%,#122b2b 0,#080e15 54%,#05080b 82%)}
-#cineGate p{font:600 21px/1.1 system-ui;margin:0 0 25px;color:#edb772}
-#cineGate h1,#cineTitle>div{font:900 clamp(50px,13vw,158px)/.78 var(--disp);letter-spacing:-.071em;text-transform:uppercase;margin:0}
-#cineGate h1 span,#cineTitle div span{display:block;font-size:.34em;line-height:1.55;letter-spacing:.19em;color:#f3be78;text-indent:.19em}
-#cineGate small,#cineTitle small{margin-top:18px;font:600 11px/1.5 var(--body);letter-spacing:.14em;text-transform:uppercase;color:#d6dedb}
-#cineGate button,#cineSkip{border:1px solid #eadab36e;color:#fff3db;background:#0a141bea;font:700 12px var(--body);text-transform:uppercase;letter-spacing:.16em;cursor:pointer}
-#cineGate button{margin-top:25px;min-width:160px;padding:14px}
+#cineTitle{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;text-align:center}
+#cineTitle>div{font:900 clamp(50px,13vw,158px)/.78 var(--disp);letter-spacing:-.071em;text-transform:uppercase;margin:0}
+#cineTitle div span{display:block;font-size:.34em;line-height:1.55;letter-spacing:.19em;color:#f3be78;text-indent:.19em}
+#cineTitle small{margin-top:18px;font:600 11px/1.5 var(--body);letter-spacing:.14em;text-transform:uppercase;color:#d6dedb}
+#cineSkip{border:1px solid #eadab36e;color:#fff3db;background:#0a141bea;font:700 12px var(--body);text-transform:uppercase;letter-spacing:.16em;cursor:pointer}
 #cineSkip{position:absolute;bottom:calc(var(--safe-bottom) + 4vh + 35px);right:calc(var(--safe-right) + 24px);padding:10px;z-index:1}
 #cineSkip kbd{font:inherit;color:#e4b87a;margin-left:9px}
 #cinePlace{position:absolute;top:calc(var(--safe-top) + 5.5vh + 12px);left:calc(var(--safe-left) + 4vw);font:700 11px var(--body);letter-spacing:.16em;text-transform:uppercase;text-shadow:0 1px 10px #000}
@@ -366,16 +333,15 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
 @media(prefers-reduced-motion:reduce){#cineTitle>div{filter:none;letter-spacing:-.07em}#cineTitle{transition:none}body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:none}}
 </style>
 <link rel="stylesheet" href="./src/ui/career.css">
+<link rel="stylesheet" href="./src/ui/loading.css">
 </head>
 <body>
 <canvas id="c"></canvas>
 <section id="cinematic" aria-label="Patna Simulation opening" data-mode="gate" hidden>
   <div id="cineBlack" aria-hidden="true"></div>
   <div id="cineGate">
-    <p lang="hi">पटना</p>
-    <h1>Patna <span>Simulation</span></h1>
-    <button type="button">Begin</button>
-    <small>Click or press any key · Esc to skip</small>
+    <button type="button" id="cineBegin"><svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path fill="currentColor" d="M1 0l13 8-13 8z"/></svg>Begin</button>
+    <button type="button" id="gateSkip">Skip intro <kbd>Esc</kbd></button>
   </div>
   <p id="cinePlace" aria-hidden="true"></p>
   <div id="cineTitle" hidden aria-hidden="true">
@@ -385,14 +351,37 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
   </div>
   <button type="button" id="cineSkip" hidden>Skip intro <kbd>Esc</kbd></button>
 </section>
-<div id="loading"><div class="load">
-  <div class="mark">PATNA <span>SIMULATION</span></div>
-  <div class="place" id="loadPlace"></div>
-  <div id="loadTip"></div>
-  <div class="bar"><i id="loadFill"></i></div>
-  <output id="loadPercent">0%</output><div id="loadStage" role="status">Opening the game</div>
-  <div class="devNotice">We’re still working on Patna Simulation. You can play while we make improvements.</div>
-</div></div>
+<div id="loading">
+  <div class="loadHero">
+    <img src="./assets/ui/loading/kurji.webp" alt="" fetchpriority="high">
+    <video id="loadFilm" aria-hidden="true" muted playsinline preload="none" disablepictureinpicture></video>
+    <div class="loadBrand">
+      <div class="loadHindi" lang="hi" aria-hidden="true">पटना</div>
+      <h1 aria-label="Patna Simulation">
+        <svg viewBox="0 0 457 114" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
+          <g transform="translate(14 1) skewX(-7)">
+            <path d="M0 0H65L78 13V62L65 75H30V112H0ZM30 22V53H48V22Z"/>
+            <path id="brandA" d="M70 112L94 0H140L159 112H128L126 94H104L101 112ZM108 72H123L117 25H115Z"/>
+            <path d="M148 0H233V25H207V112H176V25H148Z"/>
+            <path d="M240 112V0H272L298 58V0H326V112H295L268 55V112Z"/>
+            <use href="#brandA" x="263"/>
+          </g>
+        </svg>
+        <span aria-hidden="true">Simulation</span>
+      </h1>
+    </div>
+    <div class="loadLocation"><svg width="15" height="18" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 19C6 16 1 11 1 8a7 7 0 1 1 14 0c0 3-5 8-7 11Z"/><circle cx="8" cy="8" r="2.4"/></svg> JP Ganga Path <span>Kurji</span></div>
+  </div>
+  <div class="load">
+    <div class="loadRow">
+      <div class="loadSignal" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div id="loadStage" role="status">Opening the game</div>
+      <span id="loadPercent" aria-hidden="true">0%</span>
+    </div>
+    <div class="bar" role="progressbar" aria-label="Loading Patna Simulation" aria-valuenow="0"><i id="loadFill"></i></div>
+    <div id="loadTip">Drive along the Ganga or explore Patna on foot.</div>
+  </div>
+</div>
 <div id="start">
   <h1>Patna <span>Simulation</span></h1>
   <div class="menu">
