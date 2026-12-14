@@ -939,6 +939,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   W.resetPose = (car, occupied = () => false) => {
     const { x, z, y, yaw, dims } = car;
     const radius = dims.W / 2 + 0.1;
+    // Some mapped riverside service roads extend well past the waterline.
+    // Only stranded vehicles need to search beyond the immediate block.
+    const stranded = W.waterDepth(x, z, y) > WADE.car;
+    const reach = stranded ? 180 : 50;
     const choices = [];
     function candidate(px, pz, level, heading) {
       const score = Math.hypot(px - x, pz - z) + 6 * Math.abs(level - y) + (1 - Math.cos(yaw - heading)) * 2;
@@ -971,7 +975,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         for (const offset of [lane, -lane, 0]) {
           const px = ax + t * fx + offset * fz,
             pz = az + t * fz - offset * fx;
-          if (Math.hypot(px - x, pz - z) > 50) continue;
+          if (Math.hypot(px - x, pz - z) > reach) continue;
           const level = deck
             ? deck.l.y[deck.i] + ((deck.l.y[deck.i + 1] - deck.l.y[deck.i]) * t) / len
             : W.groundAt(px, pz);
@@ -983,7 +987,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       const [a, b] = link.l.p.slice(link.i, link.i + 2);
       project(a[0], a[1], b[0], b[1], link.hw, link);
     }
-    for (const [ax, az, bx, bz, cls, hw, bridge] of sClsGrid.around(x, z, 50)) {
+    for (const [ax, az, bx, bz, cls, hw, bridge] of sClsGrid.around(x, z, reach)) {
       if (!bridge && cls <= 4) project(ax, az, bx, bz, hw);
     }
     for (const p of choices.sort((a, b) => a.score - b.score)) {

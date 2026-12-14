@@ -13,6 +13,8 @@ export const SCORPIO_S11_CABIN = { front: -.12, rear: -1.02, roof: 1.815, fore: 
 // characters, blue IND band with a chakra-like hologram, laser-etched serial. The bump map lifts the
 // embossed parts so the plate catches light like stamped metal.
 const _plates = new Map();
+// Both faces and every garage replacement use the same immutable 500 x 120 mm plane.
+const plateGeometry = new THREE.PlaneGeometry(0.5, 0.12);
 function plateTextures(text = PLATE_TEXT) {
   if (_plates.has(text)) return _plates.get(text);
   const W = 1000, H = 240;
@@ -72,9 +74,8 @@ const PLATES = [
   { x: 0, y: .675, z: 2.233, ry: 0 },
 ];
 function plates() {
-  const geo = new THREE.PlaneGeometry(0.5, 0.12);
   return PLATES.map((p) => {
-    const m = new THREE.Mesh(geo, plateTextures());
+    const m = new THREE.Mesh(plateGeometry, plateTextures());
     m.name = 'plate_' + (p.ry ? 'rear' : 'front');
     m.position.set(p.x, p.y, p.z); m.rotation.y = p.ry;
     return m;
@@ -86,9 +87,9 @@ export function addPlates(body, text, { front = .5, rear = .95, frontIn = 0, rea
   body.updateMatrixWorld(true);
   const inv = body.matrixWorld.clone().invert(), box = new THREE.Box3();
   body.traverse((o) => { if (o.isMesh) { o.geometry.computeBoundingBox(); box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld).applyMatrix4(inv)); } });
-  const geo = new THREE.PlaneGeometry(0.5, 0.12), mat = plateTextures(text);
+  const mat = plateTextures(text);
   for (const [z, y, ry, name] of [[box.max.z + .012 - frontIn, box.min.y + front, 0, 'front'], [box.min.z - .012 + rearIn, box.min.y + rear, Math.PI, 'rear']]) {
-    const m = new THREE.Mesh(geo, mat); m.name = 'plate_' + name; m.position.set(0, y, z); m.rotation.y = ry; body.add(m);
+    const m = new THREE.Mesh(plateGeometry, mat); m.name = 'plate_' + name; m.position.set(0, y, z); m.rotation.y = ry; body.add(m);
   }
 }
 

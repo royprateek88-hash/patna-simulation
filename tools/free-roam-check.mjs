@@ -74,6 +74,15 @@ try {
     const g = __game,
       points = locations(g.world),
       result = [];
+    // A service road off the east bank continues underwater beyond the usual reset radius.
+    const sx = -5451.25,
+      sz = 12535.79;
+    Object.assign(g.car, { x: sx, z: sz, y: g.world.terrainAt(sx, sz), yaw: 1.25, vx: 0, vz: 0 });
+    if (g.world.waterDepth(sx, sz, g.car.y) <= 0.4) throw Error('Expected submerged road');
+    __press('KeyR');
+    __step(1 / 60, [], false);
+    if (Math.hypot(g.car.x - sx, g.car.z - sz) > 180 || g.world.waterDepth(g.car.x, g.car.z, g.car.y) > 0.4)
+      throw Error('Riverbank reset failed');
     for (const key of [
       'junction',
       'dak',
