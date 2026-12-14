@@ -531,7 +531,7 @@ export class VehicleInteractions {
     hip.y = lerp(hip.y, localSeat.y, start) - (bike ? -.055 : .17) * Math.sin(Math.PI * slide);
     const pitch = (bike ? .25 : .51) * Math.sin(Math.PI * start) + (bike ? (v.bikeFit?.pitch ?? .14) * slide : 0);
     av.seatPose(bike ? 'bike' : 'car', legs, hip, pitch, j.side * .15 * Math.sin(Math.PI * slide), 0, 1);
-    if (!npc) {
+    if (!npc || bike) {
       const outer = j.side < 0 ? 1 : 0, weight = 1 - smoothstep(u,.23,.68);
       foot.set(base.x + Math.cos(v.yaw) * j.side * .06, ground + .085, base.z - Math.sin(v.yaw) * j.side * .06);
       av.footTo(outer, foot, weight * smoothstep(u,0,.15));
@@ -544,6 +544,7 @@ export class VehicleInteractions {
           av.footTo(1-outer, v.body.localToWorld(foot), smoothstep(arc,0,.55));
         }
       }
+      if (npc) return;
       this.walker.x = av.root.position.x; this.walker.z = av.root.position.z;
       this.walker.y = Math.max(ground, av.root.position.y);
     }
@@ -827,7 +828,16 @@ export class VehicleInteractions {
     } else if (j.phase === 'righting') {
       const lift = smoothstep(j.elapsed,.04,.70);
       j.support = lift;
-      w.av.bones.Spine?.rotateX(Math.sin(lift*Math.PI)*.34);
+      const hold = smoothstep(j.elapsed,0,.16) * (1-smoothstep(lift,.78,1));
+      w.av.bones.Spine?.rotateX(hold * (.46 - .28*lift));
+      if (v.bikeFit && hold > 0) {
+        const [x,y,z] = v.bikeFit.bar;
+        grip.set(j.side*x,y,z);
+        if (v.bars) grip.sub(v.bars.position);
+        w.av.handTo(j.side > 0 ? 'Left' : 'Right', (v.bars || v.body).localToWorld(grip), hold);
+        grip.set(j.side*.14,v.driver.position.y,-.36);
+        w.av.handTo(j.side > 0 ? 'Right' : 'Left', v.body.localToWorld(grip), hold);
+      }
       if (j.elapsed>.74 && Math.abs(v.lean)<.20) this.next(j,'transfer');
       else if (j.elapsed>1.8) this.finish(j,false);
     } else if (j.phase === 'transfer') {

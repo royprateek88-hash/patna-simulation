@@ -98,7 +98,15 @@ try {
         if (!(low < 0.17 && boot() > 0.32))
           throw Error('Left boot failed to lift: ' + name + ' ' + low + ' ' + boot());
       }
-      const triangles = A.veh[name].parts.reduce((n, p) => n + p.geo.index.count / 3, 0);
+      const triangles = A.veh[name].parts.reduce(
+        (n, p) => n + (p.geo.index?.count ?? p.geo.attributes.position.count) / 3,
+        0,
+      );
+      if (
+        ['SplendorPlus', 'Pulsar150', 'YBR125'].includes(name) &&
+        (!v.model.userData.bikeAsset || triangles > 30000)
+      )
+        throw Error(name + ' asset missing or over budget ' + triangles);
       checks.push({ name, max, npcMax, triangles, base: v.wheelbase });
       if (v !== car) v.dispose();
     }
@@ -106,7 +114,12 @@ try {
   });
   console.log(result);
   for (const row of result) assert.ok(row.max < 0.055, row.name + ' missed grip');
-  for (const [id, base] of Object.entries({ SplendorPlus: 1.236, Pulsar150: 1.345, Classic350: 1.39 })) {
+  for (const [id, base] of Object.entries({
+    SplendorPlus: 1.236,
+    Pulsar150: 1.325,
+    YBR125: 1.29,
+    Classic350: 1.39,
+  })) {
     const row = result.find((v) => v.name === id);
     assert.ok(Math.abs(row.base - base) < 0.002);
     assert.ok(row.npcMax < 0.055, id + ' traffic grip');

@@ -192,7 +192,7 @@ export class Avatar {
       if (v.bars) target.sub(v.bars.position);
       this.gripBar(i ? 'Right' : 'Left', target, v.bars || v.body, influence);
       target.set(sign * ankle[0], ankle[1], ankle[2]);
-      if (!i && v.bootDown && influence === 1) {
+      if (!i && v.bootDown) {
         target.x += .074 * v.bootDown;
         target.z += (.02 - target.z) * v.bootDown;
         target.y += (.077 - target.y) * v.bootDown;
@@ -700,6 +700,7 @@ export class Avatar {
     if (this.clipPose) for (const [bone, pose] of this.clipPose) bone.quaternion.copy(pose);
     if (motion.down && this.tpl.clips[motion.down[0]]) {
       if (this.callPhone) this.callPhone.visible = false;
+      if (this.heldProp) this.heldProp.visible = false;
       this.downPose(motion.down[0], motion.down[1], dt);
       if (motion.reaction) (this.reaction ||= new GroundReaction()).apply(this,dt,motion.groundAt,motion.reaction);
       return;
@@ -789,7 +790,7 @@ export class Avatar {
     }
     // a runner's torso stays near upright (the sprint clips hunched it ~33° forward at full speed)
     if (speed > 2.2 && !this.pt && this.fw < 0.15 && !motion.down) uprightSpine(this.bones, this.root.rotation.y, speed, motion.balance?.lean || 0, THREE.MathUtils.smoothstep(speed, 2.2, 3.2));
-    this.streetAction(speed < .25 && !fighting && !this.pt ? act : null, this.mixer.time);
+    this.streetAction(speed < .25 && !fighting && !this.pt && !landing && flinch < .02 ? act : null, this.mixer.time);
     this.hy = THREE.MathUtils.lerp(this.hy || 0, head, 1 - Math.exp(-dt * 4));
     if ((Math.abs(this.hy) > 0.02 || flinch > 0) && this.bones.Head) {
       for (const [b, w] of [[this.bones.Neck, 0.4], [this.bones.Head, 0.6]]) {

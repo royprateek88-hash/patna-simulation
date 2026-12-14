@@ -832,7 +832,9 @@ export class Walker {
     // turning on the spot is done by the standing feet stepping round (Avatar.settleFeet), not by playing the walk
     const turnStride = this.ground && actualSpeed > .12 && actualSpeed < .45 ? Math.abs(turn) * .24 : 0;
     const gait = inp.crouch ? 'walkF' : 'walk2';
-    if (this.ground && (distance > .0001 || turnStride > .0001)) advanceGait(this, this.av.tpl, (distance + turnStride) * (back ? -1 : 1), actualSpeed, gait);
+    // Follow momentum through reversals, including the braking steps.
+    const forwardTravel = (this.x-beforeX)*Math.sin(this.yaw) + (this.z-beforeZ)*Math.cos(this.yaw);
+    if (this.ground && (distance > .0001 || turnStride > .0001)) advanceGait(this, this.av.tpl, (distance + turnStride) * (forwardTravel < -distance * .1 ? -1 : 1), actualSpeed, gait);
     this.group.position.set(this.x, this.y, this.z); this.group.rotation.set(0, this.yaw, 0);
     // a blow snaps the guard up and keeps it there for a few seconds, like a real person would
     if ((this.flinch || 0) > (this._fl || 0) + 0.5) { this.alert = 3; this.heavyHit = Math.random() < 0.3; }
@@ -840,10 +842,13 @@ export class Walker {
     this.flinch = Math.max(0, (this.flinch || 0) - dt * 3.6); this._fl = this.flinch;
     this.balance.lean = THREE.MathUtils.damp(this.balance.lean, THREE.MathUtils.clamp((this.speed - priorSpeed) / dt * .020, -.13, .22) + (inp.crouch ? .22 : 0) + (this.stumble ? .16 : 0), 8, dt);
     this.balance.turn = THREE.MathUtils.damp(this.balance.turn, THREE.MathUtils.clamp(turn / dt * .075, -.28, .28), 7, dt);
-    this.crouchHeight = THREE.MathUtils.damp(this.crouchHeight || 0,inp.crouch ? Math.min(.23,.095+actualSpeed*.19) : 0,10,dt);
+    // The stationary crouch already kneels. Lower only the walking cycle
+    // and follow its blend weight so the boots stay above the pavement.
+    const crouchWalk = inp.crouch && actualSpeed > .095 ? Math.min(.23,.095+actualSpeed*.19) : 0;
+    this.crouchHeight = THREE.MathUtils.damp(this.crouchHeight || 0, crouchWalk, 9, dt);
     this.group.position.y -= this.crouchHeight;
     this.airTime = this.ground ? 0 : (this.airTime || 0) + dt;
-    // Hold the airborne pose through descent. A landing starts on contact,
+    // Extend the legs with downward speed. A landing starts on contact,
     // with a shorter recovery when running so the stride stays in phase.
     if (!this.ground || inp.crouch || inp.guarding || this.av.pt) this.landWeight = 0;
     let landing;
@@ -862,7 +867,7 @@ export class Walker {
       phase: this.phase, groundAt: this.ground ? surface : null, fighting: inp.guarding || this.alert > 0,
       flinch: Math.max(this.flinch, this.stumble * .85), heavy: this.heavyHit, standing: !inp.crouch, balance: this.balance, steady: 0.75,
       onStep: this.onStep, alignFeet:true, landing,
-      down: !this.ground && hop ? ['hop', Math.min(.05 + this.airTime, .37, hop.duration * .95)] : null,
+      down: !this.ground && hop ? ['hop', Math.min(.05 + this.airTime, .37 + .22 * THREE.MathUtils.smoothstep(-this.vy, 0, 4.6), hop.duration * .95)] : null,
     });
   }
 }

@@ -1,4 +1,5 @@
 import { bikes } from '../vehicles/bike-specs.js';
+import { roadBike } from '../vehicles/road-bike.js';
 import { commuterBike } from '../vehicles/commuter.js';
 import { roadPaint } from '../vehicles/finish.js';
 import * as THREE from 'three';
@@ -182,7 +183,7 @@ function prepVehicle(node, fix = {}) {
   node.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(node.matrixWorld).invert();
   const byMat = new Map(), head = [], tail = [], wheels = [], auxIn = [];
-  const bike = /Motorbike|Activa|Bullet|SplendorPlus|Pulsar150|Classic350/.test(node.name);
+  const bike = /Motorbike|Activa|Bullet/.test(node.name) || Object.hasOwn(bikes, node.name.replace(/^veh_/, ''));
   const box = new THREE.Box3();
   // traffic draws every material as its own instanced mesh: keep only the biggest textured ones,
   // the rest collapse to flat average colours (they are small: badges, lamps, trims, interior)
@@ -934,6 +935,12 @@ export function loadPatnaModule(name) {
 }
 
 async function loadStreetKit(people) {
+  const sources = new Map();
+  for (const {model} of Object.values(bikes)) {
+    if (!model || sources.has(model)) continue;
+    sources.set(model, loader.loadAsync(ROOT + 'assets/models/bikes/' + model + '.glb')
+      .then(g => g.scene).catch(error => { console.warn('Bike fallback', model, error); return null; }));
+  }
   const codes = [];   // the procedural Nexon/Activa/Bullet looked like toys: traffic uses the real models
   const [meshes] = await Promise.all([
     Promise.all(['thela', ...codes].map(name => loadPatnaModule('runtime/' + name))), people,
@@ -956,9 +963,10 @@ async function loadStreetKit(people) {
   const { bakePose } = await import('../people/people.js');
   for (const [id, fit] of Object.entries(bikes)) {
     const rider = bakePose(A.people[bikeRider(id).who], 'commuter', fit);
-    const vehicle = prepVehicle(commuterBike(rider, id, true));
-    // Keep the dense model out of instanced traffic. Create it once on first close view.
-    vehicle.closeBike = () => vehicle.bikeNode ??= commuterBike(rider, id);
+    const source = await sources.get(fit.model);
+    const make = far => source ? roadBike(source, rider, id, far) : commuterBike(rider, id, far);
+    const vehicle = prepVehicle(make(true));
+    vehicle.closeBike = () => vehicle.bikeNode ??= make(false);
     A.veh[id] = vehicle;
   }
   for (const [i, name] of codes.entries()) {

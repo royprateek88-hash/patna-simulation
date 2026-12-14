@@ -1,6 +1,9 @@
 # Asset credits
 
 ## Vehicles
+- [pulsar 135 ls](https://sketchfab.com/models/36d04d99171e4d59b540c25d8650dbd5) by e-restrepo1114, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), adapted as `assets/models/bikes/Pulsar135LS.glb`.
+- [125cc Naked Motorcycle](https://sketchfab.com/models/c8c2a4c00c464c99969b1fc7503b14d2) by Peter Tilley, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), adapted as `assets/models/bikes/YBR125.glb`.
+  Both Sketchfab downloads came via [Objaverse](https://huggingface.co/datasets/allenai/objaverse). Changes include rescaling, removing static stands or plates, separating wheels, steering and lights, adding local registration plates, compressing textures and simplifying traffic meshes. The custom Splendor also uses the resized YBR chassis with a replacement tank, headlight assembly and repainted panels.
 - ["Bus Simulator India - Traffic Cars"](https://sketchfab.com/3d-models/bus-simulator-india-traffic-cars-a0c72a6277bf4301bb3e5db4ccb194b6) by vj32621 (Sketchfab, CC BY 4.0). Buses, trucks, autos, bikes and cars, re-exported as `assets/models/traffic.glb`. The garage also uses this pack’s Tata Nano, Maruti Suzuki Wagon R, MG Comet EV, Tata Punch EV, Tata Nexon, Škoda Superb and Mercedes-Benz C-Class.
 - The scooter (`assets/models/cars/Motorbike_02.glb` and its `hi/` copy) is original to this project, modelled by `tools/blender/build_scooter.py` with its HSRP number-plate texture `tools/blender/scooter_plate.png`. Its rider, the woman in the peach saree and red helmet, is the one from vj32621's pack above (CC BY 4.0), refitted to the new seat, floorboard and grips.
 - Indian cars from Sketchfab, all CC BY 4.0. Wheels are split into spinning and steering parts, and lamps are separated. Each car has a full-detail copy in `assets/models/cars/hi/` (the car you drive) and a lighter version in `assets/models/cars/` (traffic):

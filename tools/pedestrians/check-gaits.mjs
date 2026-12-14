@@ -15,7 +15,10 @@ try {
     const { NAAV_DRAFT } = await import('/src/world/patna-props.js');
     const T = await import('three');
     const templates = new Set([A.hero, ...A.templates]);
-    const names = [];
+    const names = [],
+      motions = new Set();
+    let samples = 0,
+      clips = 0;
     for (const tpl of templates) {
       const actor = new Avatar(tpl);
       const dt = 1 / 60;
@@ -38,7 +41,47 @@ try {
         }
       }
       if (actor.cur !== 'idle') throw Error(tpl.name + ' did not settle');
+      for (const act of ['selfie', 'serve']) {
+        actor.move(0, dt, act);
+        if (!actor.heldProp?.visible) throw Error(tpl.name + ' missing ' + act);
+        actor.move(0, dt, act, 'walk', 0, { flinch: 0.6 });
+        if (actor.heldProp.visible) throw Error(tpl.name + ' flinch kept ' + act);
+        if (tpl.clips.fall) {
+          actor.move(0, dt, act);
+          actor.move(0, dt, act, 'walk', 0, { down: ['fall', 0.15] });
+          if (actor.heldProp.visible) throw Error(tpl.name + ' fall kept ' + act);
+        }
+      }
       actor.dispose();
+      // Exercise each retargeted clip independently, including one-shot end keys.
+      const rig = new Avatar(tpl);
+      const mixer = new T.AnimationMixer(rig.root);
+      const bones = Object.values(rig.bones);
+      for (const [name, clip] of Object.entries(tpl.clips)) {
+        if (!clip) continue;
+        if (!(clip.duration > 0) || !clip.tracks.length) throw Error(tpl.name + ' empty ' + name);
+        for (const track of clip.tracks) {
+          const node = T.PropertyBinding.parseTrackName(track.name).nodeName;
+          if (node && !T.PropertyBinding.findNode(rig.root, node)) throw Error(tpl.name + ' missing ' + track.name);
+        }
+        const action = mixer.clipAction(clip).setLoop(T.LoopOnce, 1);
+        action.clampWhenFinished = true;
+        action.reset().play();
+        const frames = Math.ceil(clip.duration * 30);
+        for (let i = 0; i <= frames; i++) {
+          mixer.update(i ? clip.duration / frames : 0);
+          for (const bone of bones) {
+            if (!Number.isFinite(bone.position.lengthSq()) || !(Math.abs(bone.quaternion.lengthSq() - 1) < 0.005))
+              throw Error(tpl.name + ' ' + name + ' frame ' + i + ' invalid ' + bone.name);
+          }
+          samples++;
+        }
+        action.stop();
+        motions.add(name);
+        clips++;
+      }
+      mixer.uncacheRoot(rig.root);
+      rig.dispose();
       names.push(tpl.name);
     }
     const crew = createBoatman(new T.Scene(), A.people[1]);
@@ -54,7 +97,7 @@ try {
       max = Math.max(max, tip.y);
     }
     if (!(min < 0 && max > 0)) throw Error('Bamboo never crossed waterline');
-    return { count: names.length, rigs: names, stroke: [min, max] };
+    return { count: names.length, clips, samples, motions: [...motions], stroke: [min, max] };
   });
   console.log(report);
   assert.ok(report.count > 15);
