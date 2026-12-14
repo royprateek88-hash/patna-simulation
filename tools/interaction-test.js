@@ -9,10 +9,10 @@ const breathe = () => new Promise(resolve=>setTimeout(resolve,0));
 
 async function fixture(name) {
   const vehicles = { bike: 'Motorbike_02', scooter: 'Motorbike_03', swift: 'Swift', fortuner: 'Fortuner', rickshaw: 'Erick',
-    sealed: 'Hatchback_02', baleno: 'Baleno', 'scorpio-glass': 'Scorpio' };
+    sealed: 'Hatchback_02', baleno: 'Baleno', bolero: 'Bolero', 'scorpio-glass': 'Scorpio' };
   const vehicle = vehicles[name] || 'ScorpioS11';
   const real = name.startsWith('simulation-') && name !== 'simulation-police';
-  const density = name === 'simulation-checkpost' ? 8 : name === 'simulation-bailey' ? 44 : name === 'simulation-traffic' ? 28 : ['takeover', 'baleno'].includes(name) ? 24 : 0;
+  const density = name === 'simulation-checkpost' ? 8 : name === 'simulation-bailey' ? 44 : name === 'simulation-traffic' ? 28 : ['takeover', 'baleno', 'bolero'].includes(name) ? 24 : 0;
   const url = new URL('../?capture=1&map='+(real?'real':'compact')+'&mode=custom&time=day&q=low&traffic='+density+'&z=-946&car='+vehicle, location.href);
   url.searchParams.set('fixture', String(performance.now()));
   game.src = url.href;
@@ -107,24 +107,25 @@ button.addEventListener('click',async()=>{
       d.release(fixtureOwner);
       use('foot'); use('car');
       assert(phases.has('recover'),'Recovery was not observed');
-    } else if (name === 'takeover' || name === 'baleno') {
+    } else if (['takeover','baleno','bolero'].includes(name)) {
       use('foot');
       const w=g.walker;
       w.z+=7; w.vx=w.vz=0;
       const assetsUrl = new URL('../src/core/assets.js', location.href).href;
       const { A, occupants } = await win.Function('url', 'return import(url)')(assetsUrl);
-      const variant = name === 'baleno' ? 'Baleno' : 'ScorpioS11';
+      const variant = name === 'takeover' ? 'ScorpioS11' : name === 'bolero' ? 'Bolero' : 'Baleno';
       const original = g.traffic.vehicles.find(q => q.variant === variant && q.seats.length);
       const staged={...original,cell:undefined,x:w.x+1.68,y:w.y,z:w.z+.24,yaw:0,speed:0,active:true};
-      if (name === 'baleno') staged.seats = occupants(variant, staged.type, staged.dims, 12);
+      if (name !== 'takeover') staged.seats = occupants(variant, staged.type, staged.dims, 12);
       g.traffic.reindex(staged);
       assert(g.interactions.start({kind:'ai',v:staged}),'Could not reserve the stopped occupied ' + variant);
-      let actor, previous, maxStep=0;
+      let actor, previous, riders, maxStep=0;
       const releasedBefore = new Set(g.crowd.people);
       for(let n=0;n<720&&g.jack;n++) {
         step();
         const j=g.jack;
         if(j?.pv?.npc) actor=j.pv.npc.avatar;
+        if(j?.pv && !riders) riders=j.pv.passengers.map(group => group.occupant);
         if(j?.phase==='vacate'&&actor) {
           const {x,z}=actor.root.position;
           if(previous) maxStep=Math.max(maxStep,Math.hypot(x-previous.x,z-previous.z));
@@ -133,15 +134,18 @@ button.addEventListener('click',async()=>{
       }
       assert(g.crowd.people.some(p=>p.exDriver&&p.av===actor),'The NPC rig was replaced or did not exit');
       assert(g.mode==='car'&&!g.jack&&!staged.jacked&&maxStep<.15,'Takeover did not complete cleanly');
-      if (name === 'baleno') {
+      if (name !== 'takeover') {
         const released = g.crowd.people.filter(p => p.exDriver && !releasedBefore.has(p));
-        assert(released.length === staged.seats.length && !g.car.passengers.length, 'A Baleno occupant was duplicated or left behind');
+        assert(released.length === staged.seats.length && !g.car.passengers.length, variant+' occupant was duplicated or left behind');
         assert(released.every(p => p.visualTpl === p.tpl && p.av?.tpl === A.people[p.tpl]), 'An occupant changed model on exit');
+        assert(riders.length === staged.seats.length - 1 && riders.every((avatar,i) =>
+          avatar?.tpl === A.people[staged.seats[i+1].who] && released.some(p => p.av === avatar)),
+          'A passenger rig was replaced between the seat and the road');
         const before = staged.seats.map(s => s.who).sort().join();
         assert(released.map(p => p.tpl).sort().join() === before, 'The people outside differ from the seated occupants');
         for (const door of g.car.doors.values()) {
-          assert(door.pivot.children.some(o => /^door.*glass/i.test(o.name)), 'Baleno window is detached from its hinge');
-          assert(door.state === 'closed' && !door.owner, 'Baleno door stayed open following the handoff');
+          if (name === 'baleno') assert(door.pivot.children.some(o => /^door.*glass/i.test(o.name)), 'Baleno window is detached from its hinge');
+          assert(door.state === 'closed' && !door.owner, variant+' door stayed open following the handoff');
         }
       }
     } else if(name==='bike' || name==='scooter') {

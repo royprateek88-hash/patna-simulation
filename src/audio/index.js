@@ -294,7 +294,7 @@ export class Sound {
 
   play(event, point, strength = 1, recording = null) {
     if (!this.on || this.paused || this.ctx?.state !== 'running') return;
-    if (this.shots.size >= 24 || (point && this.ears && this.ears.distanceTo(point) > 45)) return;
+    if ((this.shots.size >= 24 && event !== 'horn') || (point && this.ears && this.ears.distanceTo(point) > 45)) return;
     const c = this.ctx, now = c.currentTime;
     const counter = this.stats.events[event] || 0;
     this.stats.events[event] = counter + 1;
@@ -337,27 +337,27 @@ export class Sound {
 
   horn(vehicle) {
     // the first key press can be H itself: the context it just woke is still starting, so honk once it runs
-    if (this.on && !this.paused && this.ctx?.state === 'suspended' && !this.hornWaiting) {
+    if (this.on && !this.paused && ['suspended', 'interrupted'].includes(this.ctx?.state) && !this.hornWaiting) {
       this.hornWaiting = true;
       const asked = performance.now();   // a honk that only gets its sound much later is dropped instead
       this.ctx.resume().then(() => { this.hornWaiting = false; if (this.ctx.state === 'running' && performance.now() - asked < 800) this.horn(vehicle); }, () => { this.hornWaiting = false; });
       setTimeout(() => { this.hornWaiting = false; }, 800);
       return;
     }
-    if (!this.on || this.paused || this.ctx?.state !== 'running' || this.shots.size >= 24) return;
+    if (!this.on || this.paused || this.ctx?.state !== 'running' || this.shots.size >= 25) return;
     const name = HORN_FILES[vehicle.type];
     const take = (this.stats.events.horn || 0) % 2;
     const sample = name && this.samples.get(take ? name + '_2' : name);
     if (sample) {
-      this.play('horn', vehicle, .85, sample);
+      this.play('horn', null, .85, sample);
       return;
     }
     const { horn } = powertrain(vehicle), c = this.ctx, now = c.currentTime;
-    const spatial = positional(this.listener, this.outside, 7);
-    place(spatial, vehicle.x + Math.sin(vehicle.yaw) * 1.5, vehicle.y + .65, vehicle.z + Math.cos(vehicle.yaw) * 1.5);
+    // The player's own horn travels with the listener. A stationary world
+    // emitter can fall behind at speed or stay at the origin during startup.
     const gain = c.createGain(), tone = c.createBiquadFilter();
     tone.type = 'lowpass'; tone.frequency.value = 2200;
-    tone.connect(gain); spatial.setNodeSource(gain);
+    tone.connect(gain); gain.connect(this.cabin);
     const end = now + (vehicle.type === 'bike' ? .16 : .28);
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(.35 / horn.length, now + .025);
@@ -368,7 +368,7 @@ export class Sound {
     });
     this.track(nodes, () => {
       for (const node of nodes) node.disconnect();
-      tone.disconnect(); spatial.disconnect(); gain.disconnect(); spatial.gain.disconnect();
+      tone.disconnect(); gain.disconnect();
     });
     this.stats.events.horn = (this.stats.events.horn || 0) + 1;
   }
