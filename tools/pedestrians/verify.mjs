@@ -1,7 +1,7 @@
 // node tools/pedestrians/verify.mjs [.captures/pedestrian-qa] [gandhi|ganga|all] [high|balanced]
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { launch, openPage } from '../headless.mjs';
 
@@ -9,6 +9,11 @@ const output = path.resolve(process.argv[2] || '.captures/pedestrian-qa');
 const selection = process.argv[3] || 'all';
 const quality = process.argv[4] || 'high';
 const sites = selection === 'all' ? ['gandhi', 'ganga'] : [selection];
+const expectedCast = [];
+for (const dir of ['adults/', '']) {
+  const roster = JSON.parse(await readFile(new URL('../../assets/pedestrians/' + dir + 'roster.json', import.meta.url)));
+  for (const {id,role} of roster) if(role !== 'student' && !id.startsWith('campus-')) expectedCast.push(id);
+}
 const width = 1280, height = 720;
 await mkdir(output, { recursive: true });
 const { browser, context } = await launch({ width, height });
@@ -83,12 +88,13 @@ const report = { hardware, browser: browser.version(), quality, screen: [width, 
   })), scenarios: {} };
 try {
   for (const site of sites) {
-    const query = 'capture&live=0&time=day&warm=0&car=Fortuner&q=' + quality + (site === 'ganga' ? '&start=drive' : '');
+    const query = 'capture&loc=marine-drive&mode=custom&intro=0&npc=standard&live=0&time=day&warm=0&car=Fortuner&q=' + quality + (site === 'ganga' ? '&start=drive' : '&start=home');
     const { page, errors, net } = await openPage(context, 'index.html?' + query);
     await page.waitForFunction('window.__step', null, { timeout: 120_000 });
     const client = await context.newCDPSession(page);
     const scene = await page.evaluate(async site => {
       window.npcScenario = await import('/tools/pedestrians/scenario.js');
+      if (site === 'gandhi') await window.npcScenario.loadSidewalk(window.__game);
       return window.npcScenario.runScenario(window.__game, site);
     }, site);
     const sampling = await bench(page, site);
@@ -105,7 +111,7 @@ try {
       scene, sampling, state, jsHeapMiB: +(heap.usedSize / 1048576).toFixed(1), processes: memory,
       npcBytes: net.files.filter(([p]) => p.startsWith('assets/pedestrians/')).reduce((sum, [, bytes]) => sum + bytes, 0), errors,
     };
-    assert.equal(state.cast.length, 15, 'The complete replacement cast must load.');
+    assert.deepEqual(state.cast.toSorted(), expectedCast.toSorted(), 'The complete replacement cast must load.');
     assert.equal(sampling.camera, 5, 'Benchmark must use first-person camera.');
     assert.ok(sampling.travelledMeters > .7, 'The player must move through the real map.');
     assert.ok(sampling.maxVisible >= 3, 'The scene must render pedestrians.');

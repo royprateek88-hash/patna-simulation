@@ -1,0 +1,36 @@
+// Metres in the bike's frame. One set of mounts for the live and baked riders.
+export const bikes = {
+  SplendorPlus: {
+    name: 'Hero Splendor Plus',
+    base: 1.236,
+    hip: 0.872,
+    bar: [0.307, 1.04, 0.232],
+    ankle: [0.204, 0.39, -0.058],
+    pitch: 0.14,
+    plate: 'PX 4726',
+    maxV: 25,
+    accel: 6.2,
+  },
+  Pulsar150: {
+    name: 'Bajaj Pulsar 150',
+    base: 1.345,
+    hip: 0.884,
+    bar: [0.309, 1.012, 0.278],
+    ankle: [0.205, 0.396, -0.125],
+    pitch: 0.23,
+    plate: 'FP 1805',
+    maxV: 32,
+    accel: 8.6,
+  },
+  Classic350: {
+    name: 'Royal Enfield Classic 350',
+    base: 1.39,
+    hip: 0.892,
+    bar: [0.334, 1.079, 0.206],
+    ankle: [0.216, 0.394, 0.018],
+    pitch: 0.126,
+    plate: 'GD 3507',
+    maxV: 31,
+    accel: 7.5,
+  },
+};

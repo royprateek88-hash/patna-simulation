@@ -1,3 +1,4 @@
+import { bikes } from '../vehicles/bike-specs.js';
 import { commuterBike } from '../vehicles/commuter.js';
 import { roadPaint } from '../vehicles/finish.js';
 import * as THREE from 'three';
@@ -27,7 +28,7 @@ export const VARIANTS = {
   auto: ['Auto', 'Erick', 'Auto', 'Erick', 'Auto'],
   bus: ['Bus'],
   truck: ['Truck'],
-  bike: ['Motorbike_02', 'Motorbike_03', 'SplendorPlus'],
+  bike: ['Motorbike_02', 'Motorbike_03', ...Object.keys(bikes)],
 };
 // The player's model (tools/assets/make-hero.mjs): built on the man_pattern body and rig.
 export const HERO = { name: 'hero', body: 'man_pattern' };
@@ -181,7 +182,7 @@ function prepVehicle(node, fix = {}) {
   node.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(node.matrixWorld).invert();
   const byMat = new Map(), head = [], tail = [], wheels = [], auxIn = [];
-  const bike = /Motorbike|Activa|Bullet|SplendorPlus/.test(node.name);
+  const bike = /Motorbike|Activa|Bullet|SplendorPlus|Pulsar150|Classic350/.test(node.name);
   const box = new THREE.Box3();
   // traffic draws every material as its own instanced mesh: keep only the biggest textured ones,
   // the rest collapse to flat average colours (they are small: badges, lamps, trims, interior)
@@ -830,12 +831,31 @@ function fitSeat(seat, cabin) {
 // Motorbike_02 is the scooter (red as authored, any scooter colour in traffic) ridden by a woman in a peach saree
 // and red helmet; Motorbike_03 the
 // motorcycle ridden by a man in a white kurta and a sand-coloured helmet.
-const BIKE_RIDERS = { Motorbike_02: { who: 2, helmet: 0xb4302a }, Motorbike_03: { who: 1, helmet: 0xc8ad6e } };
+const BIKE_RIDERS = { Pulsar150: { who: 3, helmet: 0x202125 }, Classic350: { who: 5, helmet: 0x443427 }, Motorbike_02: { who: 2, helmet: 0xb4302a }, Motorbike_03: { who: 1, helmet: 0xc8ad6e } };
 export const bikeRider = (variant) => BIKE_RIDERS[variant] || { who: 1, helmet: 0x2a2a2a };
 
 // An open-face helmet on an avatar's head bone, placed from the template's rest pose (so it sits right
 // whatever pose the avatar is in when it is put on) and sized in metres whatever the rig's bone scale.
-let helmetGeo = null;
+let helmetGeo, helmetTrim;
+function buildHelmet() {
+  // Extend the shell behind the ears, opening the front above the brow.
+  const shell = new THREE.SphereGeometry(1, 32, 16);
+  const points = shell.attributes.position, rim = [];
+  for (let i = 0; i < points.count; i++) {
+    const az = i % 33 * Math.PI / 16;
+    const front = THREE.MathUtils.smoothstep(Math.sin(az), .16, .65);
+    const angle = Math.floor(i / 33) / 16 * (2.48 - .8 * front);
+    const x = -.97*Math.cos(az)*Math.sin(angle), y = Math.cos(angle), z = 1.09*Math.sin(az)*Math.sin(angle);
+    points.setXYZ(i,x,y,z);
+    if (i >= 528 && i < 560) rim.push(new THREE.Vector3(x,y,z));
+  }
+  shell.computeVertexNormals();
+  helmetGeo = shell;
+  const edge = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rim,true), 64, .033, 6, true);
+  const pivot = new THREE.CylinderGeometry(.115,.115,.075,12).rotateZ(Math.PI/2);
+  helmetTrim = new THREE.Mesh(mergeGeometries([edge,pivot.clone().translate(.965,-.04,.1),pivot.translate(-.965,-.04,.1)]),
+    new THREE.MeshStandardMaterial({ color:0x5e6167, roughness:.42, metalness:.45 }));
+}
 const helmetMats = new Map(), helmetFits = new WeakMap();
 const headBone = (root) => { let head = null; root.traverse((o) => { if (!head && o.isBone && /head/i.test(o.name) && !/top|end/i.test(o.name)) head = o; }); return head; };
 function helmetFit(tpl) {
@@ -858,9 +878,10 @@ function helmetFit(tpl) {
 export function wearHelmet(avatar, color) {
   const head = headBone(avatar.root), fit = helmetFit(avatar.tpl);
   if (!head || !fit) return null;
-  helmetGeo ||= new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.6).scale(0.94, 1, 1.08);
+  if (!helmetGeo) buildHelmet();
   if (!helmetMats.has(color)) helmetMats.set(color, new THREE.MeshStandardMaterial({ color, roughness: 0.32, metalness: 0.05 }));
   const mesh = new THREE.Mesh(helmetGeo, helmetMats.get(color));
+  mesh.add(helmetTrim.clone());
   mesh.name = 'helmet'; mesh.castShadow = true;
   mesh.position.copy(fit.position); mesh.quaternion.copy(fit.quaternion); mesh.scale.copy(fit.scale).multiplyScalar(fit.r);
   head.add(mesh);
@@ -933,7 +954,13 @@ async function loadStreetKit(people) {
   for (const tex of unused) tex.dispose();
   A.thela = meshes[0];
   const { bakePose } = await import('../people/people.js');
-  A.veh.SplendorPlus = prepVehicle(commuterBike(bakePose(A.people[1], 'commuter')));
+  for (const [id, fit] of Object.entries(bikes)) {
+    const rider = bakePose(A.people[bikeRider(id).who], 'commuter', fit);
+    const vehicle = prepVehicle(commuterBike(rider, id, true));
+    // Keep the dense model out of instanced traffic. Create it once on first close view.
+    vehicle.closeBike = () => vehicle.bikeNode ??= commuterBike(rider, id);
+    A.veh[id] = vehicle;
+  }
   for (const [i, name] of codes.entries()) {
     const node = meshes[i + 1].getObjectByName('veh_' + name);
     if (name !== 'Nexon') {

@@ -32,7 +32,7 @@ try {
   const result = await page.evaluate(async () => {
     const T = await import('three');
     const { PlayerVehicle } = await import('/src/gameplay/player.js');
-    const { VARIANTS } = await import('/src/core/assets.js');
+    const { A, VARIANTS } = await import('/src/core/assets.js');
     const { scene, walker, car, interactions } = __game;
     for (let i = 0; i < 20; i++) __step(1 / 60, [], true);
     if (car.variant !== 'SplendorPlus' || !car.bars || !walker.helmet?.visible) throw Error('Commuter not ready');
@@ -46,10 +46,14 @@ try {
         v.lean = turn * 0.6;
         v.render(1 / 60, 0);
         if (v.bars) {
-          const front = v.wheels.find(w => w.front);
+          const front = v.wheels.find((w) => w.front);
           const expected = front.base.clone().sub(v.bars.position);
-          if (front.pivot.parent !== v.bars || front.pivot.position.distanceTo(expected) > 0.001 ||
-              Math.abs(v.bars.rotation.y - turn) > 0.001 || front.pivot.rotation.y !== 0)
+          if (
+            front.pivot.parent !== v.bars ||
+            front.pivot.position.distanceTo(expected) > 0.001 ||
+            Math.abs(v.bars.rotation.y - turn) > 0.001 ||
+            front.pivot.rotation.y !== 0
+          )
             throw Error('Front wheel separated from fork');
         }
         v.group.updateMatrixWorld(true);
@@ -68,14 +72,45 @@ try {
           max = Math.max(max, knuckle.distanceTo(grip));
         }
       }
-      checks.push({ name, max, base: v.wheelbase });
+      let npcMax = 0;
+      if (v.bars) {
+        const npc = new PlayerVehicle(scene, 'bike', name, { traffic: true });
+        for (const steer of [0, 0.28, -0.28, 0.68, -0.68]) {
+          npc.showTraffic({ x: 100, y: 1, z: 204, yaw: 1.94, steer, roll: 0.15, speed: 5, accel: 1 }, 0, 4);
+          for (const [side, sign] of [
+            ['Left', 1],
+            ['Right', -1],
+          ]) {
+            const bar = new T.Vector3(...npc.bikeFit.bar);
+            bar.x *= sign;
+            const grip = npc.bars.localToWorld(bar.sub(npc.bars.position));
+            const knuckle = npc.trafficRider.bones[side + 'HandMiddle1'].getWorldPosition(new T.Vector3());
+            npcMax = Math.max(npcMax, grip.distanceTo(knuckle));
+          }
+        }
+        npc.showTraffic({ x: 0, y: 0, z: 0, yaw: 0, parked: true }, 0);
+        if (npc.trafficRider.root.visible) throw Error('Parked bike has rider');
+        npc.dispose();
+        const boot = () => v.body.worldToLocal(walker.av.bones.LeftFoot.getWorldPosition(new T.Vector3())).y;
+        const low = boot();
+        v.speed = 9;
+        for (let i = 0; i < 35; i++) interactions.drivePose(v, 1 / 60);
+        if (!(low < 0.17 && boot() > 0.32))
+          throw Error('Left boot failed to lift: ' + name + ' ' + low + ' ' + boot());
+      }
+      const triangles = A.veh[name].parts.reduce((n, p) => n + p.geo.index.count / 3, 0);
+      checks.push({ name, max, npcMax, triangles, base: v.wheelbase });
       if (v !== car) v.dispose();
     }
     return checks;
   });
   console.log(result);
   for (const row of result) assert.ok(row.max < 0.055, row.name + ' missed grip');
-  assert.ok(Math.abs(result.find((v) => v.name === 'SplendorPlus').base - 1.236) < 0.002);
+  for (const [id, base] of Object.entries({ SplendorPlus: 1.236, Pulsar150: 1.345, Classic350: 1.39 })) {
+    const row = result.find((v) => v.name === id);
+    assert.ok(Math.abs(row.base - base) < 0.002);
+    assert.ok(row.npcMax < 0.055, id + ' traffic grip');
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

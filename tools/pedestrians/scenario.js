@@ -1,5 +1,5 @@
 // Build QA fixtures inside the real simulator through its existing debug entry point.
-const GANDHI_CORNER = [-65.48, 573.40];
+const GANDHI_CORNER = [-293.72, 854.34];
 const COLLECTORATE_PROMENADE = 6919;
 const PROMENADE_INNER_LANE = 9;
 const yawTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
@@ -11,6 +11,18 @@ function castAs(game, actor, name, palette = 0) {
   const model = game.crowd.pool.templates[visualTpl];
   Object.assign(actor, { visualTpl, appearance: name + '-' + (palette + 1), role: model.role,
     palette: model.palettes[palette], itpl: model.card });
+}
+
+export async function loadSidewalk(game) {
+  const tiles = game.world.streetTiles;
+  if (!tiles) return;
+  const point = { x:GANDHI_CORNER[0], z:GANDHI_CORNER[1], px:GANDHI_CORNER[0], pz:GANDHI_CORNER[1], height:2, vx:0, vz:0, speed:0 };
+  const start = performance.now();
+  while (!tiles.readyAt(point.x, point.z)) {
+    tiles.update(point, point);
+    if (performance.now()-start > 30000) throw Error('Gandhi Maidan pavement did not stream');
+    await new Promise(resolve => setTimeout(resolve, 16));
+  }
 }
 
 export function runScenario(game, site) {
@@ -32,8 +44,16 @@ export function runScenario(game, site) {
     if (game.mode !== 'foot') throw new Error('The Gandhi Maidan scene starts on foot.');
     const anchor = { x: GANDHI_CORNER[0], z: GANDHI_CORNER[1] };
     const nodes = [...nav.points.values()].flat().filter(p => dist(p, anchor) < 15 && nav.usable(p));
-    const curb = nodes.sort((a, b) => dist(a, anchor) - dist(b, anchor))[0];
-    const crossing = nav.crossing(curb, 'prev') || nav.crossing(curb, 'next');
+    let crossing;
+    const curb = nodes.sort((a, b) => dist(a, anchor) - dist(b, anchor)).find(node => {
+      for (const side of ['prev','next']) {
+        const away = side === 'prev' ? 'next' : 'prev';
+        if (!node[away]?.[away] || !nav.usable(node[away]) || !nav.usable(node[away][away])) continue;
+        crossing = nav.crossing(node, side);
+        if (crossing) return true;
+      }
+      return false;
+    });
     if (!crossing) throw new Error('The mapped sidewalk crossing fixture moved.');
     const away = crossing.side === 'next' ? 'prev' : 'next';
     const start = curb[away][away];
@@ -59,7 +79,7 @@ export function runScenario(game, site) {
     Object.assign(car, pose, { speed: 0, vx: 0, vz: 0, spin: 0, steer: 0 });
     Object.assign(camS, look, { yaw: pose.yaw, uYaw: .18, uPitch: .035 });
     for (const [index, name, act] of [
-      [0, 'campus-cyclist', 'idle'], [1, 'campus-reader', 'talk'], [2, 'retired-clerk', 'fold'],
+      [0, 'office-associate', 'idle'], [1, 'market-shopper', 'talk'], [2, 'retired-clerk', 'fold'],
       [3, 'office-commuter', 'phoneI'], [4, 'riverfront-walker', 'idle'],
     ]) {
       const u = PROMENADE_INNER_LANE + (index % 2) * .62;

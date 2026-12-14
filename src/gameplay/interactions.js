@@ -445,15 +445,22 @@ export class VehicleInteractions {
     const breath = Math.sin(this.driverClock * 2.9) * .012;
     // The handlebar is attached to the frame mesh. Carry the rider
     // through the same bank and pitch before solving both arms.
-    if (bike) v.body.getWorldQuaternion(w.group.quaternion);
-    av.seatPose(bike ? 'bike' : 'car', 1, hip, bike ? .14 + breath : clamp((v.accelLong || 0) * .016, -.14, .12) + breath, bike ? 0 : v.body.rotation.z * .72, this.seatLook);
+    if (bike) {
+      v.body.getWorldQuaternion(w.group.quaternion);
+      // Ease the left boot down at a stop. Keep the other foot over the brake.
+      const planted = 1 - THREE.MathUtils.smoothstep(Math.abs(v.speed), .18, 1.35);
+      v.bootDown = THREE.MathUtils.damp(v.bootDown ?? planted, planted, 11, dt);
+      const load = clamp((v.accelLong || 0) * .009, -.045, .07);
+      v.tuck = THREE.MathUtils.damp(v.tuck || 0, load + .085 * THREE.MathUtils.smoothstep(Math.abs(v.speed), 7, 23), 6, dt);
+    }
+    const pitch = bike
+      ? (v.bikeFit?.pitch ?? .14) + v.tuck * (1 - smoothstep(Math.abs(steering), .28, .62))
+      : clamp((v.accelLong || 0) * .016, -.14, .12);
+    av.seatPose(bike ? 'bike' : 'car', 1, hip, pitch + breath, bike ? 0 : v.body.rotation.z * .72, this.seatLook);
     if (v.bars) {
       // Rotate the shoulder line into a tight turn so the outside arm
       // can still reach the grip at full steering lock.
-      av.bones.Spine1.rotateY(steering * .75);
-      av.bones.Spine.rotateX(Math.abs(steering) * .29);
-      av.bones.Head.rotateY(-steering * .45);
-      av.bones.Spine.updateMatrixWorld(true);
+      av.riderTurn(steering, v.body.rotation.z, v.tuck);
     }
     this.drivingHands(v, av);
     if (!v.interaction && ['Thar','Roxx','ScorpioS11'].includes(v.variant) && v.vf > 0) {
@@ -471,17 +478,8 @@ export class VehicleInteractions {
 
   drivingHands(v, av, influence = 1) {
     const bike = v.type === 'bike', wheel = v.steerWheel;
+    if (bike && v.bikeFit) return av.bikeContacts(v, influence);
     for (const [name, side] of [['Left',1],['Right',-1]]) {
-      if (bike && v.bikeFit) {
-        const {bar, ankle} = v.bikeFit;
-        grip.set(side * bar[0], bar[1], bar[2]);
-        if (v.bars) grip.sub(v.bars.position);
-        av.gripBar(name, grip, v.bars || v.body, influence);
-        foot.set(side * ankle[0], ankle[1], ankle[2]);
-        av.footTo(side > 0 ? 0 : 1, v.body.localToWorld(foot), influence);
-        if (influence === 1) av.restFoot(side > 0 ? 0 : 1, v.body);
-        continue;
-      }
       if (!bike && wheel) {
         const r = wheel.userData.rimRadius * .93;
         // Riders regrip as the rim passes the bottom of the wheel.
@@ -531,13 +529,21 @@ export class VehicleInteractions {
     hip.x = lerp(lerp(base.x, portal.x, middle), localSeat.x, slide);
     hip.z = lerp(lerp(base.z, portal.z, middle), localSeat.z, slide);
     hip.y = lerp(hip.y, localSeat.y, start) - (bike ? -.055 : .17) * Math.sin(Math.PI * slide);
-    const pitch = (bike ? .25 : .51) * Math.sin(Math.PI * start);
+    const pitch = (bike ? .25 : .51) * Math.sin(Math.PI * start) + (bike ? (v.bikeFit?.pitch ?? .14) * slide : 0);
     av.seatPose(bike ? 'bike' : 'car', legs, hip, pitch, j.side * .15 * Math.sin(Math.PI * slide), 0, 1);
     if (!npc) {
       const outer = j.side < 0 ? 1 : 0, weight = 1 - smoothstep(u,.23,.68);
       foot.set(base.x + Math.cos(v.yaw) * j.side * .06, ground + .085, base.z - Math.sin(v.yaw) * j.side * .06);
       av.footTo(outer, foot, weight * smoothstep(u,0,.15));
-      if (bike) this.drivingHands(v,av,smoothstep(u,.33,.88));
+      if (bike) {
+        this.drivingHands(v,av,smoothstep(u,.33,.88));
+        // Swing the far boot over the pillion seat before settling on the peg.
+        const arc = Math.sin(Math.PI * smoothstep(u,.19,.84));
+        if (arc > 0) {
+          foot.set(j.side * .34 * Math.cos(Math.PI * smoothstep(u,.19,.84)), .19 + .83*arc, -.13 - .39*arc);
+          av.footTo(1-outer, v.body.localToWorld(foot), smoothstep(arc,0,.55));
+        }
+      }
       this.walker.x = av.root.position.x; this.walker.z = av.root.position.z;
       this.walker.y = Math.max(ground, av.root.position.y);
     }

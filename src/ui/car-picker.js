@@ -1,6 +1,7 @@
+import { bikes } from '../vehicles/bike-specs.js';
 const PLAYER_CARS = new Map([
   ['Fortuner', 'Toyota Fortuner', 'suv'],
-  ['SplendorPlus', 'Hero Splendor Plus', 'bike'],
+  ...Object.entries(bikes).map(([id, bike]) => [id, bike.name, 'bike']),
   ['ScorpioS11', 'Mahindra Scorpio Classic S11', 'suv'],
   ['Scorpio', 'Mahindra Scorpio', 'suv'],
   ['Thar', 'Mahindra Thar', 'suv'],
