@@ -617,10 +617,10 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
 
   // ------------------------------------------------------------ waypoint
   let beam = null;
-  function setWaypoint(x, z) {
+  function setWaypoint(x, z, mission = false) {
     if (!D) return;
     const gp = toGame(x, z);
-    M.waypoint = { x, z, gx: gp.x, gz: gp.z };
+    M.waypoint = { x, z, gx: gp.x, gz: gp.z, mission };
     dirty = true; updateHud(); syncBeam();
   }
   function clearWaypoint() { M.waypoint = null; dirty = true; updateHud(); syncBeam(); }
@@ -642,8 +642,8 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
   function updateHud() {
     if (!M.waypoint || !D) { wpEl.classList.add('hidden'); root.querySelector('.fm-wp').textContent = ''; return; }
     const p = player(), d = Math.hypot(M.waypoint.x - p.x, M.waypoint.z - p.z);
-    if (d < 25 && !M.open) { hud.toast?.('Waypoint reached'); clearWaypoint(); return; }
-    wpEl.classList.remove('hidden'); wpEl.innerHTML = `<small>WAYPOINT</small>${fmtDist(d)}`;
+    if (!M.waypoint.mission && d < 25 && !M.open) { hud.toast?.('Waypoint reached'); clearWaypoint(); return; }
+    wpEl.classList.remove('hidden'); wpEl.innerHTML = `<small>${M.waypoint.mission ? 'MISSION' : 'WAYPOINT'}</small>${fmtDist(d)}`;
     root.querySelector('.fm-wp').textContent = ` · waypoint ${fmtDist(d)}`;
   }
 

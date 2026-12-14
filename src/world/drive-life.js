@@ -136,6 +136,8 @@ export class LifeFX {
     const spd = Math.hypot(car.vx || 0, car.vz || 0); if (spd < 2) return 0;
     for (const it of this.items) {
       if (Math.abs(it.z - car.z) > 4 || Math.abs(it.x - car.x) > 4) continue;
+      // A road can run directly beneath a check post on a flyover.
+      if (car.y + car.dims.H <= it.y + .18 || it.y + (it.kind === 'bar' ? 1 : .74) <= car.y + .18) continue;
       const r = (it.kind === 'bar' ? 1.0 : 0.3) + car.dims.W / 2;
       if (Math.hypot(it.x - car.x, it.z - car.z) > r || it.live) continue;
       it.live = true; it.vx = car.vx * rr(0.7, 1.1) + rr(-1.5, 1.5); it.vz = car.vz * rr(0.7, 1.1) + rr(-1.5, 1.5); it.vy = 2 + spd * 0.18;

@@ -64,7 +64,8 @@ export function createCareer(game) {
     flush = 0,
     display = 0,
     intro = 0,
-    damageCd = 0;
+    damageCd = 0,
+    returnLoan = false;
   function status() {
     return `${Math.ceil(s.fuel)}% fuel · ${Math.ceil(s.health)}% condition`;
   }
@@ -153,6 +154,7 @@ export function createCareer(game) {
   }
   badge.onclick = toggle;
   function swap(id, pose) {
+    returnLoan = false;
     vehicle = game.replace(id, pose);
     if (s.tuned.includes(id)) vehicle.driveForce *= 1.15;
   }
@@ -191,7 +193,9 @@ export function createCareer(game) {
     m = null;
     s.run = null;
     intro = 0;
-    if (game.car === vehicle && game.driving && !game.busy) swap(s.ride);
+    // A race ends at speed. Let the player brake before exchanging the loaner.
+    returnLoan = game.car === vehicle && vehicle.variant !== s.ride;
+    if (returnLoan && game.driving && !game.busy && vehicle.speed < 1.3) swap(s.ride);
     notice = message;
     hud.toast(message, 5);
     save();
@@ -228,7 +232,8 @@ export function createCareer(game) {
         s.home = true;
       });
     else if (!m) {
-      if (game.driving && game.car.speed > 1.5) notice = 'Pehle gaadi roko.';
+      if (!game.driving && !game.nearCar && !(a === 'join' && s.run)) notice = 'Gaadi ke paas aao.';
+      else if (game.driving && game.car.speed > 1.5) notice = 'Pehle gaadi roko.';
       else if (a === 'join') {
         active = true;
         if (s.run) start(mission(s), true);
@@ -279,6 +284,10 @@ export function createCareer(game) {
   function update(dt) {
     const car = game.car;
     const driving = game.driving && car === vehicle;
+    if (returnLoan && driving && !game.busy && car.speed < 1.3) {
+      swap(s.ride);
+      return;
+    }
     if (driving) {
       s.fuel = Math.max(0, s.fuel - (car.speed * dt) / 500);
       damageCd -= dt;
@@ -291,7 +300,7 @@ export function createCareer(game) {
       flush = 0;
       save();
     }
-    let hint = '';
+    let hint = returnLoan && driving ? 'Stop to return the loan vehicle' : '';
     if (m) {
       if (game.down || police?.detained || car !== vehicle || !s.health || (m.service && police?.level))
         return end(

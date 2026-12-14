@@ -216,6 +216,14 @@ export async function runEngineChecks(win, scenario) {
     notes.push('Both tracks, continuous approaches, full crossing, moving train, and coach cleanup');
   } else if (scenario === 'simulation-checkpost') {
     const police = g.police, sites = world.checkpoints;
+    const barrier = g.life.items.find(it => it.kind === 'bar');
+    const probe = { x: barrier.x, y: barrier.y, z: barrier.z, vx: 10, vz: 0, dims: car.dims };
+    for (const offset of [-7, 7]) {
+      probe.y = barrier.y + offset;
+      assert(!g.life.smash(probe) && !barrier.live, 'Barrier hit across stacked roads');
+    }
+    probe.y = barrier.y;
+    assert(g.life.smash(probe) >= 1 && barrier.live, 'Barrier ignored same-level contact');
     assert(sites?.length >= 4 && world.lanePaths.every(p => p.checks?.length), 'Checkpoint lanes missing');
     const site = sites[0], yaw = Math.atan2(site.tx, site.tz);
     const driver = { x: site.x, z: site.z, y: site.y, yaw, speed: 8 };

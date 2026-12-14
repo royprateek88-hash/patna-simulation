@@ -71,6 +71,14 @@ Stop the vehicle and press **J** or tap **Story**, then select **Enter story**. 
 - Progress, vehicle position during a mission and the remaining time are saved in this browser under `patna.career.v1`. Select **Continue** after reloading. Abandon a run to start it over. **Return to free roam** keeps your career save.
 - Run `node tools/career-check.mjs` and `node tools/career-check.mjs --mobile` for Chromium integration tests. They drive the final approach to the race start and reposition the vehicle for the other stops. Run `node tools/career-junction-check.mjs` for the first pickup using keyboard controls in the normal game loop.
 
+For longer driving regressions, run these from the repository root after installing the browser tools.
+
+| Command | Test coverage |
+|---|---|
+| `node tools/career-race-check.mjs` | Chapter 3 from the Digha approach to Bans Ghat with 44 traffic vehicles requested per lane. The driver checks the loan car stays until braking. |
+| `node tools/career-escort-check.mjs` | Chapter 4 from a saved West Gandhi Maidan pickup, around the ground and out to Exhibition Road. Checks for wall collisions and convoy separation with ambient traffic set to zero. |
+| `node tools/career-approach-check.mjs` | The last 22 metres of each city stop in a Fortuner, using separate starting positions. |
+
 ### Environment and settings
 
 - **T** cycles afternoon, sunset and night. **Y** cycles clear, monsoon and fog. **G** opens the environment panel (live Patna weather, custom time, time-lapse).
