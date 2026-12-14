@@ -76,7 +76,7 @@ For longer driving regressions, run these from the repository root after install
 | Command | Test coverage |
 |---|---|
 | `node tools/career-city-check.mjs` | Chapters 1, 2 and 5–10 plus all four jobs. Each route starts at its pickup in a fresh browser context with `traffic=44`. Keyboard input drives at 60 Hz with sparse rendering. Tests require moving traffic nearby, payout and chapter progress. Append IDs to select runs, e.g. `7 10 14`. Jobs are 11–14 and 15 resumes a lift from Exhibition Road. |
-| `node tools/road-sweep.mjs roads.jsonl` | Samples loaded ground-level street centrelines in classes 0–4 at intervals up to 10 or 20 m. Fails on building or prop contacts and unpublished tiles. Reports water and median contacts separately. |
+| `node tools/road-sweep.mjs roads.jsonl` | Samples loaded ground-level street centrelines in classes 0–4 at intervals up to 10 or 20 m. Fails on building or prop contacts and unpublished tiles. Reports water and median contacts separately. Checks recovery in each tile and at flooded samples. |
 | `node tools/career-race-check.mjs` | Chapter 3 from the Digha approach to Bans Ghat with 44 traffic vehicles requested per lane. The driver checks the loan car stays until braking. |
 | `node tools/career-escort-check.mjs` | Chapter 4 from a saved West Gandhi Maidan pickup, around the ground and out to Exhibition Road. Checks for wall collisions and convoy separation with `traffic=44`. |
 | `node tools/career-approach-check.mjs` | The last 22 metres of each city stop in a Fortuner, using separate starting positions. |
@@ -270,8 +270,9 @@ The tools serve the checkout from disk to a headless GPU-backed Chromium, so no 
 
 | Command | What it checks |
 |---|---|
-| `node tools/checks.mjs` | The 15 gameplay scenarios on the [simulator test page](tools/interaction-test.html): doors, takeover, Fortuner, bikes, rickshaw, walking, weather, traffic, rail, junction, police |
-| `node tools/city-roundtrip.mjs [--fast] [low balanced high ultra] [--drive\|--walk]` | Drives and walks the full route to Patna Junction and back with real controls, traffic, crowds and rain. Fails on any stall, collision or leaving the road |
+| `node tools/free-roam-check.mjs` | Exercises every loaded vehicle on a clear straight, then checks city and flyover resets, detention and mixed keyboard inputs with traffic enabled. |
+| `node tools/checks.mjs` | The 21 gameplay scenarios on the [simulator test page](tools/interaction-test.html): doors, takeover, Fortuner, bikes, rickshaw, walking, weather, traffic, rail, junction, police |
+| `node tools/city-roundtrip.mjs [--fast] [low balanced high ultra] [--drive\|--walk]` | Travels between Marine Drive and Patna Junction in both directions with traffic, crowds and rain. Checks route completion and reports deviations. `--fast` samples rendering every 120 ticks and uses sprint on foot |
 | `node tools/city-surface-check.mjs` | Scans every route and both 21 km carriageways for missing road, height steps and steep grades |
 | `node tools/city-spawn-check.mjs [--slow]` | Both start-menu choices enter the shared world in one click, with no page navigation. `--slow` delays street downloads by 5 s |
 | `node tools/district-gameplay-profile.mjs` | FPS, 1% lows, p95/p99 frame time, draw calls, heap and load time at both spawns on every preset |
