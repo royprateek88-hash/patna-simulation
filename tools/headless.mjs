@@ -22,10 +22,11 @@ export async function launch({ width = 1280, height = 720, scale = 1, mobile = f
 }
 
 // Opens a project page. Returns the page plus what it fetched and logged, for load budgets.
-export async function openPage(context, target, { blockWeather = true } = {}) {
+export async function openPage(context, target, { blockWeather = true, secure = false } = {}) {
   const page = await context.newPage();
   const net = { bytes: 0, requests: 0, files: [] }, errors = [], info = [];
-  await page.route('http://game.local/**', (route) => {
+  const origin = secure ? 'https://game.local/' : 'http://game.local/';
+  await page.route(origin + '**', (route) => {
     let file = path.join(ROOT, decodeURIComponent(new URL(route.request().url()).pathname));
     if (file.startsWith(ROOT) && fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
     if (!file.startsWith(ROOT) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: 'not found' });
@@ -40,6 +41,6 @@ export async function openPage(context, target, { blockWeather = true } = {}) {
     if (message.type() === 'error' && !/open-meteo|ERR_FAILED/.test(text)) errors.push('console ' + text.slice(0, 400));
     else if (text.startsWith('[')) info.push(text.slice(0, 2000));
   });
-  await page.goto('http://game.local/' + target);
+  await page.goto(origin + target);
   return { page, net, errors, info };
 }
