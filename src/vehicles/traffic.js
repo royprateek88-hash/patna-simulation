@@ -890,6 +890,13 @@ export class Traffic {
           }
         } else if (v.rainStop && E.rainPark < 0.05) { v.rainStop = false; v.stopT = Math.min(v.stopT || 0, 1 + R() * 6); }
       }
+      // A nearby emergency vehicle approaching from behind gets priority.
+      const urgent=this.priorityVehicle;
+      if (urgent && !v.jacked && !onRing && Math.abs(v.y-urgent.y)<3) {
+        const dx=v.x-urgent.x, dz=v.z-urgent.z;
+        if (dx*dx+dz*dz<45*45 && dx*Math.sin(urgent.yaw)+dz*Math.cos(urgent.yaw)>0 &&
+            Math.cos(v.yaw-urgent.yaw)>.6) v.stopT=Math.max(v.stopT||0,1.4);
+      }
       if (v.stopT > 0) {
         v.pull = Math.min(2.1, (v.pull || 0) + dt * Math.min(1, v.speed * 0.22));
         const pulledOver = v.lat + v.latOff >= v.latBase + 1.72 &&

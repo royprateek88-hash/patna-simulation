@@ -59,7 +59,19 @@ Both choices load the **same world**. The choice only decides where you start, a
 | Get in or out | **F** | X | In · Out |
 | Camera | mouse, **C** cycles views, **V** first person | | drag to look, Cam |
 | Map, horn | **M**, **H** | | Map, Horn |
+| Story, jobs and garage | **J** | | Story |
 | Pause and settings | **Esc** | Start | II |
+
+### Apna Shehar, Apna Raaj
+
+Stop the vehicle and press **J** or tap **Story**, then select **Enter story**. You get a used bike and ₹5,000. Start *Patna Mein Swagat*, ride to Patna Junction, stop in the gold ring and deliver the Fortuner to Marine Drive. **M** shows the destination. The arrow indicates its bearing. Choose your own route.
+
+- Stop briefly for pickups and drops. Cross race gates at speed. The countdown begins at the first stop. On escort duty, slow down when the convoy falls behind.
+- Complete ten chapters or take repeatable cab, delivery, patrol and ambulance jobs. In the garage you can buy rides, upgrade acceleration, refuel and repair. The Boring Road flat adds ₹250 per completed run.
+- Progress, vehicle position during a mission and the remaining time are saved in this browser under `patna.career.v1`. Select **Continue** after reloading. Abandon a run to start it over. **Return to free roam** keeps your career save.
+- Run `node tools/career-check.mjs` and `node tools/career-check.mjs --mobile` for Chromium integration tests. They drive the final approach to the race start and reposition the vehicle for the other stops. Run `node tools/career-junction-check.mjs` for the first pickup using keyboard controls in the normal game loop.
+
+### Environment and settings
 
 - **T** cycles afternoon, sunset and night. **Y** cycles clear, monsoon and fog. **G** opens the environment panel (live Patna weather, custom time, time-lapse).
 - **Tab** lists every key. **F3** shows the movement inspector.

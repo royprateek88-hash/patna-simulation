@@ -1,3 +1,4 @@
+import { createCareer } from './ui/career.js';
 import { isUnifiedCity } from './locations/geography.js';
 import * as THREE from 'three';
 import * as C from './core/config.js';
@@ -57,6 +58,7 @@ const requestedCar = Q.get('car') ?? (isStarterCar(settings.car) ? settings.car 
 // The location for this visit (src/locations/): ?loc=<id>, else the title-screen choice saved last time,
 // else Marine Drive (the compact 3 km world on iPhone/iPad). ?map=compact still opens the compact world.
 const unified = isUnifiedCity(Q);
+let career;
 const selected = chooseLocation(Q, settings.location, !unified && isIOS);
 // The connected city starts in one place: Marine Drive, unless the URL names another (?loc=, for testing).
 const spawnId = unified ? chooseLocation(Q, null).id : selected.id;
@@ -292,6 +294,7 @@ const city = createCityLife({ world, traffic, crowd, weather, envtest: Q.has('en
 // shortcuts into Custom mode; G opens the Environment panel.
 const envCore = createEnvCore({ query: Q });
 const envPanel = createEnvPanel(envCore, hud);
+hud.onEnvButton = () => career?.scriptedSky ? hud.toast('Mission time and weather are fixed') : envPanel.toggle();
 window.__env = { ENV, core: envCore, panel: envPanel };
 weather.onCycle = (preset) => { envCore.preset(preset); envPanel?.syncSliders(); };
 let night = 0, gold = 0;
@@ -524,7 +527,7 @@ const touch = createTouch({
 });
 // leaving the game (Esc out of mouse look, another window) pauses it
 document.addEventListener('pointerlockchange', () => {
-  if (!document.pointerLockElement && started && !fullmap.open && !envPanel.open && !Q.has('capture')) menu.toggle(true);
+  if (!career?.open && !document.pointerLockElement && started && !fullmap.open && !envPanel.open && !Q.has('capture')) menu.toggle(true);
 });
 
 // ---------- input ----------
@@ -539,6 +542,10 @@ function pressAction(code) {
   once.add(code);
 }
 addEventListener('keydown', (e) => {
+  if (career && (career.open || e.code==='KeyJ')) {
+    if (!e.repeat && (e.code==='KeyJ'||e.code==='Escape')) { e.preventDefault(); career.toggle(); }
+    return;
+  }
   if (menu.open) { if (e.code === 'Escape') { e.preventDefault(); menu.toggle(false); } return; }
   if (e.code === 'Escape' && started && !fullmap.open && !interactions.active && !envPanel.open && !Q.has('capture')) { menu.toggle(true); return; }
   if (!started && (e.code === 'Tab' || e.target.closest?.('#start select, #start button'))) return;
@@ -782,6 +789,14 @@ function updateCamera(dt) {
   camS.bump = Math.max((camS.bump || 0) * Math.exp(-dt * 12),
     mode === 'car' && car.impact > 3 ? Math.min(.16, car.impact * .009) : 0);
   camera.position.y += camS.bump * motionAmount;
+  if (career?.intro && mode==='car') {
+    const k=career.intro/1.7, angle=car.yaw+k*1.45;
+    v3.set(px-6*Math.sin(angle),py+2.6+k,pz-6*Math.cos(angle));
+    look.set(px,py+1,pz);
+    easeCameraObstruction(car,look,v3,dt);
+    camera.position.lerp(v3,Math.min(1,k*3));
+    camera.lookAt(px,py+1,pz);
+  }
   sky.position.copy(camera.position);
   updateSunShadow(px, py, pz);
 }
@@ -1063,8 +1078,12 @@ function step(dt, draw = true) {
   const cpuStart = inspector.enabled ? performance.now() : 0;
   dt = Math.max(.001,dt);
   if (fullmap.step(once, keys)) return;   // pause map open: the sim waits
-  if (menu.open) return;
+  if (menu.open || career?.open) return;
   t += dt;
+  if (career?.scriptedSky && (once.has('KeyT') || once.has('KeyG') || once.has('KeyY'))) {
+    once.delete('KeyT'); once.delete('KeyG'); once.delete('KeyY');
+    hud.toast('Mission time and weather are fixed');
+  }
   if (once.has('KeyT')) {
     // shortcut into Custom mode: afternoon -> today's sunset -> night (the sun sweeps there smoothly)
     const sunsetH = envCore.sunsetHour(), dayH = envCore.afternoonHour();
@@ -1131,6 +1150,7 @@ function step(dt, draw = true) {
   }
   inputCache.jump = once.has('Space');
   inputCache.guarding = mode === 'foot' && (punchCd > 0 || k('KeyE'));
+  if (career?.stalled) { inputCache.up=inputCache.down=0; inputCache.hand=true; }
   if (!started || police?.detained) { inputCache.up = inputCache.down = inputCache.steer = 0; inputCache.hand = false; }
 
   if (police?.detained) { inputCache.mx=inputCache.mz=0; inputCache.jump=false; once.delete('KeyF'); once.delete('KeyE'); once.delete('Mouse0'); }
@@ -1255,8 +1275,9 @@ function step(dt, draw = true) {
     } else if (response==='cleared') hud.toast('Police alert cleared');
     const warning = police.approach ? 'Check post · ' + CHECK_SPEED + ' km/h' : '';
     hud.wanted(police.level, police.status, police.progress, police.reason, warning);
-    sound.siren(police.nearest,focus,camS.yaw,t);
+    sound.siren(career?.priority || police.nearest,focus,camS.yaw,t);
   }
+  if (started) career?.update(dt);
   world.update(t, dt);
   if (lampN > 0.05 || lampSlots.some(slot => slot.gain > 0)) updateLampLights(focus.x, focus.z, dt);
 
@@ -1427,10 +1448,10 @@ function frame(now) {
 function playFrame(now) {
   const raw = Math.max(0, (now - last) / 1000); last = now;
   const start = !!navigator.getGamepads?.()[0]?.buttons[9]?.pressed;
-  if (start && !padStart && started && !fullmap.open) menu.toggle();
+  if (start && !padStart && !career?.open && started && !fullmap.open) menu.toggle();
   padStart = start;
   // paused: the last frame stays on screen and nothing is simulated or drawn
-  if (!started || raw === 0 || menu.open || contextLost) { requestAnimationFrame(frame); return; }
+  if (!started || raw === 0 || career?.open || menu.open || contextLost) { requestAnimationFrame(frame); return; }
   // A display faster than the machine can feed at full detail is driven at half its rate, evenly.
   if (halfRate && (frameIndex++ & 1)) { last -= raw * 1000; requestAnimationFrame(frame); return; }
   const dt = Math.min(.055, raw);
@@ -1636,7 +1657,7 @@ if (Q.has('capture') || Q.has('debug')) {
   window.__step = (dt, keysDown = [], draw = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); step(dt,draw); };
   window.__advance = advanceSimulation;
   window.__press = (c) => once.add(c);
-  window.__game = { scene, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
+  window.__game = { scene, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
     city, ENV, sun, post, sound, get pacing() { return { halfRate, refresh, renderScale }; },
     setSceneryFocus(point) {
@@ -1872,6 +1893,32 @@ if (!Q.has('capture')) {
   last = performance.now();
   requestAnimationFrame(frame);
 }
+if (unified) career=createCareer({
+  world, scene, traffic, fullmap, hud, police, env:envCore, original:startingCar,
+  cinema:!reducedMotion, sync:()=>envPanel.syncSliders(),
+  get car(){return car;}, get driving(){return mode==='car';},
+  get down(){return wasted>0;}, get busy(){return interactions.active;},
+  allowed:()=>started&&!menu.open&&!fullmap.open&&!envPanel.open&&!interactions.active&&!wasted&&!police?.detained,
+  pause(open){
+    clearInput(); sound.pause(open); touch.show(!open);
+    if(open && document.pointerLockElement) document.exitPointerLock();
+  },
+  replace(id,pose){
+    const old=car;
+    car=makeStartingCar(id);
+    const {x,y,z,yaw}=pose||old;
+    Object.assign(car,{x,y,z,yaw});
+    if (!pose && mode==='car') Object.assign(car,{vx:old.vx,vz:old.vz,speed:old.speed,vf:old.vf});
+    if (pose) camS.yaw=yaw;
+    if (pose) for (const v of traffic.vehicles) if(Math.hypot(v.x-x,v.z-z)<12) traffic.hide(v);
+    parked[parked.indexOf(old)]=car;
+    old.npc?.avatar.dispose(); old.dispose();
+    mode='car';walker.group.visible=false;
+    car.setDriven(true);car.groundVisuals(world,true);car.render(0,traffic.lights??traffic.night);
+    touch.setMode(mode);camS.init=false;
+    return car;
+  },
+});
 loadProgress(1, 'Ready');
 bootMark('ready');
 if (unified || Q.has('autostart') || Q.has('capture')) begin();
