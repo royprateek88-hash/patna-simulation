@@ -29,7 +29,8 @@ function convoy(scene, leader) {
     y: leader.y,
     yaw: leader.yaw,
   });
-  let gap = 9,
+  // The first sample already includes the distance from the VIP to the leader.
+  let gap = 0,
     travel = 0;
   return {
     vip,
@@ -91,7 +92,7 @@ export function missionScene({ scene, world, traffic, fullmap }) {
     oldPin,
     clock = 0;
   function clear() {
-    if (point) {
+    if (point && fullmap.waypoint?.mission) {
       fullmap.clearWaypoint();
       if (oldPin) fullmap.setWaypoint(oldPin.x, oldPin.z);
     }
@@ -107,14 +108,14 @@ export function missionScene({ scene, world, traffic, fullmap }) {
     traffic.priorityVehicle = null;
   }
   function set(m, i, p, car) {
-    if (!point) oldPin = fullmap.waypoint;
+    if (!fullmap.waypoint?.mission) oldPin = fullmap.waypoint;
     point = p;
     marker.position.set(p.x, p.y, p.z);
     const radius = m.stops[i].action === '>' ? 16 : 10;
     hoop.scale.set(radius, 1, radius);
     marker.visible = true;
     fullmap.ready().then(() => {
-      if (point === p) fullmap.setWaypoint(p.x, p.z);
+      if (point === p) fullmap.setWaypoint(p.x, p.z, true);
     });
     waiting?.dispose();
     waiting = null;

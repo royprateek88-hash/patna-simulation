@@ -438,7 +438,19 @@ function golgharPark(scene, W, terrain) {
 // Gandhi Maidan: the big open ground. Its outline is traced from the land raster (park / pitch cells
 // connected to the OSM point), then a low brick boundary wall with pillars, green railings and gates.
 function gandhiMaidan(scene, W, land, terrain) {
-  const ring = maidanOutline(land);
+  // The coarse land cells can extend across South Gandhi Maidan Marg.
+  // Inset the shared mesh/collision outline toward the field, leaving room
+  // for the pillars and a footpath along the mapped carriageway.
+  const onRoad = (x, z, clearance) => W.streetCls?.(x, z, clearance) >= 0;
+  const ring = maidanOutline(land).map(([x,z]) => {
+    const dx = MAIDAN.x - x, dz = MAIDAN.z - z;
+    const length = Math.hypot(dx,dz) || 1;
+    for (let d = 0; d <= 16; d += .5) {
+      const a = x + dx*d/length, b = z + dz*d/length;
+      if (!onRoad(a,b,1.3)) return [a,b];
+    }
+    return [x,z];
+  });
   if (!ring.length) return;
   const brick = [], rail = [], y0 = GROUND;
   const railMat = new THREE.MeshStandardMaterial({ map: grillTexture(), alphaTest: 0.45, side: THREE.DoubleSide, color: 0x2f5a3c, roughness: 0.6, metalness: 0.3 });
@@ -447,6 +459,12 @@ function gandhiMaidan(scene, W, land, terrain) {
   for (let k = 0; k < ring.length; k++) {
     const a = ring[k], b = ring[(k + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.5) continue;
     const yaw = Math.atan2(b[0] - a[0], b[1] - a[1]), mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, y = terrain.at(mx, mz);
+    // An access road can still cross the chord between two clear endpoints.
+    let crosses = false;
+    for (let j=0, n=Math.ceil(L); j<=n; j++) {
+      if (onRoad(a[0]+(b[0]-a[0])*j/n, a[1]+(b[1]-a[1])*j/n, .8)) { crosses=true; break; }
+    }
+    if (crosses) continue;
     if (k % 14 === 7) { if (!gateAt) gateAt = { x: mx, z: mz, yaw }; continue; }   // openings / gates
     brick.push(paint(box(0.4, 0.75, L, mx, y + 0.37, mz, yaw), 0x9a6a50));
     brick.push(paint(box(0.6, 1.9, 0.6, a[0], y + 0.95, a[1]), 0xb8a58a));

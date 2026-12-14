@@ -23,6 +23,8 @@ try {
         distance: Math.hypot(car.x - career.target.x, car.z - career.target.z),
       };
     });
+  await page.evaluate(() => __game.fullmap.ready());
+  assert.ok(await page.evaluate(() => __game.fullmap.waypoint?.mission), 'GPS cleared before pickup');
   const start = await pose();
   console.log('Starting bay', start);
   assert.equal(start.variant, 'Motorbike_03');

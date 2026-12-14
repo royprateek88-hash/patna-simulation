@@ -1897,6 +1897,7 @@ if (unified) career=createCareer({
   world, scene, traffic, fullmap, hud, police, env:envCore, original:startingCar,
   cinema:!reducedMotion, sync:()=>envPanel.syncSliders(),
   get car(){return car;}, get driving(){return mode==='car';},
+  get nearCar(){return Math.abs(walker.y-car.y)<3 && Math.hypot(walker.x-car.x,walker.z-car.z)<7;},
   get down(){return wasted>0;}, get busy(){return interactions.active;},
   allowed:()=>started&&!menu.open&&!fullmap.open&&!envPanel.open&&!interactions.active&&!wasted&&!police?.detained,
   pause(open){
