@@ -33,6 +33,7 @@ try {
   const result = await page.evaluate(async () => {
     const { world, career: c } = __game;
     const path = [];
+    const seen = new Set();
     for (let s = 730; s <= 5590; s += 4) {
       const q = world.spawn(new URLSearchParams({ s }));
       const p = world.poseAt(q.x, q.z, 0, 0);
@@ -55,6 +56,7 @@ try {
       const near = [...__game.traffic.near(v.x, v.z, 65), ...__game.police.active, ...world.parked];
       for (const other of near) {
         if (Math.abs(v.y - other.y) > 2 || Math.hypot(other.x - v.x, other.z - v.z) > 65) continue;
+        if (other.active && !other.parked && other.speed > .5 && other.lane !== undefined) seen.add(other);
         let idx = i,
           dist = Infinity;
         for (let a = i; a < Math.min(i + 18, path.length); a++) {
@@ -131,6 +133,7 @@ try {
       finishSpeed = __game.car.speed;
     for (let k = 0; k < 300 && __game.car.variant === 'Thar'; k++) __step(1 / 60, ['Space'], false);
     return {
+      seen: seen.size,
       finish,
       finishSpeed,
       returned: __game.car.variant,
@@ -143,6 +146,7 @@ try {
     };
   });
   console.log(result, errors);
+  if (Number(process.argv[2] ?? 44) > 0) assert.ok(result.seen > 0, 'No moving traffic near race');
   assert.equal(result.chapter, 3);
   assert.equal(result.finish, 'Thar');
   assert.equal(result.returned, 'Motorbike_03');

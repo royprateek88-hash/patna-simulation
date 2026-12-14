@@ -115,6 +115,12 @@ export async function runEngineChecks(win, scenario) {
   } else if (scenario === 'simulation-traffic') {
     const road = world.lanePaths[0], q = road.sample(655, {});
     assert(world.trafficSurfaceAt(q.x, q.z, q.y) && !world.trafficSurfaceAt(q.x, q.z, q.y - 8), 'Road obstacle query mixed stacked levels');
+    const urgent = {x:0, z:0, y:0, yaw:0, speed:12, dims:car.dims};
+    const leading = {...urgent, z:25};
+    assert(traffic.shouldYield(leading, urgent), 'Siren did not reach the vehicle ahead');
+    for (const change of [{x:9}, {y:5}, {z:-8}, {yaw:Math.PI}])
+      assert(!traffic.shouldYield({...leading, ...change}, urgent), 'Siren stopped unrelated traffic');
+    assert(!traffic.shouldYield(leading, {...urgent, speed:0}), 'Stationary ambulance held the queue');
     const person = { x: q.x, y: q.y, z: q.z };
     const below = { ...person, y: q.y - 8 };
     const oldUpdate = g.crowd.update, updateTraffic = traffic.update;

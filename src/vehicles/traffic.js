@@ -434,6 +434,16 @@ export class Traffic {
     v.cell = undefined;
   }
 
+  // A siren should not stop traffic on parallel streets or keep a queue
+  // frozen at the lights. Only yield to a moving vehicle in this corridor.
+  shouldYield(v, urgent) {
+    if (urgent.speed < .5 || Math.abs(v.y - urgent.y) >= 2 || Math.cos(v.yaw - urgent.yaw) <= .6) return false;
+    const dx = v.x - urgent.x, dz = v.z - urgent.z;
+    const fx = Math.sin(urgent.yaw), fz = Math.cos(urgent.yaw);
+    const ahead = dx * fx + dz * fz;
+    return ahead > 0 && ahead < 45 && Math.abs(dx * fz - dz * fx) < (v.dims.W + urgent.dims.W) / 2 + .6;
+  }
+
   // moving = a live driving step: only what is ahead can stop you (the car behind / beside is
   // the other driver's problem), and oncoming traffic on its own carriageway never blocks.
   roomAt(v, obstacles, margin = 0, moving = false, previous = null) {
@@ -891,11 +901,11 @@ export class Traffic {
         } else if (v.rainStop && E.rainPark < 0.05) { v.rainStop = false; v.stopT = Math.min(v.stopT || 0, 1 + R() * 6); }
       }
       // A nearby emergency vehicle approaching from behind gets priority.
-      const urgent=this.priorityVehicle;
-      if (urgent && !v.jacked && !onRing && Math.abs(v.y-urgent.y)<3) {
-        const dx=v.x-urgent.x, dz=v.z-urgent.z;
-        if (dx*dx+dz*dz<45*45 && dx*Math.sin(urgent.yaw)+dz*Math.cos(urgent.yaw)>0 &&
-            Math.cos(v.yaw-urgent.yaw)>.6) v.stopT=Math.max(v.stopT||0,1.4);
+      const urgent = this.priorityVehicle;
+      if (urgent && !v.jacked && !onRing && !v.plan && this.shouldYield(v, urgent)) {
+        // The lateral pull needs forward movement. Let a stopped driver
+        // start rolling again instead of renewing a stop in the travel lane.
+        if (v.speed > .5 || v.pull > 2) v.stopT = Math.max(v.stopT || 0, 1.4);
       }
       if (v.stopT > 0) {
         v.pull = Math.min(2.1, (v.pull || 0) + dt * Math.min(1, v.speed * 0.22));

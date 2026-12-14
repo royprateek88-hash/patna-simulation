@@ -1,6 +1,6 @@
 // Each test starts at a mission's first pickup. After accepting, only the
 // player's keyboard controls move the vehicle. No checkpoint or clock writes.
-// Run all city routes or select chapter numbers (11–14 are repeatable jobs).
+// Run all city routes or select chapter numbers (11–14 are repeatable jobs, 15 is a saved lift).
 import assert from 'node:assert/strict';
 import { launch, openPage } from './headless.mjs';
 
@@ -9,9 +9,11 @@ async function run(page, id) {
     const g = __game,
       c = g.career,
       w = g.world;
-    const { story, jobs, locations } = await import('/src/gameplay/career.js');
+    const { story, jobs, locations, encounter } = await import('/src/gameplay/career.js');
+    const { driver } = await import('/tools/career-driver.js');
+    const pilot = driver(g);
     const data = w.osm.cityRoutes,
-      mission = [...story, ...jobs][id - 1],
+      mission = id === 15 ? encounter('market') : [...story, ...jobs][id - 1],
       points = locations(w);
     // Waypoints are world metres [north,east]. Use OSM route slices for
     // station access and approach ramps, and different lanes around roundabouts.
@@ -214,6 +216,7 @@ async function run(page, id) {
     const stationDrop = [...rev(dak), [-1166, -2], [-1113, -223], ...rev(station)];
     routes[11] = [[], [...rev(highway(45, 54)), ...bailey, [-1048, -1429], ...west, ...boring]];
     routes[12] = [[], stationDrop];
+    routes[15] = routes[12];
     routes[13] = [[], [...rev(round), [-539, 430]], rev(dak), [[-1113, -223], ...rev(station)]];
     routes[14] = [[], [...routes[8][6], [-336, -1903], [-207, -1842]]];
     const paths = routes[id].map((way, i) => {
@@ -224,16 +227,18 @@ async function run(page, id) {
       [a, b] = paths[1][0],
       yaw = Math.atan2(a - x, b - z);
     const click = (a) => document.querySelector('#career [data-do="' + a + '"]').click();
-    if (!c.open) c.toggle();
-    if (c.state.run) click('quit');
-    if (!c.open) throw Error('panel unavailable');
-    g.police.clear();
-    const chapter = Math.min(id - 1, 10);
-    Object.assign(c.state, { rep: chapter * 10, chapter, health: 100, fuel: 100 });
     const balance = c.state.cash;
-    click(id > 10 ? 'tab1' : 'tab0');
-    Object.assign(g.car, { x, z, y: w.heightAt(x, z), yaw, vx: 0, vz: 0, speed: 0, spin: 0, vf: 0 });
-    click(id > 10 ? mission.id : 'story');
+    if (id !== 15) {
+      if (!c.open) c.toggle();
+      if (c.state.run) click('quit');
+      if (!c.open) throw Error('panel unavailable');
+      g.police.clear();
+      const chapter = Math.min(id - 1, 10);
+      Object.assign(c.state, { rep: chapter * 10, chapter, health: 100, fuel: 100 });
+      click(id > 10 ? 'tab1' : 'tab0');
+      Object.assign(g.car, { x, z, y: w.heightAt(x, z), yaw, vx: 0, vz: 0, speed: 0, spin: 0, vf: 0 });
+      click(id > 10 ? mission.id : 'story');
+    }
     if (!c.state.run) throw Error('start failed');
     const results = [];
     for (let stage = 0; stage < paths.length; stage++) {
@@ -262,8 +267,6 @@ async function run(page, id) {
           const [x, z] = path[Math.min(path.length - 1, i + j)];
           return Math.atan2(x - v.x, z - v.z) - v.yaw;
         };
-        const angle = aim(Math.max(4, Math.round(v.speed * 0.35))),
-          steering = Math.sin(angle) - v.steer * 0.055;
         const bend = Math.max(Math.abs(Math.sin(aim(11))), Math.abs(Math.sin(aim(20))) * 0.7);
         let speed = !stage
           ? 0
@@ -279,20 +282,38 @@ async function run(page, id) {
             speed = Math.min(speed, Math.sqrt(10 * Math.max(0, ahead - 3)));
             waiting = speed === 0;
           }
-        const keys = speed === 0 ? ['Space'] : v.speed < speed ? ['KeyW'] : v.speed > speed + 1 ? ['KeyS'] : [];
-        if (Math.abs(steering) > 0.012) keys.push(steering > 0 ? 'KeyA' : 'KeyD');
+        const keys = pilot.follow(path, i, speed);
         __step(1 / 60, keys, k % 600 === 0);
         if (v.impact > 5 && !first) first = [Math.round(v.x), Math.round(v.z), v.impactVehicle?.variant];
         peak = Math.max(peak, v.impact);
         still = !waiting && prev === i ? still + 1 : 0;
         prev = i;
-        if (still > 210 || d(path[i]) > 26) break;
+        if (still > 2400 || d(path[i]) > 26) break;
       }
       results.push([stage, i, path.length, Math.round(k / 60), Math.round(peak), first]);
       if (c.state.run?.i !== stage + 1) break;
     }
-    const ok = c.state.cash === balance + mission.reward && c.state.chapter === Math.min(id, 10) && !c.state.run;
+    const ok =
+      pilot.seen.size > 0 &&
+      c.state.cash === balance + mission.reward &&
+      c.state.chapter === Math.min(id, 10) &&
+      !c.state.run;
     return {
+      seen: pilot.seen.size,
+      left: c.state.run?.left,
+      nearby: g.traffic
+        .near(g.car.x, g.car.z, 12)
+        .filter((o) => Math.hypot(o.x - g.car.x, o.z - g.car.z) < 12)
+        .map((o) => [
+          o.variant,
+          Math.round(o.x),
+          Math.round(o.z),
+          Math.round(o.speed),
+          o.leadKind,
+          Math.round(o.yaw * 10) / 10,
+        ]),
+      yaw: g.car.yaw,
+      hp: c.state.health,
       ok,
       title: mission.title,
       results,
@@ -303,28 +324,50 @@ async function run(page, id) {
   }, id);
 }
 
-const all = [1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+const all = [1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 const ids = process.argv.length > 2 ? process.argv.slice(2).map(Number) : all;
 assert.ok(
   ids.every((id) => all.includes(id)),
   'For chapters 3 and 4 use the separate race and escort tests.',
 );
-const { browser, context } = await launch({ width: 800, height: 450 });
+const { browser } = await launch({ width: 800, height: 450 });
 try {
-  const { page, errors } = await openPage(
-    context,
-    '?capture&loc=patna-junction&intro=0&q=low&mode=custom&hour=14&traffic=0',
-  );
-  await page.waitForFunction(() => window.__game?.career, null, { timeout: 120000 });
-  await page.keyboard.press('j');
-  await page.locator('[data-do="join"]').click();
   const failed = [];
   for (const id of ids) {
+    // A fresh page keeps a previous run's queue, weather and wrecks out of the next pickup.
+    const context = await browser.newContext({ viewport: { width: 800, height: 450 } });
+    const { page, errors } = await openPage(
+      context,
+      '?capture&loc=patna-junction&intro=0&q=low&mode=custom&hour=14&traffic=44',
+    );
+    await page.waitForFunction(() => window.__game?.career, null, { timeout: 120000 });
+    if (id === 15) {
+      await page.evaluate(async () => {
+        const { fresh, saveKey, encounter, locations } = await import('/src/gameplay/career.js');
+        const { x, y, z } = locations(__game.world).market;
+        const run = {
+          id: 'help',
+          from: 'market',
+          i: 0,
+          left: encounter('market').seconds,
+          pose: { x, y, z, yaw: -2.8 },
+        };
+        localStorage.setItem(saveKey, JSON.stringify({ ...fresh(), chapter: 10, run }));
+      });
+      await page.reload();
+      await page.waitForFunction(() => window.__game?.career, null, { timeout: 120000 });
+    }
+    await page.keyboard.press('j');
+    await page.locator('[data-do="join"]').click();
     const report = await run(page, id);
-    console.log(id, report.ok ? 'PASS' : 'FAIL', report.title, JSON.stringify(report.results));
-    if (!report.ok) failed.push(report);
+    console.log(id, report.ok ? 'PASS' : 'FAIL', report.title, report.seen, JSON.stringify(report.results));
+    if (!report.ok) {
+      console.log(JSON.stringify(report));
+      failed.push(report);
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
   }
-  assert.deepEqual(errors, []);
   assert.deepEqual(failed, []);
 } finally {
   await browser.close();
