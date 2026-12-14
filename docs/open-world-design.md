@@ -32,7 +32,7 @@ Start with the railway sleepers at Junction. An earlier desktop browser inspecti
 
 ## Measure the first playable routes
 
-WebGL offers several independent ways to reduce cost. Smaller render targets reduce pixel work; compressed textures reduce texture storage; batching can reduce draw calls. Patna already supports compressed textures and adjustable scene resolution. Pick the change that addresses the measured bottleneck. [MDN WebGL best practices](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices) · [Patna asset cache](../src/asset-cache.js)
+WebGL offers several independent ways to reduce cost. Smaller render targets reduce pixel work; compressed textures reduce texture storage; batching can reduce draw calls. Patna already supports compressed textures and adjustable scene resolution. Pick the change that addresses the measured bottleneck. [MDN WebGL best practices](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices) · [Patna asset cache](../src/core/asset-cache.js)
 
 1. Record the Digha drive and Junction walk on the same build, preset, viewport and device. Measure time to first controllable movement, the worst foreground hitch, the 95th-percentile frame interval, and memory after three repeats.
 2. Change one thing per comparison: sleeper detail at Junction or tile priority on Marine Drive. Revisit each area and check that the road, collision, landmarks and returning scenery still agree.

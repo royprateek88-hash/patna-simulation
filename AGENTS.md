@@ -7,11 +7,11 @@ This is a static Three.js driving and walking game. Start in the repository root
 | Task | Read first |
 |---|---|
 | Gameplay goals, art or mobile interaction | [Game design](docs/game-design.md) and [experience design](docs/experience-design.md) |
-| Startup, controls, menu or HUD | `index.html`, then the relevant event wiring in `src/main.js`; UI modules include `menu.js`, `hud.js`, `touch.js`, `location-picker.js` under `src/` |
-| Road, station or new location | World contract in `src/locations/index.js`, then the Marine Drive world builder and `src/locations/junction-district.js` for the shared city. Compact uses `src/world.js`. |
-| Loading, memory, missing streets | `src/stream/api.js`, then `street-tiles.js` or `chunks.js` in that directory. Shared asset lifetime lives in `src/asset-cache.js`. |
-| Driving, walking or entering a vehicle | `src/player.js`, `src/interactions.js`, [motion notes](tools/MOTION.md). Follow the input or phase to its caller in `src/main.js`. |
-| Rendering, environment or sound | `src/screen-effects.js`, `src/env/core.js` or `src/audio.js`, respectively |
+| Startup, controls, menu or HUD | `index.html`, then the relevant event wiring in `src/main.js`; UI modules include `menu.js`, `hud.js`, `touch.js`, `location-picker.js` under `src/ui/` |
+| Road, station or new location | World contract in `src/locations/index.js`, then the Marine Drive world builder and `src/locations/junction-district.js` for the shared city. Compact uses `src/world/compact/world.js`. |
+| Loading, memory, missing streets | `src/stream/api.js`, then `street-tiles.js` or `chunks.js` in that directory. Shared asset lifetime lives in `src/core/asset-cache.js`. |
+| Driving, walking or entering a vehicle | `src/gameplay/player.js`, `src/gameplay/interactions.js`, [motion notes](tools/MOTION.md). Follow the input or phase to its caller in `src/main.js`. |
+| Rendering, environment or sound | `src/render/screen-effects.js`, `src/env/core.js` or `src/audio/index.js`, respectively |
 | Test failure or first contribution | [Issue checklist](CHECKLIST.md) for a reproducible task; [project guide](PROJECT.md) for setup, subsystem ownership and test commands |
 
 ## Working conventions
