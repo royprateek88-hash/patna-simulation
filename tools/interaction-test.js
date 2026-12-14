@@ -8,7 +8,8 @@ const assert = (value, message) => { if (!value) throw new Error(message); };
 const breathe = () => new Promise(resolve=>setTimeout(resolve,0));
 
 async function fixture(name) {
-  const vehicles = { bike: 'Motorbike_02', scooter: 'Motorbike_03', swift: 'Swift', fortuner: 'Fortuner', rickshaw: 'Erick',
+  const vehicles = { splendor:'SplendorPlus', pulsar:'Pulsar150', ybr:'YBR125', classic:'Classic350',
+    bike: 'Motorbike_03', scooter: 'Motorbike_02', swift: 'Swift', fortuner: 'Fortuner', rickshaw: 'Erick',
     sealed: 'Hatchback_02', baleno: 'Baleno', bolero: 'Bolero', 'scorpio-glass': 'Scorpio' };
   const vehicle = vehicles[name] || 'ScorpioS11';
   const real = name.startsWith('simulation-') && name !== 'simulation-police';
@@ -24,6 +25,7 @@ async function fixture(name) {
       else if(performance.now()-start>45000) { clearInterval(poll); reject(new Error('The scene did not load')); }
     },80);
   });
+  if (vehicles[name]) assert(game.contentWindow.__game.car.variant === vehicle, 'Wrong fixture for '+vehicle);
   return game.contentWindow;
 }
 
@@ -41,6 +43,11 @@ button.addEventListener('click',async()=>{
       if(low) win.__advance(.082); else win.__step(1/60,[],false);
       const j=g.jack;
       if(j) phases.add(j.phase);
+      if (v.type === 'bike' && j) {
+        for (const bone of Object.values(player.bones)) {
+          assert(Number.isFinite(bone.position.lengthSq() + bone.quaternion.lengthSq()), 'Invalid '+bone.name+' in '+j.phase);
+        }
+      }
       if(j?.door) doorStates.add(j.door.state);
       const contact=player.doorContact;
       if(contact?.weight>.98 && (j?.phase==='open'||j?.door?.state==='closing')) maxGrip=Math.max(maxGrip,contact.error);
@@ -148,7 +155,7 @@ button.addEventListener('click',async()=>{
           assert(door.state === 'closed' && !door.owner, variant+' door stayed open following the handoff');
         }
       }
-    } else if(name==='bike' || name==='scooter') {
+    } else if(v.type==='bike') {
       use('foot'); v.tipped=1; advance(90);
       assert(v.lean>.52,'Unsupported bike did not fall');
       use('car');

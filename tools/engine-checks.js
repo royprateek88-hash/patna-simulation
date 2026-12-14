@@ -80,9 +80,18 @@ export async function runEngineChecks(win, scenario) {
     assert(walker.speed > 2.6 && ['run', 'sprint'].includes(walker.av.cur), 'Sprint did not select a running cycle');
     step(47, ['ControlLeft']);
     assert(walker.av.cur === 'crouch', 'Crouch did not select the crouch pose');
+    walker.group.updateMatrixWorld(true);
+    if (walker.av.sole) {
+      const support = Math.min(walker.av.soleY(0), walker.av.soleY(1)) - walker.y;
+      assert(Math.abs(support) < .04, 'Crouching shoe lost ground contact by '+support+' m');
+    }
     press('Space');
     assert(!walker.ground, 'Jump did not leave the ground');
-    step(72);
+    step(19);
+    const apex = walker.av.act.hop.time;
+    step(13);
+    assert(!walker.ground && walker.vy < 0 && walker.av.act.hop.time > apex + .03, 'Jump froze during descent');
+    step(40);
     assert(walker.ground && finitePose(walker.group), 'Jump did not land on a finite pose');
     for (let i = 0; i < 13; i++) win.__advance(0.045);
     assert(finitePose(walker.group), 'Character pose failed after slow frames');
