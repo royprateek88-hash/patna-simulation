@@ -648,8 +648,16 @@ export class Avatar {
       if ((this.w[want] || 0) < 0.02 && !this.tpl.gaits[want]) a.time = Math.random() * a.getClip().duration;
       this.cur = want;
     }
+    const landing = motion.landing;
+    if (landing) {
+      const a = this.act.land ||= this.mixer.clipAction(this.tpl.clips.land).setLoop(THREE.LoopOnce, 1).play();
+      a.paused = true;
+      a.time = Math.min(landing.time, this.tpl.clips.land.duration * .95);
+    }
     for (const [name, action] of Object.entries(this.act)) {
-      const w = THREE.MathUtils.lerp(this.w[name] || 0, name === want ? 1 : 0, k);
+      const target = landing ? (name === 'land' ? landing.weight : name === want ? 1 - landing.weight : 0)
+        : name === want ? 1 : 0;
+      const w = THREE.MathUtils.lerp(this.w[name] || 0, target, landing ? 1 - Math.exp(-dt * 18) : k);
       this.w[name] = w < 0.003 ? 0 : w;
       action.enabled = this.w[name] > 0;
       action.setEffectiveWeight(this.w[name]);

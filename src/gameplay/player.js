@@ -741,12 +741,21 @@ export class Walker {
     // vertical
     const surface = world.walkAt || world.heightAt;
     const h = Math.max(propHeight,surface(this.x, this.z, this.y));
-    if (inp.jump && this.ground && !inp.crouch) { this.vy = 4.6; this.ground = false; this.airTime = 0; }
+    if (inp.jump && this.ground && !inp.crouch) {
+      this.vy = 4.6; this.ground = false; this.airTime = 0;
+    }
     if (this.y-h > .55) this.ground = false;
-    this.vy -= 14 * dt; this.y += this.vy * dt;
+    if (!this.ground) { this.vy -= 14 * dt; this.y += this.vy * dt; }
     // on the ground: ease over steps instead of snapping (a step is ~0.34 m)
     if (this.ground && this.vy <= 0 && Math.abs(this.y - h) < 0.6) { this.y += (h - this.y) * Math.min(1, dt * 14); this.vy = 0; if (this.y < h - 0.12) this.y = h - 0.12; }
-    else if (this.y <= h) { if (this.vy < -2.4) this.onStep?.(this.group.position, 0, 'land'); this.y = h; this.vy = 0; this.ground = true; }
+    else if (this.y <= h) {
+      if (!this.ground && this.vy < -2.4) {
+        this.onStep?.(this.group.position, 0, 'land');
+        this.landTime = 0;
+        this.landWeight = THREE.MathUtils.clamp((-this.vy - 2.4) / 5, .25, 1);
+      }
+      this.y = h; this.vy = 0; this.ground = true;
+    }
     const intended = Math.hypot(this.vx, this.vz) * dt;
     const distance = Math.min(intended, Math.hypot(this.x - beforeX, this.z - beforeZ));
     if (this.ground && priorSpeed > 2.4 && intended > .02 && distance < intended * .27 && !this.stumble) this.stumble = .46;
@@ -765,11 +774,26 @@ export class Walker {
     this.crouchHeight = THREE.MathUtils.damp(this.crouchHeight || 0,inp.crouch ? Math.min(.23,.095+actualSpeed*.19) : 0,10,dt);
     this.group.position.y -= this.crouchHeight;
     this.airTime = this.ground ? 0 : (this.airTime || 0) + dt;
-    const leap = this.av.tpl.clips[this.vy > .25 ? 'hop' : 'land'];
+    // Hold the airborne pose through descent. A landing starts on contact,
+    // with a shorter recovery when running so the stride stays in phase.
+    if (!this.ground || inp.crouch || inp.guarding || this.av.pt) this.landWeight = 0;
+    let landing;
+    if (this.landWeight && this.av.tpl.clips.land) {
+      const run = Math.min(1, actualSpeed / 4);
+      const progress = this.landTime / (.54 - .24 * run);
+      if (progress >= 1) this.landWeight = 0;
+      else {
+        landing = { time: .06 + this.landTime * 1.25,
+          weight: this.landWeight * (1 - .55 * run) * (1 - THREE.MathUtils.smoothstep(progress, .45, 1)) };
+        this.landTime += dt;
+      }
+    }
+    const hop = this.av.tpl.clips.hop;
     this.av.move(this.ground ? Math.max(actualSpeed, turnStride / dt) : 0, dt, inp.crouch ? 'crouch' : 'idle', gait, -this.balance.turn * .35, {
       phase: this.phase, groundAt: this.ground ? surface : null, fighting: inp.guarding || this.alert > 0,
       flinch: Math.max(this.flinch, this.stumble * .85), heavy: this.heavyHit, standing: !inp.crouch, balance: this.balance, steady: 0.75,
-      onStep: this.onStep, alignFeet:true, down: !this.ground && leap ? [leap.name, Math.min(this.airTime, leap.duration * .95)] : null,
+      onStep: this.onStep, alignFeet:true, landing,
+      down: !this.ground && hop ? ['hop', Math.min(.05 + this.airTime, .37, hop.duration * .95)] : null,
     });
   }
 }

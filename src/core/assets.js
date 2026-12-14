@@ -466,7 +466,7 @@ function polishCar(node, hi = false) {
       if (tex?.image?.width >= 256) tex.anisotropy = hi ? 8 : 4;
     }
     if (fortunerGlazing.test(m.name)) { o.material = FORTUNER_GLASS; return; }
-    if (/^door_(driver|passenger)_glass_/.test(o.name) || (isGlass(m) && movingPart(o, node) && !classic)) {
+    if (/^door_(driver|passenger)_glass_/.test(o.name) || (isGlass(m) && movingPart(o, node))) {
       o.material = classic ? S11_DOOR_GLASS : hi ? HI_DOOR_GLASS : DOOR_GLASS;
       return;
     }
