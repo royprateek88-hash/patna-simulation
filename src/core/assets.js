@@ -440,10 +440,15 @@ const FORTUNER_GLASS = new THREE.MeshPhysicalMaterial({
 FORTUNER_GLASS.onBeforeCompile = glassPatch;
 FORTUNER_GLASS.customProgramCacheKey = () => 'fortuner-glazing';
 const S11_GLASS = new THREE.MeshPhysicalMaterial({
-  ...glassOptions, name: 'glass_tint', color: 0x151c22, opacity: .735, roughness: .15,
-  envMapIntensity: .77, clearcoat: .32, clearcoatRoughness: .14,
+  ...glassOptions, name: 'glass_tint', color: 0x0f1419, opacity: .78, roughness: .12,
+  envMapIntensity: 1.05, clearcoat: .48, clearcoatRoughness: .10,
 });
 S11_GLASS.onBeforeCompile = glassPatch; S11_GLASS.customProgramCacheKey = () => 'car-glass-s11';
+// Keep both sides of the hinged windows visible while matching the fixed panes.
+const S11_DOOR_GLASS = S11_GLASS.clone();
+S11_DOOR_GLASS.side = THREE.DoubleSide;
+S11_DOOR_GLASS.onBeforeCompile = glassPatch;
+S11_DOOR_GLASS.customProgramCacheKey = S11_GLASS.customProgramCacheKey;
 function polishCar(node, hi = false) {
   const noPaint = /veh_(Auto|Erick|Truck|Bus)/.test(node.name);   // these keep their own livery
   // Known paint slots in the authored GLBs. Avoid scanning every triangle when a car streams in.
@@ -462,7 +467,7 @@ function polishCar(node, hi = false) {
     }
     if (fortunerGlazing.test(m.name)) { o.material = FORTUNER_GLASS; return; }
     if (/^door_(driver|passenger)_glass_/.test(o.name) || (isGlass(m) && movingPart(o, node) && !classic)) {
-      o.material = hi ? HI_DOOR_GLASS : DOOR_GLASS;
+      o.material = classic ? S11_DOOR_GLASS : hi ? HI_DOOR_GLASS : DOOR_GLASS;
       return;
     }
     if (isGlass(m)) { o.material = classic ? S11_GLASS : hi ? HI_GLASS : GLASS; return; }
