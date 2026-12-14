@@ -1,3 +1,4 @@
+import { cityMedians } from '../../realmap/city-medians.js';
 import { marketSpawn } from '../../realmap/market.js';
 import { drawPatrolMarkers } from '../../ui/hud.js';
 import { isUnifiedCity } from '../geography.js';
@@ -653,6 +654,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   W.pedestrianRoadAt = (x, z, y) => {
     if (W.trafficSurfaceAt(x, z, y, 0)) return true;
     if (Math.abs(y - terrain.at(x, z)) > 0.65) return false;
+    if (W.dividerAt?.(x, z)) return true;
     const lift = streetLift(x, z);
     return (lift === null || lift < 0.1) && network.streetAt(x, z);
   };
@@ -812,6 +814,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   W.near = (z) => W.grid.get(Math.floor(z / 20)) || [];
   for (const support of [...RB.footSupports, ...RB.portalSupports]) W.addOBB(support.x, support.z, support.r, support.r).top = support.top;
   if (osm.cityRoutes) {
+    const dividers = cityMedians(W);
+    W.dividers = dividers.strips;
+    W.dividerAt = dividers.contains;
+    for (const mesh of dividers.meshes) { add(mesh); stream.add(mesh, 620); }
     const median = buildAtalMedian(W);
     for (const mesh of median.meshes) { add(mesh); stream.add(mesh, 900); }
     if (median.lamps.length) {

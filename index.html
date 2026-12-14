@@ -227,7 +227,16 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #touch .mid{width:clamp(48px,calc(var(--game-width) * 0.14),65px);aspect-ratio:1;font-size:10px}
 #touch .small{width:48px;height:48px;font-size:8px;margin-bottom:61px;margin-right:-44px}
 #touch .signals{position:absolute;right:calc(12px + var(--safe-right));bottom:calc(150px + var(--safe-bottom));display:flex;gap:5px}
-#touch .signals[hidden]{display:none}
+#touch [hidden]{display:none!important}
+#touch .wheel{position:absolute;bottom:calc(12px + var(--safe-bottom));left:calc(16px + var(--safe-left));width:clamp(106px,min(calc(var(--game-height)*.37),calc(var(--game-width)*.26)),180px);aspect-ratio:1;border:none;background:none;display:grid;place-items:center;opacity:.88}
+#touch .wheel svg{width:100%;transition:transform .17s ease-out;pointer-events:none}
+#touch .wheel span{position:absolute;font-size:10px;text-transform:uppercase;pointer-events:none}
+#touch .wheel.engaged{opacity:1;color:var(--acc)}
+#touch .wheel.engaged svg{transition:none}
+#touch.driving .pedals{align-items:center;gap:10px}
+#touch.driving .small{margin:0;width:54px;height:54px;font-size:10px}
+#touch.driving .mid{width:clamp(62px,calc(var(--game-height)*.21),88px);font-size:12px}
+#touch.driving .signals{bottom:calc(109px + var(--safe-bottom))}
 #touch .signals button{width:42px;height:42px;font-size:17px}
 #touch .taps{position:absolute;right:calc(12px + var(--safe-right));top:calc(43px + var(--safe-top));display:flex;gap:4px}
 #touch .taps button{height:44px;padding:0 clamp(6px,calc(var(--game-width) * 0.024),12px);border-radius:22px;font-size:9px;border-width:1px}

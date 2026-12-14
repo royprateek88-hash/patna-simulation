@@ -1,3 +1,4 @@
+import { roadPaint } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import { isIOS } from './settings.js';
 import { gltfLoader, initAssetCache, texture as sharedTexture } from './asset-cache.js';
@@ -79,7 +80,16 @@ export function tyrePatch(sh) {
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHub = vec3((position.yz - wc.yz) / max(tyre, 1e-3), tyre);');
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vHub;')
-    .replace('#include <color_fragment>', '#include <color_fragment>\nfloat vTyre = vHub.z > 0. ? smoothstep(.67, .71, length(vHub.xy)) : 0.;\ndiffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb, vec3(.02)), vTyre);')
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      float hubRadius=length(vHub.xy);
+      float vTyre=vHub.z>0.?smoothstep(.67,.71,hubRadius):0.;
+      float bandAA=max(.002,fwidth(hubRadius));
+      float ribs=(1.-smoothstep(.012,.06,bandAA))*
+        (1.-smoothstep(.004,.009+bandAA,min(abs(hubRadius-.745),abs(hubRadius-.91))));
+      float shoulder=smoothstep(.84,.96,hubRadius);
+      vec3 rubber=min(diffuseColor.rgb,vec3(.018))*.71+vec3(.0055,.005,.0044);
+      rubber*=1.+ribs*.34-shoulder*.17;
+      diffuseColor.rgb=mix(diffuseColor.rgb,rubber,vTyre);`)
     .replace('#include <normal_fragment_begin>', 'roughnessFactor = mix(roughnessFactor, .86, vTyre); metalnessFactor = mix(metalnessFactor, 0., vTyre);\n#include <normal_fragment_begin>');
 }
 // Static (parked) wheel material: tyre band only, no spin.
@@ -101,7 +111,10 @@ SOLID.customProgramCacheKey = () => 'solid-rm';
 const glassOptions = { color: 0x151b1f, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.6, depthWrite: false, envMapIntensity: 1.45, forceSinglePass: true };
 function glassPatch(sh) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `float gF = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
-diffuseColor.a = mix(diffuseColor.a, 0.93, gF * gF * gF);
+// Slight blue-green laminated edges, with stronger grazing reflections.
+float edgeGlass = gF * gF * gF;
+outgoingLight *= mix(vec3(.98,1.,1.),vec3(.79,.94,.97),edgeGlass);
+diffuseColor.a = mix(diffuseColor.a, 0.93, edgeGlass);
 #include <opaque_fragment>`);
 }
 const GLASS = new THREE.MeshStandardMaterial({ ...glassOptions, name: 'Vehicle glazing' });
@@ -480,7 +493,7 @@ function polishCar(node, hi = false) {
           clearcoatRoughness: thar ? .115 : threeWheelerPaint ? .18 : .045, specularIntensity: thar ? .39 : .5, envMapIntensity: thar ? .81 : threeWheelerPaint ? .88 : 1, side: m.side,
         });
         if (thar && m.map) p.color.setRGB(.63, .73, .77);
-        swap.set(m, p);
+        swap.set(m, threeWheelerPaint ? p : roadPaint(p));
       }
       o.material = swap.get(m);
     } else if (m.envMapIntensity !== undefined && !/^(auto|erk)_(canvas|roof|seat|floor|black|tyre)/i.test(m.name)) m.envMapIntensity = Math.max(m.envMapIntensity, 1);

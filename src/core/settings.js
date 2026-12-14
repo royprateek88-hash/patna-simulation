@@ -33,7 +33,7 @@ export function autoQuality() {
   // phones (short side under 600 CSS px) always start on low; strong tablets on balanced
   const phone = Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
   if (touch) return !phone && memory >= 6 && cores >= 6 ? 'balanced' : 'low';
-  if (memory <= 4 || cores <= 4) return 'balanced';
+  if (memory <= 4 || cores <= 4) return 'low';
   return 'high';
 }
 export const isTouch = () => matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;

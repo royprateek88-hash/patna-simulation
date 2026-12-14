@@ -70,7 +70,9 @@ let cinematicActive = false;
 installAtmosphericDepth();
 const canvas = document.getElementById('c');
 // the preset: named in the URL for this visit, else the saved choice, else one that suits the device
-const profile = Q.get('q') ?? (settings.quality === 'auto' ? autoQuality() : settings.quality);
+const mobile = hasCoarsePointer() || Q.get('mobile') === '1';
+const preferredQuality = () => settings.quality !== 'auto' ? settings.quality : Q.get('mobile') === '1' ? 'low' : autoQuality();
+const profile = Q.get('q') ?? preferredQuality();
 const qualityName = ['low', 'balanced', 'ultra'].includes(profile) ? profile : 'high';
 let lookGain = settings.sensitivity, bloomGain = settings.bloom;
 const quality = { high: profile !== 'balanced' && profile !== 'low', low: profile === 'low', ultra: profile === 'ultra' };
@@ -98,7 +100,7 @@ canvas.addEventListener('webglcontextrestored', () => { contextLost = false; win
 // A pixel budget keeps the same preset usable across laptop and external displays.
 let { width: viewWidth, height: viewHeight } = viewportSize();
 function pixelLimit() {
-  const pixels = quality.ultra ? 11000000 : quality.low ? 1800000 : quality.high ? 4500000 : 2900000;
+  const pixels = quality.ultra ? 11000000 : quality.low ? (mobile ? 750000 : 1050000) : quality.high ? 4500000 : 2900000;
   return Math.min(devicePixelRatio, quality.ultra || quality.high ? 2 : quality.low ? 1 : 1.5,
     Math.sqrt(pixels / (viewWidth * viewHeight)));
 }
@@ -144,8 +146,8 @@ const sun = new THREE.DirectionalLight(0xffffff, 1);
 sun.castShadow = true;
 // rx-light: one camera-following sun shadow, pushed ahead of the view (most of the box is in
 // front of the camera) and snapped to its own texel grid so edges don't crawl. ~5-7 cm texels.
-const shadowSize = quality.ultra || quality.high ? 2048 : quality.low ? 1024 : 1536;
-let shadowHalf = quality.ultra ? 68 : quality.high ? 62 : quality.low ? 40 : 50;
+const shadowSize = quality.ultra || quality.high ? 2048 : quality.low ? 768 : 1536;
+let shadowHalf = quality.ultra ? 68 : quality.high ? 62 : quality.low ? 30 : 50;
 let shadowTexel = 2 * shadowHalf / shadowSize;
 sun.shadow.mapSize.set(shadowSize, shadowSize);
 Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf, near: 1, far: 520 });
@@ -512,11 +514,11 @@ const menu = createMenu({ settings, save: saveSettings, apply: applySettings, qu
   actions: {
     reset: () => resetCar(), restart: () => location.reload(), restartWithCar,
     // the saved choice applies after the reload; without storage (private mode, blocked cookies) the URL carries it
-    reload: () => { const next = new URL(location.href); if (canSave()) next.searchParams.delete('q'); else next.searchParams.set('q', settings.quality === 'auto' ? autoQuality() : settings.quality); location.href = next.href; },
+    reload: () => { const next = new URL(location.href); if (canSave()) next.searchParams.delete('q'); else next.searchParams.set('q', preferredQuality()); location.href = next.href; },
   },
   onToggle: (open) => { sound.pause(open); clearInput(); touch.show(started && !open && !fullmap.open); if (!open && !touch.state.active) lockPointer(); } });
 const touch = createTouch({
-  enabled: hasCoarsePointer(),
+  enabled: mobile,
   press: (code) => { if (code === 'Pause') menu.toggle(); else if (started) once.add(code); },
 });
 // leaving the game (Esc out of mouse look, another window) pauses it
@@ -1241,14 +1243,14 @@ function step(dt, draw = true) {
   if (mode === 'car') {
     hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6,
       starterCarName(car.variant) || carName(car.type));
-    hud.prompt(interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
+    hud.prompt(touch.state.active || interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
   } else {
     const n = nearestEnterable();
     hud.prompt(n && !interactions.active ? takeLabel(n) : '');
   }
   mapClock -= dt;
   if (mapClock <= 0) {
-    mapClock = 1 / 20;
+    mapClock = quality.low ? 1 / 12 : 1 / 20;
     _hudParked.length = 0;
     for (let i = 0; i < parked.length; i++) if (parked[i] !== car || mode === 'foot') _hudParked.push(parked[i]);
     hud.minimap(focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw, traffic, _hudParked, walker, police?.active);
@@ -1256,7 +1258,7 @@ function step(dt, draw = true) {
   }
   if (t >= shadowAt && nightShadows) {
     renderer.shadowMap.needsUpdate = true;
-    shadowAt = t + 1/30 - .001;
+    shadowAt = t + (quality.low && quality.budget ? 1/20 : 1/30) - .001;
   }
   if (inspector.enabled) inspector.update(performance.now()-cpuStart);
   if (draw) drawFrame(dt);
@@ -1308,7 +1310,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   if (driverCar && nightShadows && !renderer.shadowMap.needsUpdate) {
     const { position, rotation } = driverCar.group;
     const drift = position.distanceTo(shadowCarPosition) + Math.abs(ad(rotation.y, shadowCarYaw)) * driverCar.dims.L / 2;
-    if (shadowCar !== driverCar || drift >= shadowTexel * 0.5) renderer.shadowMap.needsUpdate = true;
+    if (shadowCar !== driverCar || drift >= shadowTexel * (quality.low && quality.budget ? 1.5 : .5)) renderer.shadowMap.needsUpdate = true;
   }
   if (sound.on) sound.update(Math.max(0, dt), envAudio(mode === 'car' ? car : walker));
   traffic.writeMatrices(live ? alpha : 1);
@@ -1424,7 +1426,7 @@ function playFrame(now) {
       }
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
       const cap = pixelLimit();
-      const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR)) : Math.min(cap, quality.low ? .8 : post && quality.budget >= 1 ? .88 : 1);
+      const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR)) : Math.min(cap, quality.low ? cap * .7 : post && quality.budget >= 1 ? .88 : 1);
       let next = renderScale;
       if (missed > (quality.ultra ? .12 : .23) && now - lastChange > (quality.ultra ? 1200 : 2800)) {
         quality.budget = Math.min(2, quality.budget + 1);
@@ -1473,13 +1475,15 @@ function fadeAway(element, ms = 850) {
 function begin(event) {
   if (started && startEl.classList.contains('hidden')) return;
   started = true; startEl.classList.add('hidden');
+  touch.setMode(mode);
   touch.show(true);
   document.getElementById('hud').classList.remove('hidden');
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
   if (event?.isTrusted && settings.sound && !sound.on && !Q.has('capture')) sound.toggle();
   if (!Q.has('capture') && !Q.has('autostart')) {
     const controls = mode === 'foot' ? 'WASD walk · F enter vehicle · C camera · M map' : 'W/S drive · F get out · C camera · M map · Esc menu';
-    hud.toast(touch.state.active ? 'Left thumb moves · drag to look around' : controls, 4);
+    const touchHelp = mode === 'foot' ? 'Left thumb moves · drag to look around' : 'Hold wheel to drive · turn to steer · release to coast';
+    hud.toast(touch.state.active ? touchHelp : controls, 4);
   }
 }
 function beginLegacy(event) {
