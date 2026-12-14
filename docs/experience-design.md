@@ -17,13 +17,13 @@ The current flow runs from the starting-place picker through loading to driving 
 
 For the prototype, show the invitation after first movement. While approaching, show one destination cue. When parked, replace it with the existing exit control for the active input device. At the stall, offer the postcard and a clear return to play. Keep directions readable over both bright water and dark streets. Pair color with text or shape. Respect the player's camera-motion and volume preferences across transitions.
 
-On a phone, reserve the left thumb for steering or walking and the right for pedals and looking. Place trip prompts clear of both regions. A player should be able to hold gas while steering, switch from gas to brake, then exit without touching a camera control. On keyboard, check that opening a prompt moves focus to its actions and closing it restores control. With a gamepad, check that accepting an invitation cannot also trigger a vehicle interaction.
+On a phone, reserve the left thumb for holding and turning the wheel or walking and the right for braking and looking. Place trip prompts clear of both regions. A player should be able to hold gas while steering, switch from gas to brake, then exit without touching a camera control. On keyboard, check that opening a prompt moves focus to its actions and closing it restores control. With a gamepad, check that accepting an invitation cannot also trigger a vehicle interaction.
 
 ## Review the route on devices
 
 1. Start from each city spawn in a normal browser session. At Marine Drive, drive past the proposed turn and return. At Junction, find the entrance on foot. Record the first point where the destination disappears or its cue becomes ambiguous.
 2. Repeat the same views at sunset, in monsoon weather, and on Low. Capture the approach, parked view and pedestrian eye line. Preserve road edges, landmark silhouettes and readable prompts when reducing distant detail.
-3. On physical Android and iPhone hardware, try both orientations, two-thumb input, mute, reduced camera motion, map, pause, rotation with a pedal held, and background/resume. Verify the car responds only to fresh input after returning.
+3. On physical Android and iPhone hardware, try both orientations, two-thumb input, mute, reduced camera motion, map, pause, rotation with the wheel held, and background/resume. Verify the car responds only to fresh input after returning.
 4. Record device, browser, viewport, preset, cache state and route. The proposed sustained-play target is 30 FPS over 20 minutes with 95% of active frame intervals under 40 ms. Compare the first and last five minutes and note visible stalls. The [research plan](player-research-and-launch.md) defines the startup and handling targets.
 
 Use the [open-world design notes](open-world-design.md) for streaming and scenery changes and the [contributor checklist](../CHECKLIST.md) for reproducible work items.

@@ -2,6 +2,8 @@
 
 Patna Simulation lets a player drive, leave a vehicle, and explore Patna on foot. Marine Drive follows the J.P. Ganga Path corridor. Patna Junction models the station, forecourt, platforms, trains and surrounding streets. Marine Drive and Patna Junction are starting points in one streamed city. Compact is a shorter, separately authored world. A fix to a shared material may affect all three; a change to the station platform belongs to Junction.
 
+The production site currently serves only the `maintenance/` directory. Use the local game entry point for playtests and preserve the maintenance configuration until launch.
+
 ## First ten minutes
 
 1. From the directory containing `index.html`, run `python3 -m http.server 5330 --bind 127.0.0.1`. Open [the game](http://localhost:5330/). If the port is already serving this checkout, use the existing server. If another application owns it, choose another port.
@@ -21,13 +23,13 @@ Patna Simulation lets a player drive, leave a vehicle, and explore Patna on foot
 
 | Area | Files or directories | Typical change |
 |---|---|---|
-| Marine Drive and Compact | [Marine Drive](src/locations/marine-drive/world.js), [real-map builders](src/realmap), [Compact](src/world.js) | Road seams, bridges, river, signs, trees, houses, footpaths. Check walkers and cars at the same elevation. |
+| Marine Drive and Compact | [Marine Drive](src/locations/marine-drive/world.js), [real-map builders](src/realmap), [Compact](src/world/compact/world.js) | Road seams, bridges, river, signs, trees, houses, footpaths. Check walkers and cars at the same elevation. |
 | Patna Junction | [Station modules](src/locations/patna-junction) | Forecourt, landmarks, crowd, rail geometry and textures, trains and platform collisions. Marine Drive's J.P. Setu train lives in `src/realmap/jp-rail.js`. |
-| Vehicle and player | [Player](src/player.js), [traffic](src/traffic.js), [interactions](src/interactions.js), [home](src/player-home.js) | Vehicle physics, player spawn, AI traffic, door access and seat transfers. Door hinges, interiors, lamps, reflections and shadows have separate vehicle modules. Police dispatch uses the Compact path. |
-| People and motion | [Motion notes](tools/MOTION.md), `src/people.js`, `people-far.js`, `crowd.js`, `rig.js`, `retarget.js` | Near and far avatars, gait, hand and foot placement. Verify rider or driver identity when an occupant transfers to the crowd. |
-| Graphics and assets | [Asset cache](src/asset-cache.js), [model preparation](src/assets.js), [screen effects](src/screen-effects.js) | Shared loads and disposal, model variants, level of detail, terrain/building materials, sky, water, shadows, bloom and ambient occlusion. KTX2 is an existing texture path with a manifest and image fallback. |
-| Environment and audio | [Environment](src/env), [weather](src/weather.js), [audio entry](src/audio.js), [engine and foley modules](src/audio) | Live versus custom weather, sun, wetness, spatial audio and engine synthesis. Compare at a fixed time/weather; check mute, pause and resume. |
-| Interface and devices | [Page shell](index.html), [touch](src/touch.js), [viewport](src/game-viewport.js), [settings](src/settings.js) | Safe touch coordinates, stored quality, picker, HUD, map and menus. Test keyboard and touch entry and exit. |
+| Vehicle and player | [Player](src/gameplay/player.js), [traffic](src/vehicles/traffic.js), [interactions](src/gameplay/interactions.js), [home](src/gameplay/player-home.js) | Vehicle physics, player spawn, AI traffic, door access and seat transfers. Door hinges, interiors, lamps, reflections and shadows have separate vehicle modules. See `src/gameplay/police.js` for police dispatch and pursuits. |
+| People and motion | [Motion notes](tools/MOTION.md), `src/people/people.js`, `people-far.js`, `crowd.js`, `rig.js`, `retarget.js` | Near and far avatars, gait, hand and foot placement. Verify rider or driver identity when an occupant transfers to the crowd. |
+| Graphics and assets | [Asset cache](src/core/asset-cache.js), [model preparation](src/core/assets.js), [screen effects](src/render/screen-effects.js) | Shared loads and disposal, model variants, level of detail, terrain/building materials, sky, water, shadows, bloom and ambient occlusion. KTX2 is an existing texture path with a manifest and image fallback. |
+| Environment and audio | [Environment](src/env), [weather](src/env/weather.js), [audio entry](src/audio/index.js), [engine and foley modules](src/audio) | Live versus custom weather, sun, wetness, spatial audio and engine synthesis. Compare at a fixed time/weather; check mute, pause and resume. |
+| Interface and devices | [Page shell](index.html), [touch](src/ui/touch.js), [viewport](src/core/game-viewport.js), [settings](src/core/settings.js) | Safe touch coordinates, stored quality, picker, HUD, map and menus. Test keyboard and touch entry and exit. |
 | Content pipeline | [OSM tools](tools/osm), [asset tools](tools/assets), [Blender workflow](tools/blender/README.md) | Map fetch/bake, district partitioning, station art, rigged doors, packed motion and texture conversion. The game reads shipped outputs from `assets/`. Source art lives under `tools/sources/`; pinned runtime libraries and decoders live under `lib/`. |
 | Hosting and attribution | [_headers](_headers), [Vercel config](vercel.json), [asset credits](CREDITS.md), [third-party notices](THIRD_PARTY_NOTICES.md) | Keep cache rules consistent across hosts. Some packaged gzip files are decompressed by the game itself. Check the actual response headers after changing delivery. |
 
@@ -43,7 +45,7 @@ For player feedback, the proposed Sunset Chai Run, playtest targets and browser 
 
 To extend the city, follow the Junction district pattern, register the district with the Marine Drive builder, and connect its roads to the city street bake. Verify driving in from the neighbouring area, leaving, and returning. A district offered as a starting place also needs a picker entry and a tested spawn. See [adding a new place](README.md#adding-a-new-place).
 
-**Change a car or character.** Trace the variant through [asset preparation](src/assets.js), [vehicle dimensions and types](src/vehicles.js), [player behavior](src/player.js) and [entry or exit](src/interactions.js). Some variants come from the shared traffic GLB; others have individual base and close-up models. Preserve the named wheel, hinge, handle and seat conventions used by that variant. Check both distances and watch a driver leave the car and join the crowd. For animation sources, exports and contact checks, follow [the motion workflow](tools/MOTION.md). For new art, record provenance in [credits](CREDITS.md).
+**Change a car or character.** Trace the variant through [asset preparation](src/core/assets.js), [vehicle dimensions and types](src/vehicles/vehicles.js), [player behavior](src/gameplay/player.js) and [entry or exit](src/gameplay/interactions.js). Some variants come from the shared traffic GLB; others have individual base and close-up models. Preserve the named wheel, hinge, handle and seat conventions used by that variant. Check both distances and watch a driver leave the car and join the crowd. For animation sources, exports and contact checks, follow [the motion workflow](tools/MOTION.md). For new art, record provenance in [credits](CREDITS.md).
 
 **Debug a slow visit.** Use the same URL, viewport, preset, route and time of day for both runs. Inspect `window.__boot` for downloaded, built, attached, prewarmed and ready timestamps. Use `?debug` to inspect normal play; `?capture` exposes deterministic stepping and suppresses the normal frame loop. Capture mode is useful for reproducibility, while normal play is where input latency and audio should be checked.
 
@@ -67,6 +69,7 @@ The browser harness serves checkout files to Chromium itself. Its current launch
 
 | What changed | Verification from the root |
 |---|---|
+| Mobile controls, dividers and time of day | Run `node tools/mobile-check.mjs`, `node tools/dividers-check.mjs` and `node tools/env-astro-test.mjs`. |
 | Interaction or gameplay | `node tools/checks.mjs` runs the listed scenarios. Narrow with `node tools/checks.mjs takeover`. Inspect the named scenarios in [the interactive test page](tools/interaction-test.html). |
 | Motion or camera | `node tools/motion-test.mjs` checks interpolation across synthetic display rates. Play the same scene normally to assess visible stalls. |
 | Districts or chunk lifecycle | `node tools/district-stress.mjs` separates camera and player positions and injects a slow or failed district request. |
