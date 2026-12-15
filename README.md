@@ -365,4 +365,4 @@ curl -fsS https://patnasimulation.site/src/main.js | shasum
 
 ## Credits and license
 
-Original code is under the [MIT license](LICENSE). Three.js, Draco, Basis, SunCalc-derived code and all third-party art and map data keep their own terms: see [third-party notices](THIRD_PARTY_NOTICES.md) and [asset credits](CREDITS.md). Map data © OpenStreetMap contributors (ODbL).
+Patna Simulation is proprietary: © 2026 shxwat, all rights reserved. You may not copy, modify, redistribute or host it; see [LICENSE](LICENSE). Three.js, Draco, Basis, SunCalc-derived code and all third-party art and map data keep their own terms: see [third-party notices](THIRD_PARTY_NOTICES.md) and [asset credits](CREDITS.md). Map data © OpenStreetMap contributors (ODbL).

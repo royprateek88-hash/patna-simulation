@@ -1,21 +1,93 @@
-MIT License
+PATNA SIMULATION — PROPRIETARY LICENSE
+All Rights Reserved
 
-Copyright (c) 2026 Patna Marine Drive contributors
+Copyright (c) 2026 shxwat. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. OWNERSHIP
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+   Patna Simulation, including its source code, shaders, build and asset
+   tools, original 3D models, textures, audio, map processing, level and
+   world design, user interface, text, names and logos (together, the
+   "Software"), is the exclusive property of the copyright holder above
+   (the "Owner"). It is protected by the Indian Copyright Act, 1957, the
+   Berne Convention and other copyright and intellectual-property laws
+   worldwide.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. NO LICENSE GRANTED
+
+   Viewing this repository, or the Software's source in a web browser,
+   grants you no rights in it. Except as stated in Section 3, you may not,
+   in whole or in part, by any means:
+
+   (a) copy, reproduce, mirror, fork, download for redistribution or
+       archive the Software;
+   (b) modify, translate, adapt, port or create derivative works,
+       including "inspired" re-implementations that copy its code,
+       structure or assets;
+   (c) distribute, publish, sublicense, sell, rent, lease, lend or
+       host the Software, or make it available on any website, app
+       store, file-sharing service or game portal;
+   (d) reverse engineer, decompile, disassemble, de-obfuscate, or
+       extract models, textures, audio or data from the Software, except
+       where applicable law expressly permits it despite this
+       restriction;
+   (e) remove, alter or hide any copyright notice, credit, watermark
+       or this license;
+   (f) use the Software or any part of it to train, fine-tune or
+       evaluate machine-learning or AI models, or include it in any
+       dataset;
+   (g) use the Software, its name or its likeness for any commercial
+       purpose, including advertising, streaming monetisation that
+       redistributes the game, or bundling with other products.
+
+3. PERMITTED USE
+
+   You may play the official build of the Software only at the address(es)
+   the Owner publishes, for personal, non-commercial entertainment.
+   Recording or streaming your own gameplay is permitted with credit to
+   "Patna Simulation", provided you do not distribute the Software itself.
+   Any other use needs the Owner's prior written permission.
+
+4. THIRD-PARTY COMPONENTS
+
+   Some files in this repository belong to third parties and are used
+   under their own licenses (for example Three.js under MIT, Draco under
+   Apache 2.0, SunCalc-derived code under BSD 2-Clause, models under
+   CC BY 4.0, and OpenStreetMap data under ODbL). Those files remain under
+   their own terms, listed in THIRD_PARTY_NOTICES.md and CREDITS.md. This
+   license does not restrict any right those licenses give you in those
+   components, and it claims no ownership of them. It does apply to the
+   Owner's original work and to the Owner's selection, arrangement,
+   modification and integration of those components.
+
+5. TERMINATION
+
+   Any use outside this license ends any permission you have under it
+   immediately and automatically. On termination you must stop using the
+   Software and destroy every copy in your possession.
+
+6. ENFORCEMENT
+
+   Unauthorised use is copyright infringement and may result in civil
+   and criminal liability, including injunctions, damages, takedown
+   notices (including under the DMCA and the Indian Information
+   Technology Act, 2000) and recovery of legal costs. The Owner reserves
+   all rights not expressly granted.
+
+7. NO WARRANTY
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE
+   AND NON-INFRINGEMENT. IN NO EVENT SHALL THE OWNER BE LIABLE FOR ANY
+   CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM OR IN CONNECTION WITH
+   THE SOFTWARE OR ITS USE.
+
+8. GOVERNING LAW
+
+   This license is governed by the laws of India. The courts at Patna,
+   Bihar have exclusive jurisdiction over any dispute arising from it.
+
+9. CONTACT
+
+   For permission requests, contact the Owner through
+   https://github.com/shxwat.
