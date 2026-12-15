@@ -114,9 +114,9 @@ export function junctionDistrict(scene, quality, world, materials) {
   return {
     zoneAt(x,z){
       const lx=x-origin.x,lz=(z-origin.z)/scaleZ;
-      if(Math.hypot(lx-114.82,lz+39.15)<30)return 'Mahavir Mandir';
+      if(Math.hypot(lx-114.71,lz+39.07)<30)return 'Mahavir Mandir';
       if(Math.hypot(lx-170,lz-2)<32)return 'Patna Junction Golambar';
-      if(forecourtContains(lx,lz,4) || Math.hypot(lx-47.01,lz+14.29)<135)return 'Patna Junction';
+      if(forecourtContains(lx,lz,4) || Math.hypot(lx-46.91,lz+14.29)<135)return 'Patna Junction';
       return null;
     },
     async prepareSpawn(){

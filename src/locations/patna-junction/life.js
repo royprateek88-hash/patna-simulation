@@ -102,7 +102,7 @@ export function stationProps(scene, W, R = rng(9119), { drawParked = true } = {}
     };
     const push = (variant, s, u, yaw, col) => addParked(variant, ...forecourtAt(s, u), yaw, col);
     // prepaid auto stand: dense green-and-yellow autos & e-rickshaws nose-in
-    for (let s = -60.8 + 2.4 * (W.cycleRickshaws || 0); s < -8; s += 2.3) if (autoNames.length && R() < 0.92) push(R() < 0.78 ? autoNames[0] : autoNames[autoNames.length - 1], s + rr(-0.12, 0.12), AUTO_BAY_U, stationYaw + Math.PI + rr(-0.06, 0.06));
+    for (let s = -60.8 + 2.4 * (W.cycleRickshaws || 0); s < -8; s += 2.4) if (Math.abs(s + 35.5) > 5 && autoNames.length && R() < 0.92) push(R() < 0.78 ? autoNames[0] : autoNames[autoNames.length - 1], s + rr(-0.12, 0.12), AUTO_BAY_U, stationYaw + Math.PI + rr(-0.06, 0.06));
     // two-wheeler parking strip west of the auto stand
     for (let s = -76; s < -63; s += 1.45) if (bikeNames.length && R() < 0.85) push(bikeNames[0], s + rr(-0.08, 0.08), AUTO_BAY_U, stationYaw + Math.PI + rr(-0.08, 0.08), [0xb4241e, 0x1b2434, 0xd8dce0, 0x202226][(R() * 4) | 0]);
     // taxis & white SUVs: white/silver fleet with occasional dark SUV
@@ -116,13 +116,13 @@ export function stationProps(scene, W, R = rng(9119), { drawParked = true } = {}
       push(suvNames[(R() * suvNames.length) | 0], s, 35, stationYaw + Math.PI + rr(-0.03, 0.03), R() < 0.88 ? 0xf6f6f3 : 0x1c1e22);
     }
     // drop-off lane: autos and taxis queued by the kerb
-    for (let s = -74; s < 74; s += rr(6.5, 13)) if (R() < 0.55 && autoNames.length && Math.abs(s - 20) > 8 && Math.abs(s + 30) > 8) push(autoNames[0], s, 6.4, Math.atan2(AXIS[0], AXIS[1]) + rr(-0.05, 0.05));
+    for (let s = -74; s < 74; s += rr(6.5, 13)) if (R() < 0.55 && autoNames.length && Math.abs(s - 20) > 8 && Math.abs(s + 35.5) > 8) push(autoNames[0], s, 6.4, Math.atan2(AXIS[0], AXIS[1]) + rr(-0.05, 0.05));
     // Mahavir Mandir roadside autos & bikes
     const templeAuto = parked.find(v => autoNames.includes(v.variant))?.variant;
     if (templeAuto) templeAutoBays.forEach(([x, z], i) => {
       addParked(templeAuto, x, z, Math.PI / 2 + (i % 2 ? -.06 : .05));
     });
-    if (bikeNames.length) for (const [x, z] of [[95, -21], [97, -21], [99, -21], [134, -20], [136, -20]]) {
+    if (bikeNames.length) for (const [x, z] of [[90, -21], [92, -21], [94, -21], [134, -20], [136, -20]]) {
       addParked(bikeNames[0], x, z, Math.PI / 2 + rr(-0.08, 0.08), 0x1d2430);
     }
     parked.forEach((v, i) => { v.key = 'junction:parking:' + i; });
@@ -204,9 +204,9 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
   areas.push(fore);
   const platAreas = (ctx.rail?.platforms?.map((p) => ({ pts: p.poly, ref: p.ref })) || ctx.platforms.filter((p) => p.closed).map((p) => ({ pts: p.pts, ref: p.ref }))).map((p) => ({ kind: 'plat', pts: p.pts.map(([x,z])=>project(x,z)), ref: p.ref, density: 0.07 }));
   areas.push(...platAreas);
-  const mandir = { kind: 'mandir', pts: [[81, -49], [81, -28], [87.5, -28], [87.5, -49]].map(([x,z])=>project(x,z)), density: 0.4 };
+  const mandir = { kind: 'mandir', pts: [[97, -21], [97, -11], [101, -11], [101, -21]].map(([x,z])=>project(x,z)), density: 0.4 };
   areas.push(mandir);
-  const temple = project(114,-39);
+  const temple = project(99,-28);
   const bbox = (pts) => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return [x0, z0, x1, z1]; };
   for (const a of areas) {
     if (a.kind === 'fore') { a.pts = [front(a.s0, a.u0), front(a.s1, a.u0), front(a.s1, a.u1), front(a.s0, a.u1)]; }

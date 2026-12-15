@@ -26,7 +26,7 @@ import { asphaltLook, concreteLook, streetLook } from '../../realmap/road-look.j
 import { buildFlyovers } from './flyovers.js';
 import { segDist, stationContacts, stationEntrance } from './contacts.js';
 import { toLocal, LAT0, LON0 } from './geo.js';
-import { buildForecourt, forecourtPoly, forecourtAt, FC_FRONT, stationParkingPose } from './forecourt.js';
+import { buildForecourt, forecourtPoly, forecourtAt, FC_FRONT, landmarkStart, stationParkingPose } from './forecourt.js';
 
 export const id = 'patna-junction';
 export const name = 'Patna Junction';
@@ -41,8 +41,8 @@ const FRONT = [AXIS[1], -AXIS[0]];   // outward normal of the frontage (north-we
 export const PLACES = {
   // front of the building's long block: local +z of a model faces FRONT
   // exact OSM placement of the landmark models (landmarks.json): footprint OBB centre, model +z = front
-  station: { x: 47.01, z: -14.29, y: 0, yaw: 1.94779, length: 237, depth: 22 },
-  'mahavir-mandir': { x: 114.82, z: -39.15, y: 0, yaw: 0.02443, length: 53, depth: 19 },
+  station: { x: 46.91, z: -14.29, y: 0, yaw: 1.94779, length: 237, depth: 22 },
+  'mahavir-mandir': { x: 114.71, z: -39.07, y: 0, yaw: 0.02443, length: 53, depth: 19 },
   golambar: { x: 170, z: 2, y: 0, yaw: 0 },
   // On the pedestrian side of the drop-off lane, facing the entrance.
   forecourt: { x: forecourtAt(20, 8.4)[0], z: forecourtAt(20, 8.4)[1], y: 0.03, yaw: Math.atan2(-FC_FRONT[0], -FC_FRONT[1]) },
@@ -342,10 +342,8 @@ export async function build(scene, ctx = {}) {
   W.playerParking = stationParkingPose;
   W.spawn = (params) => {
     const at = params?.get?.('at');
-    if (at === 'mahavir-mandir') {
-      const [x, z] = forecourtAt(-70, 46);
-      return { x, z, y: 0.03, yaw: Math.atan2(PLACES[at].x - x, PLACES[at].z - z) };
-    }
+    const start = landmarkStart(at);
+    if (start) return start;
     if (at === 'golambar') return { ...PLACES.golambar };
     if (at && at !== 'station' && at !== 'forecourt') {
       const p = named.find(q => q.n.toLowerCase().includes(at.toLowerCase()));

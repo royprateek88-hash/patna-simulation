@@ -464,10 +464,12 @@ async function placePlayer(id) {
   if (unified && id === 'patna-junction') {
     await world.prepareStationSpawn().catch(startupFailed);
     const { cityTransform } = await import('./locations/patna-junction/geo.js');
-    const { stationParkingPose, forecourtAt } = await import('./locations/patna-junction/forecourt.js');
+    const { stationParkingPose, forecourtAt, landmarkStart } = await import('./locations/patna-junction/forecourt.js');
     const parking = cityTransform.toCity(stationParkingPose.x, stationParkingPose.z);
     world.playerParking = { ...parking, y: world.terrainAt(parking.x, parking.z), yaw: stationParkingPose.yaw };
-    pose = { ...cityTransform.toCity(...forecourtAt(64, 31)), yaw: stationParkingPose.yaw };
+    const start = landmarkStart(Q.get('at'));
+    pose = start ? { ...cityTransform.toCity(start.x, start.z), yaw: start.yaw }
+      : { ...cityTransform.toCity(...forecourtAt(64, 31)), yaw: stationParkingPose.yaw };
   }
   const onFoot = Boolean(startHome || world.playerParking);
   mode = onFoot ? 'foot' : 'car';

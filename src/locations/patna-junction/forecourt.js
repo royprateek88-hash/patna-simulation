@@ -26,7 +26,7 @@ const TEMPLE_APRON = { west: -55, east: -7, south: 86, north: 149 };
 // Lush Peepal (1), Neem/Banyan (0), and Ashoka (2) trees lining Mahavir Mandir, station forecourt, and dividers
 export const templeTrees = [
   // Mahavir Mandir courtyard perimeter (lush Peepal 1 & Neem 0)
-  [93.5, -14.8, 0.72, 1], [110.5, -12.1, 0.80, 0], [131.0, -12.6, 0.78, 1],
+  [89.5, -14.8, 0.72, 1], [110.5, -12.1, 0.80, 0], [131.0, -12.6, 0.78, 1],
   [141.2, -17.4, 0.82, 0], [144.2, -43.2, 0.76, 1], [144.6, -29.8, 0.76, 1],
   [85.5, -24.0, 0.72, 0], [85.5, -36.0, 0.74, 1], [85.5, -48.0, 0.72, 1],
   [120.0, -52.5, 0.78, 0], [134.0, -52.5, 0.75, 1],
@@ -34,13 +34,23 @@ export const templeTrees = [
   [...at(-75, 36), 0.78, 1], [...at(-40, 36), 0.80, 1], [...at(-12, 36), 0.76, 0],
   [...at(22, 36), 0.82, 0], [...at(52, 36), 0.78, 1], [...at(75, 36), 0.76, 0],
 ];
-export const templeAutoBays = [[101, -21], [104, -21], [107, -21], [125, -20], [128, -20], [131, -20]];
+export const templeAutoBays = [[107, -21], [110, -21], [113, -21], [125, -20], [128, -20], [131, -20]];
 export function templePlazaContains(x, z, margin = 0) {
   const { south, north, west, east } = TEMPLE_APRON;
   return x >= south - margin && x <= north + margin && z >= west - margin && z <= east + margin;
 }
 export function forecourtPoly() { return [at(S0, U0), at(S1, U0), at(S1, U1), at(S0, U1)]; }
 export const forecourtAt = at;
+// Named starts on the public approach, facing each entrance. The ordinary
+// Junction start remains beside the player's car on the east side.
+export function landmarkStart(name) {
+  if (name === 'mahavir-mandir') return { x: 99, z: -10, y: .04, yaw: Math.PI };
+  if (name === 'station') {
+    const [x,z] = at(-36.7, 31);
+    return { x, z, y: .03, yaw: Math.atan2(-FR[0], -FR[1]) };
+  }
+  return null;
+}
 export function forecourtContains(x, z, margin = 0) {
   const dx = x - C0[0], dz = z - C0[1];
   const s = dx * AX[0] + dz * AX[1], u = dx * FR[0] + dz * FR[1];
@@ -67,7 +77,7 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
     slab(rect(TEMPLE_APRON.south, TEMPLE_APRON.west, TEMPLE_APRON.north, TEMPLE_APRON.east), .008, new THREE.Color(0xb8b2a8));
     slab(rect(south, west, north, east), .032, new THREE.Color(0xd6c3ae));
     // Contrasting paths and curb tops are part of the same static paving batch.
-    slab(rect(108, -29, 122, east), .039, new THREE.Color(0xe5d6c1));
+    slab(rect(95, -29, 103, east), .039, new THREE.Color(0xe5d6c1));
     for (const [x, z] of templeTrees) {
       slab(rect(x - .92, z - .92, x + .92, z + .92), .046, new THREE.Color(0x5a4c3c));
       colliders.push({ x, z, r: .27, y1: 5 });
@@ -87,7 +97,8 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
     };
     curb(north - .65, -50, north, -10);
     curb(south, -50, south + .65, -10);
-    curb(90, east - .68, 104, east);
+    curb(90, east - .68, 95, east);
+    curb(103, east - .68, 104, east);
     curb(126, east - .68, 147, east);
     // Clean concrete road dividers along the forecourt & drop-off loop
     const divMatStart = (s0, s1, u) => {
@@ -100,7 +111,7 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
         paving.quad([x, .03, z], [px, .03, pz], [px, .26, pz], [x, .26, z], [z - pz, 0, px - x], null, curbSide);
       }
     };
-    divMatStart(-72, -36, 15.5);
+    divMatStart(-72, -41, 15.5);
     divMatStart(-24, 14, 15.5);
     divMatStart(26, 72, 15.5);
     const mat = lampSurface(paverLook({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1,
@@ -113,8 +124,8 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
   // ---------- painted bays: prepaid auto stand (west half), taxi stand (east half) ----------
   {
     const lines = [], add = (a, b, w = 0.12) => lines.push([a, b, w]);
-    for (let s = -62; s <= -10; s += 2.4) add(at(s, AUTO_BAY_U - 2.75), at(s, AUTO_BAY_U + 2.75));             // prepaid auto stand
-    add(at(-62, AUTO_BAY_U + 2.75), at(-10, AUTO_BAY_U + 2.75));
+    for (let s = -62; s <= -10; s += 2.4) if (Math.abs(s + 35.5) > 4) add(at(s, AUTO_BAY_U - 2.75), at(s, AUTO_BAY_U + 2.75));             // prepaid auto stand
+    for (const [a,b] of [[-62,-40.4],[-30.8,-10]]) add(at(a, AUTO_BAY_U + 2.75), at(b, AUTO_BAY_U + 2.75));
     for (let s = 20; s <= 74; s += 3.0) add(at(s, 19), at(s, 25));                  // taxi rank
     add(at(20, 25), at(74, 25));
     const { s, u, width, length } = PRIVATE_BAY;
@@ -123,10 +134,10 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
     add(at(right, back), at(right, front));
     add(at(left, back), at(right, back));
     // Break the lane-edge paint at the two gaps in the pedestrian bollards.
-    for (const [start, end] of [[S0 + 4, -33], [-27, 17], [23, S1 - 4]]) {
+    for (const [start, end] of [[S0 + 4, -39], [-32, 17], [23, S1 - 4]]) {
       add(at(start, 9), at(end, 9), 0.15);
     }
-    for (const entrance of [-30, 20]) {
+    for (const entrance of [-35.5, 20]) {
       for (let u = 4.5; u <= 18; u += 1) {
         add(at(entrance - 2.5, u), at(entrance + 2.5, u), 0.5);
       }
@@ -144,7 +155,7 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
   {
     const geo = new THREE.CylinderGeometry(0.09, 0.11, 0.85, 8); geo.translate(0, 0.42, 0);
     const spots = [];
-    for (let s = S0 + 6; s < S1 - 6; s += 2.2) if (Math.abs(s - 20) > 6 && Math.abs(s + 30) > 6) spots.push(at(s, 3.6));
+    for (let s = S0 + 6; s < S1 - 6; s += 2.2) if (Math.abs(s - 20) > 6 && Math.abs(s + 35.5) > 6) spots.push(at(s, 3.6));
     const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0x2b2b2e, roughness: 0.55, metalness: 0.45 }), spots.length);
     const o = new THREE.Object3D();
     spots.forEach(([x, z], i) => { o.position.set(x, 0, z); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
@@ -184,11 +195,11 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
       }
     };
     // Steel crowd queue chutes outside Mahavir Mandir east entrance
-    addRailRun(92, -25.6, 108, -25.6, 0.035);
-    addRailRun(92, -23.6, 106, -23.6, 0.035);
+    // Temple-local x=-16 projects to district x=99 at the east gate.
+    for (const x of [96.4, 101.6]) addRailRun(x, -22, x, -12, .04);
     addRailRun(120, -25.6, 134, -25.6, 0.035);
     // Forecourt pedestrian guardrails along drop-off kerb
-    for (const [sa, sb] of [[-72, -37], [-23, 13], [27, 72]]) {
+    for (const [sa, sb] of [[-72, -41], [-23, 13], [27, 72]]) {
       const [ax, az] = at(sa, 4.3), [bx, bz] = at(sb, 4.3);
       addRailRun(ax, az, bx, bz, 0.03);
     }
@@ -252,12 +263,12 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
     const atlas = getHoardingAtlas();
     const hoardings = [
       { x: at(-72, 38.5)[0], z: at(-72, 38.5)[1], yaw: Math.atan2(FR[0], FR[1]), y: 4.5, w: 6.4, h: 1.8, kind: 0 },
-      { x: at(-34, 38.5)[0], z: at(-34, 38.5)[1], yaw: Math.atan2(FR[0], FR[1]), y: 4.5, w: 6.4, h: 1.8, kind: 1 },
+      { x: at(-52, 38.5)[0], z: at(-52, 38.5)[1], yaw: Math.atan2(FR[0], FR[1]), y: 4.5, w: 6.4, h: 1.8, kind: 1 },
       { x: at(10, 38.5)[0], z: at(10, 38.5)[1], yaw: Math.atan2(FR[0], FR[1]), y: 4.5, w: 6.4, h: 1.8, kind: 2 },
       { x: at(48, 38.5)[0], z: at(48, 38.5)[1], yaw: Math.atan2(FR[0], FR[1]), y: 4.5, w: 6.4, h: 1.8, kind: 3 },
       { x: at(76, 42)[0], z: at(76, 42)[1], yaw: Math.atan2(-AX[0], -AX[1]), y: 4.8, w: 6.8, h: 1.9, kind: 4 },
       { x: 147, z: -12, yaw: 0.3, y: 5.0, w: 6.6, h: 1.8, kind: 5 },
-      { x: 96, z: -9.8, yaw: Math.PI, y: 4.6, w: 6.2, h: 1.7, kind: 6 },
+      { x: 89, z: -9.8, yaw: Math.PI, y: 4.6, w: 6.2, h: 1.7, kind: 6 },
       { x: 136, z: -9.8, yaw: Math.PI, y: 4.6, w: 6.2, h: 1.7, kind: 7 },
     ];
     // Steel monopole support + frame back
