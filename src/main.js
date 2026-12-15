@@ -1818,8 +1818,11 @@ async function runOpening() {
             crowd.update(time, tick, cinemaThreats, focus, null, traffic, cinemaObstacles, camera);
             life.update(time, tick, lampN, focus, null);
             if (shot.act === 5) weather.splash(tick, { car, carActive: false, walker, traffic, renderer });
-            world.update(time, tick);
+            world.update(time, tick, shot.id === 'river');
           }
+          // The pole, hull and ripples share the camera's fractional frame time.
+          // A fixed-tick pose would freeze or double-step when capture speed varies.
+          if (shot.id === 'river') world.updateRiver?.(time + cityClock, camera);
           traffic.writeMatrices(THREE.MathUtils.clamp(cityClock / tick, 0, 1));
           if (lampN > .05) updateLampLights(focus.x, focus.z, dt);
           world.treeFocus(camera.position.x, camera.position.z);
