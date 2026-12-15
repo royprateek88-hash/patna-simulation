@@ -2,33 +2,13 @@
 // Widths, untagged entrances, finishes and fittings are visual estimates.
 import * as THREE from 'three';
 import { box, cyl, merge, paint, rng } from '../core/geo.js';
-import { signTexture } from '../core/tex.js';
 import { grillTexture } from '../world/city-atlas.js';
 import { boundary, paths } from './maidan-survey.js';
 import { maidanContains } from './landmark-patch.js';
 import { GROUND } from './data.js';
 
-const edges = [];
-let perimeter = 0;
-for (let i=0;i<boundary.length;i++) {
-  const [x,z]=boundary[i], [bx,bz]=boundary[(i+1)%boundary.length];
-  const length=Math.hypot(bx-x,bz-z);
-  edges.push({x,z,u:(bx-x)/length,v:(bz-z)/length,length,start:perimeter});
-  perimeter+=length;
-}
-const along = (e,t) => [e.x+t*e.u,e.z+t*e.v];
-// Snap the approaches to the boundary. The east gate has a surveyed number.
-const gates = [[-195,185],[-92,222],[-46,339],[-94.5,560.2],[-142,730],[-260,825],
-  [-358.3,838.5],[-508,793],[-554,665],[-521,540],[-487,455],[-397,263],[-300,184]].map(([x,z])=>{
-  let best=Infinity, gate;
-  for (const e of edges) {
-    const t=Math.min(e.length,Math.max(0,(x-e.x)*e.u+(z-e.z)*e.v));
-    const [a,b]=along(e,t), d=Math.hypot(x-a,z-b);
-    if (d<best) { best=d; gate={x:a,z:b,u:e.u,v:e.v,s:e.start+t}; }
-  }
-  return gate;
-});
-export const nearGate = (x,z) => gates.some(g => Math.abs((x-g.x)*g.u+(z-g.z)*g.v)<7 && Math.hypot(x-g.x,z-g.z)<26);
+import { edges, gates, along, perimeter, nearGate } from './maidan-gates.js';
+export { nearGate };
 
 function paradeTracks(scene,W,low) {
   // One clipped, mipmapped surface for all crossings. No stacked strips at
@@ -123,7 +103,20 @@ function paradeFlag(scene,W,x,z) {
 
 export function gandhiMaidan(scene,W,terrain,low) {
   paradeTracks(scene,W,low);
-  const masonry=[], rails=[], signs=[], eastSigns=[];
+  const masonry=[], rails=[], signs=[];
+  // Both faces of all 13 gates share a single atlas.
+  const atlas=document.createElement('canvas');
+  atlas.width=1024; atlas.height=1024;
+  const ctx=atlas.getContext('2d');
+  ctx.textAlign='center'; ctx.fillStyle='#203b65'; ctx.fillRect(0,0,1024,1024);
+  gates.forEach((g,i)=>{
+    const x=i%4*256, y=Math.floor(i/4)*256;
+    ctx.strokeStyle='#ffedc1'; ctx.lineWidth=5; ctx.strokeRect(x+10,y+10,236,236);
+    ctx.fillStyle='#fff4da';ctx.font='bold 36px sans-serif';
+    ctx.fillText('गांधी मैदान',x+128,y+55,208);
+    ctx.font='bold 120px Arial';ctx.fillText(i+1,x+128,y+170);
+    ctx.font='bold 24px Arial';ctx.fillText('GANDHI MAIDAN',x+128,y+219,210);
+  });
   const block=(w,h,d,x,y,z,yaw,c)=>masonry.push(paint(box(w,h,d,x,y,z,yaw),c));
   const road=(x,z,pad)=>{
     const cls=W.streetCls(x,z,pad);
@@ -142,23 +135,30 @@ export function gandhiMaidan(scene,W,terrain,low) {
       const panels=Math.ceil((end-start)/5.4), len=(end-start)/panels;
       if (len<.15) continue;
       for (let j=0;j<panels;j++) {
-        const t=start+len*j, [x,z]=along(e,t+len/2);
-        if ([0,.25,.5,.75,1].some(f=>road(...along(e,t+f*len),.84))) continue;
-        const [px,pz]=along(e,t), y=terrain.at(x,z);
+        const t=start+len*j;
+        // The surveyed fence sometimes coincides with the rendered kerb.
+        // Follow the kerb inland, leaving genuine street crossings clear.
+        let inset=0;
+        const inner=s=>[e.x+e.u*s-e.v*inset,e.z+e.v*s+e.u*inset];
+        while (inset<=3 && [0,.25,.5,.75,1].some(f=>road(...inner(t+f*len),.84))) inset+=.5;
+        if(inset>3) continue;
+        const [x,z]=inner(t+len/2), [px,pz]=inner(t), y=terrain.at(x,z);
         block(.4,.68,len,x,y+.34,z,yaw,0xb46852);
         block(.5,.1,len,x,y+.73,z,yaw,0xedcfaf);
-        block(.55,2,.55,px,y+1,pz,yaw,0xe6be9b);
-        block(.68,.13,.68,px,y+2,pz,yaw,0xa44d39);
+        if (!gates.some(g=>Math.abs(g.s-e.start-t)<5.9)) {
+          block(.55,2,.55,px,y+1,pz,yaw,0xe6be9b);
+          block(.68,.13,.68,px,y+2,pz,yaw,0xa44d39);
+        }
         block(.12,.085,len,x,y+1.86,z,yaw,0x25563e);
         const panel=new THREE.PlaneGeometry(len,1.1).rotateY(yaw+Math.PI/2).translate(x,y+1.32,z);
         const uv=panel.attributes.uv;
         for (let k=0;k<uv.count;k++) uv.setX(k,uv.getX(k)*len);
         rails.push(panel.toNonIndexed());
-        W.addOBB(x,z,.28,len/2,yaw,y,2);
+        W.addOBB(x,z,.28,len/2,yaw,y,2).maidan=true;
       }
     }
   }
-  const installed=[];
+  const installed=[], thresholds=[];
   for (const g of gates) {
     const {u,v}=g, yaw=Math.atan2(u,v);
     // The road mesh can reach inside the park at the eastern entrance.
@@ -168,17 +168,47 @@ export function gandhiMaidan(scene,W,terrain,low) {
       inset+=.5; x=g.x-v*inset; z=g.z+u*inset;
     }
     if (inset>=12) continue;
-    const y=terrain.at(x,z);
+    const y=terrain.at(x,z), id=gates.indexOf(g), iron=0x242627;
     for (const side of [-1,1]) {
       const a=x+side*u*5,b=z+side*v*5;
-      block(1.1,5.6,1.1,a,y+2.8,b,yaw,0xd98666);
-      block(1.5,.38,1.5,a,y+.19,b,yaw,0x8c4936);
-      block(1.42,.28,1.42,a,y+5.59,b,yaw,0xf6d4aa);
-      W.addOBB(a,b,.62,.62,yaw,y,5.7);
+      // Gate 10 reference. Dressed stone piers, recessed plaques and lamps.
+      block(1.15,3.24,1.15,a,y+1.62,b,yaw,0x615553);
+      for (const [h,w,d] of [[.18,1.42,.36],[.46,1.25,.18],[2.95,1.23,.11],[3.21,1.39,.16]]) {
+        block(w,d,w,a,y+h,b,yaw,0xa18a79);
+      }
+      masonry.push(paint(cyl(.51,.96,.42,4,a,y+3.50,b).translate(-a,0,-b)
+        .rotateY(yaw+Math.PI/4).translate(a,0,b),0x76615a));
+      masonry.push(paint(cyl(.08,.13,.26,8,a,y+3.84,b),iron),
+        paint(cyl(.24,.11,.32,10,a,y+4.12,b),0xffe4b1),paint(cyl(.13,.3,.12,10,a,y+4.34,b),iron));
+      W.lampPos?.push([a,y+4.1,b,3.5]);
+      W.addOBB(a,b,.68,.68,yaw,y,3.7).maidan=true;
+      for (const d of [-1,1]) {
+        const face=new THREE.PlaneGeometry(.97,.97).rotateY(yaw+d*Math.PI/2)
+          .translate(a+d*.59*v,y+2.18,b-d*.59*u);
+        const uv=face.attributes.uv;
+        for (let i=0;i<uv.count;i++) uv.setXY(i,(id%4+uv.getX(i))/4,(3-Math.floor(id/4)+uv.getY(i))/4);
+        signs.push(face.toNonIndexed());
+        block(.06,.82,.74,a+d*.58*v,y+1.1,b-d*.58*u,yaw,0x897567);
+        block(.05,.69,.61,a+d*.61*v,y+1.1,b-d*.61*u,yaw,0x4a4141);
+      }
+      // Open leaves sit inside the wall, with an unobstructed centre.
+      const leaf=(t,h,len,height,width)=>block(len,height,width,x+side*4.29*u-v*t,y+h,z+side*4.29*v+u*t,yaw,iron);
+      for (const h of [.27,1.21,2.14]) leaf(2.1,h,4.3,h===.27?.35:.17,.12);
+      for (let i=0;i<=24;i++) {
+        const h=2.32+.48*(1-i/24)**2;
+        leaf(.175*i,h/2+.07,i%6===0?.095:.042,h,.075);
+      }
+      W.addOBB(x+side*4.29*u-2.1*v,z+side*4.29*v+2.1*u,2.15,.08,yaw,y,2.9).maidan=true;
     }
-    block(.68,1.25,9.1,x,y+4.93,z,yaw,0x914030);
-    for (const d of [-1,1]) (g===gates[6]?eastSigns:signs).push(new THREE.PlaneGeometry(8.8,1.18)
-      .rotateY(yaw+d*Math.PI/2).translate(x+d*.37*v,y+4.93,z-d*.37*u).toNonIndexed());
+    // Continue the paved entrance to the kerb without covering road lanes.
+    let reach=0;
+    while (reach<7 && ![-4,-2,0,2,4].some(t=>road(x+u*t+v*(reach+.5),z+v*t-u*(reach+.5),.12))) reach+=.5;
+    const depth=reach+4, cx=x+v*(reach-4)/2, cz=z-u*(reach-4)/2;
+    for (let j=0;j<depth*2;j++) {
+      const t=(j+.5)/2-4;
+      block(.5,.13,8.24,x+v*t,y+.025,z-u*t,yaw,j%2?0xb89983:0xb4937f);
+    }
+    thresholds.push({cx,cz,u,v,depth,y:y+.09});
     installed.push([x,z]);
   }
   // Reviewing dais facing the parade rectangle.
@@ -211,10 +241,18 @@ export function gandhiMaidan(scene,W,terrain,low) {
     const mesh=new THREE.Mesh(merge(rails),new THREE.MeshStandardMaterial({map:grillTexture(),alphaTest:.45,side:THREE.DoubleSide,color:0x2f5a3c}));
     mesh.name='Maidan ironwork';scene.add(mesh);
   }
-  for (const group of [signs,eastSigns]) {
-    if (!group.length) continue;
-    const map=signTexture(group===eastSigns ? ['गांधी मैदान  •  गेट ७','GANDHI MAIDAN  •  GATE 7'] : ['गांधी मैदान  •  पटना','GANDHI MAIDAN'],{hwy:true,w:1024,h:160,bg:'#285440',font:'bold 58px "Kohinoor Devanagari", Arial, sans-serif'});
-    scene.add(new THREE.Mesh(merge(group),new THREE.MeshStandardMaterial({map,roughness:.8})));
+  if (signs.length) {
+    const map=new THREE.CanvasTexture(atlas);
+    map.colorSpace=THREE.SRGBColorSpace; map.anisotropy=4;
+    scene.add(new THREE.Mesh(merge(signs),new THREE.MeshStandardMaterial({map,roughness:.8})));
   }
+  W.maidanEntry=(x,z)=>{
+    if (!nearGate(x,z)) return null;
+    for(const g of thresholds) {
+      const a=x-g.cx,b=z-g.cz;
+      if(Math.abs(a*g.u+b*g.v)<4.12 && Math.abs(a*g.v-b*g.u)<g.depth/2) return g.y;
+    }
+    return null;
+  };
   W.maidanInfo={perimeter,gates:installed,paths:W.maidanPaths.length};
 }

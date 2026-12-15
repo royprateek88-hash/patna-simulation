@@ -1,3 +1,4 @@
+import { nearGate } from './maidan-gates.js';
 import { frontageIndex } from './localities.js';
 // Real OSM / Microsoft footprints dressed as Patna houses (the same facade atlas, paints and roof clutter
 // as the compact world's mohalla, src/world/city-houses.js), streamed by distance:
@@ -570,6 +571,7 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, cle
     const { D, E } = K.tile();
     const wires = [-.58, 0, .58];
     const poleClear = (x, z) => {
+      if (nearGate(x,z)) return false;
       const ground = groundAt(x, z);
       return !party(x, z, null) && clearRoadVolume(x, z, .73, ground + .1, ground + 8.45);
     };

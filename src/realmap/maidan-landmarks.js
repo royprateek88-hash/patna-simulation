@@ -14,7 +14,7 @@ import { hedgeGeometry, cardFoliageMaterial, cardDepthMaterial } from './trees.j
 import { stoneLook } from './road-look.js';
 import { grillTexture } from '../world/city-atlas.js';
 
-import { LANDMARK_MODELS, CONVENTION_WINGS } from './landmark-patch.js';
+import { LANDMARK_MODELS, MAIDAN_FRONTS, CONVENTION_WINGS } from './landmark-patch.js';
 export { LANDMARK_MODELS };
 
 const C = (hex) => hex;   // colours below are sRGB hex, read off the photographs
@@ -679,12 +679,210 @@ function cusped(w, y0) {
 }
 
 // all six; `lights` collects the floodlights (W.lampPos format), `night` the n => {} setters
+// Each frontage is built in a local frame with +Z facing the street.
+// Merge the six buildings by material after placement.
+function maidanFrontages(scene,W,terrain) {
+  const combined=kit(), labels=[], entrances=[], planting=[], paving=[];
+  const lobby=facadeTexture('lobbyGlass',1024,256,(g,w,h)=>{
+    const light=g.createLinearGradient(0,0,0,h);
+    for(const [t,c] of [[0,'#1c2426'],[.18,'#817563'],[.32,'#393738'],[.7,'#46352c'],[1,'#a58261']]) light.addColorStop(t,c);
+    g.fillStyle=light;g.fillRect(0,0,w,h);
+    for(let i=0;i<16;i++) {
+      const x=64*i;
+      g.fillStyle='#ffdb91'; g.fillRect(x+10,28,41,4);
+      g.fillStyle='#211e1a';g.fillRect(x+1,70,5,133);
+      g.fillStyle=i%3?'#8d6842':'#c1975c';g.fillRect(x+7,76,51,119);
+      for(let j=0;j<4;j++) {
+        g.fillStyle='#463331';g.fillRect(x+7,92+j*30,51,10);
+        g.fillStyle='#f9d79a';g.fillRect(x+7,102+j*30,51,2);
+      }
+    }
+    g.fillStyle='rgba(35,58,70,.53)';g.fillRect(0,0,w,h);
+    for(let x=0;x<w;x+=128) {
+      g.fillStyle='rgba(175,209,221,.15)';
+      g.beginPath();g.moveTo(x,0);g.lineTo(x+74,0);g.lineTo(x+18,180);g.lineTo(x-47,180);g.fill();
+      g.fillStyle='#25282a'; g.fillRect(x,0,5,h); g.fillRect(x,54,128,5);
+      g.fillStyle='#d4c3a1';g.fillRect(x+5,0,2,h);
+    }
+    g.fillStyle='#302c27'; g.fillRect(0,240,w,16);
+  });
+  const solid=(...args)=>{const o=W.addOBB(...args); o.maidan=true; return o;};
+  const atlas=facadeTexture('maidanLabels',1024,768,(g,w)=>{
+    MAIDAN_FRONTS.forEach(({n,id},i)=>{
+      g.fillStyle=['#634531','#302627','#972428','#322c31','#82401f','#204459'][i];
+      g.fillRect(0,i*128,w,128);
+      g.textAlign='center'; g.textBaseline='middle'; g.fillStyle='#fff1cd';
+      g.font='bold 78px "Kohinoor Devanagari", Arial, sans-serif';
+      const title=id==='udyog'?'उद्योग भवन   UDYOG BHAWAN':id==='khadi'?'खादी मॉल   KHADI MALL':n.toUpperCase();
+      g.fillText(title,w/2,i*128+65,960);
+    });
+  });
+  MAIDAN_FRONTS.forEach((L,i)=>{
+    const {id,h,ring}=L, k=kit();
+    let {x,z,yaw,w,d}=L;
+    const base=terrain.at(x,z)-.12;
+    if (ring) {
+      const [[a,b],[c,e]]=ring.slice(1,3);
+      x=(a+c)/2; z=(b+e)/2; yaw=yawFor(c-a,e-b); w=Math.hypot(c-a,e-b); d=0;
+      walls(ring,base,base+h,4,3,combined.parts.render,0xd6c4a8);
+      roof(ring,base+h,combined.parts.render,0x99938a);
+      solid(L.x,L.z,46,23,0,base,h).footprint=ring;
+    } else {
+      solid(x,z,w/2,d/2,yaw,base,h);
+    }
+    const f=d/2, cream=0xf1e1c7, red=0x733932, glass=0x75909a;
+    const panel=(a,b,width,height,depth,colour,kind='render',out=0)=>
+      k.box(kind,width,height,depth,a,b,f+out+depth/2,colour);
+    const pane=(a,b,width,height,col=glass)=>panel(a,b,width,height,.075,col,'glass');
+    const fin=(a,b,width,height,col=cream)=>panel(a,b,width,height,.34,col);
+    const cinema=id==='mona'||id==='regent';
+    let titleY=4.1,titleW=Math.min(14,w*.81),titleZ=.58;
+    if (!ring) {
+      k.box('render',w,h,d,0,0,0,id==='regent'?0x77362c:cream);
+      k.box('render',w+.36,.34,d+.36,0,h,0,0xd9d4c7);
+      k.box('render',w*.36,1.7,d*.32,-w*.12,h+.34,-1,0xc9beab);
+      for (const side of [-1,1]) for (let j=0;j<Math.floor(d/4);j++) {
+        const a=side*(w/2+.035),b=-d/2+2.1+j*4;
+        for (let t=4;t<h-2.3;t+=3.5) k.box('glass',.1,1.75,2.1,a,t,b,0x516875);
+      }
+    }
+    const bays=Math.round(w/3.45);
+    for (let j=0;j<bays;j++) {
+      const a=w*((j+.5)/bays-.5);
+      const bh=id==='khadi'?2.65:3.56;
+      const door=new THREE.PlaneGeometry(w/bays-.23,bh);
+      const uv=door.attributes.uv;
+      for(let t=0;t<uv.count;t++) uv.setX(t,(j+uv.getX(t))/4);
+      entrances.push(door.translate(a,bh/2+.22,f+.082).rotateY(yaw).translate(x,base,z).toNonIndexed());
+      if(Math.abs(a)<4) for(const side of [-1,1]) panel(a+.15*side,1,.038,.8,.08,0xe7c691,'metal',.09);
+    }
+    // The paved apron ends before the nearest live street or service lane.
+    const ca=Math.cos(yaw),sa=Math.sin(yaw);
+    const at=(a,t)=>[x+ca*a+sa*(f+t),z-sa*a+ca*(f+t)];
+    let depth=0;
+    for(let t=.5;t<=(id==='maurya'?10:7);t+=.5) {
+      if ([-.46,-.23,0,.23,.46].some(q=>W.streetCls(...at(q*w,t),.32)>=0)) break;
+      depth=t;
+    }
+    if(depth>0) {
+      const [cx,cz]=at(0,depth/2);
+      paving.push({cx,cz,ca,sa,width:.46*w,length:depth/2,y:base+.22});
+      const strips=Math.ceil(depth/1.1);
+      for(let j=0;j<strips;j++) {
+        const z0=f+(j+.5)*depth/strips;
+        k.box('render',w*.92,.2,depth/strips,0,.02,z0,j%2?0xb9ac98:0xb2a691);
+      }
+      for(const side of [-1,1]) if(depth>=3.5) {
+        const start=id==='maurya'?9:4, length=w*.44-start;
+        if(length<1) continue;
+        const c=side*(start+length/2), t=depth-1;
+        k.box('render',length,.54,.95,c,.22,f+t,0x986757);
+        k.box('render',length+.1,.11,1.05,c,.76,f+t,0xe8d4ae);
+        solid(...at(c,t),length/2,.5,yaw,base,.87);
+        for(let j=.4;j<length;j+=.68) {
+          const [px,pz]=at(side*(start+j),t);
+          planting.push(new THREE.Matrix4().makeRotationY(j).scale(new THREE.Vector3(.88,.8+.17*Math.sin(7*j),.88)).setPosition(px,base+.78,pz));
+        }
+      }
+    }
+    if (id==='maurya') {
+      // Deep, individually framed windows above the double-height lobby.
+      for (let row=0;row<4;row++) for(let j=0;j<15;j++) {
+        const a=(j-7)*3.34,b=8.7+row*3.5;
+        pane(a,b,2.86,2.54,(row+j)%4?0x4c545a:0x706760);
+        panel(a,b,.07,2.54,.05,0x393a38,'metal',.08);
+        fin(a,b-.39,3.34,.4);
+        fin(a-1.53,b,.29,3.1);
+      }
+      for(let j=-4;j<=4;j++) {
+        pane(j*5.5,3.88,5.29,4.26);
+        k.box('render',.85,8.3,.9,j*5.5,0,f+1.7,cream);
+      }
+      panel(0,8.1,w,.5,2.45,cream);
+      panel(0,4.8,16,.48,6.1,0xb59a77);
+      for(const side of [-1,1]) k.box('render',.8,4.8,.8,side*7,0,f+5.4,cream);
+      titleY=5.14;titleZ=6.13;
+      solid(x+Math.sin(yaw)*(f+1.1),z+Math.cos(yaw)*(f+1.1),w/2,1.1,yaw,base,8.3);
+      for(const side of [-1,1]) solid(x+Math.sin(yaw)*(f+5.4)+side*7*Math.cos(yaw),
+        z+Math.cos(yaw)*(f+5.4)-side*7*Math.sin(yaw),.4,.4,yaw,base,4.8);
+    } else if(id==='panache') {
+      pane(0,5.1,6.6,17.5);
+      for(const side of [-1,1]) {
+        fin(side*3.65,4.9,.75,18.1);
+        for(let row=0;row<5;row++) {
+          const b=5.15+row*3.5;
+          pane(side*7.18,b,6.31,2.73);
+          fin(side*7.18,b+2.73,6.55,.71,red);
+        }
+      }
+      pane(0,22.95,w,8.07,0x86a7ba);
+      for(let j=-3;j<=3;j++) panel(j*.98,5.1,.055,17.5,.08,0x5b5957,'metal',.09);
+      for(const side of [-1,1]) for(let j=0;j<5;j++) for(let q=0;q<3;q++)
+        panel(side*(5.6+q*1.55),5.15+j*3.5,.05,2.73,.073,0x595455,'metal',.08);
+      for(let j=-6;j<=6;j++) panel(j*1.73,22.95,.082,8.1,.11,0x363436,'metal',.08);
+      for(let j=0;j<=9;j++) panel(0,5.2+j*2.84,j<7?6.6:w,.09,.09,0x454245,'metal',.11);
+      for(let j=-2;j<=2;j++) fin(j*4.79,0,.62,4.8,0xae8964);
+      panel(0,3.86,w,1.3,.78,red);titleY=4.55;titleZ=.82;
+    } else if(id==='udyog') {
+      for(let row=0;row<6;row++) {
+        const b=3.95+row*3.02;
+        panel(0,b-.24,w,.29,.67,0xebe1cb);
+        for(let j=0;j<22;j++) pane((j-10.5)*3.05,b,2.78,2.02,(j+row)%3?0x485759:0x938677);
+      }
+      for(let j=-11;j<=11;j++) fin(j*3.05,3.6,.24,18.4,0xf3e6d2);
+      titleY=22.42;titleW=19;
+    } else if(cinema) {
+      const count=id==='regent'?2:4;
+      for(let j=0;j<count;j++) {
+        const a=w*((j+.5)/count-.5);
+        panel(a,6.5,w/count-.62,h-7,.25,0x393436);
+        panel(a,6.85,w/count-1.3,h-7.7,.12,j%2?0x964438:0x315065,'render',.27);
+        for(let t=-2;t<=2;t++) panel(a+t*1.15,7,.13,h-8.1,.15,0xdfbe8c,'metal',.4);
+      }
+      panel(0,3.84,w,.72,1.66,0x492923);
+      panel(0,4.56,w,.16,1.72,0xffcf77);
+      titleY=5.38;titleW=15;
+    } else {
+      pane(0,3.25,w-.35,6.56);
+      for(let j=-9;j<=9;j++) if(Math.abs(j)>3) fin(j*1.1,3.1,.39,7.1,0xa45a34);
+      for(const b of [3.05,6.55,9.86]) panel(0,b,w,.3,.45,cream);
+      titleY=3.5;
+    }
+    panel(0,titleY-titleW/16,titleW,titleW/8,.12,0x322c25,'render',titleZ-.12);
+    const sign=new THREE.PlaneGeometry(titleW,titleW/8).translate(0,titleY,f+titleZ+.014);
+    const uv=sign.attributes.uv;
+    for(let j=0;j<uv.count;j++) uv.setY(j,(5-i+.02+.96*uv.getY(j))/6);
+    labels.push(sign.rotateY(yaw).translate(x,base,z).toNonIndexed());
+    for (const [kind,parts] of Object.entries(k.parts)) for(const geo of parts)
+      combined.parts[kind].push(geo.rotateY(yaw).translate(x,base,z));
+  });
+  W.maidanApron=(x,z)=>{
+    if(x< -590 || x> -170 || z<180 || z>980) return null;
+    for(const p of paving) {
+      const a=x-p.cx,b=z-p.cz;
+      if(Math.abs(a*p.ca-b*p.sa)<p.width && Math.abs(a*p.sa+b*p.ca)<p.length) return p.y;
+    }
+    return null;
+  };
+  if(planting.length) {
+    const shrubs=new THREE.InstancedMesh(hedgeGeometry(),cardFoliageMaterial('hedge',{wind:.55,alphaTest:.45}),planting.length);
+    planting.forEach((m,i)=>{shrubs.setMatrixAt(i,m);shrubs.setColorAt(i,new THREE.Color(.7,.85,.61));});
+    shrubs.customDepthMaterial=cardDepthMaterial(.45);
+    shrubs.castShadow=shrubs.receiveShadow=true;
+    scene.add(shrubs);
+  }
+  scene.add(new THREE.Mesh(merge(entrances),new THREE.MeshStandardMaterial({map:lobby,roughness:.23})));
+  emit(scene,'Maidan frontages',combined,0,0,0,0);
+  scene.add(new THREE.Mesh(merge(labels),new THREE.MeshStandardMaterial({map:atlas,roughness:.75})));
+}
+
 export function maidanLandmarks(scene, W, terrain) {
   const flood = [], night = [];
   const build = [
     ['sabhyata', () => sabhyataDwar(scene, W, terrain, flood)],
     ['biscomaun', () => biscomaun(scene, W, terrain, night)],
     ['gyan', () => gyanBhawan(scene, W, terrain, night)],
+    ['frontages', () => maidanFrontages(scene,W,terrain)],
     ['wings', () => conventionWings(scene, W, terrain)],
     ['bapu', () => bapuSabhagar(scene, W, terrain)],
     ['skm', () => skMemorial(scene, W, terrain)],
@@ -694,6 +892,7 @@ export function maidanLandmarks(scene, W, terrain) {
   for (const [id, f] of build) {
     try { f(); built.push(id); } catch (e) { console.warn('landmark ' + id + ' failed', e); }
   }
+  if (built.includes('frontages')) built.push(...MAIDAN_FRONTS.map(L=>L.id));
   if (W.statueBuilt) built.push('gandhi');   // cityside.js builds the Gandhi statue
   for (const l of flood) W.lampPos?.push(l);
   for (const f of night) W.nightSet?.push(f);
