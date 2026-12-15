@@ -16,7 +16,7 @@ const NOTES = {
   ultra: 'Sharpest shadows, most people and trees; resolution adapts to hold the frame rate.',
 };
 
-export function createMenu({ settings, save, apply, quality, actions, getStarterCar, onToggle }) {
+export function createMenu({ settings, save, apply, quality, automaticQuality = quality, laptop = false, actions, getStarterCar, onToggle }) {
   const root = document.createElement('div');
   root.id = 'pause'; root.className = 'hidden';
   root.innerHTML = `
@@ -34,6 +34,7 @@ export function createMenu({ settings, save, apply, quality, actions, getStarter
           <h3>Graphics</h3>
           <div class="seg" data-key="quality">${PRESETS.map(([value, label]) => `<button data-value="${value}">${label}</button>`).join('')}</div>
           <p class="note" data-note></p>
+          <label class="row check"><span>Laptop mode<br><small>Lower GPU and crowd load on Balanced or Low</small></span><input type="checkbox" data-key="laptop"></label>
           <label class="row check"><span>Ambient occlusion</span><input type="checkbox" data-key="ao"></label>
           <label class="row check"><span>Film grain and vignette</span><input type="checkbox" data-key="grain"></label>
           <label class="row check"><span>Estimated buildings<br><small>houses no dataset records; applies as districts load</small></span><input type="checkbox" data-key="estimatedBuildings"></label>
@@ -60,13 +61,18 @@ export function createMenu({ settings, save, apply, quality, actions, getStarter
   if (help) root.querySelector('[data-pane="controls"]').innerHTML = `<h3>Controls</h3><div class="keys">${help.innerHTML}</div>`;
   let open = false;
 
+  let chosePreset = false, requestedLaptop = laptop;
   const carPicker = root.querySelector('#pauseStarterCar');
   function sync() {
     for (const input of root.querySelectorAll('input[data-key]')) {
       if (input.type === 'checkbox') input.checked = !!settings[input.dataset.key]; else input.value = settings[input.dataset.key];
     }
     for (const button of root.querySelectorAll('.seg button')) button.classList.toggle('on', button.dataset.value === settings.quality);
-    const chosen = settings.quality, differs = chosen !== 'auto' && chosen !== quality;
+    const chosen = settings.quality, target = chosen === 'auto' ? (chosePreset ? automaticQuality : quality) : chosen;
+    const laptopSwitch = root.querySelector('[data-key="laptop"]');
+    laptopSwitch.checked = requestedLaptop;
+    laptopSwitch.disabled = target !== 'balanced' && target !== 'low';
+    const differs = target !== quality || (!laptopSwitch.disabled && laptopSwitch.checked !== laptop);
     note.innerHTML = NOTES[chosen] + (differs ? ' <button data-act="reload">Reload to apply</button>' : chosen === 'auto' ? ` Running ${quality}.` : '');
     root.querySelector('[data-key="ao"]').disabled = quality === 'low';
   }
@@ -82,6 +88,10 @@ export function createMenu({ settings, save, apply, quality, actions, getStarter
   root.addEventListener('input', (event) => {
     const input = event.target.closest('input[data-key]'); if (!input) return;
     settings[input.dataset.key] = input.type === 'checkbox' ? input.checked : Number(input.value);
+    if (input.dataset.key === 'laptop') {
+      requestedLaptop = input.checked;
+      save(); sync(); return;
+    }
     apply(settings); save();
   });
   // the backdrop closes the menu only for a click that also started on it
@@ -89,12 +99,12 @@ export function createMenu({ settings, save, apply, quality, actions, getStarter
   root.addEventListener('pointerdown', (event) => { downOnBackdrop = event.target === root; });
   root.addEventListener('click', (event) => {
     const preset = event.target.closest('.seg button');
-    if (preset) { settings.quality = preset.dataset.value; save(); sync(); return; }
+    if (preset) { chosePreset = true; settings.quality = preset.dataset.value; save(); sync(); return; }
     const act = event.target.closest('[data-act]')?.dataset.act;
     if (act === 'resume') toggle(false);
     else if (act === 'reset') { actions.reset(); toggle(false); }
     else if (act === 'restart') actions.restart();
-    else if (act === 'reload') actions.reload();
+    else if (act === 'reload') actions.reload(chosePreset);
     else if (act === 'controls') show(panes[1].classList.contains('hidden') ? 'controls' : 'settings');
     else if (act === 'car') {
       fillCarPicker(carPicker, getStarterCar());

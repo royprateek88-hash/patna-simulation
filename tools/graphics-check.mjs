@@ -16,7 +16,7 @@ for (const [preset, loc, hour, weather] of [
   );
   try {
     const query =
-      '?capture&intro=0&mode=custom&traffic=35&q=' +
+      '?capture&intro=0&mode=custom&traffic=35&laptop=0&q=' +
       preset +
       '&loc=' +
       loc +

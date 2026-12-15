@@ -16,7 +16,10 @@ const TYPES = {
 
 export async function launch({ width = 1280, height = 720, scale = 1, mobile = false } = {}) {
   const { chromium } = require('playwright-core');
-  const browser = await chromium.launch({ headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
+  // Keep Chromium's native backend and driver checks on Windows and Linux.
+  // Forcing the Mac backend there can turn a laptop profile into a software render.
+  const backend = process.platform === 'darwin' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : [];
+  const browser = await chromium.launch({ headless: true, args: [...backend, '--enable-gpu', '--mute-audio'] });
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale,
     ...(mobile ? { screen: { width, height }, isMobile: true, hasTouch: true } : {}) });
   return { browser, context };

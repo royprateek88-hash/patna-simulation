@@ -231,7 +231,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     return r < 0.46 ? 0 : r < 0.72 ? 1 : r < 0.86 ? 2 : r < 0.94 ? 3 : 4;
   };
   const n = spots.length;
-  const K = quality.low ? 4 : quality.ultra ? 20 : 14, NEAR = 90;
+  const K = quality.low ? 4 : quality.limited ? 7 : quality.ultra ? 20 : 14, NEAR = 90;
   const group = new THREE.Group(); group.name = 'near trees';
   const zero = new THREE.Matrix4().makeScale(0, 0, 0), cc = new THREE.Color();
   const tl = new THREE.TextureLoader();

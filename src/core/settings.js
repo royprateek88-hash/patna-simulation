@@ -1,7 +1,7 @@
 // Player settings kept between visits. A URL parameter always wins for the visit it is given in
 // (?q=low, ?shake=0), which is what the capture and check tools rely on.
 const KEY = 'gangapath.settings.v1';
-const DEFAULTS = { quality: 'auto', ao: true, bloom: 1, grain: true, shake: 1, sensitivity: 1, volume: 0.8, sound: true, estimatedBuildings: true };
+const DEFAULTS = { quality: 'auto', laptop: null, ao: true, bloom: 1, grain: true, shake: 1, sensitivity: 1, volume: 0.8, sound: true, estimatedBuildings: true };
 
 function store() {
   try { const s = window.localStorage; s.getItem(KEY); return s; } catch { return null; }
@@ -26,6 +26,15 @@ export const hasCoarsePointer = () => matchMedia('(pointer: coarse)').matches;
 
 export const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+// Browsers can hide RAM or report more threads than a small integrated GPU
+// can keep up with, so the player can override the startup hint.
+export function laptopMode() {
+  const choice = new URLSearchParams(location.search).get('laptop');
+  if (choice === '1' || choice === '0') return choice === '1';
+  if (typeof settings.laptop === 'boolean') return settings.laptop;
+  return (navigator.deviceMemory || Infinity) <= 4 || (navigator.hardwareConcurrency || Infinity) <= 4;
+}
 
 export function autoQuality() {
   const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;

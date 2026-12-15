@@ -854,6 +854,7 @@ export class AvatarPool {
     this.free = this.templates.map(() => []);
     this.active = new Set();
     this.count = 0;
+    this.shadowRange = 19;
     this.nearPose = 18; this.midPose = 34;   // m: posed every frame / every 2nd frame / every 4th beyond
     this.far = far && this.templates.length ? new FarCrowd(scene, this.templates, capacity) : null;
     this.farPose = 36; this.farPeople = new Set();
@@ -951,7 +952,7 @@ export class AvatarPool {
       r.position.set(p.x, p.y + (mocapFall ? 0 : f * 0.12), p.z);
       r.rotation.set(mocapFall ? 0 : -f * Math.PI / 2 * 0.96, p.yaw, 0, 'YXZ'); r.scale.setScalar(p.s);
       const d2 = (p.x - fx) ** 2 + (p.z - fz) ** 2;
-      a.shadow(d2 < 19 ** 2);
+      a.shadow(d2 < this.shadowRange ** 2);
       if (a.scanNear) {
         const near = d2 < (a.scanNear.visible ? 8.5 : 7.5) ** 2;
         a.scanNear.visible = near;
@@ -968,7 +969,7 @@ export class AvatarPool {
       const seen = !camera || lod.frustum.intersectsSphere(lod.sphere.set(lod.s, 1.35 * p.s));
       const critical = !a.cur || a.pt || p.flinch || f || p.body || p.mode === 'fight' || a.fw > 0.01 || p.umbO > 0.02 || p.coverO > 0.02;
       if (!seen && !critical) {
-        r.visible = d2 < 19 ** 2;
+        r.visible = d2 < this.shadowRange ** 2;
         if (!r.visible || d2 > 9) {
           const every = 6;
           const due = r.visible && p.poseTime >= (every - 0.5) / 60 && ((lod.tick + (a.slot ??= lod.slots++)) % every === 0 || p.poseTime > every / 60 + 0.08);
