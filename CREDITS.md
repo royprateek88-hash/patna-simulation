@@ -37,7 +37,9 @@
 
 ## Checkpoint officer
 
-The fictional checkpoint constable reuses the [adult cast's](assets/pedestrians/adults/CREDITS.md) male clerk model and animation data. The khaki cloth, beret, moustache, belt, insignia and nameplate are original game artwork in `src/pedestrians/constable.js`. The cap and uniform colours were informed by Santosh Kumar's Patna photograph reproduced on [page 132 of the 2019 Status of Policing in India Report](https://www.csds.in/uploads/custom_files_new/1566973059_Status_of_Policing_in_India_Report_2019_by_Common_Cause_and_CSDS.pdf#page=132). The photo is not bundled.
+The fictional checkpoint constable reuses the [adult cast's](assets/pedestrians/adults/CREDITS.md) male clerk model and animation data. The khaki cloth, beret, belt, insignia and nameplate are original game artwork in `src/pedestrians/constable.js`. The cap and uniform colours were informed by Santosh Kumar's Patna photograph reproduced on [page 132 of the 2019 Status of Policing in India Report](https://www.csds.in/uploads/custom_files_new/1566973059_Status_of_Policing_in_India_Report_2019_by_Common_Cause_and_CSDS.pdf#page=132). The photo is not bundled.
+
+The [fictional officer’s facial texture](assets/pedestrians/adults/constable-face.webp) was generated with OpenAI Imagegen from an orthographic render of the project's adult clerk. The skin shader blends it onto the original animated mesh. Eye movement and blinking use the character rig.
 
 ## People (Sketchfab, by ar.jethin)
 - Indian Man In Tshirt, CC BY 4.0

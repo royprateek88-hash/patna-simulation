@@ -663,13 +663,27 @@ export class Crowd {
       let want = 0, dir = null; p.flinch = Math.max(0, (p.flinch || 0) - dt * 3.8);
       // speeding vehicles: jump clear, or get knocked down if too late
       p.seeCar = null;
+      const onDuty = p.role === 'police' && p.sidewalk?.post && p.mode === 'stand';
+      let attentionCost = Infinity;
       for (const th of localThreats) {
         const dx = p.x - th.x;
         if (Math.abs(dx) >= 14) continue;
         const dz = p.z - th.z;
         if (Math.abs(dz) >= 14 || Math.abs(p.y - (th.y ?? 0)) > 1.4) continue;
-        if (th.spd > 6) p.seeCar = th;
         const d2 = dx * dx + dz * dz;
+        if (th.spd > 6) {
+          if (!onDuty) p.seeCar = th;
+          else {
+            // The order of nearby cars changes at grid boundaries. Watch
+            // one approach until a closer one warrants turning away.
+            const yaw = ang(Math.atan2(-dx,-dz)-p.yaw);
+            const cost = d2 + 25 * (yaw-p.head)**2;
+            if (Math.abs(yaw)<1.47 && cost<attentionCost) {
+              attentionCost=cost;
+              p.seeCar=th;
+            }
+          }
+        }
         if (d2 > 24 || p.mode === 'down' || p.mode === 'getup') continue;
         if (th.vx !== undefined) {
           const speed = Math.max(1, Math.hypot(th.vx, th.vz)), ahead = (dx * th.vx + dz * th.vz) / speed;

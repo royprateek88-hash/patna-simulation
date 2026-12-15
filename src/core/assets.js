@@ -631,11 +631,15 @@ async function loadPeople() {
   const fetchCast = () => Promise.all([
     loadPedestrianCast(ROOT, loader, loadMotion, { adults: true }),
     loadPedestrianCast(ROOT, loader, loadMotion),
-  ]).then(([ad, ped]) => {
+    new THREE.TextureLoader().loadAsync(ROOT+'assets/pedestrians/adults/constable-face.webp').catch(()=>null),
+  ]).then(([ad, ped, faceMap]) => {
     const cast = [...ad, ...ped];
     const source = ad.find(model => model.name === 'patna-clerk');
-    if (source) {
-      try { cast.push(checkpointOfficer(source)); }
+    if (source && faceMap) {
+      faceMap.colorSpace=THREE.SRGBColorSpace;
+      faceMap.flipY=false;
+      faceMap.anisotropy=4;
+      try { cast.push(checkpointOfficer(source, faceMap)); }
       catch (error) { console.warn('[pedestrians] checkpoint officer unavailable', error.message); }
     }
     return cast;
