@@ -286,7 +286,7 @@ function facadeTexture(key, w, h, draw) {
   return (MATS[key] = t);
 }
 // walls round a footprint ring (world coordinates) from y0 to y1, uv in tiles of (tw m, th m)
-function walls(ring, y0, y1, tw, th, list, col = 0xffffff, out = 0, yb = y0) {
+function walls(ring, y0, y1, tw, th, list, col = 0xffffff, out = 0, yb = y0, bays = 0) {
   let s = 0, area = 0;
   for (let i = 0; i < ring.length; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length]; area += ax * bz - bx * az; }
   const sgn = area > 0 ? 1 : -1;
@@ -296,7 +296,8 @@ function walls(ring, y0, y1, tw, th, list, col = 0xffffff, out = 0, yb = y0) {
     const nx = sgn * (bz - az) / L, nz = -sgn * (bx - ax) / L, ox = nx * out, oz = nz * out;
     const g = new THREE.BufferGeometry();
     const P = [ax + ox, y0, az + oz, bx + ox, y0, bz + oz, bx + ox, y1, bz + oz, ax + ox, y0, az + oz, bx + ox, y1, bz + oz, ax + ox, y1, az + oz];
-    const u0 = s / tw, u1 = (s + L) / tw, v0 = (y0 - yb) / th, v1 = (y1 - yb) / th;
+    // Fit a whole number of window bays on each face between the corner fins.
+    const u0 = bays ? 0 : s / tw, u1 = bays ? Math.round(L*bays/tw)/bays : (s + L) / tw, v0 = (y0 - yb) / th, v1 = (y1 - yb) / th;
     const U = [u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1];
     // keep the triangles facing out
     const flip = sgn > 0;   // (A0, B0, B1) faces inward on a counter-clockwise ring
@@ -308,32 +309,111 @@ function walls(ring, y0, y1, tw, th, list, col = 0xffffff, out = 0, yb = y0) {
   }
 }
 const reorder = (a, k) => { const o = []; for (const t of [[0, 2, 1], [3, 5, 4]]) for (const i of t) o.push(...a.slice(i * k, i * k + k)); return o; };
-function roof(ring, y, list, col) {
+function roof(ring, y, list, col, underside = false) {
   const s = new THREE.Shape(ring.map(([x, z]) => new THREE.Vector2(x, -z)));
-  const g = new THREE.ShapeGeometry(s); g.rotateX(-Math.PI / 2); g.translate(0, y, 0);
+  const g = new THREE.ShapeGeometry(s);
+  if (underside) { g.index.array.reverse(); g.computeVertexNormals(); }
+  g.rotateX(-Math.PI / 2); g.translate(0, y, 0);
   list.push(paint(g, col, {}, true));
 }
 
 // ---------------------------------------------------------------- Biscomaun Bhawan
 const BISCOMAUN = [[-286.8, 68.6], [-286.1, 85.2], [-293.5, 102.3], [-307.1, 100.7], [-313.8, 99.5], [-327.0, 95.1], [-327.0, 79.2], [-320.2, 62.3], [-306.0, 61.4], [-299.5, 62.8]];
+// The five-storey Bhawan is a separate block east of the restaurant tower.
+const BHAWAN = [[-294.7,108.5],[-294,125.1],[-301.4,142.2],[-315.4,142.7],[-321.9,141],[-334.9,135],[-334.9,119.1],[-328.1,102.2],[-314,101.1],[-307.5,102.8]];
+function facadeBays(ring, pitch, visit) {
+  for (let i=0; i<ring.length; i++) {
+    const [x,z]=ring[i], [u,v]=ring[(i+1)%ring.length];
+    const len=Math.hypot(u-x,v-z), count=Math.round(len/pitch);
+    const dx=(u-x)/len, dz=(v-z)/len;
+    for (let j=0;j<count;j++) {
+      const t=(j+.5)/count;
+      visit(x+t*(u-x),z+t*(v-z),dz,-dx,yawFor(dx,dz),len/count,i,j);
+    }
+  }
+}
+function biscomaunOffice(scene,W,terrain,night) {
+  const k=kit(), base=terrain.at(-314.5,122)-.1, top=base+18;
+  // Recess the two facing ground floors under their upper slabs. The surveyed
+  // roof outlines almost touch above the service lane between the blocks.
+  const lower=BHAWAN.map(([x,z],i)=>[x,z+(i>=7 ? 1.85 : 0)]);
+  walls(lower,base-.6,base+3.6,4,4,k.parts.render,WHITE);
+  walls(BHAWAN,base+3.6,top,4,4,k.parts.render,WHITE);
+  roof(BHAWAN,base+3.6,k.parts.render,0xc5c1b9,true);
+  roof(BHAWAN,top,k.parts.render,0xbebbb2);
+  walls(lower,base-.65,base+.52,4,4,k.parts.stone,0x797672,.06);
+  for (let f=1;f<=5;f++) {
+    const y=base+f*3.6;
+    walls(BHAWAN,y-.22,y+.05,4,4,k.parts.render,0xd2cec5,.12);
+  }
+  facadeBays(BHAWAN,2.15,(x,z,nx,nz,yaw,w,i,j)=>{
+    const box=(kind,a,b,d,y,off,c)=>k.box(kind,a,b,d,x+nx*off,y,z+nz*off,c,yaw);
+    for(let f=0;f<5;f++) {
+      if (f===0 && (i===0 || i>=6)) continue;
+      const y=base+f*3.6+1.18;
+      if (!f && i===2 && j>=2 && j<=4) {
+        box('glass',w-.1,2.94,.14,base+.1,.1,0x27414b);
+        box('metal',.07,2.94,.09,base+.1,.2,0xbab8ae);
+        continue;
+      }
+      box('glass',w*.76,1.62,.13,y,.08,[0x435863,0x2d4049,0x506169][(f*7+j+i)%3]);
+      box('metal',.06,1.62,.08,y,.16,0xb0aca3);
+      box('render',w*.94,.1,.46,y+1.64,.21,0xe0ded6);
+      if ((i*3+j+f*5)%13===1) {
+        box('render',.83,.49,.47,y-.53,.27,0xcac6bd);
+        box('metal',.64,.31,.05,y-.46,.52,0x797877);
+      }
+    }
+  });
+  const cap=scale(BHAWAN,.55);
+  walls(cap,top+.06,top+.95,4,4,k.parts.render,GREEN);
+  roof(cap,top+.95,k.parts.render,0xc1bfb4);
+  k.box('render',9,.38,3.2,-308.4,base+3.14,143.4,WHITE,.036);
+  for(const x of [-312.35,-304.45]) {
+    k.cyl('stone',.24,.2,base-.35,base+3.15,x,144.5,GREY,10);
+    W.addOBB(x,144.5,.25,.25,0,base,3.15);
+  }
+  for(let i=-7;i<=7;i++) k.box('metal',.088,3.4,.1,-314+i*2,top+.92,136,0x56534d);
+  for(const h of [1.66,3.48]) k.box('metal',29,.065,.08,-314,top+h,136.08,0x5c534d);
+  const map=facadeTexture('bhawanSign',2048,192,(g,w,h)=>{
+    g.textAlign='center'; g.textBaseline='middle'; g.lineWidth=6;
+    for(const [text,x,size] of [['बिस्कोमान भवन',w*.245,168],['BISCOMAUN BHAWAN',w*.75,116]]) {
+      g.font='900 '+size+'px sans-serif';
+      g.strokeStyle='#3d2622'; g.strokeText(text,x,h*.54,w*.47);
+      g.fillStyle='#842c21'; g.fillText(text,x,h*.54,w*.47);
+    }
+  });
+  const sign=new THREE.Mesh(new THREE.PlaneGeometry(31,2.96),
+    new THREE.MeshStandardMaterial({map,alphaTest:.36,side:THREE.DoubleSide,emissive:0x8a3323}));
+  sign.position.set(-314,top+2.85,136.24);
+  scene.add(sign);
+  night.push(n=>{sign.material.emissiveIntensity=n*.8;});
+  emit(scene,'Biscomaun Bhawan',k,0,0,0,0);
+  W.addOBB(-314.5,122,21,21,0,base,19).footprint=lower;
+}
 function biscomaun(scene, W, terrain, night) {
   const L = LANDMARK_MODELS[1], g0 = terrain.at(L.x, L.z) - 0.1, M = materials();
-  const FH = 3.25, OFFICE = 14, slabTop = g0 + 0.6 + OFFICE * FH;
+  // NCUI places the restaurant on level 18. The floor heights and the split
+  // below it are estimates from the facade, not a surveyed interior plan.
+  const FH = 3.25, OFFICE = 15, slabTop = g0 + 0.6 + OFFICE * FH;
   // office floors: white render, a row of small windows per floor with AC units in some (4 bays x 2 floors a tile)
   const officeMap = facadeTexture('bisc', 512, 512, (g, w, h) => {
     g.fillStyle = '#f1efe9'; g.fillRect(0, 0, w, h);
     for (let f = 0; f < 2; f++) for (let b = 0; b < 4; b++) {
-      const x0 = b * 128 + 40, y0 = f * 256 + 70;
-      g.fillStyle = '#d9d6cf'; g.fillRect(x0 - 6, y0 + 112, 60, 10);           // sill
-      g.fillStyle = '#2e3a40'; g.fillRect(x0, y0, 48, 110);                     // glass
-      g.fillStyle = '#566168'; g.fillRect(x0 + 22, y0, 4, 110); g.fillRect(x0, y0 + 52, 48, 4);
-      if ((f * 4 + b) % 3 === 1) { g.fillStyle = '#e6e6e2'; g.fillRect(x0 + 56, y0 + 70, 40, 28); g.fillStyle = '#9aa0a2'; g.fillRect(x0 + 60, y0 + 76, 32, 3); g.fillRect(x0 + 60, y0 + 84, 32, 3); }
+      const x0 = b * 128 + 27, y0 = f * 256 + 70;
+      g.fillStyle = '#d9d6cf'; g.fillRect(x0 - 6, y0 + 112, 86, 10);           // sill
+      g.fillStyle = '#2e3a40'; g.fillRect(x0, y0, 74, 110);                     // glass
+      g.fillStyle = '#566168'; g.fillRect(x0 + 35, y0, 4, 110); g.fillRect(x0, y0 + 52, 74, 4);
+      if ((f * 4 + b) % 3 === 1) { g.fillStyle = '#e6e6e2'; g.fillRect(x0 + 67, y0 + 88, 40, 28); g.fillStyle = '#9aa0a2'; g.fillRect(x0 + 71, y0 + 94, 32, 3); g.fillRect(x0 + 71, y0 + 102, 32, 3); }
       g.fillStyle = 'rgba(90,80,70,0.10)'; g.fillRect(x0 + 10, y0 + 122, 26, 70);   // a little staining under the sill
     }
   });
-  const office = [], render = [], glass = [], metal = [];
-  walls(BISCOMAUN, g0 + 0.6, slabTop, 4 * 2.6, 2 * FH, office, 0xffffff, 0, g0 + 0.6);
-  walls(BISCOMAUN, g0 - 0.4, g0 + 0.6, 4, 4, render, 0xcfc8bb, 0.05);                       // plinth
+  const office = [], render = [];
+  const lobby=BISCOMAUN.map(([x,z],i)=>[x,z-(i>=2 && i<=5 ? 1.35 : 0)]);
+  roof(BISCOMAUN,g0+.6+FH,render,0xc5c1b9,true);
+  walls(lobby,g0+.6,g0+.6+FH,4*2.6,2*FH,office,0xffffff,0,g0+.6,4);
+  walls(BISCOMAUN, g0 + 0.6 + FH, slabTop, 4 * 2.6, 2 * FH, office, 0xffffff, 0, g0 + 0.6, 4);
+  walls(lobby, g0 - 0.4, g0 + 0.6, 4, 4, render, 0xcfc8bb, 0.05);                       // plinth
   // the arcade storey under the roof between two green bands: a row of small arches
   const arcMap = facadeTexture('biscArc', 256, 256, (g, w, h) => {
     g.fillStyle = '#f4f2ec'; g.fillRect(0, 0, w, h);
@@ -343,33 +423,53 @@ function biscomaun(scene, W, terrain, night) {
   const arc = [];
   const band = (y0, y1, out, col) => walls(BISCOMAUN, y0, y1, 4, 4, render, col, out);
   band(slabTop, slabTop + 1.0, 0.55, GREEN); roof(scale(BISCOMAUN, 0.55), slabTop + 1.0, render, GREEN);
-  walls(BISCOMAUN, slabTop + 1.0, slabTop + 4.2, 3.0, 3.2, arc);
+  walls(BISCOMAUN, slabTop + 1.0, slabTop + 4.2, 5.2, 3.2, arc, 0xffffff, 0, slabTop+1, 2);
   band(slabTop + 4.2, slabTop + 5.2, 0.55, GREEN);
   roof(scale(BISCOMAUN, 0.55), slabTop + 5.2, render, 0xdcd8cf);
   const k = kit();
+  facadeBays(BISCOMAUN,2.6,(x,z,nx,nz,yaw,w)=>{
+    const ax=x-L.x+nx*.15+nz*w/2, az=z-L.z+nz*.15-nx*w/2;
+    k.box('render',.16,(OFFICE-1)*FH,.34,ax,.6+FH,az,WHITE,yaw);
+    const y=slabTop-g0+1;
+    k.box('render',.31,3.2,.66,ax,y,az,WHITE,yaw);
+    for (let j=0;j<4;j++) k.box('render',.44+j*.24,.18,.76+j*.15,ax,y+2.48+j*.18,az,WHITE,yaw);
+  });
   // service core rising past the roof on the west side
   const cx = -306, cz = 63.5;
   k.box('render', 9, slabTop + 9.5 - g0, 6.5, cx - L.x, 0, cz - L.z, WHITE);
   // revolving restaurant: white floor plate, glazed drum, white fascia; then the tricolour crown
   const r0 = slabTop + 5.2 - g0;
-  k.cyl('render', 13.6, 13.6, r0, r0 + 1.2, 0, 0, WHITE, 48);
-  k.cyl('glass', 12.2, 12.2, r0 + 1.2, r0 + 4.3, 0, 0, 0x3d6f73, 48);
-  for (let q = 0; q < 24; q++) { const a = q / 24 * Math.PI * 2; k.box('render', 0.25, 3.1, 0.25, Math.cos(a) * 12.3, r0 + 1.2, Math.sin(a) * 12.3, WHITE, -a); }
-  k.cyl('render', 13.2, 13.2, r0 + 4.3, r0 + 5.4, 0, 0, WHITE, 48);
-  k.cyl('render', 11.8, 11.8, r0 + 5.4, r0 + 5.6, 0, 0, 0xd7d3ca, 48);
-  const c0 = r0 + 5.6;
-  k.cyl('render', 8.2, 8.2, c0, c0 + 1.3, 0, 0, GREEN, 40);
-  k.cyl('render', 8.2, 8.2, c0 + 1.3, c0 + 2.5, 0, 0, WHITE, 40);
-  for (let q = 0; q < 40; q++) { const a = q / 40 * Math.PI * 2; k.box('render', 0.75, 1.7 + (q % 2) * 0.5, 0.3, Math.cos(a) * 8.1, c0 + 2.5, Math.sin(a) * 8.1, SAFFRON, -a); }
-  k.cyl('render', 7.9, 7.9, c0 + 2.5, c0 + 3.0, 0, 0, SAFFRON, 40);
-  for (const [ax, az, h] of [[2.5, 1.5, 9], [-2, -2.5, 7.5], [0.5, -4, 5.5]]) k.cyl('metal', 0.07, 0.12, c0 + 3, c0 + 3 + h, ax, az, 0x8d9295, 6);
-  emit(scene, 'Biscomaun Bhawan', k, 0, L.x, g0, L.z);
+  k.cyl('render', 10.8,10.8,r0,r0+3,0,0,WHITE,48);
+  for(let i=0;i<28;i++) {
+    const a=i*Math.PI/14;
+    k.box('glass',.18,1.94,.95,10.8*Math.cos(a),r0+.44,10.8*Math.sin(a),0x344c52,-a);
+  }
+  const deck=r0+3;
+  k.cyl('render', 13.6, 13.6, deck, deck + 1.2, 0, 0, WHITE, 48);
+  k.cyl('glass', 12.2, 12.2, deck + 1.2, deck + 4.3, 0, 0, 0x3d6f73, 48);
+  for (let q = 0; q < 24; q++) { const a = q / 24 * Math.PI * 2; k.box('render', 0.25, 3.1, 0.25, Math.cos(a) * 12.3, deck + 1.2, Math.sin(a) * 12.3, WHITE, -a); }
+  k.cyl('render', 13.2, 13.2, deck + 4.3, deck + 5.4, 0, 0, WHITE, 48);
+  k.cyl('render', 11.8, 11.8, deck + 5.4, deck + 5.6, 0, 0, 0xd7d3ca, 48);
+  const c0 = deck + 5.6;
+  for (const [i,col] of [GREEN,WHITE,SAFFRON].entries()) {
+    const y=c0+i*1.64;
+    k.cyl('render',6.55,6.55,y,y+1.64,0,0,col,48);
+    for(let j=0;j<36;j++) {
+      const a=j*Math.PI/18;
+      k.box('render',.52,1.64+(i===2 && j%2 ? .68:0),.51,6.65*Math.cos(a),y,6.65*Math.sin(a),col,-a);
+    }
+  }
+  for (const [ax, az, h] of [[2.5, 1.5, 9], [-2, -2.5, 7.5], [0.5, -4, 5.5]]) k.cyl('metal', 0.07, 0.12, c0 + 4.9, c0 + 4.9 + h, ax, az, 0x8d9295, 6);
+  emit(scene, 'Biscomaun Tower', k, 0, L.x, g0, L.z);
   const mk = (list, mat, name) => { const m = new THREE.Mesh(merge(list), mat); m.name = name; m.castShadow = m.receiveShadow = true; scene.add(m); return m; };
-  mk(office, stoneLook({ map: officeMap, roughness: 0.84 }, { grain: 0.3, streaks: 1 }), 'Biscomaun Bhawan facade');
-  mk(arc, stoneLook({ map: arcMap, roughness: 0.84 }, { grain: 0.3, streaks: 0 }), 'Biscomaun Bhawan arcade');
-  mk(render, M.render, 'Biscomaun Bhawan bands');
+  const facade = mk(office, stoneLook({ map: officeMap, roughness: 0.84 }, { grain: 0.3, streaks: 1 }), 'Biscomaun Tower facade');
+  mk(arc, stoneLook({ map: arcMap, roughness: 0.84 }, { grain: 0.3, streaks: 0 }), 'Biscomaun Tower arcade');
+  mk(render, M.render, 'Biscomaun Tower bands');
+  // Keep the actual elevations available to the district inspector and tests.
+  W.biscomaun = { facade, floorHeight: FH, arcade: slabTop+1,
+    drum: g0+r0, restaurant: g0+deck+1.2 };
   night.push((n) => { M.glass.emissiveIntensity = n * 1.6; });
-  W.addOBB(L.x, L.z, 21, 21, 0, g0, slabTop + 5.2 - g0).footprint = BISCOMAUN;
+  W.addOBB(L.x, L.z, 21, 21, 0, g0, slabTop + 5.2 - g0).footprint = lobby;
 }
 function scale(ring, grow) {
   let cx = 0, cz = 0; for (const [x, z] of ring) { cx += x; cz += z; } cx /= ring.length; cz /= ring.length;
@@ -880,6 +980,7 @@ export function maidanLandmarks(scene, W, terrain) {
   const flood = [], night = [];
   const build = [
     ['sabhyata', () => sabhyataDwar(scene, W, terrain, flood)],
+    ['biscomaun-office', () => biscomaunOffice(scene, W, terrain, night)],
     ['biscomaun', () => biscomaun(scene, W, terrain, night)],
     ['gyan', () => gyanBhawan(scene, W, terrain, night)],
     ['frontages', () => maidanFrontages(scene,W,terrain)],

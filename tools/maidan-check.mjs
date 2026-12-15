@@ -42,11 +42,25 @@ try {
       if (!w.maidanTrail(x,z) || Math.abs(w.walkAt(x,z,-10)+9.83)>.01 || Math.abs(w.heightAt(x,z,-10)+9.83)>.01)
         throw Error('Missing track surface '+[x,z]);
     }
-    const {MAIDAN_FRONTS}=await import('/src/realmap/landmark-patch.js');
-    for (const L of MAIDAN_FRONTS) {
+    const {MAIDAN_FRONTS, LANDMARK_MODELS}=await import('/src/realmap/landmark-patch.js');
+    const complex=LANDMARK_MODELS.filter(l=>l.id.startsWith('biscomaun'));
+    if(complex.length!==2) throw Error('Missing Biscomaun block');
+    for (const L of [...MAIDAN_FRONTS,...complex]) {
       if(w.landmarkAt(L.x,L.z)?.id!==L.id) throw Error('Missing '+L.n);
       const solid=(x,z)=>w.near(z).some(o=>circleOBB(x,z,.2,o,undefined,-10));
       if(!solid(L.x,L.z)) throw Error('No collision at '+L.n);
+    }
+    const {facade,floorHeight,arcade,drum,restaurant}=w.biscomaun;
+    facade.geometry.computeBoundingBox();
+    const {min,max}=facade.geometry.boundingBox;
+    const rows=(max.y-min.y)/floorHeight;
+    if (Math.abs(rows+3-18)>.001 || !(max.y<arcade && arcade<drum && drum<restaurant))
+      throw Error('Restaurant must be on floor 18 above the arcade and drum');
+    // Two surveyed roof outlines almost meet above this drive-through.
+    for (let i=0;i<=12;i++) {
+      const x=-317+i, z=99.42+i*.245;
+      if(w.near(z).some(o=>circleOBB(x,z,1.1,o,undefined,-10)))
+        throw Error('Biscomaun service road obstructed '+[x,z]);
     }
     const hits=[];
     for (const road of w.streets) {

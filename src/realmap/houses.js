@@ -485,7 +485,7 @@ function shikhara(K, D, x, z, r, y, c) {
 }
 
 // ---------------------------------------------------------------- streaming manager
-export function realHouses(scene, { buildings, groundAt, streets, streetCls, clearRoadVolume = () => true, onNight, quality, extraShadow = true }) {
+export function realHouses(scene, { buildings, groundAt, streets, pois, streetCls, clearRoadVolume = () => true, onNight, quality, extraShadow = true }) {
   const low = !!quality.low;
   const RANGE = low ? 230 : 330, DROP = RANGE + 160;
   // materials (one set for every tile)
@@ -541,7 +541,7 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, cle
   };
 
   // Sample each way continuously so short survey segments do not leave gaps in the pole line.
-  const frontage = frontageIndex(streets);
+  const frontage = frontageIndex(streets, pois);
   const poleRows = new Map();
   for (const st of streets || []) {
     if (st.cls < 1 || st.cls > 4 || st.y || st.br) continue;

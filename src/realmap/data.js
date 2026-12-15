@@ -69,7 +69,7 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     if (!bounds || !info) throw new Error('Missing district overview');
     return { manifest, clusters: new Int32Array(clusters), bounds: new Int32Array(bounds), info: JSON.parse(new TextDecoder().decode(info)) };
   };
-  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district, extra, cityRoutes, replacements,cityBridges, streetWidths, additions, grounds] = await Promise.all([
+  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district, extra, cityRoutes, replacements,cityBridges, streetWidths, additions, grounds, expansion, localities] = await Promise.all([
     json('road.json', base), streamStreets ? null : json('buildings.json', base), json('streets.json', base),
     json('poi.json', base), json('bridges.json', base), json('land.json', base), image('land.png', base),
     streamStreets ? null : packed('streetmesh.bin.gz', base), json('waterways.json', base).catch(() => null),
@@ -80,7 +80,13 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     unified ? json('city/street-widths.json',base).catch(() => null) : null,
     unified ? json('city/osm-additions.json',base).catch(() => null) : null,   // main roads the bake missed (tools/osm/osm-additions.py)
     unified ? json('city/grounds.json',base).catch(() => []) : [],
+    unified ? json('city/patna-streets.json',base) : null,
+    unified ? json('city/localities.json',base) : null,
   ]);
+  if (localities) {
+    poi.places.push(...localities.places);
+    poi.pois.push(...localities.pois);
+  }
   if(cityBridges){
     const local=new Set(cityBridges.stationIds);
     bridges.bridges=bridges.bridges.filter(b=>!local.has(b.id)).concat(cityBridges.bridges);
@@ -95,7 +101,7 @@ export async function loadOSM(base = BASE, streamStreets = false) {
   const atalPhaseTwo = new Set([1076754973, 1094674760, 1316093394, 1316093395, 1206596815, 1206596816,
     9100000001, 9100000002, 9100000003, 9100000004]);
   for (const way of [...bridges.bridges, ...road.links]) if (atalPhaseTwo.has(way.id)) way.n = 'Atal Path Phase II';
-  const cityStreets = Object.assign(streets.s,replacements).concat(extra, additions?.streets || []);
+  const cityStreets = Object.assign(streets.s,replacements).concat(extra, additions?.streets || [], expansion?.streets || []);
   if (unified) joinRajpath(cityStreets, bridges.bridges);
   return { road, cityRoutes, grounds, buildings: buildings?.b || [], mapBuildings: () => json('buildings.json', base).then(v => v.b),
     streets: cityStreets, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
