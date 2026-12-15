@@ -8,7 +8,7 @@ import { streetBoards } from './street-boards.js';
 //  - the crowd (src/people/crowd.js with a layout provider): people are spawned in 100 m chunks along the road
 //    around the player and dropped behind, with the same zones and behaviours as the compressed world.
 import * as THREE from 'three';
-import { buildCheckpoints } from './checkpoints.js';
+import { buildCheckpoints, cityPosts } from './checkpoints.js';
 import { A, VARIANTS, tyreMat } from '../core/assets.js';
 import { rng, merge } from '../core/geo.js';
 import * as TX from '../core/tex.js';
@@ -48,7 +48,7 @@ export function busyAt(s) {
 const yawX = (dx, dz) => Math.atan2(-dz, dx);
 const local = (st, lx, lz) => ({ x: st.x + lx * Math.cos(st.th) + lz * Math.sin(st.th), z: st.z - lx * Math.sin(st.th) + lz * Math.cos(st.th) });
 
-export function realLife(scene, world, quality = {}) {
+export function realLife(scene, world, quality = {}, paths = []) {
   world.state ||= new StateStore();   // sim14: the world's StateStore (stream14 owns it; made here if not yet)
   const W = world, prom = buildPromenade(scene, W, quality, { benchAt: (s) => chowDensity(s) < 0.5 }), F = prom.F;
   const eb = W.cws[0], wb = W.cws[1], Fw = new RoadFrame(wb, W.index, 1);
@@ -244,7 +244,8 @@ export function realLife(scene, world, quality = {}) {
     if (f.i >= 0) checkpoint(Fw, f.s);
   }
 
-  buildCheckpoints(scene, W, sites);
+  const city = W.unifiedCity ? cityPosts(W, paths, items, roadsideStalls, sp) : [];
+  buildCheckpoints(scene, W, sites, city);
 
   // ---------- parked cars on the shoulder, bikes along the kerb ----------
   const parked = [];
@@ -300,6 +301,7 @@ export function realLife(scene, world, quality = {}) {
           for (let along = 14; along < len - 14; along += quality.low ? 56 : 36) {
             const side = ((along + i) & 1) ? 1 : -1;
             const bx0 = ax + dx * along + dz * side * (curb + 1.45), bz0 = az + dz * along - dx * side * (curb + 1.45);
+            if (city.some(p=>Math.hypot(p.x-bx0,p.z-bz0)<22)) continue;
             const y0 = W.terrainAt(bx0, bz0);
             const cell = Math.floor(bx0 / 35) + ':' + Math.floor(bz0 / 35);
             if (!standCells.has(cell) && !W.dividerAt?.(bx0, bz0) && W.streetCls(bx0, bz0, 1.25) < 0

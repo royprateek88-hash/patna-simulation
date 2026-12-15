@@ -84,8 +84,8 @@ export class LifeFX {
     const panelG = merge([panel, pb]);
     const cone = merge([paint(cyl(0.025, 0.17, 0.72, 12, 0, 0.38, 0), 0xff5a00), paint(cyl(0.085, 0.12, 0.12, 12, 0, 0.42, 0), 0xf4f4f4), paint(box(0.4, 0.04, 0.4, 0, 0.02, 0), 0x222222)]);
     const items = [];
-    const addItem = (kind, x, z, yaw, y0) => items.push({ kind, x, z, yaw, y: this.hy(x, z, y0), vx: 0, vy: 0, vz: 0, tilt: 0, roll: 0, spin: 0, live: false });
-    if (this.L.checkpoints) for (const it of this.L.checkpoints.items) addItem(it.kind, it.x, it.z, it.yaw, it.y);
+    const addItem = (kind, x, z, yaw, y0, curb) => items.push({ kind, x, z, yaw, y: curb ? y0 : this.hy(x, z, y0), vx: 0, vy: 0, vz: 0, tilt: 0, roll: 0, spin: 0, live: false });
+    if (this.L.checkpoints) for (const it of this.L.checkpoints.items) addItem(it.kind, it.x, it.z, it.yaw, it.y, it.curb);
     else for (const z0 of C.CHECKPOINTS) for (const side of [1, -1]) {
       const dz = side;   // traffic direction on this side (+z on river side)
       for (let i = 0; i < 4; i++) addItem('bar', side * (11.5 - i * 0.12), z0 - dz * (i * 2.6), side * 0.18 + (R() - 0.5) * 0.12);
@@ -138,8 +138,18 @@ export class LifeFX {
       if (Math.abs(it.z - car.z) > 4 || Math.abs(it.x - car.x) > 4) continue;
       // A road can run directly beneath a check post on a flyover.
       if (car.y + car.dims.H <= it.y + .18 || it.y + (it.kind === 'bar' ? 1 : .74) <= car.y + .18) continue;
-      const r = (it.kind === 'bar' ? 1.0 : 0.3) + car.dims.W / 2;
-      if (Math.hypot(it.x - car.x, it.z - car.z) > r || it.live) continue;
+      if (it.live) continue;
+      // A long barrier beside a lane must not act like a two-metre disc.
+      const yaw=car.yaw ?? 0, c=Math.cos(yaw),s=Math.sin(yaw),dx=it.x-car.x,dz=it.z-car.z;
+      const side=dx*c-dz*s,along=dx*s+dz*c;
+      const hw=car.dims.W/2,hl=car.dims.L/2;
+      if(it.kind==='bar') {
+        const a=Math.cos(it.yaw-yaw),b=Math.sin(it.yaw-yaw);
+        const u=Math.abs(a),v=Math.abs(b);
+        if(Math.abs(side)>hw+u+.31*v || Math.abs(along)>hl+v+.31*u ||
+           Math.abs(side*a-along*b)>1+hw*u+hl*v ||
+           Math.abs(side*b+along*a)>.31+hw*v+hl*u) continue;
+      } else if(Math.hypot(Math.max(0,Math.abs(side)-hw),Math.max(0,Math.abs(along)-hl))>.21) continue;
       it.live = true; it.vx = car.vx * rr(0.7, 1.1) + rr(-1.5, 1.5); it.vz = car.vz * rr(0.7, 1.1) + rr(-1.5, 1.5); it.vy = 2 + spd * 0.18;
       it.spin = rr(-6, 6); it.tw = rr(-5, 5);
       hitK += it.kind === 'bar' ? 1 : 0.3;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { circleOBB } from '../core/collision.js';
 import { PlayerVehicle } from './player.js';
 import { occupants, seatedPerson } from '../core/assets.js';
 import { signTexture } from '../core/tex.js';
@@ -13,7 +14,8 @@ const STOP_SECONDS = 3.8;
 const LABELS = ['', 'Dispatch', 'Pursuit', 'Pursuit', 'Priority pursuit', 'Priority pursuit'];
 
 export class Police {
-  constructor(scene, traffic) {
+  constructor(scene, traffic, world) {
+    this.world = world;
     this.scene = scene;
     this.traffic = traffic;
     this.units = [];
@@ -158,20 +160,36 @@ export class Police {
 
   checkDriving(car, sites, limit) {
     this.approach = null;
+    if (this.lastSite && (Math.abs(car.y-this.lastSite.y)>2.5 || Math.hypot(car.x-this.lastSite.x,car.z-this.lastSite.z)>36)) this.lastSite=null;
     for (const site of sites || []) {
       const dx = site.x - car.x, dz = site.z - car.z;
       const ahead = dx * site.tx + dz * site.tz;
-      if (ahead < -8 || ahead > 105 || Math.abs(dx * site.nx + dz * site.nz) > 4.1 ||
+      if (ahead < -8 || ahead > (site.city ? 65 : 105) || Math.abs(dx * site.nx + dz * site.nz) > (site.half ?? 4.1) ||
           Math.abs(site.y - car.y) > 2.5) continue;
       if (Math.cos(car.yaw - Math.atan2(site.tx, site.tz)) < .55) continue;
+      if (site.city && this.world?.streetCls(car.x,car.z,0)<0) continue;
       this.approach = site;
+      this.approachDistance=Math.max(0,Math.round(ahead/5)*5);
       if (ahead <= 2 && this.lastSite !== site) {
         this.lastSite = site;
         if (car.speed * 3.6 > limit + 5) this.report('speeding');
       }
       return;
     }
-    this.lastSite = null;
+  }
+
+  // Only a streamed, standing officer can stop the player. Check the short
+  // segment against solid scenery so a wall or flyover separates the actors.
+  canReach(from,to) {
+    if(Math.abs(from.y-to.y)>1.6) return false;
+    if(!this.world) return true;
+    const n=Math.ceil(Math.hypot(from.x-to.x,from.z-to.z)/.8);
+    for(let i=1;i<n;i++) {
+      const x=from.x+(to.x-from.x)*i/n,z=from.z+(to.z-from.z)*i/n;
+      if(this.world.bounds?.(x,z,.18,true,x,from.y) ||
+        this.world.near?.(z).some(o=>circleOBB(x,z,.18,o,undefined,from.y))) return false;
+    }
+    return true;
   }
 
   update(dt, focus, carMode, solids, camera) {
@@ -229,17 +247,29 @@ export class Police {
       if (Math.abs(focus.y-u.y)<2 && d<nearest) { nearest=d; near=u; }
     }
 
-    const inContact = nearest < 53+9*this.level;
+    let atPost=false;
+    if(focus.speed < (carMode ? 1.75 : .75)) {
+      for(const post of this.world?.cityPosts || []) {
+        const agent=post.agent;
+        if(!agent || agent.away || agent.hp<=0 || agent.mode!=='stand' ||
+           Math.abs(agent.x-focus.x)>10 || Math.abs(agent.z-focus.z)>10) continue;
+        if(Math.hypot(agent.x-focus.x,agent.z-focus.z)<(carMode?9:4) && this.canReach(agent,focus)) {
+          atPost=true; break;
+        }
+      }
+    }
+    const inContact = atPost || nearest < 53+9*this.level;
     if (inContact && carMode && focus.speed > 8 && this.level < 5) {
       this.chaseTime += dt;
       if (this.chaseTime >= 18 + this.level * 6) this.report('pursuit');
     } else this.chaseTime = Math.max(0, this.chaseTime - dt);
-    if (nearest < (carMode ? 14 : 19) && focus.speed < (carMode ? 1.75 : .75)) {
+    if (atPost || (nearest < (carMode ? 14 : 12) && focus.speed < (carMode ? 1.75 : .75) && this.canReach(near,focus))) {
       this.hold = (this.hold ?? 0)+dt;
       this.status = 'Police stop';
       if (this.hold >= STOP_SECONDS) {
         this.level=0;
-        this.status='Stopped by police';
+        this.approach=null;
+        this.status='Busted';
         this.nearest=null;
         this.releaseAt=this.time+2.5;
         for (const unit of this.active) {
@@ -267,6 +297,7 @@ export class Police {
 
   clear() {
     while (this.active.length) this.retire(this.active.at(-1));
+    this.releaseAt=0; this.approach=null;
     this.reason=''; this.chaseTime=0; this.events.clear();
     this.level=0; this.charge=0; this.hold=0; this.status=''; this.routeAt=0; this.nearest=null;
   }
