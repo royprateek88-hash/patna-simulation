@@ -1,3 +1,4 @@
+import { deckClearance } from '../realmap/deck-clearance.js';
 // Fetch and drape one offline tile at a time. A separate worker owns the map
 // grid copy; transferred geometry and contact arrays belong to the main thread.
 import { Tiles } from '../realmap/batch.js';
@@ -16,12 +17,13 @@ async function unpack(url, signal) {
   return new Response(res.body.pipeThrough(new DecompressionStream('gzip')));
 }
 
-let grid, land, river, maidan, courtModel, wetBuilding;
+let grid, land, river, maidan, courtModel, wetBuilding, clearance;
 const requests = new Map();
 self.onmessage = async ({ data }) => {
   if (data.grid) {
     grid = data.grid; land = Object.assign(Object.create(Land.prototype), data.land);
     river = data.river;
+    clearance = deckClearance(data.strips || []);
     maidan = maidanOutline(land);
     courtModel = data.courtModel;
     wetBuilding = buildingWater(land, data.buildingFloodplain);
@@ -53,7 +55,7 @@ self.onmessage = async ({ data }) => {
     }
     patchLandmarks(candidates, maidan, courtModel);   // real landmark heights over the survey's estimates
     dropParkDetections(candidates, land);   // machine-detected 'buildings' standing on park lawns
-    const buildings = filterWaterBuildings(candidates, wetBuilding);
+    const buildings = filterWaterBuildings(candidates, wetBuilding).filter(clearance.keep);
     const color = new THREE.Color();
     for (const b of buildings) {
       if (b.visualReplacement) continue;

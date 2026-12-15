@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { streetLiftAt } from '../realmap/street-surface.js';
 
 export class StreetTiles {
-  constructor(scene, material, manifest, base, terrain, land, river, budget, courtModel, buildingFloodplain) {
+  constructor(scene, material, manifest, base, terrain, land, river, budget, courtModel, buildingFloodplain, strips) {
     this.base = base; this.scene = scene; this.materials = material; this.size = manifest.size; this.budget = budget;
     this.tiles = manifest.tiles.map(t => ({ ...t, url: t.file && new URL(t.file, base).href, buildings: t.buildings && new URL(t.buildings, base).href, key: t.x + ':' + t.z }));
     this.byKey = new Map(this.tiles.map(t => [t.key,t]));
@@ -22,7 +22,7 @@ export class StreetTiles {
     this.walk = new Map();
     this.liftAt = streetLiftAt(this.walk, this.size);
     const { nx, nz, x0, z0, G, h } = terrain;
-    this.workerInit = { grid: { nx, nz, x0, z0, G, h }, river, courtModel, buildingFloodplain,
+    this.workerInit = { grid: { nx, nz, x0, z0, G, h }, river, courtModel, buildingFloodplain, strips,
       land: { x0: land.x0, z0: land.z0, h: land.h, w: land.w, cell: land.cell, data: land.data } };
     this.running = new Map(); this.queue = []; this.ready = [];
     this.serial = this.bytes = this.evictions = this.retryAt = 0;

@@ -1,3 +1,4 @@
+import { deckStrips, deckClearance } from '../../realmap/deck-clearance.js';
 import { circleFootprint, circleOBB } from '../../core/collision.js';
 import { cityMedians } from '../../realmap/city-medians.js';
 import { marketSpawn } from '../../realmap/market.js';
@@ -198,6 +199,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const [courtModel, golgharModel, stupaModel] = await landmarkRequest;
   const cityT = new Tiles(500);
   let allB, signs, tanks;
+  const strips = deckStrips(cws);
+  const clearance = deckClearance(strips);
   let buildingFloodplain;
   if (osm.district) {
     const { bounds, info } = osm.district;
@@ -210,8 +213,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const wet = W.buildingWaterAt = buildingWater(land, buildingFloodplain);
     clearWaterBoxes(bounds, wet, terrain);
     clearWaterBoxes(osm.district.clusters, wet, terrain);
-    signs = signs.filter(({ x, z }) => !wet(x, z));
-    tanks = tanks.filter(([x, , z]) => !wet(x, z));
+    clearance.clearBoxes(bounds);
+    clearance.clearBoxes(osm.district.clusters);
+    signs = signs.filter(({ x, z }) => !wet(x, z) && !clearance.blocked(x,z));
+    tanks = tanks.filter(([x, , z]) => !wet(x, z) && !clearance.blocked(x,z));
     W.overview = new DistrictOverview(bounds);
     stats.osmBuildings = bounds.length / 6;   // boxes
   } else {
@@ -230,7 +235,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     let extra;
     ({ signs, extra } = placeSigns(osm.poi.pois, [...osmB, ...fill], streetGrid, R));
     allB = [...osmB, ...fill, ...extra].filter(landSide);   // [int]
-    { const onRoad = clearOfRoads(allB, osm.road.links || [], streets); for (let i = allB.length - 1; i >= 0; i--) if (onRoad.has(allB[i])) allB.splice(i, 1); stats.buildingsOnRoads = onRoad.size; }
+    { const onRoad = clearOfRoads(allB, osm.road.links || [], streets); for (let i = allB.length - 1; i >= 0; i--) if (onRoad.has(allB[i]) || !clearance.keep(allB[i])) allB.splice(i, 1); stats.buildingsOnRoads = onRoad.size; }
     // >>> real-city: building specs + landmarks, far LOD inset under the streamed near detail (houses.js)
     Object.assign(stats, prepareCity({ allB, index, citySide, streets, land, cws, courtModel: !!courtModel }));
     tanks = buildBuildings(allB, cityT, R, (x, z) => terrain.at(x, z), 0.22, baking);
@@ -244,7 +249,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     // The lightweight road ribbons stay available across teleports and on slow connections.
     buildStreets(streets, cityT, (x, z) => terrain.at(x, z));
     if (osm.district) {
-      W.streetTiles = new StreetTiles(scene, {street:streetMat, bld:bldMat}, osm.district.manifest, osm.chunkBase, terrain, land, river.cellMask, (quality.low ? 48 : 96) * 1024 ** 2, !!courtModel, buildingFloodplain);
+      W.streetTiles = new StreetTiles(scene, {street:streetMat, bld:bldMat}, osm.district.manifest, osm.chunkBase, terrain, land, river.cellMask, (quality.low ? 48 : 96) * 1024 ** 2, !!courtModel, buildingFloodplain, strips);
       W.overview.skyline(scene, W.streetTiles, bldMat, GROUND, osm.district.clusters);
       streetLift = W.streetTiles.liftAt;
     }
