@@ -14,7 +14,7 @@ import { hedgeGeometry, cardFoliageMaterial, cardDepthMaterial } from './trees.j
 import { stoneLook } from './road-look.js';
 import { grillTexture } from '../world/city-atlas.js';
 
-import { LANDMARK_MODELS } from './landmark-patch.js';
+import { LANDMARK_MODELS, CONVENTION_WINGS } from './landmark-patch.js';
 export { LANDMARK_MODELS };
 
 const C = (hex) => hex;   // colours below are sRGB hex, read off the photographs
@@ -378,6 +378,60 @@ function scale(ring, grow) {
 
 // ---------------------------------------------------------------- Gyan Bhawan
 const GYAN = [[148.1, 300.7], [150.0, 293.8], [180.0, 302.1], [162.0, 367.3], [158.0, 365.0], [155.2, 370.0], [137.3, 365.5], [139.3, 357.3], [92.9, 345.7], [91.3, 352.0], [74.8, 347.9], [76.6, 340.8], [50.1, 334.2], [54.8, 315.3], [48.0, 313.6], [51.8, 298.5], [56.7, 298.5], [61.8, 278.0], [106.1, 289.1], [107.4, 283.8], [124.8, 288.2], [124.8, 294.3]];
+// Permanent geometry so the open courtyard and the walls have the same
+// contacts before and after a street tile arrives.
+function conventionWings(scene, W, terrain) {
+  const k = kit(), base = terrain.at(120,450);
+  for (const {ring,floors,color} of CONVENTION_WINGS) {
+    const top = .45 + floors*3.1;
+    walls(ring,-.35,top+.85,4,4,k.parts.render,color);
+    walls([...ring].reverse(),top,top+.85,4,4,k.parts.render,0xbab5a9,.21);
+    roof(ring,top,k.parts.render,0xbab6a8);
+    const xs = ring.map(p=>p[0]), zs = ring.map(p=>p[1]);
+    const x = (Math.max(...xs)+Math.min(...xs))/2, z = (Math.max(...zs)+Math.min(...zs))/2;
+    W.addOBB(x,z,Math.max(...xs)-x,Math.max(...zs)-z,0,base,top+.85).footprint = ring;
+    for (let i=0; i<ring.length; i++) {
+      const [ax,az] = ring[i], [bx,bz] = ring[(i+1)%ring.length];
+      const len = Math.hypot(bx-ax,bz-az), u=(bx-ax)/len, v=(bz-az)/len, yaw=yawFor(u,v);
+      const strip = (kind,s,w,y,h,d,offset,col) => k.box(kind,w,h,d,
+        ax+u*s+v*offset,y,az+v*s-u*offset,col,yaw);
+      strip('stone',len/2,len,top+.8,.18,.48,-.1,WHITE);
+      strip('stone',len/2,len,.05,.42,.14,.05,0xae8372);
+      if (len<6) continue;
+      const bays = Math.floor(len/3.75), pitch=len/bays;
+      for (let f=0;f<floors;f++) {
+        const y=.45+f*3.1;
+        strip('render',len/2,len,y+2.68,.29,.51,.18,0xffe5ce);
+        for (let j=0;j<bays;j++) {
+          const s=(j+.5)*pitch;
+          strip('glass',s,pitch*.69,y+.64,1.93,.1,.06,0x477082);
+          strip('render',s,.095,y+.6,2,.14,.13,WHITE);
+        }
+      }
+      for (let j=1;j<bays;j+=3) strip('stone',j*pitch,.45,.48,top-.5,.62,.19,0xe5c3ad);
+    }
+  }
+  // Ridged roof wings around the court, pitched down towards their eaves.
+  for (const [x,z] of [[143.8,446.5],[107.2,435.2]]) {
+    for (const side of [-1,1]) {
+      const panel = new THREE.BoxGeometry(7,.26,75).rotateZ(-side*.23);
+      panel.translate(side*3.35,17.55,0).rotateY(-.238).translate(x,0,z);
+      k.add('render',panel,side>0 ? 0xc7c5b6 : 0xa3a8a3);
+    }
+    k.box('stone',.46,.32,75,x,18.25,z,0xe6dfd1,-.238);
+  }
+  // Rooftop service enclosures and plant, including the Gyan Bhawan terrace.
+  for (const [x,z,y] of [[200,317,6.65],[182,349,12.85],[114,488,15.95],[151,329,22.5],[70,318,22.5]]) {
+    k.box('render',8,2.55,6,x,y,z,0xd3b8a2,-.25);
+    k.box('stone',8.6,.28,6.6,x,y+2.55,z,WHITE,-.25);
+    for (const s of [-1,1]) {
+      k.box('metal',2.65,1.35,2.7,x+s*1.6,y,z+6,0xaaa99d,-.25);
+      k.cyl('metal',.98,.98,y+1.35,y+1.48,x+s*1.6,z+6,0x494e4d,12);
+    }
+  }
+  emit(scene,'Convention centre wings',k,0,0,base,0);
+}
+
 function gyanBhawan(scene, W, terrain, night) {
   const L = LANDMARK_MODELS[2], g0 = terrain.at(L.x, L.z) - 0.1, H = 22.5, M = materials();
   const render = [], glass = [];
@@ -631,6 +685,7 @@ export function maidanLandmarks(scene, W, terrain) {
     ['sabhyata', () => sabhyataDwar(scene, W, terrain, flood)],
     ['biscomaun', () => biscomaun(scene, W, terrain, night)],
     ['gyan', () => gyanBhawan(scene, W, terrain, night)],
+    ['wings', () => conventionWings(scene, W, terrain)],
     ['bapu', () => bapuSabhagar(scene, W, terrain)],
     ['skm', () => skMemorial(scene, W, terrain)],
     ['kargil', () => kargilChowk(scene, W, terrain, flood)],

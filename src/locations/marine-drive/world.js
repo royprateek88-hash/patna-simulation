@@ -41,6 +41,7 @@ import { naavMaterial } from '../../world/patna-props.js';
 import { roadPatina } from '../../render/scene-detail.js';
 import { buildLinks, linkAsphaltLift, roundaboutIslands, vehicleLink } from '../../realmap/links.js';
 import { promenadeAt } from '../../realmap/promenade.js';
+import { shapeSabhyataBank, onSabhyataBank, bankWater, bankPlanting, bankTrack } from '../../realmap/sabhyata-bank.js';
 import { buildWaterways, channelMaterial } from '../../realmap/waterways.js';
 import { STREET_WIDTHS, streetWidth, clearOfRoads, clearLanes } from '../../realmap/network.js';
 import { realHouses } from '../../realmap/houses.js';                                         // real-city
@@ -139,6 +140,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   await stage('Shaping the riverbank');
   // ---------- terrain + water ----------
   const land = new Land(osm.land);
+  shapeSabhyataBank(land);
   const terrain = new Terrain(land, 20);
   // [real-river] floodplain, diara, channel bed, embankment pitching, ghats, kans, boats (src/realmap/riverside.js)
   { // a ramp leaving the river side (Gandhi Maidan, Rajapur) crosses where the promenade would run: the walk and its
@@ -172,7 +174,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const { x, z } = m.geometry.boundingSphere.center;
     add(m); stream.add(m, jpLanding(x, z) ? 5600 : band.ground);
   }
-  const water = buildWater(osm.land, A.tex.roadside.waterNormal, opts.sky, river.model, (x, z) => land.classAt(x, z));   // [rx-water] depth from the river grid
+  const water = buildWater(osm.land, A.tex.roadside.waterNormal, opts.sky, river.model,
+    // Extend the pond surface below both banks. The slope, not the raster cell, clips its edge.
+    (x, z) => onSabhyataBank(x,z) ? 1 : land.classAt(x,z));
   add(water.mesh); if (water.ponds) add(water.ponds);   // [wet] river side rises with the season, city ponds stay
   W.water = water.mesh.material;
 
@@ -601,7 +605,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // Terrain depth is useful for the shoreline. A pedestrian on a raised
   // crossing only wades if water actually reaches the surface underfoot.
   W.waterDepth = (x, z, feet) => {
-    if (land.classAt(x, z) !== 1 || river.ghatAt(x, z) !== null) return 0;
+    if ((land.classAt(x, z) !== 1 && !bankWater(x,z,terrain)) || river.ghatAt(x, z) !== null) return 0;
     const level = river.model.inR(x, z) ? waterY(WATER_Y) : WATER_Y;
     return Math.max(0, level - (feet ?? terrain.at(x, z)));
   };
@@ -790,7 +794,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         const plaza = forecourtTrees.get(tile.key);
         const nearTemple = Math.abs((tile.x + .5) * size - origin.x) < size &&
           Math.abs((tile.z + .5) * size - origin.z) < size;
-        const outsidePaving = foliage.filter(row => W.dwarGround?.(row[13], row[15]) == null && !parkLandmarkPaving(row[13], row[15]) &&
+        const outsidePaving = foliage.filter(row => !onSabhyataBank(row[13],row[15]) && W.dwarGround?.(row[13], row[15]) == null && !parkLandmarkPaving(row[13], row[15]) &&
           W.offRoad(row[13], row[15]) && !W.containsBuilding(row[13], row[15], row[0] < 5 ? 0.5 : 0.15) &&
           !(row[0] < 5 && (inGolgharPark(row[13], row[15]) || maidanOpen(maidanRing, row[13], row[15]))) &&
           !(nearTemple && templePlazaContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ)));
@@ -839,7 +843,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     }
   }
   Object.assign(stats, cityLandmarks(scene, W, { allB, index, land, terrain, courtModel, golgharModel, stupaModel }));   // real-city
-  if (osm.district && W.dwarTrees) trees.mount(W.dwarTrees);
+  if (osm.district && W.dwarTrees) {
+    const track = bankTrack(W,terrain,soilMaterial({grass:.07,damp:.34,paths:1,color:0xeed2ae,key:'bankTrack',polygonOffset:true}));
+    add(track); stream.add(track,850);
+    const bank = bankPlanting(W, terrain);
+    trees.mount([...W.dwarTrees, ...bank.trees]);
+    citySideBits.mountShrubs(bank.bushes);
+  }
   for (const [mx, , mz] of golambars.masts) W.addOBB(mx, mz, 0.8, 0.8, 0);   // the high-mast plinth
 
   // ---------- zones: real ghats and neighbourhoods ----------

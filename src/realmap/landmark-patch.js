@@ -113,6 +113,26 @@ export function maidanOpen(ring, x, z, edge = 18) {
   return true;
 }
 
+// Surveyed outside walls in the convention precinct. The east block's survey
+// spans the open court. Its inner returns, roof bays and finishes are estimates.
+export const CONVENTION_WINGS = [
+  { floors:5, color:0xe7dfcf, ring:[[160.1,407.9],[140.5,488.7],[144.5,489.7],[140.6,505.7],
+    [81,491.3],[85.8,471.4],[90.4,472.5],[109.1,395.6],[124,399.2],[106,473.4],[129,479],[147,404.7]] },
+  { floors:2, color:0xefdac3, ring:[[189.4,299.4],[220.4,307.4],[213.2,335.3],[182.1,327.2]] },
+  { floors:4, color:0xeac3ad, ring:[[193.9,334.5],[185.7,365.9],[170.6,361.9],[178.8,330.5]] },
+];
+const wingBounds = CONVENTION_WINGS.map(({ring}) => {
+  const xs = ring.map(p=>p[0]), zs = ring.map(p=>p[1]);
+  return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+});
+// Cold collision and skyline bakes split an angled footprint into inset boxes.
+function conventionWing(x,z,x1,z1,packed = false) {
+  return x>=80 && x<=221 && z>=295 && z<=506 &&
+    wingBounds.some(([a,b,c,d]) => packed
+      ? x>=a-.1 && z>=b-.1 && x1<=c+.1 && z1<=d+.1
+      : Math.abs(x-a)<.5 && Math.abs(z-b)<.5 && Math.abs(x1-c)<.5 && Math.abs(z1-d)<.5);
+}
+
 // Mutates `list` in place (removals splice). Returns the number of records touched.
 export function patchLandmarks(list, maidan, courtModel = false) {
   let n = 0;
@@ -148,6 +168,12 @@ export function patchLandmarks(list, maidan, courtModel = false) {
   for (let i = list.length - 1; i >= 0; i--) {
     const b = list[i]; if (b.landmark) continue;
     const [cx, cz] = centroid(b.pts);
+    if (cx>80 && cx<225 && cz>295 && cz<510) {
+      const xs = b.pts.map(p=>p[0]), zs = b.pts.map(p=>p[1]);
+      if (conventionWing(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs))) {
+        list.splice(i,1); n++; continue;
+      }
+    }
     const clear = maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some((c) => Math.hypot(cx - c.x, cz - c.z) < c.r) || inGolgharPark(cx, cz)
       || hits.some(([h, L]) => L.clearInside && inside(h.pts, cx, cz));
     if (clear) { list.splice(i, 1); n++; }
@@ -162,6 +188,7 @@ export function patchOverview(bounds, maidan, courtModel = false) {
     const cx = (bounds[i] + bounds[i + 2]) / 20, cz = (bounds[i + 1] + bounds[i + 3]) / 20;
     for (const L of LANDMARK_SPECS) if (Math.hypot(cx - L.x, cz - L.z) < 8) bounds[i + 4] = Math.round((PLINTH + L.floors * FH) * 10);
     if (courtModel && isCourtMain(cx, cz, (bounds[i + 2] - bounds[i]) / 10)) bounds[i + 4] = -1;
+    if (conventionWing(bounds[i]/10,bounds[i+1]/10,bounds[i+2]/10,bounds[i+3]/10,true)) bounds[i+4] = 0;
     if (maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some(c => Math.hypot(cx - c.x, cz - c.z) < c.r) || inGolgharPark(cx, cz)) bounds[i + 4] = 0;
   }
 }
