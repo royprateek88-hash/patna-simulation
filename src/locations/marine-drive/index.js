@@ -18,7 +18,7 @@ export default {
   corridor: true,   // the J.P. Ganga Path overlays on the full map (fullmap.js)
   osm: { centre: [25.62, 85.14], bbox: [25.555, 85.06, 25.668, 85.28], dir: DIR },
   traffic: { perLane: 76, perLaneLow: 44 },
-  loadData: () => loadRealMap(DIR),
+  loadData: survey => loadRealMap(DIR, survey),
   build: (scene, ctx) => buildRealWorld(scene, ctx.quality, {
     progress: ctx.progress, osm: ctx.data, sky: ctx.sky, band: ctx.query.get('band') === 'trim' ? BAND : {},   // full 21 km Marine Drive with its whole city by default; ?band=trim for the lighter test build
     infill: ctx.query.get('fill') !== '0', forceInfill: ctx.query.get('fill') === '1',

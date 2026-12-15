@@ -545,8 +545,29 @@ export class Traffic {
       for (let i = 0; i < p.n; i++) { const k = H(p.x[i], p.z[i]); let a = m.get(k); if (!a) m.set(k, a = []); a.push(i); }
       return m;
     });
+    // Index occupied 4 m cells once. A path pair can only meet if two
+    // samples share a cell or neighbouring cells (ZONE_D < CS). Preserve
+    // path order so tied yield decisions are identical to the pair sweep.
+    const owners = new Map();
+    for (let i = 0; i < P.length; i++) {
+      for (const key of hashes[i].keys()) {
+        let list = owners.get(key);
+        if (!list) owners.set(key, list = []);
+        list.push(i);
+      }
+    }
+    const neighbours = (i) => {
+      const ids = new Set();
+      for (const key of hashes[i].keys()) {
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+          const list = owners.get(key + dx * 100003 + dz);
+          if (list) for (const j of list) if (j > i) ids.add(j);
+        }
+      }
+      return [...ids].sort((a,b) => a-b);
+    };
     this.zones = P.map(() => []);
-    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+    for (let i = 0; i < P.length; i++) for (const j of neighbours(i)) {
       const pi = P[i], pj = P[j];
       // Parallel marked lanes already use normal following and geometry checks.
       if ((pi.mainline && pj.mainline) || (pi.parallel && pi.parallel === pj.parallel)) continue;

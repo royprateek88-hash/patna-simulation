@@ -40,15 +40,21 @@ async function packed(name, base = BASE) {
 }
 
 // `base` is a location's baked data folder (src/locations/<id>/index.js osm.dir); Marine Drive's by default
+export function loadCorridorData(base = BASE) {
+  const q = new URLSearchParams(location.search);
+  return loadOSM(base, q.get('stream') !== '0' && q.get('band') !== 'trim' && q.get('fill') !== '1');
+}
+
 export async function loadOSM(base = BASE, streamStreets = false) {
   const chunkBase = new URL('chunks/', base).href;
   const unified = isUnifiedCity(new URLSearchParams(location.search));
   const districtData = async () => {
-    const manifest = await json('index.json', chunkBase);
+    const [manifest,overlay,station] = await Promise.all([
+      json('index.json', chunkBase),
+      unified && json('city/streets-index.json', base),
+      unified && json('city/buildings/index.json', base),
+    ]);
     if (unified) {
-      const [overlay,station] = await Promise.all([
-        json('city/streets-index.json', base),json('city/buildings/index.json',base),
-      ]);
       const directory = '../city/buildings/';
       for(const key of ['overview','city','clusters']) manifest[key]=directory+station[key];
       const tiles = new Map(manifest.tiles.map(t=>[t.x+':'+t.z,t]));

@@ -166,7 +166,11 @@ const scene = new CityScene();
 const camera = new THREE.PerspectiveCamera(56, viewWidth / viewHeight, 0.38, 6200);
 
 // ---------- sky, env, lights ----------
-const mapSource = REAL ? loadLocation(LOC).then(async location => ({ location, data: await location.loadData() })) : null;
+async function loadMapSource(entry) {
+  const [location, survey] = await Promise.all([loadLocation(entry), entry.preloadData?.()]);
+  return { location, data: await location.loadData(survey) };
+}
+const mapSource = REAL ? loadMapSource(LOC) : null;
 const [{ sky, uniforms: skyU }, lighting, realmap] = await Promise.all([
   makeSky(), loadSkyLighting(), mapSource, loadAll(renderer, quality, requestedCar, REAL),
 ]).catch(startupFailed);
@@ -1700,7 +1704,9 @@ async function prewarm() {
   // the crowd's avatar templates (pooled clones share their materials) stand in front of the camera for
   // this one pass, so their skinned colour and shadow programs exist before the first person spawns
   const guests = new THREE.Group();
-  const rigs = A.templates || A.people;   // the legacy rigs, the pedestrian cast and district rigs
+  // The detailed cast may finish streaming during compileForScene.
+  // Restore only the rigs we actually borrowed for this warm-up.
+  const rigs = (A.templates || A.people).slice();
   const homes = rigs.map((p) => p.root.position.clone());
   rigs.forEach((p, i) => { p.root.position.set((i % 12 - 6) * 1.1, -1.5, -6 - Math.floor(i / 12) * 1.4); guests.add(p.root); });
   camera.add(guests); scene.add(camera);
@@ -1769,7 +1775,10 @@ await prepareSpawnTiles();
     return added;
   }).catch((error) => { console.warn('[pedestrians]', error); return 0; });
   loadProgress(.965, 'Bringing the streets to life');
-  await Promise.race([castReady, new Promise(resolve => setTimeout(resolve, 8000))]);
+  // Interactive starts can continue with the base cast. Deterministic
+  // captures still wait for the full roster when the network is slow.
+  const wait = Q.has('capture') ? 8000 : 300;
+  await Promise.race([castReady, new Promise(resolve => setTimeout(resolve, wait))]);
 }
 if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) {
   loadProgress(.97, 'Preparing the city');
