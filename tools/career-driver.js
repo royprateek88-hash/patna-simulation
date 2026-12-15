@@ -47,6 +47,14 @@ export function driver(game) {
           const side = lateral + (lane - lateral) * f * f * (3 - 2 * f);
           const u = px + side * c,
             w = pz - side * s;
+          // Short median ends can fit entirely between the 4 m wall probes.
+          // Check them at every route point, including clearance to steer.
+          if (world.dividerAt?.(u,w) && world.near(w).some(o =>
+            o.divider && circleOBB(u,w,v.dims.W*.55+.65,o,{},v.y,v.dims.H))) {
+            score += 800;
+            cap = Math.min(cap,Math.sqrt(10*Math.max(0,dist-5)));
+            break;
+          }
           if (
             j % 2 === 0 &&
             (world.near(w).some((o) => circleOBB(u, w, v.dims.W * 0.55, o, {}, v.y, v.dims.H)) ||
