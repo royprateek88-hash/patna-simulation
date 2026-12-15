@@ -315,7 +315,7 @@ export class Traffic {
       n: 0,
       meshes: seatedPerson(Math.floor(id / 2), id % 2 ? 'drive' : 'sitC').map((person) => {
         const mesh = new THREE.InstancedMesh(person.geometry, person.material, n);
-        mesh.frustumCulled = false; mesh.count = 0;
+        mesh.frustumCulled = false; mesh.count = 0; mesh.matrixAutoUpdate = false;
         mesh.userData.noReflect = true;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         scene.add(mesh);
@@ -368,7 +368,7 @@ export class Traffic {
     const parts = [], paint = [], wheels = [];
     const add = (geo, mat) => {
       const mesh = new THREE.InstancedMesh(geo, mat, capacity);
-      mesh.frustumCulled = false; mesh.count = 0;
+      mesh.frustumCulled = false; mesh.count = 0; mesh.matrixAutoUpdate = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       scene.add(mesh);
       parts.push(mesh);

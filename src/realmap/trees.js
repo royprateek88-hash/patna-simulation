@@ -304,14 +304,14 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       canopy.customDepthMaterial.customProgramCacheKey = () => 'neemDepth';
       kd.leaf = canopy;
       loadWood().then((parts) => {
-        for (const p of parts) { const w = new THREE.InstancedMesh(p.geo, p.mat, K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; w.userData.species = kd.name; group.add(w); kd.near.push(w); }
+        for (const p of parts) { const w = new THREE.InstancedMesh(p.geo, p.mat, K); w.count = 0; w.visible = false; w.castShadow = true; w.receiveShadow = true; w.userData.species = kd.name; group.add(w); kd.near.push(w); }
         kd.dirty = true;
       });
     } else {
       const geo = BOTANY[kd.name].build(BOTANY[kd.name].seed);
       kd.leaf = new THREE.InstancedMesh(geo.leaves, cardFoliageMaterial('tree' + kd.name, { vertexColors: true, fade: true, wind: kd.k === 4 ? 1.4 : 1, alphaTest: 0.45 }), K);
       kd.leaf.customDepthMaterial = cardDepthMaterial(.45, kd.k === 4 ? 1.4 : 1, true);
-      const w = new THREE.InstancedMesh(geo.wood, barkMaterial(quality.low), K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; w.userData.species = kd.name; group.add(w); kd.near.push(w);
+      const w = new THREE.InstancedMesh(geo.wood, barkMaterial(quality.low), K); w.count = 0; w.visible = false; w.castShadow = true; w.receiveShadow = true; w.userData.species = kd.name; group.add(w); kd.near.push(w);
     }
     kd.leaf.userData.species = kd.name;
     kd.leaf.geometry.setAttribute('fade', kd.fade);
@@ -320,7 +320,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     // the mesh as updated for the frame number), binds the vertex array without the colour buffer and caches
     // it: the instanceColor attribute then reads its default (0,0,0) forever and the canopies draw black.
     kd.leaf.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(K * 3).fill(1), 3);
-    kd.leaf.count = 0; kd.leaf.castShadow = true; kd.leaf.receiveShadow = false; kd.leaf.frustumCulled = false;
+    kd.leaf.count = 0; kd.leaf.castShadow = true; kd.leaf.receiveShadow = false; kd.leaf.visible = false;
     group.add(kd.leaf);
   }
   const mesh = new THREE.Group(); mesh.name = 'tree impostors'; meshes.forEach((m) => mesh.add(m));
@@ -356,6 +356,14 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       const c = used[kd.k]; kd.used = c;
       kd.leaf.count = c; kd.leaf.instanceMatrix.needsUpdate = true; if (kd.leaf.instanceColor) kd.leaf.instanceColor.needsUpdate = true; kd.fade.needsUpdate = true;
       for (const w of kd.near) { w.count = c; w.instanceMatrix.needsUpdate = true; }
+      // The instance set changes only after a move or a streamed tree
+      // arrives. Rebuild bounds then and leave room for wind displacement.
+      for (const mesh of [kd.leaf, ...kd.near]) {
+        mesh.visible = c > 0;
+        if (!c) continue;
+        mesh.computeBoundingSphere();
+        mesh.boundingSphere.radius += 2;
+      }
       kd.dirty = false;
     }
   };

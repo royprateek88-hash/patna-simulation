@@ -455,8 +455,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const gap = r.c.gap[r.i], lo = gap > MEDIAN_MAX ? CW_IN - 0.5 : -gap - 0.3;
     return r.u >= lo && r.u <= CW_OUT;
   };
-  const heightAt = (x, z, y, foot) => {
-    const ground = W.groundAt(x, z);
+  // Sidewalk tests already sampled this exact point. Reuse only within the
+  // query, since district surfaces can change on the next streaming tick.
+  const heightAt = (x, z, y, foot, ground = W.groundAt(x, z)) => {
     if (y === undefined) return ground;
     const deck = W.deckAt(x, z, y);
     // At a grade separation retain the surface nearest the actor. Allow a
@@ -476,7 +477,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (link && link.d < link.hw - 0.3 && base - link.y > 0.05 && base - link.y < 0.3) return link.y;
     return base;
   };
-  W.heightAt = (x, z, y) => heightAt(x, z, y, false);
+  W.heightAt = (x, z, y, ground) => heightAt(x, z, y, false, ground);
   W.driveSurfaceAt = (x, z, y) => {
     const h = W.heightAt(x, z, y);
     const main = index.query(x, z, 30, -1, fq);
@@ -498,8 +499,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // (city streets 5 cm over the terrain and their footpaths a 10 cm kerb above that, the Ganga Path asphalt 2 cm
   // over its deck). Bodies and cars keep heightAt; the player's feet and body use this.
   const fq = {};
-  W.walkAt = (x, z, y) => {
-    const h = heightAt(x, z, y, true);
+  W.walkAt = (x, z, y, ground) => {
+    const h = heightAt(x, z, y, true, ground);
     // the earth bank of a ramp on fill: stand on it where it lies over the ground (the foot of a ramp beside a
     // ghat buried the walker's feet up to half a metre in the drawn bank)
     const bank = banks.at(x, z);
@@ -1260,7 +1261,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     W.deckAt = (x,z,y) => district.deckAt(x,z,y) ?? deck(x,z,y);
     W.bounds = (x,z,r,foot,prevX,y=0) => district.contact(x,z,r,foot,y) ?? bounds(x,z,r,foot,prevX,y);
     W.update = (time,dt=1/60,deferRiver=false) => { sim(time,dt,deferRiver); district.simulate(dt,time); };
-    W.walkAt = (x,z,y) => district.walkSurface(x,z,y) ?? walk(x,z,y);
+    W.walkAt = (x,z,y,ground) => district.walkSurface(x,z,y) ?? walk(x,z,y,ground);
     const update = W.updateScenery;
     W.updateScenery = (camera, dt, actor) => { update(camera, dt); district.update(camera, dt, actor); };
   }

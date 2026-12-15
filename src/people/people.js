@@ -937,6 +937,7 @@ export class AvatarPool {
             }
           }
           a = new Avatar(this.templates[id]); a.root.userData.noReflect = true; this.count++;
+          boundCrowdRig(a);
         }
         this.scene.add(a.root);
         p.av = a; a.root.visible = true; this.active.add(p);
@@ -967,7 +968,9 @@ export class AvatarPool {
       p.poseTime = (p.poseTime || 0) + dt;
       lod.s.set(p.x, p.y + 0.9 * p.s, p.z);
       const seen = !camera || lod.frustum.intersectsSphere(lod.sphere.set(lod.s, 1.35 * p.s));
-      const critical = !a.cur || a.pt || p.flinch || f || p.body || p.mode === 'fight' || a.fw > 0.01 || p.umbO > 0.02 || p.coverO > 0.02;
+      // A hidden rig can have an old world transform even if it stopped
+      // walking. Pose it on the first visible frame before any reuse.
+      const critical = (seen && !r.visible) || !a.cur || a.pt || p.flinch || f || p.body || p.mode === 'fight' || a.fw > 0.01 || p.umbO > 0.02 || p.coverO > 0.02;
       if (!seen && !critical) {
         r.visible = d2 < this.shadowRange ** 2;
         if (!r.visible || d2 > 9) {
@@ -1003,22 +1006,40 @@ export class AvatarPool {
     lod.tick++;
   }
 }
+// Three otherwise draws every part of a nearby off-camera pedestrian in
+// the colour pass just to keep their shadow. Use a conservative whole-body
+// sphere for each camera, including the sun. In mesh space this also handles
+// the different authoring scales of the scans and clothed rigs. No per-frame
+// vertex skinning is needed to compute the bounds.
+function boundCrowdRig(a) {
+  const relative = new THREE.Matrix4();
+  a.root.updateMatrixWorld(true);
+  for (const m of a.meshes) {
+    if (!m.isSkinnedMesh || m.frustumCulled) continue;
+    relative.copy(m.matrixWorld).invert().multiply(a.root.matrixWorld);
+    m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .7, 0), 2.6).applyMatrix4(relative);
+    m.frustumCulled = true;
+  }
+}
+
 const skeletonUpdate = THREE.Skeleton.prototype.update, keep = () => {};
 // A person who was not re-posed this frame: if the body has not moved either, its bones keep last frame's
 // world matrices and bone texture. Otherwise the skeleton follows the moved body as usual.
 function freeze(a) {
   const r = a.root, k = a.key ||= new Float64Array(6);
-  const still = !a.posed && k[0] === r.position.x && k[1] === r.position.y && k[2] === r.position.z && k[3] === r.rotation.x && k[4] === r.rotation.y && k[5] === r.scale.x;
+  const still = r.visible && !a.posed && k[0] === r.position.x && k[1] === r.position.y && k[2] === r.position.z && k[3] === r.rotation.x && k[4] === r.rotation.y && k[5] === r.scale.x;
   k[0] = r.position.x; k[1] = r.position.y; k[2] = r.position.z; k[3] = r.rotation.x; k[4] = r.rotation.y; k[5] = r.scale.x;
   a.posed = false;
   if (still === a.frozen) return;
-  a.frozen = still; r.matrixWorldAutoUpdate = !still;
+  // matrixWorldAutoUpdate alone still traverses all child bones in r170.
+  a.frozen = still;
+  r.userData.restingPose = still;
   for (const sk of a.skeletons ||= [...new Set(a.meshes.map((m) => m.skeleton).filter(Boolean))]) sk.update = still ? keep : skeletonUpdate;
 }
 function thaw(a) {
   a.key?.fill(NaN);
   if (!a.frozen) return;
-  a.frozen = false; a.root.matrixWorldAutoUpdate = true;
+  a.frozen = false; a.root.userData.restingPose = false;
   for (const sk of a.skeletons) sk.update = skeletonUpdate;
 }
 

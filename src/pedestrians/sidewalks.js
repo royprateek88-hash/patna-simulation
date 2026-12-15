@@ -119,20 +119,29 @@ export class SidewalkCrowd {
     }
   }
 
+  blocked(x, z, radius, y) {
+    const w = this.world, walls = w.walkerWalls ? w.walkerWalls(x, z) : w.near(z);
+    const hit = this._hit ||= {};
+    for (let i = 0; i < walls.length; i++) {
+      if (circleOBB(x, z, radius, walls[i], hit, y)) return true;
+    }
+    return false;
+  }
+
   walksHere(x, z, verge = false) {
     const w = this.world;
     const base = w.groundAt(x, z);
     if (verge) {
       if (!w.streetTiles.readyAt(x, z) || w.pedestrianRoadAt(x, z, base, .36) ||
           w.buildingWaterAt(x, z) || w.waterDepth(x, z) > 0) return false;
-      const y = w.walkAt(x, z, base);
+      const y = w.walkAt(x, z, base, base);
       return Math.abs(y - w.terrainAt(x, z)) < .25 &&
         !w.bounds(x, z, .38, true, x, y) &&
-        !w.near(z).some(o => circleOBB(x, z, .38, o, undefined, y));
+        !this.blocked(x, z, .38, y);
     }
     if (w.maidanTrail?.(x,z)) return !w.pedestrianRoadAt?.(x,z,base) &&
-      !w.near(z).some(o=>circleOBB(x,z,.42,o,undefined,base));
-    return w.walkAt(x, z, base) - w.heightAt(x, z, base) > .09 && !w.pedestrianRoadAt?.(x, z, base) && !w.inHouse?.(x, z, .26);
+      !this.blocked(x, z, .42, base);
+    return w.walkAt(x, z, base, base) - w.heightAt(x, z, base, base) > .09 && !w.pedestrianRoadAt?.(x, z, base) && !w.inHouse?.(x, z, .26);
   }
 
   usable(node) {
