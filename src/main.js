@@ -136,10 +136,26 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-const scene = new THREE.Scene();
-// The scene root is always identity. Rebuilding it forces even static
-// street and terrain matrices to be multiplied again on every render.
-scene.matrixAutoUpdate = false;
+// The city root is identity. Three walks hidden subtrees too, including
+// inactive vehicles and districts still waiting for their first upload.
+// They rejoin the normal traversal on the very frame they become visible.
+// Keep explicit full updates for setup, transforms and capture tools.
+class CityScene extends THREE.Scene {
+  constructor() {
+    super();
+    this.matrixAutoUpdate = false;
+  }
+  updateMatrixWorld(force) {
+    if (force || this.parent || this.matrixAutoUpdate || this.matrixWorldNeedsUpdate)
+      return super.updateMatrixWorld(force);
+    const children = this.children;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      if (child.visible && !child.userData.restingPose) child.updateMatrixWorld(false);
+    }
+  }
+}
+const scene = new CityScene();
 const camera = new THREE.PerspectiveCamera(56, viewWidth / viewHeight, 0.38, 6200);
 
 // ---------- sky, env, lights ----------

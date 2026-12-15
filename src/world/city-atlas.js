@@ -161,9 +161,13 @@ export function buildAtlas({ low = false } = {}) {
   // rolling shutter: the ribbed metal scan tinted by the paint; bottom rail, lock, rust and dust
   const shutter = (x, y, w, h, col) => {
     rect(x, y, w, h, col, 0, null, 0, 'shutter');
+    // Keep weathering on each shutter inside the atlas cell. The short
+    // shop hoods also use this routine, directly below the sign artwork.
+    C.save(); C.beginPath(); C.rect(X(x), Y(y+h), w*PX, h*PX); C.clip();
     shade(x, y, w, 0.3, '#3a3328', 0.3);
     for (let i = 0; i < 7; i++) shade(x + R() * w, y + R() * h * 0.7, 0.03 + R() * 0.05, 0.5 + R() * 0.9, '#6a3a1c', 0.18);  // rust runs
     for (let i = 0; i < 3; i++) shade(x + R() * w * 0.8, y + 0.5 + R() * h * 0.6, 0.2 + R() * 0.4, 0.3 + R() * 0.4, '#e8e4da', 0.10);   // old poster ghosts
+    C.restore();
     raw(x, y, w, 0.07, '#3c3b37');
     raw(x + w / 2 - 0.12, y + 0.08, 0.24, 0.1, '#2b2a27'); raw(x + w / 2 - 0.05, y + 0.1, 0.1, 0.06, '#8d8c85');   // padlock hasp
     raw(x - 0.06, y, 0.06, h + 0.12, '#55554f'); raw(x + w, y, 0.06, h + 0.12, '#55554f');   // guide channels
@@ -498,6 +502,19 @@ export function buildAtlas({ low = false } = {}) {
       const x=.25+j*.225;
       const h=.72+R()*.45;
       rect(x,1.96-h,.216,h,colours[(j+i*2)%7]);
+      // Banarasi borders and alternating pleats baked once at atlas size.
+      // Avoid consuming the layout RNG so unrelated shops stay identical.
+      const fold = C.createLinearGradient(X(x),0,X(x+.216),0);
+      for (const [stop,alpha] of [[0,-.48],[.21,.12],[.38,-.24],[.56,.16],[.74,-.19],[.9,.08],[1,-.38]])
+        fold.addColorStop(stop,alpha<0 ? 'rgba(25,10,8,'+(-alpha)+')' : 'rgba(255,242,202,'+alpha+')');
+      for (let row=0; row<Math.floor((h-.17)/.105); row++) {
+        for (let n=0; n<2; n++) {
+          const u=X(x+.043+n*.101+(row%2)*.032), v=Y(1.96-h+.158+.105*row);
+          C.fillStyle = (i+j)%2 ? 'rgba(255,206,92,.74)' : 'rgba(255,242,202,.53)';
+          C.beginPath(); C.moveTo(u,v-2); C.lineTo(u+1.45,v); C.lineTo(u,v+2); C.lineTo(u-1.45,v); C.fill();
+        }
+      }
+      C.fillStyle=fold; C.fillRect(X(x),Y(1.96),.216*PX,h*PX);
       shade(x,1.96-h,.05,h,'#130f12',.37);
       rect(x,2.02-h,.215,.036,'#edbb62');
       rect(x,2.08-h,.215,.012,'#f2da93');
@@ -506,7 +523,13 @@ export function buildAtlas({ low = false } = {}) {
       const x=.24+.45*k+R()*.024,y=.73+j*.063;
       rect(x,y,.42,.058,colours[(i+j+k*3)%7]);
       rect(x+.33,y,.027,.055,'#dfc78a');
+      shade(x,y,.42,.015,'#1c0e08',.48);
+      shade(x+.022,y+.042,.33,.009,'#fff0cd',.27);
+      shade(x+.382,y,.038,.058,'#180c0a',.37);
     }
+    const hood = C.createLinearGradient(0,Y(1.98),0,Y(1.66));
+    hood.addColorStop(0,'rgba(11,7,5,.77)'); hood.addColorStop(1,'rgba(11,7,5,0)');
+    C.fillStyle=hood; C.fillRect(X(.22),Y(1.98),2.76*PX,.32*PX);
     E.fillStyle='#463523'; E.fillRect(X(.2),Y(3.02),2.8*PX,.52*PX);
   }
   for(let i=2;i<CELL.shopShut.length;i++) {

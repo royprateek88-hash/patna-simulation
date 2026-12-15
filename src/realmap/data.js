@@ -191,10 +191,22 @@ export class Carriageway {
 export class RoadIndex {
   constructor(cws, cell = 24) {
     this.cws = cws; this.cell = cell; this.map = new Map();
+    this.nearCells = new Set();
     cws.forEach((c, ci) => { for (let i = 0; i < c.n; i++) this._add(c.x[i], c.z[i], ci, i); });
   }
   _key(ix, iz) { return ix * 100003 + iz; }
-  _add(x, z, ci, i) { const k = this._key(Math.floor(x / this.cell), Math.floor(z / this.cell)); let a = this.map.get(k); if (!a) this.map.set(k, a = []); a.push(ci, i); }
+  _add(x, z, ci, i) {
+    const ix = Math.floor(x / this.cell), iz = Math.floor(z / this.cell), key = this._key(ix, iz);
+    let list = this.map.get(key);
+    if (!list) {
+      this.map.set(key, list = []);
+      // Exact negative test for common 23–36 m probes. A point within
+      // two cells must be in this 5x5 neighbourhood, even across zero.
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++)
+        this.nearCells.add(this._key(ix + a, iz + b));
+    }
+    list.push(ci, i);
+  }
   // nearest sample of carriageway `c` to (x, z) (brute force once at load, cheap enough per sample with the grid)
   nearestOn(c, x, z) {
     const ci = this.cws.indexOf(c);
@@ -242,6 +254,7 @@ export class RoadIndex {
       } else if (radius < f.pad - 2 * f.size) return null;
     }
     const cs = this.cell, r = Math.ceil(reach / cs), ix = Math.floor(x / cs), iz = Math.floor(z / cs);
+    if (r <= 2 && !this.nearCells.has(this._key(ix, iz))) return null;
     const skip = inner > cs * 3 ? (inner / cs - 1.5) ** 2 : -1;
     let bd = radius * radius, bc = -1, bi = -1;
     for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {

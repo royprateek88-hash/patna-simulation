@@ -25,16 +25,17 @@ export function circleOBB(px, pz, r, o, out = {}, y, height = 1.8) {
 
 export function circleFootprint(x, z, r, pts, out = {}) {
   const n = pts.length;
-  let inside = false, bd = Infinity, bx = 0, bz = 0, edgeX = 0, edgeZ = 0;
+  let inside = false, bestSq = Infinity, bx = 0, bz = 0, edgeX = 0, edgeZ = 0;
   for (let i = 0, j = n - 1; i < n; j = i++) {
-    const [xi, zi] = pts[i], [xj, zj] = pts[j];
+    const xi = pts[i][0], zi = pts[i][1], xj = pts[j][0], zj = pts[j][1];
     if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
     const dx = xi - xj, dz = zi - zj, t = Math.max(0, Math.min(1, ((x - xj) * dx + (z - zj) * dz) / (dx * dx + dz * dz || 1)));
     if (!dx && !dz) continue;
-    const cx = xj + dx * t, cz = zj + dz * t, d = Math.hypot(x - cx, z - cz);
-    if (d < bd) { bd = d; bx = cx; bz = cz; edgeX = dx; edgeZ = dz; }
+    const cx = xj + dx * t, cz = zj + dz * t, d2 = (x - cx) ** 2 + (z - cz) ** 2;
+    if (d2 < bestSq) { bestSq = d2; bx = cx; bz = cz; edgeX = dx; edgeZ = dz; }
   }
-  if (!inside && bd >= r) return null;
+  if (!inside && bestSq >= r * r) return null;
+  const bd = Math.sqrt(bestSq);
   // At exact contact there is no centre-to-edge vector. Use the outward
   // normal for the polygon's winding, including closed rings with a repeated vertex.
   if (bd < 1e-8) {
@@ -91,7 +92,7 @@ export function boxesOverlap(a, b, out) {
 export function separatePedestrian(person, cars, radius) {
   const box = {}, push = {};
   const length = (person.fall || 0) * 1.23;
-  const fx = Math.sin(person.yaw), fz = Math.cos(person.yaw);
+  const fx = length > .1 ? Math.sin(person.yaw) : 0, fz = length > .1 ? Math.cos(person.yaw) : 0;
   let moved = false;
   for (let pass = 0; pass < 3; pass++) {
     let overlap = false;

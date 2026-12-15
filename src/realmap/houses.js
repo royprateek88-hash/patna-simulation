@@ -524,6 +524,9 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
   // Rasterize a wider strip, then integrate the actual wire across the pixel footprint.
   const wireHalfWidth = .24;
   const wireMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: .85 });
+  // These are single planar ribbons. A second transparent pass for the
+  // back faces cannot contribute to a pixel covered by the front face.
+  wireMat.forceSinglePass = true;
   wireMat.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWireAcross;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWireAcross = uv.x;');

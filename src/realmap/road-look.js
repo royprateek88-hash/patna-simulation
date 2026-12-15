@@ -88,6 +88,12 @@ const T = () => A.tex.rx || {};
 // Neutralise the warm scan before applying dust. Fade the extra stone
 // contrast at grazing angles where subpixel detail would shimmer.
 const BITUMEN = /* glsl */`
+// Break up the 1.96 m repeat without another scan or a texture seam.
+// Both roads and decks sample the same continuous world-space coordinates.
+vec2 asphaltCoords(vec2 p) {
+  vec2 phase = mat2(.37, -.19, .23, .43) * p;
+  return (p + .24 * sin(phase)) / 1.96;
+}
 vec3 bitumen(vec3 scan, float macroTone, vec2 metres) {
   float stone = dot(scan, vec3(.25, .65, .10));
   float resolved = 1. - smoothstep(.025, .16, length(fwidth(metres)));
@@ -126,7 +132,7 @@ export function asphaltLook(opts = {}) {
     color: /* glsl */`
       float rxDist = length(vViewPosition);
       vec2 P = rxPW.xz;
-      vec2 tuv = P / 1.96;
+      vec2 tuv = asphaltCoords(P);
       vec3 ad = texture2D(rxAD, tuv).rgb;
       float macroTone = dot(texture2D(rxMD, P / 43.).rgb, vec3(.25, .65, .10));
       // The close scan supplies aggregate and the aerial scan supplies cured patches and tyre wear.
@@ -241,8 +247,10 @@ export function asphaltLook(opts = {}) {
       ypaint *= 1. + paintGrain;
       col = mix(col, wpaint, paintW);
       col = mix(col, ypaint, paintY);
+      vec2 sandUV = P / 2.2;
+      vec2 sandDx = dFdx(sandUV), sandDy = dFdy(sandUV);
       if (sandA > .001) {
-        vec3 sandC = texture2D(rxSD, P / 2.2).rgb / vec3(.225, .171, .108) * vec3(.38, .27, .15);
+        vec3 sandC = textureGrad(rxSD, sandUV, sandDx, sandDy).rgb / vec3(.225, .171, .108) * vec3(.38, .27, .15);
         col = mix(col, sandC, sandA);
       }
       col *= mix(.76, 1., ao) * (1. - deckJoint * .36);
@@ -614,7 +622,7 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
     rxRoadCoverage: { value: coverage.texture }, rxRoadOrigin: { value: coverage.origin },
     rxRoadExtent: { value: coverage.extent }, rxRoadTile: { value: coverage.size },
   } : {};
-  inject(mat, 'street5' + (low ? 'L' : '') + (coverage ? 'Fallback' : ''), {
+  inject(mat, 'street6' + (low ? 'L' : '') + (coverage ? 'Fallback' : ''), {
     last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 1.85 + wPud : 1.0;',
     uniforms: { rxAD: { value: asp.map }, rxAN: { value: asp.nor }, rxAR: { value: asp.rough }, rxCD: { value: conc.map }, rxCN: { value: conc.nor }, rxMD: { value: macro.map }, ...WU, ...maskUniforms },
     decl: `${BITUMEN}
@@ -623,7 +631,14 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
       ${WET_DECL}\n${WET_GLSL}`,
     color: /* glsl */`
       float rxDist = length(vViewPosition);
-      vec2 P = rxPW.xz, asphaltUV = P / 1.96, footUV = P / 2.6;
+      vec2 P = rxPW.xz, asphaltUV = asphaltCoords(P);
+      // Vertical kerbs need a height coordinate. Project along the long
+      // axis and keep the phase fixed to the street across tile boundaries.
+      bool kerbSide = abs(rxWN.y) < .7;
+      bool alongZ = abs(rxWN.x) > abs(rxWN.z);
+      vec2 footUV = (kerbSide ? vec2(alongZ ? P.y : P.x, rxPW.y) : P) / 2.6;
+      vec2 footDx = dFdx(footUV), footDy = dFdy(footUV);
+      vec2 roadDx = dFdx(asphaltUV), roadDy = dFdy(asphaltUV);
       ${coverage ? `vec2 cell = floor(P / rxRoadTile) - rxRoadOrigin;
         if (all(greaterThanEqual(cell, vec2(0.))) && all(lessThan(cell, rxRoadExtent)) &&
             texture2D(rxRoadCoverage, (cell + .5) / rxRoadExtent).r > .5) discard;` : ''}
@@ -643,8 +658,11 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
       // macro scan stays continuous where the streamed street tiles meet.
       float silt = mix(.31, .79, smoothstep(.065,.205,macros));
       roadCol = mix(roadCol, dust, max(isShoulder * silt, isDirt * .9));
-      vec3 footCol = texture2D(rxCD, footUV).rgb * vec3(1.02, .98, .91) * mix(.79, 1.11, smoothstep(.06, .23, macros));
-      vec3 col = mix(roadCol, footCol, isFoot);
+      vec3 col = roadCol;
+      if (isFoot > .5) {
+        col = textureGrad(rxCD, footUV, footDx, footDy).rgb * vec3(1.02, .98, .91)
+          * mix(.79, 1.11, smoothstep(.06, .23, macros));
+      }
       col = mix(col, mix(roadCol, diffuseColor.rgb * .83, mix(.68, .91, smoothstep(.055, .22, macros))), isPaint);
       ${low ? '' : /* glsl */`
       // World-locked repairs and staggered paving. Reuse the sampled aggregate
@@ -652,6 +670,7 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
       float detail = 1. - smoothstep(24., 85., rxDist);
       float pixel = max(.002, length(fwidth(P)) * .55);
       float finish = 0.;
+      vec2 bevel = vec2(0.);
       if (detail > 0.) {
         float grit = clamp((aggregate.g - .12) * 4., -.5, .5);
         // Compacted shoulders collect pale stone chips and bands of silt.
@@ -666,7 +685,12 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
           vec2 block = P / vec2(.36, .18);
           block.x += .5 * mod(floor(block.y), 2.);
           vec2 edge = (.5 - abs(fract(block) - .5)) * vec2(.36, .18);
-          float joint = rxCov(min(edge.x, edge.y), .004, pixel);
+          // Integrate each joint separately. Rounded lips catch sunlight
+          // on opposite sides without introducing triangles at the seams.
+          vec2 jointWidth = max((abs(footDx) + abs(footDy)) * 2.6, vec2(.001));
+          float joint = max(rxCov(edge.x,.004,jointWidth.x), rxCov(edge.y,.004,jointWidth.y));
+          vec2 lip = 1. - smoothstep(vec2(.002),vec2(.011) + jointWidth * .5,edge);
+          bevel = sign(fract(block)-.5) * lip * .16 * detail * (1.-smoothstep(.005,.032,jointWidth));
           float fade = detail * (1. - smoothstep(.035, .105, pixel));
           float tint = rxH(floor(block));
           col *= mix(vec3(1.), mix(vec3(.77,.49,.36), vec3(1.09,1.04,.98), smoothstep(.1,.59,tint))
@@ -674,7 +698,7 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
           finish = joint * fade * .1;
         } else if (isFoot > .5) {
           // Faded kerb paint on vertical faces only. Keep the worn concrete grain.
-          float alongKerb = abs(rxWN.x) > abs(rxWN.z) ? P.y : P.x;
+          float alongKerb = footUV.x * 2.6;
           float stripe = rxBand(alongKerb + grit * .075, 2., 1., max(.08,pixel*1.8));
           vec3 kerb = mix(vec3(.035),vec3(.62,.43,.095),stripe);
           float chipped = smoothstep(.11,.43,grit+macros-.1);
@@ -735,18 +759,26 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
       diffuseColor.rgb = col;
     `,
     rough: /* glsl */`
-      float rr = mix(texture2D(rxAR, asphaltUV).r, .86, isFoot);
+      float rr = .86;
+      if (isFoot < .5) rr = textureGrad(rxAR, asphaltUV, roadDx, roadDy).r;
       rr = mix(rr, .48, isPaint);
       ${low ? '' : 'rr = clamp(rr + finish, .26, 1.);'}
       roughnessFactor = mix(rr, rr * .56, uWetW);
       roughnessFactor = mix(roughnessFactor, .04, wPud);
     `,
     normal: low ? '' : /* glsl */`
-      { vec3 tn = mix(texture2D(rxAN, asphaltUV).xyz, texture2D(rxCN, footUV).xyz, isFoot) * 2. - 1.;
-        float ns = .52 * (1. - isPaint * .5) * (1. - smoothstep(30., 135., rxDist));
-        vec3 wn = normalize(vec3(tn.x * ns, 1., -tn.y * ns));
-        vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
-        normal = normalize(normal + (normalize((viewMatrix * vec4(wn, 0.)).xyz) - up)); }
+      if (rxDist < 135.) {
+        vec2 grainNormal;
+        if (isFoot > .5) grainNormal = textureGrad(rxCN, footUV, footDx, footDy).xy;
+        else grainNormal = textureGrad(rxAN, asphaltUV, roadDx, roadDy).xy;
+        vec2 bump = (grainNormal * 2. - 1.) * .52 * (1. - isPaint * .5) * (1. - smoothstep(30., 135., rxDist));
+        vec3 perturb = vec3(bump.x + bevel.x, 0., -bump.y + bevel.y);
+        if (kerbSide && isFoot > .5) {
+          vec3 along = alongZ ? vec3(0.,0.,1.) : vec3(1.,0.,0.);
+          perturb = (along - rxWN * dot(along, rxWN)) * bump.x - vec3(0.,bump.y,0.);
+        }
+        normal = normalize(normal + mat3(viewMatrix) * perturb);
+      }
     `,
   });
   return lampSurface(mat, 'rxPW');

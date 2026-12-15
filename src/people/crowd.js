@@ -30,6 +30,8 @@ const PERSONALITIES = [
   ['calm', .91, .72, 3.2], ['impatient', 1.13, .63, 2.1], ['curious', .98, .43, 4.2],
   ['nervous', 1.10, .87, 3.5], ['confident', 1.04, .48, 2.7], ['distracted', .89, .28, 4.5],
 ];
+const NO_THREATS = [];
+const threatCell = (x,z) => Math.floor(x / 28) * 100003 + Math.floor(z / 28);
 const SIM_NEAR = 55, SIM_MID = 110;   // sim14: m from the player: full rate / every 2nd frame / every 4th
 const inGhatZ = (z, m = 0) => C.GHATS.some((g) => Math.abs(z - g.z) < g.len / 2 + m);
 
@@ -621,13 +623,35 @@ export class Crowd {
       }
       arr.push(p);
     }
+    // Index each moving hazard once into the cells that intersect its
+    // 14 m reaction zone. Preserve source order and the exact tests below.
+    // Crossing decisions and route planning still see all vehicles.
+    const hazards = this._hazards ||= new Map(), buckets = this._hazardBuckets ||= [];
+    hazards.clear();
+    let used = 0;
+    for (const th of threats) {
+      if (!th.fast) continue;
+      const x0 = Math.floor((th.x - 14) / 28), x1 = Math.floor((th.x + 14) / 28);
+      const z0 = Math.floor((th.z - 14) / 28), z1 = Math.floor((th.z + 14) / 28);
+      for (let ix = x0; ix <= x1; ix++) for (let iz = z0; iz <= z1; iz++) {
+        const key = ix * 100003 + iz;
+        let list = hazards.get(key);
+        if (!list) {
+          list = buckets[used++] ||= [];
+          list.length = 0;
+          hazards.set(key, list);
+        }
+        list.push(th);
+      }
+    }
     const frameDt = dt, tick = this.simTick = (this.simTick || 0) + 1;
     this.simStats ||= { run: 0, skipped: 0 };   // sim14: people simulated / skipped (cumulative)
     for (const p of this.people) {
       if (Math.abs(p.z - focus.z) > 230 || Math.abs(p.x - focus.x) > 210) continue;
       // sim14: distance-tiered simulation. Calm people past SIM_NEAR m think and move every 2nd frame, past
       // SIM_MID m every 4th, with the time they skipped (at those distances a 15-30 Hz step is under a pixel).
-      const dt = this.simDt(p, frameDt, tick, focus, threats, camera);
+      const localThreats = hazards.get(threatCell(p.x, p.z)) || NO_THREATS;
+      const dt = this.simDt(p, frameDt, tick, focus, localThreats, camera);
       if (!dt) continue;
       const beforeX = p.x, beforeZ = p.z, beforeYaw = p.yaw;
       const personality = this.personality(p);
@@ -637,8 +661,7 @@ export class Crowd {
       let want = 0, dir = null; p.flinch = Math.max(0, (p.flinch || 0) - dt * 3.8);
       // speeding vehicles: jump clear, or get knocked down if too late
       p.seeCar = null;
-      for (const th of threats) {
-        if (!th.fast) continue;
+      for (const th of localThreats) {
         const dx = p.x - th.x;
         if (Math.abs(dx) >= 14) continue;
         const dz = p.z - th.z;

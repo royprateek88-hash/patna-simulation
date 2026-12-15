@@ -1070,10 +1070,14 @@ function buildTrain(tracks, onNight) {
   const coachB = new THREE.InstancedMesh(body(CL), cMat, NC), coachR = new THREE.InstancedMesh(roof(CL), fMat, NC), coachU = new THREE.InstancedMesh(bogie(CL), under, NC);
   const locoB = new THREE.InstancedMesh(body(LL), lMat, 1), locoR = new THREE.InstancedMesh(roof(LL), fMat, 1), locoU = new THREE.InstancedMesh(bogie(LL), under, 1);
   const all = [coachB, coachR, coachU, locoB, locoR, locoU];
-  for (const m of all) { m.frustumCulled = false; m.castShadow = true; group.add(m); }
+  for (const m of all) { m.castShadow = true; group.add(m); }
   const state = { route: 0, forward: true, head: tracks[0].trussStart + 260, wait: 0 };
   const transform = new THREE.Object3D(), pose = {};
   const wholeTrain = LL + NC * (CL + GAP);
+  // Enclose all active coach centres in one box, padded by the diagonal
+  // of the longest carriage about its pivot, even on curves and slopes.
+  const centres = new THREE.Box3(), trainBounds = new THREE.Sphere();
+  for (const mesh of all) mesh.boundingSphere = trainBounds;
   const put = (meshes, index, offset, length) => {
     const track = tracks[state.route], center = state.head - offset;
     if (center - length / 2 < 0 || center + length / 2 > track.length) return false;
@@ -1082,6 +1086,7 @@ function buildTrain(tracks, onNight) {
     transform.position.set(pose.x, pose.y + 0.08, pose.z);
     transform.rotation.set(forward ? pose.pitch : -pose.pitch, pose.yaw + (forward ? 0 : Math.PI), 0, 'YXZ');
     transform.updateMatrix();
+    centres.expandByPoint(transform.position);
     for (const mesh of meshes) mesh.setMatrixAt(index, transform.matrix);
     return true;
   };
@@ -1095,6 +1100,7 @@ function buildTrain(tracks, onNight) {
       state.head = 0;
       state.wait = 20 + Math.random() * 25;
     }
+    centres.makeEmpty();
     const locoCount = Number(put(cab, 0, LL / 2, LL));
     let coachCount = 0;
     for (let i = 0; i < NC; i++) {
@@ -1103,7 +1109,12 @@ function buildTrain(tracks, onNight) {
     }
     for (const mesh of cab) mesh.count = locoCount;
     for (const mesh of coaches) mesh.count = coachCount;
-    for (const mesh of all) if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
+    centres.getBoundingSphere(trainBounds);
+    trainBounds.radius += Math.hypot(CL / 2, 5, 2);
+    for (const mesh of all) {
+      mesh.visible = mesh.count > 0;
+      if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
+    }
   };
   tick(0, 0);
   return { group, tick };
