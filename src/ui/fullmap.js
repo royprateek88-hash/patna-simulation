@@ -369,11 +369,20 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     { const e = alongChain(G_SETU, d.gsL, 1e9); add({ t: 'to Hajipur', x: e.x + 140, z: e.z + 60, kind: 'dir', pri: 2, kMin: .05 }); }
     }
     // ghats, neighbourhoods, landmarks
+    add({ t: 'Biscomaun Bhawan', x: -314.5, z: 122, kind: 'poi', v: 'building', pri: 2, kMin: .22 });
     for (const p of osm.poi.ghats) if (!/entran|line/i.test(p.n)) add({ t: p.n, x: p.x, z: p.z, kind: 'ghat', pri: 2, kMin: .14 });
     for (const p of osm.poi.places) add({ t: p.n, x: p.x, z: p.z, kind: 'place', pri: 2, kMin: .12 });
+    const westMaidan = new Map([
+      ['SBI Regional Head Office','SBI Local Head Office'],
+      ['Srikrishna Science Museum','Srikrishna Science Centre'],
+    ]);
     const major = /museum|memorial|attraction|park|stadium|university|college|hospital|place_of_worship|cinema|police|bus_station|station|hotel/;
     const seen = new Set();
     for (const p of osm.poi.pois) {
+      if (westMaidan.has(p.n)) {
+        add({t:westMaidan.get(p.n), x:p.x, z:p.z, kind:'poi', v:p.v, pri:3, kMin:.45});
+        continue;
+      }
       const v = p.v || p.k; if (!major.test(v) || p.n.length > 30 || seen.has(p.n)) continue;
       if (/blood bank|medical hall|clinic|pvt|store/i.test(p.n)) continue;
       seen.add(p.n);

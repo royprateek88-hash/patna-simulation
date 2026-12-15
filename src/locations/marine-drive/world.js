@@ -270,7 +270,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     return best;
   };
   const houses = realHouses(scene, { buildings: osm.district ? [] : allB, groundAt: (x, z) => terrain.at(x, z),
-    streets, streetCls, clearRoadVolume: (...volume) => network.check(...volume), onNight, quality });
+    streets, pois: osm.poi.pois, streetCls, clearRoadVolume: (...volume) => network.check(...volume), onNight, quality });
   W.cityUpdate = (camera) => houses.update(camera.position);
   W.allB = allB; W.houses = houses; W.streets = streets; W.streetWidths = STREET_WIDTHS; W.streetCls = streetCls; W.terrainAt = (x, z) => terrain.at(x, z); W.landClassAt = (x, z) => land.classAt(x, z);
   const citySideBits = buildCitySide(scene, W, { cws, index, land, terrain, allB, streets, streetCls, quality, stream, citySide });
@@ -317,6 +317,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       stream.update(stream.last, true);
     };
   }
+  const biscomaunSite = (x,z) => Math.abs(x+314.5)<22 && Math.abs(z-122)<23;
+  tanks = tanks.filter(([x,,z]) => !biscomaunSite(x,z));
+  signs = signs.filter(({x,z}) => !biscomaunSite(x,z));
   const tankMesh = add(buildTanks(tanks));
   // The custom frontages carry their own signs on the actual fascia.
   signs = signs.filter(({p}) => !/^(Mona Cinema|Regent Fun Cinemas|Khadi Mall|The Panache|Hotel Maurya Patna|Udyog Bhavan)$/i.test(p?.n));
@@ -865,12 +868,12 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const ghatNames = river.zones;   // [real-river] OSM ghats + the known ones missing from the extract
   // well-known landmarks name the area around them (markets, maidans, hospitals, colleges)
   const landmarks = osm.poi.pois.filter((p) => /market|maidan|chowk|hospital|college|university|park|stadium|mandir|masjid|gurudwara|church|museum|court|secretariat|bhawan|bhavan|golambar|\bmor\b|club/i.test(p.n) && p.n.length < 34);
-  // the named arterial under the player (Bailey Road, Ashok Rajpath, Fraser Road...): 40 m cells of segments,
+  // the named street under the player (Bailey Road, Ashok Rajpath, Fraser Road...): 40 m cells of segments,
   // sticky while still on it so a cross street at a junction does not flicker the banner
-  const ROAD_W = [17, 13], roadGrid = new Map(), rk = (a, b) => a * 100003 + b;
+  const ROAD_W = STREET_WIDTHS, roadGrid = new Map(), rk = (a, b) => a * 100003 + b;
   for (const st of streets) {
-    if (!st.name || st.cls > 1 || /ganga path|marine drive/i.test(st.name)) continue;
-    const name = st.name.replace(/\s*\(.*?\)/g, '').replace(/\s+(flyover|underpass)$/i, '').trim(), half = ROAD_W[st.cls] / 2;
+    if (!st.name || st.cls > 4 || (st.cls>1 && st.br) || /ganga path|marine drive/i.test(st.name)) continue;
+    const name = st.name.replace(/\s*\(.*?\)/g, '').replace(/\s+(flyover|underpass)$/i, '').trim(), half = (st.w || ROAD_W[st.cls]) / 2;
     for (let i = 0; i + 1 < st.pts.length; i++) {
       const [ax, az] = st.pts[i], [bx, bz] = st.pts[i + 1], seg = { ax, az, bx, bz, name, half };
       for (let gx = Math.floor(Math.min(ax, bx) / 40); gx <= Math.floor(Math.max(ax, bx) / 40); gx++)
@@ -891,6 +894,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   };
   W.zoneAt = (z, x) => {
     if (maidanContains(maidanRing,x,z)) return "Gandhi Maidan";
+    const landmark=W.landmarkAt?.(x,z);
+    if (landmark) return landmark.n;
     let gb = null, gd = 420;
     for (const g of ghatNames) { const d = Math.hypot(g.x - x, g.z - z); if (d < gd) { gd = d; gb = g; } }
     if (gb) return gb.n;
@@ -900,7 +905,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (road) return lb && ld < 260 ? `${road} · ${lb.n}` : road;
     if (lb) return lb.n;
     let pb = null, pd = 2600;
-    for (const p of places) { const d = Math.hypot(p.x - x, p.z - z); if (d < pd) { pd = d; pb = p; } }
+    for (const p of places) { const d = Math.hypot(p.x - x, p.z - z); if (d < pd && (!(p.street || p.anchor) || d<650)) { pd = d; pb = p; } }
     return pb ? pb.n : index.about(x, z) > 1500 ? 'Patna' : 'JP Ganga Path';
   };
 

@@ -33,6 +33,7 @@ function read(name) {
   if(unified && name==='streets.json'){
     Object.assign(dataset.s,JSON.parse(fs.readFileSync(path.join(OSM,'city/street-replacements.json'))));
     dataset.s.push(...JSON.parse(fs.readFileSync(path.join(OSM,'city/extra-streets.json'))));
+    dataset.s.push(...JSON.parse(fs.readFileSync(path.join(OSM,'city/patna-streets.json'))).streets);
     const added=path.join(OSM,'city/osm-additions.json');
     if(fs.existsSync(added))dataset.s.push(...JSON.parse(fs.readFileSync(added)).streets);
   }
@@ -214,12 +215,17 @@ const T = TILE * S, STRIP = 4 * T;
 for (let layer = 0; layer < layers.length; layer++) {
   // cut into strips first so each tile intersects a small set of edges
   for (let sx = Math.floor(bounds.left / STRIP); sx <= Math.floor(bounds.right / STRIP); sx++) {
-    const strip = within(layers[layer], [[{ X: sx * STRIP, Y: bounds.top - 1 }, { X: (sx + 1) * STRIP, Y: bounds.top - 1 }, { X: (sx + 1) * STRIP, Y: bounds.bottom + 1 }, { X: sx * STRIP, Y: bounds.bottom + 1 }]]);
+    const strip = within(layers[layer].filter(r=>r.some(p=>p.X>=sx*STRIP) && r.some(p=>p.X<=(sx+1)*STRIP)), [[{ X: sx * STRIP, Y: bounds.top - 1 }, { X: (sx + 1) * STRIP, Y: bounds.top - 1 }, { X: (sx + 1) * STRIP, Y: bounds.bottom + 1 }, { X: sx * STRIP, Y: bounds.bottom + 1 }]]);
     if (!strip.length) continue;
     const sb = ClipperLib.JS.BoundsOfPaths(strip, 1);
+    // Keep containing outer rings and holes even if no vertex falls inside the tile.
+    const boxes = strip.map(r=>ClipperLib.JS.BoundsOfPaths([r],1));
     for (let tx = sx * 4; tx < sx * 4 + 4; tx++) for (let tz = Math.floor(sb.top / T); tz <= Math.floor(sb.bottom / T); tz++) {
       const c = new ClipperLib.Clipper();
-      c.AddPaths(strip, PolyType.ptSubject, true);
+      const nearby=strip.filter((_,i)=>boxes[i].right>=tx*T && boxes[i].left<=(tx+1)*T &&
+        boxes[i].top<=(tz+1)*T && boxes[i].bottom>=tz*T);
+      if (!nearby.length) continue;
+      c.AddPaths(nearby, PolyType.ptSubject, true);
       c.AddPath([{ X: tx * T, Y: tz * T }, { X: (tx + 1) * T, Y: tz * T }, { X: (tx + 1) * T, Y: (tz + 1) * T }, { X: tx * T, Y: (tz + 1) * T }], PolyType.ptClip, true);
       const tree = new ClipperLib.PolyTree();
       c.Execute(ClipType.ctIntersection, tree, PolyFillType.pftNonZero, PolyFillType.pftNonZero);

@@ -14,7 +14,15 @@ export function trade(name='',x,z) {
   if (/khazanchi|khajanchi|rajendra nagar main/i.test(name)) return 'books';
 }
 
-export function frontageIndex(streets) {
+export function frontageIndex(streets, pois = []) {
+  const shops = new SpatialGrid(32);
+  const types = new Map(Object.entries({
+    pharmacy:'medical', clinic:'medical', books:'books', furniture:'furniture',
+    mobile_phone:'mobile', electronics:'mobile', travel_agency:'travel',
+  }));
+  for (const {x,z,v} of pois) {
+    if (types.has(v)) shops.addBox(x,z,x,z,{x,z,role:types.get(v)});
+  }
   const grid = new SpatialGrid(64), near = new Set();
   for (const {pts,name,br} of streets || []) {
     if (br || !name) continue;
@@ -27,7 +35,14 @@ export function frontageIndex(streets) {
   }
   return (x,z)=>{
     near.clear();
-    let best=38**2, result;
+    let best=12**2, result;
+    for (const p of shops.around(x,z,12,near)) {
+      const d=(x-p.x)**2+(z-p.z)**2;
+      if (d<best) { best=d; result=p.role; }
+    }
+    if (result) return result;
+    near.clear();
+    best=38**2;
     for (const seg of grid.around(x,z,38,near)) {
       const a=x-seg.x, b=z-seg.z;
       const t=Math.max(0,Math.min(1,(a*seg.dx+b*seg.dz)/seg.len2));

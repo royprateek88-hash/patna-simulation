@@ -3,7 +3,7 @@ import { boundary } from './maidan-survey.js';
 // come from (the live city build in cityside.js, or the baked district tiles in the street worker), so the
 // survey's estimated heights do not leave an 18-storey tower as a 4-storey brick block.
 //
-// Sources: Biscomaun Bhawan is Patna's 18-storey tower on the west side of Gandhi Maidan; City Centre
+// Sources: Biscomaun Tower is Patna's 18-storey tower on the west side of Gandhi Maidan; City Centre
 // (Ambuja Neotia, Budh Marg) is a multi-storey glass-fronted mall; the Mahatma Gandhi statue (2013, Ram Sutar)
 // stands on an open plinth at the ground's corner, so the footprint detected over it is removed.
 // Pure data + arithmetic: this runs inside a worker too (no DOM, no three.js).
@@ -51,7 +51,7 @@ export const LANDMARK_MODELS = [
   { id: 'sabhyata', n: 'Sabhyata Dwar', x: 214.3, z: 389.1, clear: 10,
     verified: 'OSM footprint 24.6 x 6.9 m (way 875652132), 32 m high, buff and red sandstone, two-tier ogee arches on banded red columns, Megasthenes inscription, chakra roundels, stupa and lion capital on top, faces the Ganga',
     approx: 'arch and cornice proportions, lion capital, inscription placement, garden paths and planting' },
-  { id: 'biscomaun', n: 'Biscomaun Bhawan', x: -306.5, z: 81.8, clear: 14,
+  { id: 'biscomaun', n: 'Biscomaun Tower', x: -306.5, z: 81.8, clear: 14,
     verified: 'OSM footprint (way 323806664), 18 floors, white slab with punched windows and AC units, green-banded arcade under the roof, glazed revolving-restaurant drum, tricolour crown, antennas',
     approx: 'storey height, drum diameters, the service core position' },
   { id: 'gyan', n: 'Gyan Bhawan', x: 107, z: 323, clear: 8,
@@ -69,6 +69,9 @@ export const LANDMARK_MODELS = [
   { id: 'gandhi', n: 'Mahatma Gandhi statue', x: -137.1, z: 253.5, clear: 14,
     verified: '22 m in all: 12.2 m bronze on a 7.3 m pedestal over steps (Wikipedia); standing in a shawl with two children, on a wave over a scroll lettered मेरा जीवन ही मेरा सन्देश है; chamfered pink sandstone pedestal in ashlar courses with a framed bronze relief (अंग्रेजों भारत छोड़ो : अगस्त क्रांति 1942), बापू label, white marble plaque, flood lights at the top corners (Commons photograph)',
     approx: 'the figures are the game\'s own people posed under a modelled shawl, not the sculpture; the relief is a drawn frieze; side and rear panel subjects' },
+  { id: 'biscomaun-office', n: 'Biscomaun Bhawan', x: -314.5, z: 122, clear: 13,
+    verified: 'OSM way 1120344942, five floors, bilingual rooftop name facing Gandhi Maidan',
+    approx: 'window spacing, entrance, sign proportions and finishes' },
   ...MAIDAN_FRONTS,
 ];
 export const LANDMARK_CLEAR = [{ x: -1482, z: -401, r: 40 }, ...LANDMARK_MODELS.map((L) => ({ x: L.x, z: L.z, r: L.clear }))];
@@ -87,6 +90,9 @@ export function inGolgharPark(x, z) {
 // rust-brown corten south of Bailey Road (x < xMax keeps the north side out). Patna High Court (1916): white
 // neo-classical ranges; cityside.js adds the dome over the main hall.
 export const LANDMARK_ZONES = [
+  // Match only the mapped bank footprints. Retain their existing height estimates.
+  { n: 'SBI Patna Main Branch', x: -230, z: 97, r: 6, minArea: 700, paint: 0xede8dc, maxFloors: Infinity },
+  { n: 'SBI Local Head Office', x: -158, z: 111, r: 6, minArea: 700, paint: 0xedeae1, maxFloors: Infinity },
   { n: 'Bihar Museum', x: -1335, z: -1870, r: 135, xMax: -1215, paint: 0x8a4a2a, maxFloors: 4, kind: 'gallery' },
   { n: 'Patna High Court', x: -1240, z: -1440, r: 130, minArea: 1800, paint: 0xf1eee6, floors: 4, replace: true },
 ];

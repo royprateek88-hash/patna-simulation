@@ -216,3 +216,9 @@ Sabhyata Dwar, Biscomaun Bhawan, Gyan Bhawan, Bapu Sabhagar, Shri Krishna Memori
 ## Live opening cinematic
 
 The Kurji loading still and video were rendered in Patna Simulation with `tools/loading-shot.mjs`. The live cinematic uses the same city models and textures credited above. Its original Web Audio score and synthesized river, bell, horn, rain, station, thunder and splash cues are by Patna Simulation contributors and distributed under the MIT license. No external recordings are used.
+
+### Patna neighbourhoods and Biscomaun
+
+The additional street centre lines and named destinations in `assets/osm/city/patna-streets.json` and `localities.json` are derived from the 14 December 2026 [Geofabrik Eastern Zone extract](https://download.geofabrik.de/asia/india/eastern-zone.html), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Rebuild with `tools/osm/patna-streets.py` then `tools/osm/patna-localities.py` using the same PBF (MD5 e70096820bd56e34d9d94e5a0e45c614), then run `node tools/osm/streetmesh.mjs --city`. Street profiles record whether widths come from tags or class estimates. Neighbourhood labels with a street or anchor field use a named street or public destination as an approximate centre. The [SBI directory](https://sbi.bank.in/web/customer-care/contact-us) identifies the Local Head Office west of Gandhi Maidan.
+
+The [Bhawan](https://www.openstreetmap.org/way/1120344942) and [Tower](https://www.openstreetmap.org/way/323806664) use separate mapped outlines. The [NCUI annual report, p. 115](https://ncui.coop/storage/notification/ANNUAL%20REPORT%202025%20English%20-C.pdf#page=115) and [Commons photographs](https://commons.wikimedia.org/wiki/Category:Biscomaun_Bhawan) inform the floor counts, arcade, signage and restaurant. Geometry and textures were created in the game.
