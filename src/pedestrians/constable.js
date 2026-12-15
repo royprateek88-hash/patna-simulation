@@ -1,6 +1,7 @@
 // Tailored to the bind pose of the adult male in patna-clerk.glb. The
 // clothing, face and movement data stay shared with the source character.
 // All the uniform fittings use one textured skin per level of detail.
+import { faceShader } from './officer-face.js';
 import * as THREE from 'three';
 import { clone } from '../../lib/addons/SkeletonUtils.js';
 
@@ -22,6 +23,7 @@ function atlas() {
     g.addColorStop(0,'#fff3bf'); g.addColorStop(.7,'#b09250'); g.addColorStop(1,'#503b1d');
     c.fillStyle=g; c.beginPath(); c.arc(x,y,r,0,Math.PI*2); c.fill();
   }
+  patch('mouth','#281416');
   patch('cap','#233153',()=>{
     for (let i=0;i<5800;i++) {
       c.fillStyle=i%2?'#60759933':'#0e14202e';
@@ -67,9 +69,6 @@ function atlas() {
     c.fillStyle='#fff0c5';c.scale(1,2.7);c.font='bold 14px Arial';c.fillText('BIHAR POLICE',64,24);
   });
   patch('button','#9f845c',()=>stud(64,64,56));
-  patch('moustache','#271915',()=>{
-    for (let i=0;i<128;i+=3) {c.strokeStyle=i%2?'#39261c':'#17110e';c.beginPath();c.moveTo(i,0);c.lineTo(i+5,128);c.stroke();}
-  });
   patch('sleeve','#1c2941',()=>{
     c.strokeStyle='#deb674';c.lineWidth=5;c.strokeRect(8,9,112,108);
     c.fillStyle='#ac4333';c.fillRect(12,13,104,32);
@@ -153,9 +152,11 @@ function fittings(shirt, cells, compact) {
     return [[.092*Math.sin(a),1.677+.013*Math.sin(a)-v*.014,.041+.117*Math.cos(a)],head];
   });
   panel('badge',6,5,(u,v)=>crown(.18+u*.47,.95+v*.66,.003));
-  for (const s of [-1,1]) panel('moustache',compact?5:16,3,(u,v)=>{
-    const x=.0002+u*.035, end=u**4;
-    return [[s*x,1.579-.014*u*u-.004*end-v*(.007+.005*Math.sin(Math.PI*u)-.006*end)+.00065*Math.sin(135*u)*v,.16-.010*u*u+.002*Math.sin(v*Math.PI)],head];
+  // The base head is hollow. Close the oral cavity behind the lips so
+  // a talking pose cannot reveal the lit inside of the back of the head.
+  panel('mouth',6,2,(u,v)=>{
+    const x=2*u-1;
+    return [[x*.029,1.569-.029*v,.141-.015*x*x],head];
   });
   function belt(u,v,extra=0) {
     return [[(.180+extra)*Math.sin(u),1.056-.052*v,.027+(.154+extra)*Math.cos(u)],waist];
@@ -246,20 +247,23 @@ function tailor(mesh,name) {
   mesh.geometry=g;
 }
 
-export function checkpointOfficer(source) {
+export function checkpointOfficer(source, faceMap) {
   const fabric=drill();
   const root=clone(source.root), shirts=[], remove=[], materials=new Map();
   root.traverse(mesh=>{
     if (!mesh.isSkinnedMesh) return;
     const name=mesh.material.name;
-    if (name==='NPC_Hairline') remove.push(mesh);
+    if (['NPC_Hairline','NPC_Eyebrows','NPC_Lashes'].includes(name)) remove.push(mesh);
     if (name==='NPC_Wardrobe') shirts.push(mesh);
     if (name==='NPC_Hair' || name==='NPC_Wardrobe' || name==='NPC_Trousers') tailor(mesh,name);
     if (name==='NPC_Skin') {
       const skin=mesh.material, toned=skin.clone();
       toned.color.multiply(new THREE.Color(.72,.59,.50));
-      toned.onBeforeCompile=skin.onBeforeCompile;
-      toned.customProgramCacheKey=skin.customProgramCacheKey;
+      toned.onBeforeCompile=shader=>{
+        skin.onBeforeCompile(shader);
+        faceShader(shader,faceMap);
+      };
+      toned.customProgramCacheKey=()=>'constable-skin-v1';
       mesh.material=toned;
     }
     const tint={NPC_Wardrobe:0xd1b484,NPC_Trousers:0xb89b72,NPC_Shoes:0x251e1c}[name];
@@ -283,5 +287,5 @@ export function checkpointOfficer(source) {
     kit.bind(shirt.skeleton,shirt.bindMatrix);
     shirt.parent.add(kit);
   }
-  return {...source,root,name:'patna-checkpoint-officer',role:'police',checkpoint:true,palettes:[null]};
+  return {...source,root,faceMap,name:'patna-checkpoint-officer',role:'police',checkpoint:true,palettes:[null]};
 }

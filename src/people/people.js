@@ -7,6 +7,7 @@ import { A } from '../core/assets.js';
 import { CAR_SEATED_TIME, getBones, reach, aimJoint } from './rig.js';
 import { GroundReaction } from './reaction.js';
 import { gaitName } from '../pedestrians/gait.js';
+import { createOfficerEyes, lookAtTraffic } from '../pedestrians/officer-face.js';
 import { applyWardrobe, poseFace } from '../pedestrians/cast.js';
 import { FarCrowd } from './people-far.js';
 
@@ -131,6 +132,11 @@ export class Avatar {
       this.adultNear = this.meshes.filter(mesh => mesh.userData.crowdDetail === 1);
       this.adultCompact = this.meshes.filter(mesh => mesh.userData.crowdDetail === 2);
     }
+    if (tpl.checkpoint) {
+      this.shoulderYaw=this.turnRate=0;
+      this.hy=0;
+      createOfficerEyes(this);
+    }
     this.face = this.meshes.find((mesh) => mesh.morphTargetDictionary?.Blink !== undefined);
     this.mixer = new THREE.AnimationMixer(this.root);
     this.act = {};
@@ -161,6 +167,7 @@ export class Avatar {
     this.root.removeFromParent();
     this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root);
     this.scanContacts?.dispose();
+    this.eyeMaterial?.dispose();
     for (const skeleton of new Set(this.meshes.map(m => m.skeleton).filter(Boolean))) skeleton.dispose();
   }
 
@@ -791,11 +798,21 @@ export class Avatar {
     // a runner's torso stays near upright (the sprint clips hunched it ~33° forward at full speed)
     if (speed > 2.2 && !this.pt && this.fw < 0.15 && !motion.down) uprightSpine(this.bones, this.root.rotation.y, speed, motion.balance?.lean || 0, THREE.MathUtils.smoothstep(speed, 2.2, 3.2));
     this.streetAction(speed < .25 && !fighting && !this.pt && !landing && flinch < .02 ? act : null, this.mixer.time);
-    this.hy = THREE.MathUtils.lerp(this.hy || 0, head, 1 - Math.exp(-dt * 4));
-    if ((Math.abs(this.hy) > 0.02 || flinch > 0) && this.bones.Head) {
+    if (this.tpl.checkpoint) lookAtTraffic(this, head, dt, motion.facePhase ?? 0);
+    else this.hy = THREE.MathUtils.lerp(this.hy || 0, head, 1 - Math.exp(-dt * 4));
+    const follow = this.tpl.checkpoint && motion.standing && !fighting && !this.pt ? this.shoulderYaw : 0;
+    if (follow) {
+      // Distribute the turn above the pelvis so the planted feet stay put.
+      for (const spine of [this.bones.Spine1,this.bones.Spine2]) {
+        spine.parent.getWorldQuaternion(pq);
+        pole.copy(Y).applyQuaternion(pq.invert());
+        spine.quaternion.premultiply(q.setFromAxisAngle(pole,follow*.5));
+      }
+    }
+    if ((this.tpl.checkpoint || Math.abs(this.hy) > 0.02 || flinch > 0) && this.bones.Head) {
       for (const [b, w] of [[this.bones.Neck, 0.4], [this.bones.Head, 0.6]]) {
         if (!b) continue;
-        q.setFromAxisAngle(Y, this.hy * w - flinch * 0.16 * w);
+        q.setFromAxisAngle(Y, (this.hy - follow - flinch * 0.16) * w);
         b.getWorldQuaternion(pq); q.multiply(pq);
         b.parent.getWorldQuaternion(pq);
         b.quaternion.copy(pq.invert().multiply(q));
@@ -944,6 +961,7 @@ export class AvatarPool {
         applyWardrobe(a, p.palette);
         a.gt = p.vt || 0;
         if (a.face) a.face.morphTargetInfluences.fill(0);
+        if (a.tpl.checkpoint) { a.shoulderYaw=a.turnRate=0; a.gaze?.set(0,0); }
         a.pt = 0; a.strike = null; a.hy = 0; a.cur = null; a.fw = 0;
         for (const f of a.feet) { f.weight = 0; f.planted = false; }
       }
