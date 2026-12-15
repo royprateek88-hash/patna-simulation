@@ -233,7 +233,7 @@ async function attachLocation() {
   if (!location.attach) (await import('./realmap/traffic-bridge.js')).adoptTraffic(traffic, world);
   // the shared roadside crowd walks a dual carriageway's verges; a place without one brings its own crowd
   if (!(world.cws?.length >= 2)) throw new Error(`location ${location.id}: attach() must return { crowd, life } when the world has no carriageways`);
-  return (await import('./realmap/life.js')).realLife(scene, world, quality);
+  return (await import('./realmap/life.js')).realLife(scene, world, quality, traffic.paths);
 }
 const realLife = REAL ? await attachLocation().catch(startupFailed) : null;
 chunks.adopt(Streamer.instances);
@@ -280,7 +280,7 @@ traffic.warmModel = async (model) => {
 };
 const hud = new HUD();
 hud.place = unified ? 'Patna, Bihar' : REAL ? LOC.hudLine || `${LOC.subtitle} · Patna` : 'J.P. Ganga Path · Patna';
-const police = new Police(scene, traffic);
+const police = new Police(scene, traffic, world);
 if (unified) traffic.signals = citySignals(scene, traffic, world);
 if (REAL) hud.minimap = (px, pz, heading, tr, pk) => world.drawMinimap(hud.mg, hud.mapSize, px, pz, heading, tr, pk);
 const sound = new Sound(camera, world, quality);
@@ -1313,9 +1313,10 @@ function step(dt, draw = true) {
     if (response==='detained') {
       if (interactions.active) interactions.cancel();
       car.vx=car.vz=0; car.spin=0; walker.speed=0; keys.clear();
-      hud.toast('Stopped by police',3);
+      hud.toast('Bihar Police · '+police.reason,2.5);
     } else if (response==='cleared') hud.toast('Police alert cleared');
-    const warning = police.approach ? 'Check post · ' + CHECK_SPEED + ' km/h' : '';
+    const warning = police.approach ? (police.approach.name || 'Check post') + ' · ' +
+      (police.level ? 'Pull over' : CHECK_SPEED + ' km/h') + ' · ' + police.approachDistance + ' m' : '';
     hud.wanted(police.level, police.status, police.progress, police.reason, warning);
     sound.siren(career?.priority || police.nearest,focus,camS.yaw,t);
   }
@@ -1336,10 +1337,10 @@ function step(dt, draw = true) {
   if (mode === 'car') {
     hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6,
       starterCarName(car.variant) || carName(car.type));
-    hud.prompt(touch.state.active || interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
+    hud.prompt(police.detained || touch.state.active || interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
   } else {
     const n = nearestEnterable();
-    hud.prompt(n && !interactions.active ? takeLabel(n) : '');
+    hud.prompt(n && !police.detained && !interactions.active ? takeLabel(n) : '');
   }
   mapClock -= dt;
   if (mapClock <= 0) {

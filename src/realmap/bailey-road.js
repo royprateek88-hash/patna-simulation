@@ -476,6 +476,11 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
     grid.addBox(x, z, x, z, { x, z, dx: st.dx, dz: st.dz,
       yaw: Math.atan2(-st.dz * st.side, st.dx * st.side), vendor: true, stall: st, busy: 0.96 });
   }
+  for(const post of W.cityPosts || []) {
+    const {x,z}=post.officer;
+    grid.addBox(x,z,x,z,{x,z,dx:post.tx,dz:post.tz,post,
+      yaw:Math.atan2(-post.nx-post.tx*.45,-post.nz-post.tz*.45)});
+  }
   // A slot offset from one street's kerb can land on the asphalt of another (a parallel service road, a junction
   // mouth, a road whose drawn width differs): the drawn street surface says which it is (footpath or carriageway).
   // Until a streamed tile is published its surface is unknown, so no slot opens there yet.
@@ -497,7 +502,10 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
       const distance = ({ x, z }) => Math.hypot(x - focus.x, z - focus.z);
       const count = active.size;
       // a slot that turns out to be on asphalt once its tile streams in (a teleport, a fast drive) closes too
-      for (const slot of active) if (distance(slot) > 305 || (!slot.vendor && onCarriageway(slot.x, slot.z))) active.delete(slot);
+      for (const slot of active) if (distance(slot) > 305 || (!slot.vendor && onCarriageway(slot.x, slot.z))) {
+        if(slot.post) slot.post.agent=null;
+        active.delete(slot);
+      }
       if (active.size !== count) {
         const keep = p => p.districtLayout !== layout || active.has(p.sidewalk);
         crowd.people = crowd.people.filter(keep);
@@ -506,7 +514,7 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
       if (active.size >= cap) return;
       near.clear();
       const candidates = [...grid.around(focus.x, focus.z, 265, near)].filter(slot => !active.has(slot) && distance(slot) < 265);
-      candidates.sort((a, b) => distance(a) - distance(b) + (a.vendor ? -28 : 0) + (b.vendor ? 28 : 0));
+      candidates.sort((a, b) => (Number(!!b.post)-Number(!!a.post))*400 + distance(a) - distance(b) + (a.vendor ? -28 : 0) + (b.vendor ? 28 : 0));
       const addPerson = (person) => {
         crowd.initPerson(person);
         if ((t > arrivalUntil || distance(person) > 60) && crowd.shouldDefer?.(person)) { person.away = true; person.envSeen = true; crowd.away.push(person); }
@@ -517,6 +525,14 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
         if (active.size >= cap || crowd.people.length + crowd.away.length >= crowd.layout.capacity - 10) break;
         const { x, z, dx, dz, yaw } = slot;
         const clearStrip = (px, pz) => clear(px, pz) && clear(px + dz * .38, pz - dx * .38) && clear(px - dz * .38, pz + dx * .38);
+        if (slot.post) {
+          if (!clear(x,z)) continue;
+          const officer={districtLayout:layout,sidewalk:slot,x,z,y:W.walkAt(x,z,W.terrainAt(x,z)),
+            yaw,look:yaw,role:'police',zone:'pass',ar:'sidewalk',mode:'stand',act:'idle2',
+            spd:0,v:1.25,timer:2,hp:3,path:[],keep:0,busy:1,fixedSpot:true};
+          active.add(slot); addPerson(officer); slot.post.agent=officer;
+          continue;
+        }
         if (slot.vendor) {
           const st = slot.stall;
           const kTry = [
@@ -610,6 +626,11 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
       if (p.zone === 'stall' && stall) {
         stand(4, 14, Math.atan2(stall.x - p.x, stall.z - p.z) + (R() - .5) * .6);
         p.act = p.mate || R() < .55 ? 'talk' : stall.model ? 'idle2' : 'eat';
+        return true;
+      }
+      if(p.sidewalk.post) {
+        stand(2,5,yaw+(R()-.5)*.8);
+        p.act=R()<.35?'agree':'idle2';
         return true;
       }
       if (p.fixedSpot) {
