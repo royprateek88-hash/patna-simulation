@@ -185,6 +185,8 @@ Footprints and placement come from OpenStreetMap ways 129093876 (station main bu
 
 ## Gandhi Maidan landmarks (`src/realmap/maidan-landmarks.js`, the Gandhi statue in `src/realmap/cityside.js`)
 
+The Gandhi Maidan boundary ([way 133726967](https://www.openstreetmap.org/way/133726967)), paths (ways 323806665 through 323806677 and 484256164) and city green spaces are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Regenerate `src/realmap/maidan-survey.js` and `assets/osm/city/grounds.json` with pyosmium and `python3 tools/osm/patna-grounds.py eastern-zone-261214.osm.pbf` using the [Geofabrik Eastern Zone extract](https://download.geofabrik.de/asia/india/eastern-zone.html) of 14 December 2026. Path widths, untagged gates, trees, fencing and street furniture are estimates. Esri World Imagery was consulted for visual reference only.
+
 Sabhyata Dwar, Biscomaun Bhawan, Gyan Bhawan, Bapu Sabhagar, Shri Krishna Memorial Hall, Kargil Chowk and the Mahatma Gandhi statue are original models built in code. Inscriptions, the statue's relief, plaque and scroll, and the Biscomaun facade are painted on canvas at load time. No photograph is included in the game.
 
 - Footprints and positions come from OpenStreetMap (© OpenStreetMap contributors, ODbL 1.0). Heights come from Google Open Buildings 2.5D Temporal (CC BY 4.0) where available.

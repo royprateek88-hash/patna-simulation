@@ -6,7 +6,7 @@ import { isUnifiedCity } from '../geography.js';
 import { cityTransform } from '../patna-junction/geo.js';
 import { templePlazaContains, forecourtContains, templeTrees, autoStandLoop } from '../patna-junction/forecourt.js';
 import { DistrictOverview } from '../../stream/district-overview.js';
-import { maidanOutline, maidanOpen, patchOverview, GOLGHAR_PARK, inGolgharPark } from '../../realmap/landmark-patch.js';
+import { maidanOutline, maidanOpen, maidanContains, patchOverview, GOLGHAR_PARK, inGolgharPark } from '../../realmap/landmark-patch.js';
 import { StreetTiles } from '../../stream/street-tiles.js';
 import { buildingWater, clearWaterBoxes, floodplainMask } from '../../realmap/building-water.js';
 // Real-scale JP Ganga Path world (location "marine-drive", src/locations/marine-drive/index.js). Built from OpenStreetMap (assets/osm/, see tools/osm/).
@@ -41,6 +41,8 @@ import { naavMaterial } from '../../world/patna-props.js';
 import { roadPatina } from '../../render/scene-detail.js';
 import { buildLinks, linkAsphaltLift, roundaboutIslands, vehicleLink } from '../../realmap/links.js';
 import { promenadeAt } from '../../realmap/promenade.js';
+import { nearGate } from '../../realmap/maidan.js';
+import { applyGrounds } from '../../realmap/grounds.js';
 import { shapeSabhyataBank, onSabhyataBank, bankWater, bankPlanting, bankTrack } from '../../realmap/sabhyata-bank.js';
 import { buildWaterways, channelMaterial } from '../../realmap/waterways.js';
 import { STREET_WIDTHS, streetWidth, clearOfRoads, clearLanes } from '../../realmap/network.js';
@@ -140,6 +142,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   await stage('Shaping the riverbank');
   // ---------- terrain + water ----------
   const land = new Land(osm.land);
+  stats.groundCells = applyGrounds(land, osm.grounds || []);
   shapeSabhyataBank(land);
   const terrain = new Terrain(land, 20);
   // [real-river] floodplain, diara, channel bed, embankment pitching, ghats, kans, boats (src/realmap/riverside.js)
@@ -437,7 +440,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       const t = r.u > 0 ? (r.u - PARAPET - 0.15) / (EMB * 2) : (lo - r.u) / (EMB * 2);
       if (t < 1) { const g = terrain.at(x, z); return Math.max(g, level - 0.4 - t * (EMB + level - 0.1)); }
     }
-    return terrain.at(x, z);
+    const surface = terrain.at(x, z);
+    return W.maidanTrail?.(x,z) ? Math.max(surface, GROUND+.17) : surface;
   };
   const onMain = (x, z) => {
     const r = index.query(x, z, 30, -1, q);
@@ -710,6 +714,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     for (let k = Math.floor((z - r) / 20); k <= Math.floor((z + r) / 20); k++) { if (!W.grid.has(k)) W.grid.set(k, []); W.grid.get(k).push(o); }
     W.obbs.push(o); return o;
   };
+  const maidanRing = maidanOutline(land);
   if (W.streetTiles) {
     const forecourtTrees = new Map();
     const size = W.streetTiles.size;
@@ -765,27 +770,28 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     stats.golgharParkTrees = parkTrees.length;
     // Gandhi Maidan: the middle is open ground (maidanOpen drops the baked trees there); its old trees stand in a
     // band inside the boundary wall, a row 6 m in every 9 m and a broken second row behind it.
-    const maidanRing = maidanOutline(land), maidanTrees = [];
+    const maidanTrees = [];
     for (let i = 0; i < maidanRing.length; i++) {
       const [ax, az] = maidanRing[i], [bx, bz] = maidanRing[(i + 1) % maidanRing.length], L = Math.hypot(bx - ax, bz - az);
       if (L < 0.5) continue;
       let nx = -(bz - az) / L, nz = (bx - ax) / L;
       if (!maidanOpen(maidanRing, (ax + bx) / 2 + nx * 30, (az + bz) / 2 + nz * 30, 0)) { nx = -nx; nz = -nz; }
-      for (let t = 0; t < L; t += 3) for (const [inset, keep] of [[6, 1], [12.5, .45]]) {
+      for (let t = 0; t < L; t += 3) for (const [inset, keep] of [[5, 1], [15, .8]]) {
         const x = ax + (bx - ax) * t / L + nx * inset, z = az + (bz - az) * t / L + nz * inset, k = x * 3.1 + z * 7.7;
-        if (hash(k, 1.3) > keep || !maidanOpen(maidanRing, x, z, inset - 2)) continue;
+        if (nearGate(x,z) || hash(k, 1.3) > keep || !maidanOpen(maidanRing, x, z, inset - 2)) continue;
         if (Math.hypot(x + 137.1, z - 253.5) < 26 || (streetCls && streetCls(x, z, 2.6) >= 0)) continue;   // the Gandhi statue's plaza
         if (maidanTrees.some(([px, pz]) => Math.hypot(px - x, pz - z) < 8.5)) continue;
         maidanTrees.push([x, z, k]);
       }
     }
-    for (const [gx, gz, k] of maidanTrees) {
-      const r = hash(k, 5.3), scale = .9 + r * .4, sp = r < .45 ? 0 : r < .8 ? 1 : 2, key = Math.floor(gx / size) + ':' + Math.floor(gz / size);
-      const matrix = new THREE.Matrix4().makeRotationY(hash(k, 2.9) * 6.283).scale(new THREE.Vector3(scale, scale, scale)).setPosition(gx, terrain.at(gx, gz) + .02, gz);
-      const entry = [sp, ...matrix.elements, .88 + r * .06, .97, .82];
-      if (forecourtTrees.has(key)) forecourtTrees.get(key).push(entry);
-      else forecourtTrees.set(key, [entry]);
-    }
+    // A park can occupy an entire tile with no baked trees. Keep the
+    // perimeter independent of the presence of a district foliage file.
+    trees.mount(maidanTrees.map(([gx,gz,k]) => {
+      const r = hash(k,5.3), scale = 1.12 + r*.48;
+      const matrix = new THREE.Matrix4().makeRotationY(hash(k,2.9)*6.283)
+        .scale(new THREE.Vector3(scale,scale,scale)).setPosition(gx,terrain.at(gx,gz)+.02,gz);
+      return [r<.52?0:1,...matrix.elements,.8+r*.09,.95,.76];
+    }));
     stats.gandhiMaidanTrees = maidanTrees.length;
     const { origin, scaleZ } = cityTransform;
     W.streetTiles.onInstall = (tile, records, foliage) => {
@@ -796,7 +802,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
           Math.abs((tile.z + .5) * size - origin.z) < size;
         const outsidePaving = foliage.filter(row => !onSabhyataBank(row[13],row[15]) && W.dwarGround?.(row[13], row[15]) == null && !parkLandmarkPaving(row[13], row[15]) &&
           W.offRoad(row[13], row[15]) && !W.containsBuilding(row[13], row[15], row[0] < 5 ? 0.5 : 0.15) &&
-          !(row[0] < 5 && (inGolgharPark(row[13], row[15]) || maidanOpen(maidanRing, row[13], row[15]))) &&
+          !(row[0] < 5 && (inGolgharPark(row[13], row[15]) || maidanOpen(maidanRing, row[13], row[15], 0))) &&
           !(nearTemple && templePlazaContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ)));
         // The authored trees reuse the tile's existing impostor draw and near-LOD pool.
         if (plaza && foliage.some(row => row[0] < 5)) outsidePaving.push(...plaza);
@@ -842,7 +848,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       W.lampPos.push(...lighting.lampPos);
     }
   }
-  Object.assign(stats, cityLandmarks(scene, W, { allB, index, land, terrain, courtModel, golgharModel, stupaModel }));   // real-city
+  Object.assign(stats, cityLandmarks(scene, W, { allB, index, land, terrain, courtModel, golgharModel, stupaModel, low:quality.low }));   // real-city
   if (osm.district && W.dwarTrees) {
     const track = bankTrack(W,terrain,soilMaterial({grass:.07,damp:.34,paths:1,color:0xeed2ae,key:'bankTrack',polygonOffset:true}));
     add(track); stream.add(track,850);
@@ -882,6 +888,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     return (onRoad = keep ? onRoad : best);
   };
   W.zoneAt = (z, x) => {
+    if (maidanContains(maidanRing,x,z)) return "Gandhi Maidan";
     let gb = null, gd = 420;
     for (const g of ghatNames) { const d = Math.hypot(g.x - x, g.z - z); if (d < gd) { gd = d; gb = g; } }
     if (gb) return gb.n;
@@ -1143,7 +1150,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const sample = (x, z) => {
       const h = W.groundAt(x, z);
       const jx = x - cityTransform.origin.x, jz = (z - cityTransform.origin.z) / cityTransform.scaleZ;
-      if (W.dwarGround?.(x,z) != null || h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.stationHome?.pavedAt(x, z) || forecourtContains(jx, jz, 1.1)) return [h, 0, 0, 0];
+      if (W.maidanTrail?.(x,z) || W.dwarGround?.(x,z) != null || h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.stationHome?.pavedAt(x, z) || forecourtContains(jx, jz, 1.1)) return [h, 0, 0, 0];
       if (streetCls(x, z, groundDetailRoadMargin) >= 0 ||
           linkIndex.levelAt(x, z, h, groundDetailRoadMargin, null) ||
           streetLift(x, z) !== null) return [h, 0, 0, 0];
@@ -1158,6 +1165,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       if (river.ghatAt(x, z) !== null) return [h, 0, 0.1, 0.4];
       const fg = river.grassAt(x, z);
       if (fg >= 0) return [h, fg, 0.07, 0];                                                    // floodplain
+      if (maidanOpen(maidanRing, x, z, 12)) return [h, .29, 0, 0];
       if (built(x, z)) return [h, 0, 0, 0];
       const g = terrainGrass(land, x, z);
       const nearHouse = built(x + 2.5, z) || built(x - 2.5, z) || built(x, z + 2.5) || built(x, z - 2.5);
@@ -1184,6 +1192,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   let gdT = 0, lastCam = null;
   W.updateRiver = (t, camera = lastCam) => { water.flow.value = t; river.update(t, camera); };
   W.update = (t, dt = 1 / 60, deferRiver = false) => {
+    if (W.maidanFlagTime) W.maidanFlagTime.value=t;
     if (!deferRiver) W.updateRiver(t);
     RB.update(t, dt);
   };
