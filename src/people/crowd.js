@@ -535,7 +535,7 @@ export class Crowd {
       && Math.abs(p.x - x) < radius && Math.abs(p.z - z) < radius);
   }
 
-  update(t, dt, threats, focus, player, traffic, parked, camera) {
+  update(t, dt, threats, focus, player, traffic, parked, camera, present = true) {
     this.events.length = 0;
     const contacts = [];
     const W = this.world;
@@ -853,7 +853,7 @@ export class Crowd {
       } else if (p.mode !== 'crossWait' && !(p.mode === 'crossing' && p.streetCrossing)) p.head = 0;
       const pad = Math.max(0.37, 0.46 * p.s);
       let walls = null;
-      const getWalls = () => walls || (walls = W.near(p.z));
+      const getWalls = () => walls || (walls = W.walkerWalls ? W.walkerWalls(p.x, p.z) : W.near(p.z));
       const push = this._push ||= {};
       const hard = (x, z) => {
         const ws = getWalls();
@@ -969,12 +969,24 @@ export class Crowd {
       }
     }
     const load = this.quality.budget || 0;
-    this.pool.limit = Math.max(20, this.pool.capacity - load * 9);
+    // During a catch-up frame in a car, simulation and gait still advance
+    // every tick. Only pose the rigs and upload the cards once per frame.
+    // Foot interactions need current hand positions even on intermediate ticks.
+    const poseDt = (this.deferredPoseTime || 0) + dt;
+    if (!present && !player && !contacts.length) {
+      this.deferredPoseTime = poseDt;
+      return this.events;
+    }
+    this.deferredPoseTime = 0;
+    // A 20-rig minimum left a 22-rig laptop pool almost no room to
+    // respond to pressure. Keep nearby motion detailed and use the
+    // existing cards for distant people, without changing simulation.
+    this.pool.limit = this.quality.low ? this.pool.capacity - load * 4 : Math.max(20, this.pool.capacity - load * 9);
     this.pool.nearPose = 18 - load * 2;
     this.pool.midPose = 34 - load * 3;
     this.pool.farPose = 36 - load * 3;
     this.pool.budgetMs = 4 - load * .65;
-    const nearRange = this.quality.ultra ? 74 : this.quality.high ? 58 - load*6 : this.quality.low ? 30 : 48 - load*5;
+    const nearRange = this.quality.ultra ? 74 : this.quality.high ? 58 - load*6 : this.quality.low ? 30 - load*3 : 48 - load*9;
     const activeRange = camera.position.y > 32 ? 0 : nearRange;
     const dir = camera.getWorldDirection(this._dir ||= new THREE.Vector3());
     const flat = Math.hypot(dir.x, dir.z);
@@ -982,7 +994,7 @@ export class Crowd {
     // a carjacked driver keeps his own rig (never swapped for the instanced crowd or dropped from the
     // pool) while he is within 60 m of the camera, seen or not
     for (const p of this.people) if (p.exDriver) p.pin = Math.hypot(p.x - cx, p.z - cz) < 60;
-    this.pool.update(this.people, cx, cz, dt, activeRange, (p) => {
+    this.pool.update(this.people, cx, cz, poseDt, activeRange, (p) => {
       const dx = p.x - cx, dz = p.z - cz;
       return Math.abs(p.x - focus.x) < 220 && Math.abs(p.z - focus.z) < 230
         && (Math.abs(dx) + Math.abs(dz) < 12 || dx * dir.x + dz * dir.z > Math.hypot(dx, dz) * flat * 0.06);
@@ -1007,7 +1019,12 @@ export class Crowd {
     const dx = p.x - focus.x, dz = p.z - focus.z, d2 = dx * dx + dz * dz;
     // inside the streaming tier 0 (world.chunks.lodAt, src/stream/api.js LOD_TIERS) the finer SIM_NEAR / SIM_MID
     // steps apply; any further tier is the slowest rate
-    let every = !calm || d2 < SIM_NEAR * SIM_NEAR ? 1 : d2 < SIM_MID * SIM_MID && !(this.world.chunks?.lodAt(p.x, p.z) > 0) ? 2 : 4;
+    // Keep active reactions and nearby traffic at full simulation rate.
+    // Only calm background walkers use longer steps under frame pressure.
+    const load = this.quality.high ? 0 : this.quality.budget || 0;
+    const near = SIM_NEAR - load * 12, mid = SIM_MID - load * 20;
+    let every = !calm || d2 < near * near ? 1
+      : d2 < mid * mid && !(this.world.chunks?.lodAt(p.x, p.z) > 0) ? 2 : 4 + load;
     if (every === 1 && calm && d2 > 15 * 15 && camera) {   // close by but behind the camera: every 2nd frame
       const c = camera.position, v = this._dir;
       if (v && (p.x - c.x) * v.x + (p.z - c.z) * v.z < 0) every = 2;
@@ -1016,9 +1033,9 @@ export class Crowd {
     if (every > 1) {
       const slot = (p.lead || p).simSlot ??= (this.simSlots = (this.simSlots || 0) + 1);
       if ((tick + slot) % every !== 0 && lag < every / 60 + 0.05) {
-        let near = false;
-        for (const th of threats) if (th.fast && Math.abs(th.x - p.x) < 12 && Math.abs(th.z - p.z) < 12) { near = true; break; }
-        if (!near) { p.simLag = lag; this.simStats.skipped++; return 0; }
+        let threatened = false;
+        for (const th of threats) if (th.fast && Math.abs(th.x - p.x) < 12 && Math.abs(th.z - p.z) < 12) { threatened = true; break; }
+        if (!threatened) { p.simLag = lag; this.simStats.skipped++; return 0; }
       }
     }
     p.simLag = 0; this.simStats.run++;

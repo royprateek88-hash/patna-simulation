@@ -466,10 +466,14 @@ export class Traffic {
       }
     }
     for (const other of obstacles) {
-      const radius = reach + (other.dims ? (other.dims.L + other.dims.W) * 0.5 : other.r + 0.18);
+      const radius = reach + (other.convoy ? 1.33 : 0) + (other.dims ? (other.dims.L + other.dims.W) * 0.5 : other.r + 0.18);
       if (Math.abs(v.x - other.x) >= radius || Math.abs(v.z - other.z) >= radius) continue;
       if (other.dims) {
-        if (sameLevel(v.y, v.dims.H, other) && boxesOverlap(a, vehicleBox(other, b))) return false;
+        if (!sameLevel(v.y, v.dims.H, other)) continue;
+        vehicleBox(other, b);
+        // Leave space for the rear corner of the escort SUV to swing out at turns.
+        if (other.convoy) { b.hw += .48; b.hl += .85; }
+        if (boxesOverlap(a, b)) return false;
       } else if (Math.abs(other.y - v.y) < 1.9 && circleOBB(other.x, other.z, other.r + 0.18, a, b)) return false;
     }
     return true;
@@ -787,6 +791,8 @@ export class Traffic {
     // sim14: distance-tiered simulation. A car out of view and past SIM_MID m from the player is driven every
     // 2nd frame, past SIM_FAR m every 4th, with the time it skipped; nothing it does there can be seen, and it
     // is back on every frame as soon as it is in view or close (so in-view motion stays exactly as smooth).
+    const load = this.quality.high ? 0 : this.quality.budget || 0;
+    const midRange = SIM_MID - load * 22, farRange = SIM_FAR - load * 45;
     const frameDt = dt, tick = this.simTick = (this.simTick || 0) + 1;
     for (let i = 0; i < n; i++) {
       const v = V[i];
@@ -794,7 +800,7 @@ export class Traffic {
       v.simDt = frameDt;
       if (focus && !v.jacked) {
         const dx = v.x - focus.x, dz = v.z - focus.z, d2 = dx * dx + dz * dz;
-        const every = d2 < SIM_MID * SIM_MID ? 1 : d2 < SIM_FAR * SIM_FAR && !(this.chunks?.lodAt(v.x, v.z) > 1) ? 2 : 4;   // chunks: world.chunks (streaming LOD tiers)
+        const every = d2 < midRange * midRange ? 1 : d2 < farRange * farRange && !(this.chunks?.lodAt(v.x, v.z) > 1) ? 2 : 4;   // chunks: world.chunks (streaming LOD tiers)
         if (every > 1 && !this.inView(v)) {
           v.simLag = (v.simLag || 0) + frameDt;
           if ((tick + i) % every !== 0 && v.simLag < every / 60 + 0.05) {
@@ -1212,6 +1218,7 @@ export class Traffic {
     for (let i = 0; i < this.parking.length; i++) consider(this.parking[i]);
     this.selectDetails(candidates);
     for (const detail of this.details.values()) detail.group.visible = false;
+    const load = this.quality.budget || 0;
     for (let ci = 0; ci < candidates.length; ci++) {
       const { v, d } = candidates[ci];
       const simX = v.x, simY = v.y, simZ = v.z, simYaw = v.yaw, simPitch = v.pitch, simRoll = v.roll, simRot = v.wrot;
@@ -1227,7 +1234,7 @@ export class Traffic {
         : this.quality.ultra ? 205 : this.quality.high ? 145 : this.quality.low ? 58 : 118;
       // Keep simulation density unchanged under load. Switch distant cars
       // to their lightweight mesh earlier, with hysteresis at the boundary.
-      const lodRange = this.quality.low ? cutoff * (1 - .125 * (this.quality.budget || 0)) : cutoff;
+      const lodRange = this.quality.high ? cutoff : cutoff * (1 - .125 * load);
       const far = !useDetail && v.renderFar && d > lodRange + (v.wasFar ? -12 : 12);
       v.wasFar = Boolean(far);
       const group = far ? v.renderFar : v.renderNear;

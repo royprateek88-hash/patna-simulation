@@ -19,7 +19,10 @@ export class DistrictOverview {
   // One shared box geometry; a coarse skyline covers cold districts and swaps
   // atomically with their baked facades when the full tile is ready.
   skyline(scene, districts, material, ground, clusters) {
+    // Only materialise matrices for a district within skyline range. A full
+    // pair of citywide instance buffers would retain tens of MB on low GPUs.
     const geometry = new THREE.BoxGeometry(1,1,1);
+    const matrix = new THREE.Matrix4(), color = new THREE.Color(0xafa69a);
     for (const [field, r] of [['proxy',this.records], ['coarse',clusters]]) {
       const groups = new Map();
       for (let i = 0; i < r.length; i += 6) {
@@ -28,22 +31,28 @@ export class DistrictOverview {
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(i);
       }
-      const matrix = new THREE.Matrix4(), color = new THREE.Color(0xafa69a);
       for (const [key, rows] of groups) {
         const tile = districts.byKey.get(key);
-        if (!tile) continue;
-        const mesh = new THREE.InstancedMesh(geometry,material,rows.length);
-        rows.forEach((i,j) => {
-          const x=(r[i]+r[i+2])/20, z=(r[i+1]+r[i+3])/20, h=r[i+4]/10;
-          matrix.makeScale(Math.max(1,(r[i+2]-r[i])*.08),h,Math.max(1,(r[i+3]-r[i+1])*.08));
-          matrix.setPosition(x,ground+h/2,z);
-          mesh.setMatrixAt(j,matrix); mesh.setColorAt(j,color);
-        });
-        mesh.computeBoundingSphere(); mesh.visible = false; mesh.name = 'Distant district';
-        mesh.userData.districtProxy = true;
-        tile[field] = mesh; scene.add(mesh);
+        if (tile) tile[field+'Rows'] = Uint32Array.from(rows);
       }
     }
+    districts.ensureSkyline = (tile, field) => {
+      const rows = tile[field+'Rows'];
+      if (!rows || tile[field]) return;
+      const r = field === 'proxy' ? this.records : clusters;
+      const mesh = new THREE.InstancedMesh(geometry,material,rows.length);
+      rows.forEach((i,j) => {
+        const x=(r[i]+r[i+2])/20, z=(r[i+1]+r[i+3])/20, h=r[i+4]/10;
+        matrix.makeScale(Math.max(1,(r[i+2]-r[i])*.08),h,Math.max(1,(r[i+3]-r[i+1])*.08));
+        matrix.setPosition(x,ground+h/2,z);
+        mesh.setMatrixAt(j,matrix); mesh.setColorAt(j,color);
+      });
+      mesh.computeBoundingSphere();
+      mesh.name = 'Distant district';
+      mesh.userData.districtProxy = true;
+      tile[field] = mesh;
+      scene.add(mesh);
+    };
   }
   contains(x,z,pad = 0) {
     const r = this.records;

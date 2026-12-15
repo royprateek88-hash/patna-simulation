@@ -29,6 +29,7 @@ export class HUD {
     this.clockEl = $('clock'); this.promptEl = $('prompt'); this.toastEl = $('toast'); this.modeEl = $('vehName');
     this.wantedEl = $('wanted'); this.wantedState = $('wantedState'); this.wantedStars = [...$('wantedStars').children];
     this.wantedProgress = $('wantedProgress');
+    this.wantedDetail = $('wantedDetail');
     this.wantedReason = $('wantedReason'); this.checkWarning = $('checkWarning');
     this.lastZone = ''; this.zoneT = 0; this.toastT = 0;
     // env-core: the clock shows the environment's IST time (the same instant that places the sun)
@@ -75,13 +76,14 @@ export class HUD {
     this.text(this.promptEl, text || ''); this.fade(this.promptEl, text ? 1 : 0);
   }
 
-  wanted(level, status, progress, reason = '', warning = '') {
+  wanted(level, status, progress, reason = '', warning = '', detail = '') {
     const value = progress == null ? null : Math.round(Math.max(0, Math.min(1, progress)) * 25) * 4;
     if (value !== this.lastPoliceProgress) {
       this.lastPoliceProgress = value;
       this.wantedProgress.hidden = value == null;
       if (value != null) this.wantedProgress.value = value;
     }
+    this.text(this.wantedDetail,detail);
     if (this.lastWanted===level && this.lastPoliceStatus===status && this.lastReason===reason && this.lastWarning===warning) return;
     this.lastReason=reason; this.lastWarning=warning;
     this.wantedEl.dataset.alert = level ? 'on' : 'off';

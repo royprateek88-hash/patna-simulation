@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { A, occupants, seatedPerson } from '../core/assets.js';
+import { vehicleBox } from '../core/collision.js';
 import { Avatar } from '../people/people.js';
 import { PlayerVehicle } from './player.js';
 import { passengers } from './career.js';
@@ -16,14 +17,17 @@ function sit(body, seat, who, pose = 'sitC') {
 
 // Follow a short queue of actual player poses instead of cutting across
 // buildings at bends. A driver who outruns the escort must regroup.
-function convoy(scene, leader) {
+function convoy(scene, leader, traffic) {
   const vip = new PlayerVehicle(scene, 'suv', 'Fortuner', { traffic: true, detailed: false });
   const seats = occupants('Fortuner', 'suv', vip.dims, 2);
   sit(vip.body, seats[0], 1, 'drive');
   sit(vip.body, seats[2], 4);
   const black = new THREE.Color(0x14171b);
   const trail = [];
+  const pose = { pcol: black, dims: vip.dims };
+  const obstacles = [leader], previous = {};
   Object.assign(vip, {
+    convoy: true,
     x: leader.x - 9 * Math.sin(leader.yaw),
     z: leader.z - 9 * Math.cos(leader.yaw),
     y: leader.y,
@@ -41,29 +45,39 @@ function convoy(scene, leader) {
         trail.push({ x: leader.x, y: leader.y, z: leader.z, yaw: leader.yaw });
         gap += d;
       }
+      const start = travel;
       let budget = Math.min(19 * dt, Math.max(0, gap - 8));
       while (trail.length && budget > 0) {
         const p = trail[0],
           len = Math.hypot(p.x - vip.x, p.z - vip.z);
         const step = Math.min(len, budget),
           ratio = len ? step / len : 1;
-        for (const k of ['x', 'y', 'z']) vip[k] += (p[k] - vip[k]) * ratio;
-        vip.yaw += Math.atan2(Math.sin(p.yaw - vip.yaw), Math.cos(p.yaw - vip.yaw)) * ratio;
+        pose.x = vip.x + (p.x-vip.x)*ratio;
+        pose.y = vip.y + (p.y-vip.y)*ratio;
+        pose.z = vip.z + (p.z-vip.z)*ratio;
+        pose.yaw = vip.yaw + Math.atan2(Math.sin(p.yaw-vip.yaw),Math.cos(p.yaw-vip.yaw))*ratio;
+        // Do not let a close follower pin the convoy at a bend. Match
+        // traffic's separating-contact rule and test the true footprint.
+        if (!traffic.roomAt(pose,obstacles,0,true,vehicleBox(vip,previous))) break;
+        vip.x = pose.x; vip.y = pose.y; vip.z = pose.z; vip.yaw = pose.yaw;
         gap -= step;
         travel += step;
         budget -= step;
         if (step === len) trail.shift();
       }
-      vip.showTraffic({ ...vipPose(vip), pcol: black, braking: gap < 9, distance: travel }, night);
+      const speed = (travel-start) / Math.max(dt,.0001);
+      vip.vx = speed * Math.sin(vip.yaw); vip.vz = speed * Math.cos(vip.yaw);
+      pose.braking = gap < 9 || speed < vip.speed - .1 || speed < .5;
+      vip.speed = speed;
+      pose.x = vip.x; pose.y = vip.y; pose.z = vip.z; pose.yaw = vip.yaw;
+      pose.distance = travel;
+      vip.showTraffic(pose, night);
       return gap;
     },
   };
 }
-function vipPose({ x, y, z, yaw }) {
-  return { x, y, z, yaw };
-}
 
-export function missionScene({ scene, world, traffic, fullmap }) {
+export function missionScene({ scene, world, traffic, fullmap, police }) {
   const marker = new THREE.Group();
   scene.add(marker);
   marker.visible = false;
@@ -86,6 +100,10 @@ export function missionScene({ scene, world, traffic, fullmap }) {
     bar.add(lamp);
   }
   const cabin = new THREE.Group();
+  const mount = new THREE.Mesh(new THREE.BoxGeometry(.99,.075,.24), new THREE.MeshStandardMaterial({ color:0x1e2833 }));
+  mount.position.y = -.093;
+  bar.add(mount);
+  let labels = null;
   let waiting,
     escort,
     point,
@@ -105,12 +123,15 @@ export function missionScene({ scene, world, traffic, fullmap }) {
     cabin.clear();
     cabin.removeFromParent();
     bar.removeFromParent();
+    if (labels) for (const plaque of labels) plaque.removeFromParent();
+    labels = null;
     traffic.priorityVehicle = null;
   }
   function set(m, i, p, car) {
     if (!fullmap.waypoint?.mission) oldPin = fullmap.waypoint;
     point = p;
     marker.position.set(p.x, p.y, p.z);
+    material.color.set(m.service === 'police' ? 0x64ceff : m.service === 'ambulance' ? 0x63edb6 : 0xffba42);
     const radius = m.stops[i].action === '>' ? 16 : 10;
     hoop.scale.set(radius, 1, radius);
     marker.visible = true;
@@ -128,7 +149,8 @@ export function missionScene({ scene, world, traffic, fullmap }) {
     car.body.add(cabin);
     const seats = occupants(car.variant, car.type, car.dims, 2);
     passengers(m, i).forEach((key, j) => sit(cabin, seats[j + 1], face(key)));
-    if (m.escort && i && !escort) escort = convoy(scene, car);
+    if (m.escort && i && !escort) escort = convoy(scene, car, traffic);
+    if (m.service === 'police' && !labels) labels = police.markBolero(car);
     if (m.service) {
       traffic.priorityVehicle = i > 0 ? car : null;
       car.body.add(bar);
@@ -147,8 +169,8 @@ export function missionScene({ scene, world, traffic, fullmap }) {
     }
     if (bar.parent) {
       const flash = Math.sin(clock * 14) > 0;
-      bar.children[0].material.color.set(flash ? 0xff2439 : 0x590514);
-      bar.children[1].material.color.set(flash ? 0x092459 : 0x248bff);
+      bar.children[0].material.color.set(priority && flash ? 0xff2439 : 0x590514);
+      bar.children[1].material.color.set(priority && !flash ? 0x248bff : 0x092459);
     }
     traffic.priorityVehicle = priority ? car : null;
     return escort?.update(dt, traffic.lights ?? traffic.night) ?? 0;

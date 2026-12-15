@@ -78,7 +78,7 @@ const preferredQuality = () => settings.quality !== 'auto' ? settings.quality : 
 const profile = Q.get('q') ?? preferredQuality();
 const qualityName = ['low', 'balanced', 'ultra'].includes(profile) ? profile : 'high';
 let lookGain = settings.sensitivity, bloomGain = settings.bloom;
-const quality = { high: profile !== 'balanced' && profile !== 'low', low: profile === 'low', ultra: profile === 'ultra' };
+const quality = { balanced: profile === 'balanced', high: profile !== 'balanced' && profile !== 'low', low: profile === 'low', ultra: profile === 'ultra' };
 const requestedTraffic = Number(Q.get('traffic') ?? (REAL ? (quality.low ? LOC.traffic?.perLaneLow ?? 44 : LOC.traffic?.perLane ?? 76) : quality.low ? 38 : 62));
 const perLane = Number.isFinite(requestedTraffic) ? Math.max(0, Math.min(144, Math.round(requestedTraffic))) : 58;
 const loadProgress = createLoadingBar();
@@ -130,6 +130,9 @@ renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
+// The scene root is always identity. Rebuilding it forces even static
+// street and terrain matrices to be multiplied again on every render.
+scene.matrixAutoUpdate = false;
 const camera = new THREE.PerspectiveCamera(56, viewWidth / viewHeight, 0.38, 6200);
 
 // ---------- sky, env, lights ----------
@@ -173,11 +176,13 @@ world.state = new StateStore();
 // a location may ask for a wider sun shadow (Patna Junction: the 237 m station frontage over the forecourt)
 if (world.shadowHalf > shadowHalf) { shadowHalf = world.shadowHalf; shadowTexel = 2 * shadowHalf / shadowSize; Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf }); sun.shadow.camera.updateProjectionMatrix(); }
 const weather = createWeather(scene,quality);
-// rx-light: the grade runs on every preset except low; GTAO runs at half the scene resolution on high and
-// ultra (ultra with 12 samples instead of 8), off on balanced/low. Full-resolution GTAO cost about as much
-// as the whole scene and the depth-aware upsample hides the difference. ?ao=0|1|full overrides.
-const aoMode = Q.get('ao') === '0' ? false : Q.get('ao') === '1' ? 'half' : Q.get('ao') === 'full' ? 'full' : quality.high ? 'half' : false;
-const post = usePost ? screenEffects(renderer,!REAL,quality.ultra || Q.get('fx') === '1',{ ao: aoMode, samples: Number(Q.get('samples')) || 2 }) : null;
+// Balanced adds six-sample contact shading at half resolution when there
+// is headroom. The depth-aware upsample keeps thin silhouettes intact.
+const aoMode = Q.get('ao') === '0' ? false : Q.get('ao') === '1' ? 'half' : Q.get('ao') === 'full' ? 'full' : quality.low ? false : 'half';
+const post = usePost ? screenEffects(renderer,!REAL,quality.ultra || Q.get('fx') === '1',{
+  ao: aoMode, samples: Number(Q.get('samples')) || 2, balanced: quality.balanced,
+  aoSamples: quality.balanced && aoMode === 'half' ? 6 : undefined,
+}) : null;
 if (post && renderScale < pixelLimit()) post.setScale(renderScale / pixelLimit());
 if (!REAL) buildDiara(scene, world);
 // real lights borrowed from the nearest street lamps (fixed count, so no shader recompiles)
@@ -438,11 +443,11 @@ let captureFocus = null;   // set only by the headless scenery camera
 
 let startingCar = Object.hasOwn(A.veh, requestedCar) ? requestedCar : MY_CAR;
 const carProbe = !quality.high || Q.get('probe') === '0' ? null : new CarReflections(renderer, quality.ultra ? 256 : 128);
-function makeStartingCar(variant) {
+function makeStartingCar(variant, service) {
   const type = starterCarType(variant)
     ?? Object.keys(VARIANTS).find(kind => VARIANTS[kind].includes(variant))
     ?? 'suv';
-  const playerCar = new PlayerVehicle(scene, type, variant, { detailed: !quality.low, paint: variant === MY_CAR ? Z_BLACK : undefined });
+  const playerCar = new PlayerVehicle(scene, type, variant, { detailed: !quality.low, paint: service === 'police' ? new THREE.Color(0xe3e6e6) : variant === MY_CAR ? Z_BLACK : undefined });
   if (variant === MY_CAR) addPlates(playerCar.body, MY_PLATE, { front: .6, frontIn: -.04, rear: 1.12, rearIn: .08 });
   return playerCar;
 }
@@ -782,6 +787,16 @@ function updateCamera(dt) {
     look.set(px, py + 1, pz); camera.lookAt(look);
     fov = Math.max(18, Math.min(55, 1400 / Math.max(10, Math.hypot(camS.cine.x - px, camS.cine.z - pz)) * 0.9));
   }
+  // At street level, avoid submitting districts beyond the opaque part
+  // of the atmospheric shader. The sky writes its own far-plane depth.
+  // Give tall buildings extra clearance and retain distant aerial views.
+  if (!quality.high) {
+    const horizon = camera.position.y > 45 ? 6200 : Math.min(6200, Math.max(1250, 4.1 / scene.fog.density));
+    if (camera.far < horizon || camera.far > horizon + 160) {
+      camera.far = Math.min(6200, Math.ceil(horizon / 100) * 100);
+      camera.updateProjectionMatrix();
+    }
+  }
   if (Math.abs(camera.fov - fov) > 0.015) {
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
@@ -1116,7 +1131,7 @@ const envAudio = (focus) => {
   return envAudioState;
 };
 let zoneX=Infinity,zoneZ=Infinity,zoneName;
-function step(dt, draw = true) {
+function step(dt, draw = true, present = true) {
   const cpuStart = inspector.enabled ? performance.now() : 0;
   dt = Math.max(.001,dt);
   if (fullmap.step(once, keys)) return;   // pause map open: the sim waits
@@ -1227,6 +1242,7 @@ function step(dt, draw = true) {
   for (const v of parked) if (!captureFocus || v !== car) sceneCars.push(v);
   for (const v of world.parked) sceneCars.push(v);
   for (const k of life.drift) sceneCars.push(k.v);
+  if (career?.escort) sceneCars.push(career.escort);
   for (const v of sceneCars) solidCars.push(v);
   if (police) for (const v of police.active) solidCars.push(v);
   for (const v of solidCars) obstacles.push(v);
@@ -1235,6 +1251,9 @@ function step(dt, draw = true) {
   let walkers = 0;
   for (const person of crowd.people) {
     if (Math.abs(person.z - focus.z) > 75 || Math.abs(person.x - focus.x) > 38) continue;
+    // Crowd already verified this exact pose against the road and deck.
+    // Crossing, pushed and newly streamed people still need a fresh query.
+    if (REAL && person.x === person.safeX && person.z === person.safeZ && person.y === person.safeY) continue;
     if (REAL ? !world.pedestrianRoadAt(person.x, person.z, person.y) : Math.abs(person.x) > 13.4) continue;
     const o = walkerObstacles[walkers++] ||= { x: 0, y: 0, z: 0, r: 0.5, speed: 0 };
     o.x = person.x; o.y = person.y; o.z = person.z;
@@ -1288,7 +1307,7 @@ function step(dt, draw = true) {
     if (v.speed > 2) threat(v.x, v.y, v.z, v.dims.W, v.speed, Math.sin(v.yaw) * v.speed, Math.cos(v.yaw) * v.speed, false);
   }
   if (cameraInStep && !captureFocus) updateCamera(dt);
-  const ev = crowd.update(t, dt, threats, focus, mode === 'foot' && !wasted && !interactions.active ? walker : null, traffic, solidCars, camera);
+  const ev = crowd.update(t, dt, threats, focus, mode === 'foot' && !wasted && !interactions.active ? walker : null, traffic, solidCars, camera, present);
   for (const e of ev) {
     if (e.type === 'hitPlayer') {
       hp -= e.dmg; sound.crash(2.4); flash = 0.35; walker.flinch = 1;
@@ -1313,11 +1332,15 @@ function step(dt, draw = true) {
     if (response==='detained') {
       if (interactions.active) interactions.cancel();
       car.vx=car.vz=0; car.spin=0; walker.speed=0; keys.clear();
-      hud.toast('Bihar Police · '+police.reason,2.5);
+      const fine = career?.fine(police.peak * 200);
+      hud.toast('Bihar Police · '+police.reason+(fine ? ' · −₹'+fine : ''),3);
+    } else if (response==='ticket') {
+      const fine = career?.fine(250);
+      hud.toast('Traffic stop complete · '+(fine ? '−₹'+fine : 'Warning issued'),3);
     } else if (response==='cleared') hud.toast('Police alert cleared');
     const warning = police.approach ? (police.approach.name || 'Check post') + ' · ' +
       (police.level ? 'Pull over' : CHECK_SPEED + ' km/h') + ' · ' + police.approachDistance + ' m' : '';
-    hud.wanted(police.level, police.status, police.progress, police.reason, warning);
+    hud.wanted(police.level, police.status, police.progress, police.reason, warning, police.detail);
     sound.siren(career?.priority || police.nearest,focus,camS.yaw,t);
   }
   if (started) career?.update(dt);
@@ -1456,15 +1479,16 @@ function advanceSimulation(dt) {
   while (accumulator >= tick - 1e-5 && substeps++ < 3) {
     for (const p of parked) remember(p);
     remember(walker);
-    step(tick,false); accumulator = Math.max(0,accumulator-tick);
+    step(tick, false, quality.high || accumulator < tick * 2 - 1e-5);
+    accumulator = Math.max(0,accumulator-tick);
   }
   return Math.min(1, accumulator / tick);
 }
 // The display's own frame interval, from the median of recent frames snapped to a common refresh rate.
 const recentFrames = new Float32Array(90), sortedFrames = new Float32Array(90);
 let recentCount = 0, refresh = 1 / 60, halfRate = false, frameIndex = 0, starved = 0;
-// half rate remembers the display it was chosen for and is retried at full rate now and then (backing off)
-let halfNative = 1 / 60, halfSince = 0, halfProbe = 30000;
+// Retry full rate periodically on fast displays, backing off between probes.
+let halfSince = 0, halfProbe = 30000;
 function measureRefresh(raw) {
   recentFrames[recentCount++ % 90] = raw;
   if (recentCount < 30 || recentCount % 30) return;
@@ -1475,7 +1499,7 @@ function measureRefresh(raw) {
   for (const hz of [240, 165, 144, 120, 100, 90, 75, 72, 60, 50, 48, 30]) { const e = Math.abs(1 / hz - median); if (e < error) { error = e; best = 1 / hz; } }
   refresh = best;
 }
-let padStart = false;
+let padStart = false, lastCallback = 0;
 // An exception inside one frame must not stop the loop (a frozen picture with no message). A frame that
 // keeps failing shows the crash screen instead of repeating the error sixty times a second.
 let frameErrors = 0, frameErrorAt = 0;
@@ -1490,43 +1514,51 @@ function frame(now) {
 }
 function playFrame(now) {
   const raw = Math.max(0, (now - last) / 1000); last = now;
+  const interval = (now - lastCallback) / 1000; lastCallback = now;
   const start = !!navigator.getGamepads?.()[0]?.buttons[9]?.pressed;
   if (start && !padStart && !career?.open && started && !fullmap.open) menu.toggle();
   padStart = start;
   // paused: the last frame stays on screen and nothing is simulated or drawn
   if (!started || raw === 0 || career?.open || menu.open || contextLost) { requestAnimationFrame(frame); return; }
-  // A display faster than the machine can feed at full detail is driven at half its rate, evenly.
-  if (halfRate && (frameIndex++ & 1)) { last -= raw * 1000; requestAnimationFrame(frame); return; }
+  // Measure the actual callbacks, including skipped ones. If a render
+  // already used a 60 Hz frame, never skip the next opportunity to draw.
+  if (interval > 0 && interval < .30 && !document.hidden) measureRefresh(interval);
+  if (halfRate && (frameIndex++ & 1) && raw < 1/60 - .002) { last -= raw * 1000; requestAnimationFrame(frame); return; }
   const dt = Math.min(.055, raw);
-  if (raw < .30 && !document.hidden) measureRefresh(halfRate ? raw / 2 : raw);
   if (raw < .30 && !document.hidden) {
     if (!sampleStart) sampleStart = now;
     sampleCount++;
-    if (raw > Math.max(1/60, halfRate ? refresh * 2 : refresh) + .001) lateFrames++;
-    // on a 90-240 Hz display a frame that misses the native refresh lands a whole vsync later: a game that
+    if (raw > (!quality.high ? 1/60 : Math.max(1/60, halfRate ? refresh * 2 : refresh)) + .001) lateFrames++;
+    // on a 120-240 Hz display a frame that misses the native refresh lands a whole vsync later: a game that
     // mostly fits 60 Hz but not 120 alternates 8 and 17 ms and judders while it reads as 'fast enough'
-    if (!halfRate && refresh < 1 / 80 && raw > refresh * 1.5) jitterFrames++;
-    // Ultra reacts on shorter windows. The same pressure signal spaces out
-    // reflection updates and reduces distant work while streaming.
-    const windowMs = quality.ultra ? 1000 : 2000;
+    if (!halfRate && refresh <= 1 / 120 && raw > refresh * 1.5) jitterFrames++;
+    // Pressure also spaces out reflection updates and reduces distant work.
+    const windowMs = quality.low ? 750 : quality.balanced || quality.ultra ? 1000 : 2000;
     if (now - sampleStart >= windowMs && sampleCount >= 12) {
       const missed = lateFrames / sampleCount;
       // uneven pacing on a fast display: drive it at half its rate, evenly, before touching resolution
-      if (!halfRate && refresh < 1 / 80 && jitterFrames / sampleCount > .2) { halfRate = true; halfNative = refresh; halfSince = now; frameIndex = 0; lastChange = now; }
+      if (!halfRate && refresh <= 1 / 120 && jitterFrames / sampleCount > .2) { halfRate = true; halfSince = now; frameIndex = 0; lastChange = now; }
       // the display slowed down (a 60 Hz monitor, low power mode), or a while has passed: try full rate again
-      else if (halfRate && (refresh > halfNative * 1.4 || now - halfSince > halfProbe)) {
-        halfProbe = refresh > halfNative * 1.4 ? 30000 : Math.min(240000, halfProbe * 2);
+      else if (halfRate && (refresh > 1 / 120 || now - halfSince > halfProbe)) {
+        halfProbe = refresh > 1 / 120 ? 30000 : Math.min(240000, halfProbe * 2);
         halfRate = false; frameIndex = 0; starved = 0; lastChange = now;   // a trial window never costs resolution
       }
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
       const cap = pixelLimit();
-      const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR)) : Math.min(cap, quality.low ? cap * .7 : post && quality.budget >= 1 ? .88 : 1);
+      const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR))
+        : quality.balanced && post ? Math.min(cap, Math.max(.82 * cap, scenePixelRatio(720000)))
+        : Math.min(cap, quality.low ? cap * .7 : post && quality.budget >= 1 ? .88 : 1);
       let next = renderScale;
-      if (missed > (quality.ultra ? .12 : .23) && now - lastChange > (quality.ultra ? 1200 : 2800)) {
+      const tolerance = quality.balanced ? .08 : quality.low || quality.ultra ? .12 : .23;
+      const cooldown = quality.low ? 700 : quality.balanced ? 950 : quality.ultra ? 1200 : 2800;
+      if (missed > tolerance && now - lastChange > cooldown) {
         quality.budget = Math.min(2, quality.budget + 1);
-        next = Math.max(floor, renderScale * (quality.ultra ? .9 : .88));
+        // Balanced sheds extra contact shading and distant CPU work first.
+        // Keep the native image unless another window misses the budget.
+        if (!quality.balanced || quality.budget > 1)
+          next = Math.max(floor, renderScale * (quality.balanced || quality.ultra ? .9 : .88));
         // already at the floor and still late on a fast display: settle for every second refresh instead
-        if (Math.abs(next - renderScale) <= .035 && !halfRate && refresh <= 1 / 120 && ++starved >= 2) { halfRate = true; halfNative = refresh; halfSince = now; starved = 0; next = Math.min(cap, renderScale + .25); quality.budget = Math.max(0, quality.budget - 1); }
+        if (quality.high && Math.abs(next - renderScale) <= .035 && !halfRate && refresh <= 1 / 120 && ++starved >= 2) { halfRate = true; halfSince = now; starved = 0; next = Math.min(cap, renderScale + .25); quality.budget = Math.max(0, quality.budget - 1); }
       } else if (healthyWindows >= (quality.ultra ? 3 : 4) && now - lastChange > (quality.ultra ? 4000 : 8000)) {
         quality.budget = Math.max(0, quality.budget - 1);
         next = Math.min(cap, renderScale + (quality.ultra ? .06 : .125));
@@ -1702,7 +1734,7 @@ if (Q.has('capture') || Q.has('debug')) {
   window.__press = (c) => once.add(c);
   window.__game = { scene, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
-    city, ENV, sun, post, sound, get pacing() { return { halfRate, refresh, renderScale }; },
+    city, ENV, sun, post, sound, get pacing() { return { halfRate, refresh, renderScale, budget: quality.budget }; },
     setSceneryFocus(point) {
       if (!Q.has('capture')) return;
       if (point) cockpitArms?.show(false);
@@ -1949,9 +1981,9 @@ if (unified) career=createCareer({
     clearInput(); sound.pause(open); touch.show(!open);
     if(open && document.pointerLockElement) document.exitPointerLock();
   },
-  replace(id,pose){
+  replace(id,pose,service){
     const old=car;
-    car=makeStartingCar(id);
+    car=makeStartingCar(id,service);
     const {x,y,z,yaw}=pose||old;
     Object.assign(car,{x,y,z,yaw});
     if (!pose && mode==='car') Object.assign(car,{vx:old.vx,vz:old.vz,speed:old.speed,vf:old.vf});

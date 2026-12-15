@@ -67,15 +67,27 @@ Both choices load the **same world**. The choice only decides where you start, a
 Stop the vehicle and press **J** or tap **Story**, then select **Enter story**. You get a used bike and ₹5,000. Start *Patna Mein Swagat*, ride to Patna Junction, stop in the gold ring and deliver the Fortuner to Marine Drive. **M** shows the destination. The arrow indicates its bearing. Choose your own route.
 
 - Stop briefly for pickups and drops. Cross race gates at speed. The countdown begins at the first stop. On escort duty, slow down when the convoy falls behind.
-- Complete ten chapters or take repeatable cab, delivery, patrol and ambulance jobs. In the garage you can buy rides, upgrade acceleration, refuel and repair. The Boring Road flat adds ₹250 per completed run.
+- Complete ten chapters or try six repeatable jobs, including three Bihar Police assignments. In the garage you can buy rides, upgrade acceleration, refuel and repair. The Boring Road flat adds ₹250 per completed run.
 - Progress, vehicle position during a mission and the remaining time are saved in this browser under `patna.career.v1`. Select **Continue** after reloading. Abandon a run to start it over. **Return to free roam** keeps your career save.
-- Run `node tools/career-check.mjs` and `node tools/career-check.mjs --mobile` for Chromium integration tests. They drive the final approach to the race start and reposition the vehicle for the other stops. Run `node tools/career-junction-check.mjs` for the first pickup using keyboard controls in the normal game loop.
+- Run `node tools/career-check.mjs` and `node tools/career-check.mjs --mobile` for Chromium integration tests. They drive the final approach to the race start and the complete Gandhi Maidan escort loop. Other stops use direct vehicle positioning. Run `node tools/career-junction-check.mjs` for the first pickup using keyboard controls in the normal game loop.
+
+### Patrols and mission records
+
+Open **J → Jobs** for police work. In **Night Watch**, report at Dak Bungalow, stop for three uninterrupted seconds at Exhibition Road and take the passenger to Gandhi Maidan. In **Riverfront Convoy**, escort the black Fortuner from Digha to Marine Drive. The HUD shows the gap. Wait for the convoy if it falls 30 m behind. At 75 m the mission fails. Keep to the posted speed through the check posts. A police alert interrupts service work.
+
+A single minor traffic offence can end in a warning in free roam or a ticket of up to ₹250 in career. Detention costs up to ₹200 per peak star in career. These are fictional gameplay amounts. The balance cannot go below zero.
+
+- **S** requires no damaging impacts or alerts and at least 20% time remaining on timed routes. **A** is a clean finish with less time. One or two damaging impacts give **B**. A police alert or three or more impacts give **C**.
+- Your fastest time and highest grade are saved separately. Timing starts after the first stop. Clean finishes build a streak. Failure or abandonment resets it.
+- **Replay** pays one third of the base chapter reward, rounded down, without advancing the story or adding reputation. **Retry** starts a failed assignment from its first objective.
+- `node tools/duty-check.mjs` checks save migration, grades, interrupted pickup, pausing, fines and retries. `node tools/city-police-check.mjs` covers street posts, patrols and release.
+- `node tools/district-gameplay-profile.mjs low --market --settled --chase --cpu=4` samples 360 rendered frames after loading. Chromium throttles page CPU execution. This benchmark still uses the host GPU.
 
 For longer driving regressions, run these from the repository root after installing the browser tools.
 
 | Command | Test coverage |
 |---|---|
-| `node tools/career-city-check.mjs` | Chapters 1, 2 and 5–10 plus all four jobs. Each route starts at its pickup in a fresh browser context with `traffic=44`. Keyboard input drives at 60 Hz with sparse rendering. Tests require moving traffic nearby, payout and chapter progress. Append IDs to select runs, e.g. `7 10 14`. Jobs are 11–14 and 15 resumes a lift from Exhibition Road. |
+| `node tools/career-city-check.mjs` | Chapters 1, 2 and 5–10 plus all six jobs. Each route starts at its pickup in a fresh browser context with `traffic=44`. Keyboard input drives at 60 Hz with sparse rendering. Tests require moving traffic nearby, payout and chapter progress. Append IDs to select runs, e.g. `7 10 14`. Jobs are 11–14 and 16–17. Use `--balanced 13 16 17` to drive the police shifts on Balanced. Run 15 resumes a lift from Exhibition Road. |
 | `node tools/road-sweep.mjs roads.jsonl` | Samples loaded ground-level street centrelines in classes 0–4 at intervals up to 10 or 20 m. Fails on building or prop contacts and unpublished tiles. Reports water and median contacts separately. Checks recovery in each tile and at flooded samples. |
 | `node tools/career-race-check.mjs` | Chapter 3 from the Digha approach to Bans Ghat with 44 traffic vehicles requested per lane. The driver checks the loan car stays until braking. |
 | `node tools/career-escort-check.mjs` | Chapter 4 from a saved West Gandhi Maidan pickup, around the ground and out to Exhibition Road. Checks for wall collisions and convoy separation with `traffic=44`. |
@@ -86,6 +98,8 @@ For longer driving regressions, run these from the repository root after install
 - **T** cycles afternoon, sunset and night. **Y** cycles clear, monsoon and fog. **G** opens the environment panel (live Patna weather, custom time, time-lapse).
 - **Tab** lists every key. **F3** shows the movement inspector.
 - The pause menu holds the graphics preset (**Low**, **Balanced**, **High**, **Ultra**, or **Auto** to pick for the device) plus ambient occlusion, bloom, film grain, camera motion, look sensitivity and volume. Settings are saved in the browser.
+- **Balanced** targets 60 FPS. It uses half-resolution ambient occlusion for contact shadows and keeps bloom, anti-aliasing and nearby road reflections. Under load it first reduces distant work and fades out occlusion. If frames still run late, the 3D scene scales down while the HUD stays sharp. **P** toggles ambient occlusion.
+- Profile with `node tools/district-gameplay-profile.mjs balanced --market --settled --chase --frames=900`. Add `--1080p` for 1920×1080 or `--cpu=2` for Chromium CPU throttling. `slowest60` is the lowest average FPS over 60 consecutive rendered frames. `latePct` counts intervals longer than 16.67 ms plus 1 ms tolerance.
 
 ---
 

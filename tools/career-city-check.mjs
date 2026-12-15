@@ -1,6 +1,6 @@
 // Each test starts at a mission's first pickup. After accepting, only the
 // player's keyboard controls move the vehicle. No checkpoint or clock writes.
-// Run all city routes or select chapter numbers (11–14 are repeatable jobs, 15 is a saved lift).
+// Run all city routes or select chapter numbers (11–14 and 16–17 are jobs, 15 is a saved lift).
 import assert from 'node:assert/strict';
 import { launch, openPage } from './headless.mjs';
 
@@ -12,8 +12,9 @@ async function run(page, id) {
     const { story, jobs, locations, encounter } = await import('/src/gameplay/career.js');
     const { driver } = await import('/tools/career-driver.js');
     const pilot = driver(g);
+    const { CHECK_SPEED } = await import('/src/realmap/checkpoints.js');
     const data = w.osm.cityRoutes,
-      mission = id === 15 ? encounter('market') : [...story, ...jobs][id - 1],
+      mission = id === 15 ? encounter('market') : [...story, ...jobs][id > 15 ? id - 2 : id - 1],
       points = locations(w);
     // Waypoints are world metres [north,east]. Use OSM route slices for
     // station access and approach ramps, and different lanes around roundabouts.
@@ -217,15 +218,32 @@ async function run(page, id) {
     routes[11] = [[], [...rev(highway(45, 54)), ...bailey, [-1048, -1429], ...west, ...boring]];
     routes[12] = [[], stationDrop];
     routes[15] = routes[12];
+    routes[16] = routes[6];
+    const stretch = (from, to) => {
+      const points = [];
+      for (let s=from+8; s<to; s+=8) {
+        const q = w.spawn(new URLSearchParams({s}));
+        // Spawn points sit on the parking shoulder. Follow a travel lane
+        // between the markers, as in the Ganga Path race.
+        const lane = w.poseAt(q.x,q.z,0,0);
+        points.push([lane.x,lane.z]);
+      }
+      return points;
+    };
+    routes[17] = [[], stretch(800,1700), stretch(1700,2800), stretch(2800,4000)];
     routes[13] = [[], [...rev(round), [-539, 430]], rev(dak), [[-1113, -223], ...rev(station)]];
     routes[14] = [[], [...routes[8][6], [-336, -1903], [-207, -1842]]];
     const paths = routes[id].map((way, i) => {
       const p = points[mission.stops[i].point];
+      if (id === 17 && i > 0 && i < mission.stops.length - 1) {
+        const q = w.poseAt(p.x,p.z,0,0);
+        return [...way,[q.x,q.z]];
+      }
       return [...way, [p.x, p.z]];
     });
     const [x, z] = paths[0][0],
       [a, b] = paths[1][0],
-      yaw = Math.atan2(a - x, b - z);
+      yaw = mission.escort ? points[mission.stops[0].point].yaw : Math.atan2(a - x, b - z);
     const click = (a) => document.querySelector('#career [data-do="' + a + '"]').click();
     const balance = c.state.cash;
     if (id !== 15) {
@@ -271,6 +289,11 @@ async function run(page, id) {
         let speed = !stage
           ? 0
           : Math.min(Math.max(6, 24 - 50 * bend), gate ? 18 : Math.sqrt(10 * Math.max(0, d(path.at(-1)) - 5)));
+        if (mission.escort) speed = Math.min(speed, 16);
+        if (mission.service && g.police.approach) {
+          const remaining = Math.max(0, g.police.approachDistance - 14);
+          speed = Math.min(speed, Math.sqrt((CHECK_SPEED / 3.6 - .7)**2 + 7 * remaining));
+        }
         let waiting = false;
         if (mission.service)
           for (const light of g.traffic.signals?.approaches || []) {
@@ -324,8 +347,10 @@ async function run(page, id) {
   }, id);
 }
 
-const all = [1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
-const ids = process.argv.length > 2 ? process.argv.slice(2).map(Number) : all;
+const all = [1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+const preset = process.argv.includes('--balanced') ? 'balanced' : 'low';
+const requested = process.argv.slice(2).filter(arg => arg !== '--balanced');
+const ids = requested.length ? requested.map(Number) : all;
 assert.ok(
   ids.every((id) => all.includes(id)),
   'For chapters 3 and 4 use the separate race and escort tests.',
@@ -338,7 +363,7 @@ try {
     const context = await browser.newContext({ viewport: { width: 800, height: 450 } });
     const { page, errors } = await openPage(
       context,
-      '?capture&loc=patna-junction&intro=0&q=low&mode=custom&hour=14&traffic=44',
+      '?capture&loc=patna-junction&intro=0&q=' + preset + '&mode=custom&hour=14&traffic=44',
     );
     await page.waitForFunction(() => window.__game?.career, null, { timeout: 120000 });
     if (id === 15) {

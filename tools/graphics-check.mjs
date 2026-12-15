@@ -1,7 +1,7 @@
 import { launch, openPage } from './headless.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const output = process.argv[2];
+const output = process.argv.slice(2).find(v => !v.startsWith('--'));
 if (output) fs.mkdirSync(output, { recursive: true });
 for (const [preset, loc, hour, weather] of [
   ['high', 'marine-drive', 15, 'clear'],
@@ -9,6 +9,7 @@ for (const [preset, loc, hour, weather] of [
   ['balanced', 'marine-drive', 18, 'monsoon'],
   ['ultra', 'patna-junction', 21, 'clear'],
 ]) {
+  if (process.argv.includes('--balanced') && preset !== 'balanced') continue;
   const mobile = preset === 'low';
   const { browser, context } = await launch(
     mobile ? { width: 800, height: 360, scale: 2, mobile } : { width: 1280, height: 720 },
@@ -58,6 +59,29 @@ for (const [preset, loc, hour, weather] of [
     console.log(query, JSON.stringify(report));
     if (output) await page.screenshot({ path: output + '/' + preset + '.png', scale: 'css' });
     assert.equal(report.mode, loc === 'marine-drive' ? 'car' : 'foot');
+    if (preset === 'balanced') {
+      const checks = await page.evaluate(() => {
+        const {post, camera, scene, weather, world, car} = __game;
+        const uniforms = post.uniforms;
+        const draw = budget => post(scene, camera, weather.wetness, budget);
+        const initial = uniforms.aoStrength.value;
+        draw(2);
+        const fading = uniforms.aoStrength.value;
+        for (let i = 0; i < 32; i++) draw(2);
+        const reduced = uniforms.aoStrength.value, range = uniforms.wetRange.value;
+        const wet = uniforms.wet.value;
+        for (let i = 0; i < 20; i++) draw(0);
+        const before = world.walkerWalls(car.x,car.z);
+        const collider = world.addOBB(car.x,car.z,1,1,Math.PI/4);
+        const updated = world.walkerWalls(car.x,car.z);
+        return { initial, fading, reduced, range, wet, restored:uniforms.aoStrength.value,
+          indexed:updated.includes(collider) && !before.includes(collider),
+          far:camera.far, aoEnabled:!document.querySelector('#pause [data-key="ao"]').disabled };
+      });
+      assert.ok(checks.initial > checks.fading && checks.fading > 0 && checks.reduced === 0);
+      assert.ok(checks.range < 40 && checks.wet > 0 && checks.restored > 1);
+      assert.ok(checks.indexed && checks.far >= 1250 && checks.far < 6200 && checks.aoEnabled);
+    }
     if (preset === 'high')
       await page.evaluate(async () => {
         const car = __game.car;
