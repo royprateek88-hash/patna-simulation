@@ -1,3 +1,4 @@
+import { applyPortrait } from '../pedestrians/portraits.js';
 import { bikes } from '../vehicles/bike-specs.js';
 import { roadBike } from '../vehicles/road-bike.js';
 import { commuterBike } from '../vehicles/commuter.js';
@@ -628,11 +629,18 @@ async function loadPeople() {
   const npcMode = new URLSearchParams(location.search).get('npc');
   const scans = npcMode === 'scans' ? loadScanReview(ROOT, loader, loadMotion) : [];
   const adults = npcMode === 'adults' ? loadPedestrianCast(ROOT, loader, loadMotion, { adults: true }) : [];
+  const portraits = new THREE.TextureLoader().loadAsync(ROOT+'assets/pedestrians/faces.webp').then(map=>{
+    map.colorSpace=THREE.SRGBColorSpace;
+    map.flipY=false;
+    map.anisotropy=4;
+    return map;
+  }).catch(()=>null);
   const fetchCast = () => Promise.all([
     loadPedestrianCast(ROOT, loader, loadMotion, { adults: true }),
     loadPedestrianCast(ROOT, loader, loadMotion),
     new THREE.TextureLoader().loadAsync(ROOT+'assets/pedestrians/adults/constable-face.webp').catch(()=>null),
-  ]).then(([ad, ped, faceMap]) => {
+    portraits,
+  ]).then(([ad, ped, faceMap, atlas]) => {
     const cast = [...ad, ...ped];
     const source = ad.find(model => model.name === 'patna-clerk');
     if (source && faceMap) {
@@ -642,6 +650,7 @@ async function loadPeople() {
       try { cast.push(checkpointOfficer(source, faceMap)); }
       catch (error) { console.warn('[pedestrians] checkpoint officer unavailable', error.message); }
     }
+    for (const model of cast) applyPortrait(model,atlas);
     return cast;
   }).catch(error => {
     console.warn('[pedestrians] using the bundled base cast', error.message);
@@ -652,7 +661,7 @@ async function loadPeople() {
   const later = !npcMode;
   const cast = npcMode === 'legacy' || later ? [] : fetchCast();
   castDownload = later ? fetchCast() : null;
-  const [motion, list, tex, pedestrians, scanReview, adultReview] = await Promise.all([
+  const [motion, list, tex, pedestrians, scanReview, adultReview, atlas] = await Promise.all([
     loadMotion().catch(() => loadMotion()).catch(() => ({})),
     Promise.all([...AVATARS, HERO.name].map(name => {
       const url=ROOT+`assets/models/crowd/${name}.glb`;
@@ -661,7 +670,7 @@ async function loadPeople() {
     loadImpostor('people'),
     cast,
     scans,
-    adults,
+    adults, portraits,
   ]);
   A.people = list.map(({scene: root}, i) => {
     const name = AVATARS[i] || HERO.name, own = motion[AVATARS[i] ? name : HERO.body];
@@ -674,6 +683,7 @@ async function loadPeople() {
     });
     return { name, root, ...(own?.clips?.idle && own?.clips?.walk ? own : fallbackMotion(root)) };
   });
+  for (const model of [...A.people,...adultReview]) applyPortrait(model,atlas);
   // the player: his own model on man_pattern's body and rig, so he moves with that template's baked clips
   A.hero = A.people.pop();
   A.pedestrians = pedestrians;
@@ -779,6 +789,7 @@ function bakePose(tpl, clip, t) {
     o.skeleton.update();
     const g = o.geometry.clone(), pos = g.attributes.position;
     for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); o.applyBoneTransform(i, v); pos.setXYZ(i, v.x, v.y, v.z); }
+    if (tpl.portrait) g.setAttribute('faceRest',o.geometry.attributes.position);
     for (const k of ['skinIndex', 'skinWeight']) g.deleteAttribute(k);
     g.applyMatrix4(o.matrixWorld).translate(-hips.x, -hips.y, -hips.z); g.computeVertexNormals();
     const m = new THREE.Mesh(g, o.material); m.name = 'rider'; out.push(m);

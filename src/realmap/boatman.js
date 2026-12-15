@@ -1,3 +1,4 @@
+import { officerBlink } from '../pedestrians/officer-face.js';
 import * as THREE from 'three';
 import { Avatar } from '../people/people.js';
 import { aimJoint, reach } from '../people/rig.js';
@@ -86,6 +87,9 @@ export function createBoatman(scene, template) {
       group.updateMatrixWorld(true);
       for (const [joint, rotation] of rest) joint.quaternion.copy(rotation);
       // Longer loaded stroke, quicker return. Knees compress before the pull.
+      if (man.gaze?.isVector3) {
+        man.gaze.set(.047*Math.cos(phase+.85),-.025*Math.sin(phase),officerBlink(phase/1.8));
+      }
       phase -= 0.24 * Math.cos(phase);
       const swing = Math.cos(phase),
         lift = 0.5 * (Math.hypot(Math.sin(phase), 0.16) - Math.sin(phase));

@@ -563,6 +563,7 @@ export class PlayerVehicle {
     const breath = .012 * Math.sin(clock * 2.5 + av.seed);
     this.driver.getWorldPosition(trafficHip);
     av.seatPose('bike', 1, trafficHip, this.bikeFit.pitch + tuck + breath, 0, this.steerAngle * .55);
+    av.seatedGaze(clock, this.steerAngle);
     av.riderTurn(this.steerAngle, this.lean, tuck);
     av.bikeContacts(this);
   }

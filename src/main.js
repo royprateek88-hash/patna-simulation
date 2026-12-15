@@ -1019,6 +1019,14 @@ function poseOccupant(v, dt) {
   a.move(0,dt);
   const opening = v.interaction?.phase === 'open' ? .17 : 0;
   a.seatPose(v.type === 'bike' ? 'bike' : 'car',1,seatedHip,-opening,opening,-opening * 2);
+  a.seatedGaze(a.gt,-opening*2);
+  for (const seat of v.passengers || []) {
+    const passenger = seat.occupant;
+    if (!passenger) continue;
+    const look = .13*Math.sin(a.gt*.85+passenger.seed) - opening;
+    passenger.seatedGaze(a.gt,look);
+    passenger.seatPose('car',1,null,.009*Math.sin(a.gt*1.65+passenger.seed),0,look);
+  }
   interactions.drivingHands(v,a, 1 - opening * 3);
 }
 

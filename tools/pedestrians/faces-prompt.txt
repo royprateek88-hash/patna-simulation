@@ -1,0 +1,7 @@
+One square 5 by 5 texture atlas EXACTLY 25 distinct fictional Bihari Indian adult faces in equal square cells. Edge to edge with no lines, margins, captions or borders. Perfectly front facing, symmetrical passport scan, identical scale and alignment in every tile. Very tight square crop each from forehead just below hairline to just under chin. Face width 75 percent of each square. Pupils at 35% and 65% horizontally, 38% height, neutral closed mouth at 74%. Dark brown eyes open looking straight ahead. Flat even cross polarized diffuse illumination for realistic 3D character albedo textures. Extremely realistic photographic fine pores wrinkles individual brow hairs, natural complexion variation medium to deep Indian brown skin. Plain grey background. No glasses no accessories. Follow exact gender and age order from left to right:
+Row one: clean shaven man 32, thick moustache man 45, elderly woman 65, young woman 26, woman 34.
+Row two: stubbled man 28, woman 42, woman 27, moustached man 50, bearded man 36.
+Row three: elderly woman 70, elderly man 68 grey moustache, man 36 black moustache, woman 32, woman 40.
+Row four: man 24, man 39, young man 25, bearded man 46, woman 38.
+Row five: man 28, woman 29, man 33, moustached man 51, handsome athletic man 28 stylish stubble.
+No smiles or teeth. Ensure five rows five columns.
