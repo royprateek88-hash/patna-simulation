@@ -18,12 +18,30 @@ rows += read('city/extra-streets.json') + read('city/osm-additions.json')['stree
 # A follow-up pass can retain previously published way indices, then match
 # narrower lanes to the fuller building survey without moving any buildings.
 extend = '--extend' in sys.argv or '--survey' in sys.argv
+classes = {'primary':0,'secondary':1,'tertiary':2,'unclassified':3,'residential':3,'living_street':3,'service':4}
+network = '--network' in sys.argv
+if network:
+    if '--survey' not in sys.argv:
+        raise ValueError('--network requires --survey')
+    classes.update({'trunk':0, 'motorway':0, 'motorway_link':2, 'trunk_link':2,
+                    'primary_link':2, 'secondary_link':2, 'tertiary_link':2})
 previous = read('city/patna-streets.json')['streets'] if extend else []
 rows += previous
 known = {row[4] for row in rows if len(row)>4 and isinstance(row[4],int)}
 roads = [sh.LineString(np.array(row[2]).reshape(-1, 2).cumsum(0) / 10)
          for row in rows if not row[1] and row[0] < 5 and len(row[2]) >= 4]
-existing = sh.STRtree(roads)
+if network:
+    # The Ganga Path deck and its links are rendered separately. Include
+    # them in deduplication, but never attach a new ground road to a deck.
+    jp = read('road.json')
+    structures = jp['links'] + read('bridges.json')['bridges'] + read('city/bridges.json')['bridges'] + read('city/osm-additions.json')['bridges']
+    known.update(r['id'] for r in structures if 'id' in r)
+    decks = [sh.LineString(list(zip(jp[k]['x'], jp[k]['z']))) for k in ('eb', 'wb')]
+    decks.extend(sh.LineString(np.array(r['p']).reshape(-1,2)) for r in structures
+                 if r.get('k','road') == 'road' and len(r['p']) >= 4)
+    existing = sh.STRtree(roads + decks)
+else:
+    existing = sh.STRtree(roads)
 buildings = []
 protected = []
 for tile in read('city/buildings/index.json')['tiles']:
@@ -36,7 +54,7 @@ blocks = sh.STRtree(buildings)
 land = np.array(Image.open(root/'land.png'))
 north = 6371008.8 * math.pi / 180
 east = north * math.cos(math.radians(25.62))
-classes = {'primary':0,'secondary':1,'tertiary':2,'unclassified':3,'residential':3,'living_street':3,'service':4}
+
 
 def extract():
     source = osm.FileProcessor(sys.argv[1]).with_locations('sparse_mem_array')
@@ -66,9 +84,9 @@ def profile(t, cls, length):
 def build(ways):
     additions, lines = [], []
     for key,r,t in ways:
-        if extend and (key in known or t.get('highway') not in ('residential','unclassified','living_street','service')):
+        if extend and (key in known or not network and t.get('highway') not in ('residential','unclassified','living_street','service')):
             continue
-        if t.get('highway') not in classes or t.get('access') in ('private','no') or t.get('motor_vehicle')=='no':
+        if t.get('highway') not in classes or t.get('access') in ('private','no') or t.get('motor_vehicle') in ('no','private'):
             continue
         if any(t.get(k,'no')!='no' for k in ['bridge','tunnel','area']) or t.get('layer','0')!='0':
             continue
@@ -81,21 +99,27 @@ def build(ways):
             continue
         cls=classes[t['highway']]
         spec=profile(t,cls,line.length)
-        nearby=blocks.query(line,predicate='dwithin',distance=spec[0]/2+.2)
+        nearby=blocks.query(line,predicate='dwithin',distance=spec[0]/2+(.31 if network else .2))
         if len(nearby):
-            if not extend or spec[1]!='estimated:class':
-                continue
-            # Round down to leave 25 cm clearance on each side. Restrict
-            # estimates to corridors wide enough for a full-sized car.
-            gap = min(sh.distance(line,blocks.geometries[nearby]))
-            width = math.floor((2*gap-.5)*10)/10
-            if width<3:
-                if '--survey' not in sys.argv or any(protected[j] for j in nearby):
+            if network and (cls < 3 or spec[1] != 'estimated:class'):
+                # Preserve mapped lane counts and arterial widths. Only
+                # satellite detections can be clipped by lane-clearance.
+                if any(protected[j] for j in nearby):
                     continue
-                # Only satellite detections conflict. Keep the mapped centreline
-                # and cut the road reserve out of those detections after baking.
-                width = min(3.6,spec[0])
-            spec[:2] = [width,'estimated:clearance']
+            elif not extend or spec[1]!='estimated:class':
+                continue
+            else:
+                # Round down to leave at least 25 cm clearance on each side. Restrict
+                # estimates to corridors wide enough for a full-sized car.
+                gap = min(sh.distance(line,blocks.geometries[nearby]))
+                width = math.floor((2*gap-(.64 if network else .5))*10)/10
+                if width<3:
+                    if '--survey' not in sys.argv or any(protected[j] for j in nearby):
+                        continue
+                    # Only satellite detections conflict. Keep the mapped centreline
+                    # and cut the road reserve out of those detections after baking.
+                    width = min(3.6,spec[0])
+                spec[:2] = [width,'estimated:clearance']
         if extend:
             # Exclude short ways lying entirely on another road.
             samples = sh.line_interpolate_point(line,np.linspace(.1,.9,11),normalized=True)

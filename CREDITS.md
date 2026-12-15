@@ -251,3 +251,22 @@ python3 tools/osm/lane-clearance.py 2268
 node tools/osm/map-footprints.mjs
 node tools/osm/streetmesh.mjs --city
 ```
+
+### South and west Patna road network
+
+The next 1,944 ground-level ways (302.53 km) and the reference sample in
+[Patna coverage](docs/patna-coverage.csv) use the same 14 December 2026
+[Geofabrik Eastern Zone](https://download.geofabrik.de/asia/india/eastern-zone.html)
+extract, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
+ODbL 1.0. The low bank on service ways 998689864 and 998689865 is estimated
+from the road alignment. No surveyed height or bridge is implied.
+
+To rebuild from c18c69e with the current tools, use the following commands.
+
+```sh
+python3 tools/osm/patna-streets.py "$EASTERN_PBF" --survey --network
+python3 tools/osm/lane-clearance.py 3183
+node tools/osm/map-footprints.mjs
+node tools/osm/streetmesh.mjs --city
+python3 tools/osm/city-coverage.py "$EASTERN_PBF" docs/patna-tiles.csv > docs/patna-coverage.csv
+```

@@ -163,8 +163,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       }
     }
   }
-  const river = W.river = buildRiverside(scene, { land, terrain, eb, sites: riverSites, stream, quality, band });
   const streets = decodeStreets(osm.streets, new Set(osm.road.links.map(linkStreetKey)), osm.streetWidths);
+  const river = W.river = buildRiverside(scene, { land, terrain, eb, streets, sites: riverSites, stream, quality, band });
   stats.estimatedInlandRoadbedVertices = terrain.fitInlandRoadbeds(streets, (x, z) => river.model.inR(x, z));
   const groundMat = terrainMaterial(land, riverSeam(terrain, river.skipCell));   // [polish3] seam blend   // [rx-ground] PBR splat ground on the land classes (terrain.js)
   const jpLanding = (x, z) => osm.jpRail?.length && x > 4200 && z > -6100 && z < 300;
