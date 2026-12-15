@@ -10,6 +10,7 @@ import { rng, merge } from '../../core/geo.js';
 import * as TX from '../../core/tex.js';
 import { Crowd } from '../../people/crowd.js';
 import { noLife } from '../marine-drive/world.js';
+import { stationKiosks } from './kiosks.js';
 import { installThelas } from '../../world/patna-props.js';
 import { ensureSceneryRows } from '../../realmap/promenade.js';
 import { pointIn, centroid } from '../../realmap/houses.js';
@@ -102,9 +103,9 @@ export function stationProps(scene, W, R = rng(9119), { drawParked = true } = {}
     };
     const push = (variant, s, u, yaw, col) => addParked(variant, ...forecourtAt(s, u), yaw, col);
     // prepaid auto stand: dense green-and-yellow autos & e-rickshaws nose-in
-    for (let s = -60.8 + 2.4 * (W.cycleRickshaws || 0); s < -8; s += 2.4) if (Math.abs(s + 35.5) > 5 && autoNames.length && R() < 0.92) push(R() < 0.78 ? autoNames[0] : autoNames[autoNames.length - 1], s + rr(-0.12, 0.12), AUTO_BAY_U, stationYaw + Math.PI + rr(-0.06, 0.06));
+    for (let s = -60.8 + 2.4 * (W.cycleRickshaws || 0); s < -10; s += 2.4) if (Math.abs(s + 35.5) > 5 && autoNames.length && R() < 0.92) push(R() < 0.78 ? autoNames[0] : autoNames[autoNames.length - 1], s + rr(-0.12, 0.12), AUTO_BAY_U, stationYaw + Math.PI + rr(-0.06, 0.06));
     // two-wheeler parking strip west of the auto stand
-    for (let s = -76; s < -63; s += 1.45) if (bikeNames.length && R() < 0.85) push(bikeNames[0], s + rr(-0.08, 0.08), AUTO_BAY_U, stationYaw + Math.PI + rr(-0.08, 0.08), [0xb4241e, 0x1b2434, 0xd8dce0, 0x202226][(R() * 4) | 0]);
+    for (let s = -71; s < -63; s += 1.45) if (bikeNames.length && R() < 0.85) push(bikeNames[0], s + rr(-0.08, 0.08), AUTO_BAY_U, stationYaw + Math.PI + rr(-0.08, 0.08), [0xb4241e, 0x1b2434, 0xd8dce0, 0x202226][(R() * 4) | 0]);
     // taxis & white SUVs: white/silver fleet with occasional dark SUV
     for (let s = 20.5; s < 74; s += 2.9) if (taxiNames.length && R() < 0.82) {
       const useSuv = suvNames.length && R() < 0.42;
@@ -125,6 +126,13 @@ export function stationProps(scene, W, R = rng(9119), { drawParked = true } = {}
     if (bikeNames.length) for (const [x, z] of [[90, -21], [92, -21], [94, -21], [134, -20], [136, -20]]) {
       addParked(bikeNames[0], x, z, Math.PI / 2 + rr(-0.08, 0.08), 0x1d2430);
     }
+    // Waiting cabs and autos load along the divider, leaving the two
+    // crossings and the approaches to the station arch open.
+    for (const s of [-68,-62,-56,-50,-16,-10,-4,3,9,32,39,46,53,60]) {
+      const fleet = R() < .42 ? autoNames : taxiNames;
+      if (fleet.length) push(fleet[Math.floor(R()*fleet.length)],s,13.5,
+        Math.atan2(AXIS[0],AXIS[1])+rr(-.045,.045),fleet===taxiNames ? 0xe8e6dc : undefined);
+    }
     parked.forEach((v, i) => { v.key = 'junction:parking:' + i; });
     for(let i=parked.length-1;i>=0;i--) if(W.state?.get(parked[i].key)?.gone) parked.splice(i,1);
     if (drawParked) vehicleRows(scene, W, parked);
@@ -134,12 +142,13 @@ export function stationProps(scene, W, R = rng(9119), { drawParked = true } = {}
   // ---------- thelas: chai, litti, chana, fruit, at the forecourt edge and by the mandir ----------
   const LABELS = [['चाय', 'CHAI'], ['लिट्टी चोखा', 'LITTI CHOKHA'], ['चना चाट', 'CHANA CHAAT'], ['समोसा', 'SAMOSA'], ['पानी बोतल', 'PANI · COLD DRINK'], ['फल', 'FRUITS'], ['पान', 'PAAN'], ['भुट्टा', 'BHUTTA']];
   const stalls = [];
-  for (const [s, u] of [[-72, 56], [-52, 56.5], [-32, 56], [-6, 57], [8, 56.5], [34, 56], [56, 56.5], [74, 56]]) {
-    const [x, z] = forecourtAt(s + rr(-1, 1), u);
-    stalls.push({ x, z, y: 0, th: Math.atan2(-FRONT[1], FRONT[0]) + Math.PI, face: Math.atan2(-FRONT[0], -FRONT[1]), label: LABELS[stalls.length % LABELS.length] });
+  for (const [s, u] of [[-57, 43], [-45, 43], [-40, 43], [-16, 43], [13, 45], [17, 45], [41, 45], [46, 45], [67, 45], [71, 45]]) {
+    const [x, z] = forecourtAt(s + rr(-.24, .24), u);
+    stalls.push({ x, z, y: 0, th: Math.atan2(-FRONT[1], FRONT[0]), face: Math.atan2(-FRONT[0], -FRONT[1]), label: LABELS[stalls.length % LABELS.length] });
   }
   for (const st of stalls) W.addOBB(st.x, st.z, 0.82, 1.22, st.th);
   installThelas(scene, W, stalls.map((st) => ({ x: st.x, z: st.z, y: st.y, yaw: st.th })));
+  stationKiosks(scene, W, stalls);
   {
     const colors = ['#91262c', '#244b77', '#436443', '#625067', '#976138', '#45453d'];
     const width = 512, height = 132, columns = 4;
@@ -148,8 +157,9 @@ export function stationProps(scene, W, R = rng(9119), { drawParked = true } = {}
     canvas.height = height * Math.ceil(stalls.length / columns);
     const ctx = canvas.getContext('2d');
     const panels = stalls.map((st, i) => {
-      const g = new THREE.PlaneGeometry(1.93, .48).rotateY(st.th - Math.PI / 2);
-      g.translate(st.x - .965 * Math.cos(st.th), st.y + 2.27, st.z + .965 * Math.sin(st.th));
+      const g = new THREE.PlaneGeometry(st.shop ? 3.56 : 1.93, st.shop ? .65 : .48).rotateY(st.face);
+      const offset = st.shop ? 1.49 : .965;
+      g.translate(st.x + offset*Math.sin(st.face), st.shop ? st.h-.39 : 2.27, st.z + offset*Math.cos(st.face));
       const left = (i % columns) * width, top = Math.floor(i / columns) * height;
       const label = TX.signTexture(st.label, { w: width, h: height, bg: colors[i % colors.length],
         fg: '#f3dfab', border: '#c9b28a', font: (line) => line === 0
@@ -165,10 +175,17 @@ export function stationProps(scene, W, R = rng(9119), { drawParked = true } = {}
       }
       return g;
     });
+    stalls.forEach((st,i)=>{
+      if (!st.shop) return;
+      const back = panels[i].clone();
+      back.translate(-st.x,0,-st.z).rotateY(Math.PI).translate(st.x-.1*Math.sin(st.face),-.08,st.z-.1*Math.cos(st.face));
+      panels.push(back);
+    });
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
-    const m = new THREE.MeshStandardMaterial({ map, roughness: .84 });
+    const m = new THREE.MeshStandardMaterial({ map, roughness: .84, emissiveMap:map, emissive:0xffebd0 });
+    W.nightSet.push(n => { m.emissiveIntensity = .08 + n*.8; });
     const mesh = new THREE.Mesh(merge(panels), m);
     for (const panel of panels) panel.dispose();
     mesh.name = 'Station vendor signs';
@@ -215,7 +232,16 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
   }
   const inArea = (a, x, z) => pointIn(a.pts, x, z);
   const randIn = (a) => { for (let k = 0; k < 30; k++) { const x = rr(a.bb[0], a.bb[2]), z = rr(a.bb[1], a.bb[3]); if (inArea(a, x, z)) return [x, z]; } return a.c; };
-  const entrance = () => front(rr(-40, 70), 2.6);
+  const entrance = () => front(rr(-37.2, -33.7), 10.4);
+  // Arrivals, waiting families and porters use the strips beside the
+  // crossing and the sheltered fronts, not the centre of the taxi loop.
+  function concourse() {
+    const r = R();
+    if (r < .32) return front(rr(-46,-25),rr(10.5,14));
+    if (r < .59) return front(rr(-69,-13),rr(38.5,40.6));
+    if (r < .8) return front(rr(12,70),rr(39.5,42));
+    return front(rr(-70,70),rr(9.8,11.6));
+  }
 
   const layout = {
     W, capacity: quality.low ? 360 : quality.ultra ? 900 : 700,
@@ -258,13 +284,12 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
           const [x, z] = randIn(a); go([{ x, z }]); return true;
         }
         case 'enter': {
-          // went in through the entrance: comes back out somewhere else along the front as a new arrival
-          const [x, z] = entrance(); p.x = x; p.z = z; p.lx = x; p.lz = z; p.zone = 'pass';
-          const [tx, tz] = randIn(a); go([{ x: tx, z: tz }]); return true;
+          p.zone = 'pass';
+          const [tx, tz] = front(rr(-64,60),rr(10,11.5)); go([{ x: tx, z: tz }]); return true;
         }
         case 'coolie': {
           if (R() < 0.35) { stand(3, 14, stationYaw + rr(-1, 1)); return true; }
-          const [x, z] = R() < 0.5 ? entrance() : front(rr(-60, 74), rr(8, 28));
+          const [x, z] = R() < 0.5 ? entrance() : front(rr(-60, 74), rr(10, 11.5));
           go([{ x, z }], rr(1.3, 1.7)); return true;
         }
         case 'wait': {
@@ -282,25 +307,26 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
           return true;
         case 'stall':
           if (R() < 0.8) { stand(4, 18, p.face + rr(-0.5, 0.5)); return true; }
-          go([{ x: p.x + rr(-0.6, 0.6), z: p.z + rr(-0.6, 0.6) }]); return true;
+          go([{ x: p.home.x + rr(-.28,.28), z: p.home.z + rr(-.28,.28) }]); return true;
       }
       return false;
     },
   };
   function spawn(crowd, a) {
     const list = [], groups = [];
-    const areaLimit = a.kind === 'fore' ? (quality.low ? 105 : 185)
+    const areaLimit = a.kind === 'fore' ? (quality.low ? 116 : 218)
       : a.kind === 'plat' ? (quality.low ? 13 : 25) : (quality.low ? 24 : 45);
     const budget = () => list.length < areaLimit && crowd.people.length + list.length < layout.capacity - 8;
     const add = (zone, x, z, o = {}) => {
       const p = { districtLayout: layout, zone, x, z, y: standAt(x, z, (ctx.baseY || 0)+2), yaw: o.yaw ?? rr(-Math.PI, Math.PI), mode: 'stand', spd: 0, v: rr(1.1, 1.5), timer: rr(0, 6), path: [], hp: 3, area: a, ar: a.kind, tpl: R() < 0.28 ? WOMEN[(R() * 2) | 0] : MEN[(R() * MEN.length) | 0], lx: x, lz: z, keep: rr(0, 0.22), ...o };   // keep: a station is busy at every hour (crowd.js envTick)
       if (W.pedestrianRoadAt?.(x, z, p.y)) return;
+      if (a.kind === 'fore' && zone !== 'keeper' && list.some(q => (x-q.x)**2+(z-q.z)**2 < .55**2)) return;
       list.push(p); return p;
     };
     const n = Math.round(a.area * a.density * (quality.low ? 0.5 : 1));
     for (let k = 0; k < n && budget(); k++) {
       // the forecourt crowd thickens toward the entrance: most arrivals and waiting families are within 20 m of it
-      const [x, z] = a.kind === 'fore' && R() < 0.6 ? front(rr(-45, 70), rr(3, 20)) : randIn(a), r = R();
+      const [x, z] = a.kind === 'fore' ? concourse() : randIn(a), r = R();
       if (a.kind === 'fore') {
         if (r < 0.13) add('coolie', x, z, { tpl: coolie, itpl: 5, v: rr(1.25, 1.6) });
         else if (r < 0.55) add('pass', x, z, { mode: R() < 0.6 ? 'walk' : 'stand' });
@@ -324,11 +350,14 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
       if (!inArea(a, st.x, st.z) && !(a.kind === 'fore' && Math.hypot(st.x - a.c[0], st.z - a.c[1]) < 140)) continue;
       if (st.crowdArea) continue;
       st.crowdArea = a;
-      const kx = st.x - Math.cos(st.th) * 0.1 + Math.sin(st.th) * 0.75, kz = st.z + Math.sin(st.th) * 0.1 + Math.cos(st.th) * 0.75;
-      add('keeper', kx, kz, { tpl: MEN[(R() * MEN.length) | 0], face: st.face + Math.PI, look: st.face + Math.PI, home: { x: kx, z: kz }, timer: rr(1, 4) });
-      for (let j = 0, m = (R() * 3) | 0; j < m; j++) {
-        const cx = st.x + Math.sin(st.face) * rr(1.2, 1.9) + rr(-0.6, 0.6), cz = st.z + Math.cos(st.face) * rr(1.2, 1.9) + rr(-0.6, 0.6);
-        add('stall', cx, cz, { face: st.face + Math.PI, look: st.face + Math.PI, timer: rr(4, 20) });
+      const fx = Math.sin(st.face), fz = Math.cos(st.face);
+      const kx = st.x-fx*.16, kz = st.z-fz*.16;
+      const keeper = add('keeper', kx, kz, { tpl: MEN[(R()*MEN.length)|0], yaw:st.face, face:st.face,
+        look:st.face, home:{x:kx,z:kz}, timer:rr(1,4), keep:0 });
+      for (let j=0, m=quality.low ? 1 : 2; j<m; j++) {
+        const side = (j-(m-1)/2)*.94, gap = st.shop ? 2.12 : 1.68;
+        const cx=st.x+fx*gap+fz*side, cz=st.z+fz*gap-fx*side;
+        add('stall',cx,cz,{ keeper, home:{x:cx,z:cz}, yaw:st.face+Math.PI, face:st.face+Math.PI, look:st.face+Math.PI, timer:rr(4,20) });
       }
     }
     for (const p of list) crowd.initPerson(p, W);

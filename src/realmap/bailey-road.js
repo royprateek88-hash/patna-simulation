@@ -318,6 +318,11 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
         if (dist > REACH) continue;
         const lo = Math.max(5, s - BEHIND), hi = Math.min(lane.len - 8, s + AHEAD);
         if (hi - lo < 44) continue;
+        if (lane.autoStand) {
+          if (dist < 135) windows.set(id, { s, lo:0, hi:lane.len, rank:dist-15, busy:false,
+            target:Math.max(2,Math.round((traffic.quality.low ? 7 : 12)*traffic.dens)), count:0, filling:false });
+          continue;
+        }
         if (lane.residential) {
           if (Math.abs(point.y - focus.y) > 3 || dist > 98) continue;
           windows.set(id, { s, lo, hi, rank:dist+24, busy:false, target:traffic.dens>.55?2:1, count:0, filling:false });
@@ -356,12 +361,14 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
       for (const fill of [false, true]) for (const [id, win] of ordered) {
         // Seed the first view as a platoon. Once underway, new vehicles feed in behind it.
         win.filling = win.count === 0;
-        const limit = fill ? win.target : Math.min(2, win.target);
+        // A closed stand has no upstream feed. Seed the whole loop while
+        // dressing the scene, before the visibility check for live arrivals.
+        const limit = fill || traffic.paths[id].autoStand ? win.target : Math.min(2, win.target);
         while (win.count < limit && borrowed.size < cap) {
           // Take cars that are not being simulated first; a running one only from well away from the player, so
           // the corridor the player drives along (the Ganga Path beside a side street) keeps its own traffic.
           const residential = traffic.paths[id].residential;
-          const v = take(residential ? (win.count ? 'auto' : 'bike') : MIX[mix++ % MIX.length]);
+          const v = take(traffic.paths[id].autoStand && win.count%3 !== 2 ? 'auto' : residential ? (win.count ? 'auto' : 'bike') : MIX[mix++ % MIX.length]);
           if (!v) break;
           const home = { lane: v.lane, offset: v.latOff, base: v.latBase };
           borrowed.set(v, home);

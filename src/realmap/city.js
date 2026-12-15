@@ -1,6 +1,6 @@
 // Real OSM building footprints (extruded), procedural infill along the real street grid where OSM has
 // no footprints yet, real shop signboards on facades, the street network and rooftop water tanks.
-import { roadFrame, STREET_WIDTHS, streetWidth, streetWidthKey } from './network.js';
+import { roadFrame, STREET_WIDTHS, streetWidth, cityStreetProfile } from './network.js';
 import { streetKey } from './data.js';
 import * as THREE from 'three';
 import { Tiles } from './batch.js';
@@ -44,7 +44,7 @@ export const STREET_W = STREET_WIDTHS;
 export function decodeStreets(list, junctionStreets, widths) {
   return list.filter(([, , flat]) => !junctionStreets?.has(streetKey(flat)))
     .map(([cls, br, flat, name, way, profile]) => {
-      const s = { cls, br, pts: ring(flat), name }, w = profile || widths && cls <= 2 && !br && widths[streetWidthKey(s.pts)];
+      const s = { cls, br, pts: ring(flat), name }, w = cityStreetProfile(s, widths, profile);
       if (Number.isInteger(way)) s.sourceWay = way;
       if (w) {
         s.w = w[0]; s.wsrc = w[1]; if (w[2]) s.ow = w[2];   // one way along (1) or against (-1) pts

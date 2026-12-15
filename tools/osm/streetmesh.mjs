@@ -15,7 +15,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import ClipperLib from 'clipper-lib';
 import earcut from 'earcut';
-import { roadFrame, streetFootpath, streetWidth, streetWidthKey } from '../../src/realmap/network.js';
+import { roadFrame, streetFootpath, streetWidth, cityStreetProfile, STREET_WIDTHS as WIDTH, FOOTPATH } from '../../src/realmap/network.js';
 import { linkStreetKey } from '../../src/realmap/data.js';
 
 // node tools/osm/streetmesh.mjs --loc <id>: a playable location's streets (assets/locations/<id>/map.json,
@@ -40,8 +40,6 @@ function read(name) {
 }
 const outputDir = unified ? path.join(OSM,'city') : OSM;
 const S = 100;                                  // clipper works in integer centimetres
-const WIDTH = [17, 13, 10, 7, 5, 4];            // metres by street class, as src/realmap/network.js STREET_WIDTHS
-const FOOTPATH = [2.2, 2, 1.5, 0, 0, 0];         // paved footpath each side, as network.js FOOTPATH
 const LAYER_OF = [0, 0, 1, 1, 2, 2];            // class -> asphalt grade (0 arterial, 1 street, 2 lane)
 const BAND = 0.35, PAINT = 0.07, TILE = 500;
 const LAYERS = { arterial: 0, street: 1, lane: 2, edge: 3, paint: 4, footpath: 5, edgePaint: 6 };
@@ -77,12 +75,12 @@ const area = (paths) => Math.abs(ClipperLib.JS.AreaOfPolygons(paths)) / S / S;
 const links = read('road.json').links;
 const linkStreets = new Set(links.map(linkStreetKey));
 const ways = read('streets.json').s.filter(([, br, flat]) => !br && !linkStreets.has(streetKey(flat)))
-  .map(([cls, , flat, , , profile]) => ({ cls, pts: ring(flat), profile })).filter((w) => w.pts.length > 1);
+  .map(([cls, , flat, name, , profile]) => ({ cls, pts: ring(flat), name, profile })).filter((w) => w.pts.length > 1);
 // a main street's real carriageway (street-widths.py, from its mapped lanes or width), as src/realmap/network.js
 // streetWidth; the footpath still reaches the class building line, so it takes up what the carriageway gave back
 const widths = unified && fs.existsSync(path.join(OSM, 'city/street-widths.json')) ? JSON.parse(fs.readFileSync(path.join(OSM, 'city/street-widths.json'))).widths : {};
 for (const w of ways) {
-  const mapped = w.profile || w.cls <= 2 && widths[streetWidthKey(w.pts)];
+  const mapped = cityStreetProfile(w, unified ? widths : null, w.profile);
   w.w = mapped?.[0] || WIDTH[w.cls];
   w.crossSection = mapped?.[3];
 }

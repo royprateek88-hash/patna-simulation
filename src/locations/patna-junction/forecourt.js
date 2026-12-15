@@ -1,6 +1,7 @@
 // Patna Junction forecourt: the paved circulating area in front of the main building, the prepaid auto and
 // taxi stands with their painted bays, bollards and railings, high-mast lights, and hoardings on Station Road.
 import * as THREE from 'three';
+import { OpenLane } from '../../realmap/lanes.js';
 import { Batch, lampSurface } from '../../realmap/batch.js';
 import { paverLook, galvanisedLook } from '../../realmap/road-look.js';
 import { getHoardingAtlas } from '../../realmap/pbr-textures.js';
@@ -51,6 +52,37 @@ export function landmarkStart(name) {
   }
   return null;
 }
+export function autoStandLoop(cityTransform, ground) {
+  // The two mapped aisles wrap around the prepaid stand. Use the normal
+  // local vehicle pool and traffic physics, including pedestrian yielding.
+  const loop = [], radius = 7.25;
+  const sample = (s,u) => {
+    const {x,z} = cityTransform.toCity(...forecourtAt(s,u));
+    loop.push([x,z,ground+.055]);
+  };
+  sample(-40,19);
+  for (const [s,sign] of [[-10,1],[-69,-1]]) {
+    for (let j=0; j<=24; j++) {
+      const a = Math.PI*j/24;
+      sample(s+sign*radius*Math.sin(a),26.25-sign*radius*Math.cos(a));
+    }
+  }
+  sample(-40,19);
+  const stand = new OpenLane(loop, 'Patna Junction · Auto stand', false);
+  // Close the sub-metre remainder left by OpenLane's half-metre sampling
+  // on the straight, avoiding a jump when an auto completes a lap.
+  const last = stand.n-1;
+  for (const axis of [stand.x,stand.z]) {
+    const gap = axis[0]-axis[last];
+    for (let i=last-30; i<=last; i++) axis[i] += gap*(i-last+30)/30;
+  }
+  stand.open = false;
+  stand.wrap = s => ((s % stand.len) + stand.len) % stand.len;
+  stand.localSpeed = 4.2;
+  stand.autoStand = true;
+  return stand;
+}
+
 export function forecourtContains(x, z, margin = 0) {
   const dx = x - C0[0], dz = z - C0[1];
   const s = dx * AX[0] + dz * AX[1], u = dx * FR[0] + dz * FR[1];
