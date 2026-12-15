@@ -26,7 +26,7 @@ function isCourtMain(x, z, span) {
 export const LANDMARK_MODELS = [
   { id: 'sabhyata', n: 'Sabhyata Dwar', x: 214.3, z: 389.1, clear: 10,
     verified: 'OSM footprint 24.6 x 6.9 m (way 875652132), 32 m high, buff and red sandstone, two-tier ogee arches on banded red columns, Megasthenes inscription, chakra roundels, stupa and lion capital on top, faces the Ganga',
-    approx: 'arch and cornice proportions, the lion capital' },
+    approx: 'arch and cornice proportions, lion capital, inscription placement, garden paths and planting' },
   { id: 'biscomaun', n: 'Biscomaun Bhawan', x: -306.5, z: 81.8, clear: 14,
     verified: 'OSM footprint (way 323806664), 18 floors, white slab with punched windows and AC units, green-banded arcade under the roof, glazed revolving-restaurant drum, tricolour crown, antennas',
     approx: 'storey height, drum diameters, the service core position' },
@@ -35,7 +35,7 @@ export const LANDMARK_MODELS = [
     approx: 'placement of the glazing and the canopy span' },
   { id: 'bapu', n: 'Bapu Sabhagar', x: 44, z: 411, clear: 22,
     verified: 'circular OSM footprint about 104 m across, 22 m (Google Open Buildings 2.5D), 5,000-seat hall (Wikipedia)',
-    approx: 'north-south span fitted between the service lanes, stone drum with a glazed band under a shallow dome' },
+    approx: 'north-south span fitted between the service lanes, glazing and rib spacing on the curved roof' },
   { id: 'skm', n: 'Shri Krishna Memorial Hall', x: 16.1, z: 686.4, clear: 40,
     verified: 'circular OSM footprint about 64 m across (way 315604518), a broad low white dome ringed by small vaulted entrance hoods on slender posts (Commons photograph)',
     approx: 'hood count, span and height; dome height' },
