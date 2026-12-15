@@ -222,3 +222,18 @@ The Kurji loading still and video were rendered in Patna Simulation with `tools/
 The additional street centre lines and named destinations in `assets/osm/city/patna-streets.json` and `localities.json` are derived from the 14 December 2026 [Geofabrik Eastern Zone extract](https://download.geofabrik.de/asia/india/eastern-zone.html), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Rebuild with `tools/osm/patna-streets.py` then `tools/osm/patna-localities.py` using the same PBF (MD5 e70096820bd56e34d9d94e5a0e45c614), then run `node tools/osm/streetmesh.mjs --city`. Street profiles record whether widths come from tags or class estimates. Neighbourhood labels with a street or anchor field use a named street or public destination as an approximate centre. The [SBI directory](https://sbi.bank.in/web/customer-care/contact-us) identifies the Local Head Office west of Gandhi Maidan.
 
 The [Bhawan](https://www.openstreetmap.org/way/1120344942) and [Tower](https://www.openstreetmap.org/way/323806664) use separate mapped outlines. The [NCUI annual report, p. 115](https://ncui.coop/storage/notification/ANNUAL%20REPORT%202025%20English%20-C.pdf#page=115) and [Commons photographs](https://commons.wikimedia.org/wiki/Category:Biscomaun_Bhawan) inform the floor counts, arcade, signage and restaurant. Geometry and textures were created in the game.
+
+### Citywide footprint additions
+
+The December 2026 expansion uses [OpenStreetMap](https://www.openstreetmap.org/copyright) ways from the same Geofabrik extract, [Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints) for India (quadkeys 123133020 and 123133021), and [Google Open Buildings v3](https://sites.research.google/gr/open-buildings/) polygons (© Google, tiles 39ed and 39f3, confidence at least 0.85). These footprint sources are used under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The height grid comes from [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/) (© Google, 2023 epoch, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). We crop the two-metre overview of height and presence, take the 85th percentile of confident samples inside the footprint, and round heights to storeys. Satellite detections and the resulting heights are estimates. A recorded OSM height or level count takes priority.
+
+To reproduce the additions from the pre-expansion district tiles at commit 7c4fe51, run these commands from the repository root with Python dependencies listed in the scripts. Supply the Eastern Zone PBF path in EASTERN_PBF. Rebuild the map and skyline after changing any district.
+
+```sh
+node tools/osm/fetch-msb.mjs
+python3 tools/osm/fetch-patna-roofs.py tools/osm/cache
+python3 tools/osm/patna-footprints.py tools/osm/cache "$EASTERN_PBF" tools/osm/cache/patna-additions.json
+node tools/osm/clear-city-buildings.mjs tools/osm/cache/patna-additions.json --only-augment --preserve
+node tools/osm/map-footprints.mjs
+node tools/map-footprints-check.mjs
+```

@@ -145,6 +145,7 @@ const HTML = `
   <div><span class="sw line" style="background:${PAL.bridge}"></span>Bridge · flyover</div>
   <div><span class="sw line" style="background:${PAL.streets[0]}"></span>Main road</div>
   <div><span class="sw line" style="background:${PAL.streets[3]}"></span>Street</div>
+  <div class="fm-flood hidden"><span class="sw line" style="background:#fb765f"></span>Flooded road</div>
   <div><span class="sw line" style="background:repeating-linear-gradient(90deg,${PAL.rail} 0 5px,#0b0e13 5px 9px)"></span>Railway</div>
   <div><span class="sw line" style="background:repeating-linear-gradient(90deg,${PAL.metro} 0 5px,#0b0e13 5px 9px)"></span>Metro</div>
   <div><span class="sw" style="background:${PAL.water}"></span>River Ganga</div>
@@ -156,7 +157,7 @@ const HTML = `
   <div><span class="sw dot" style="background:linear-gradient(90deg,${PAL.police[0]} 50%,${PAL.police[1]} 50%)"></span>Police</div>
   <div><span class="sw dot" style="background:#e9c27a;border:2px solid #0b0e13"></span>Ghat · landmark</div>
 </div>
-<div class="fm-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Overture Maps · Microsoft Building Footprints · ODbL · building heights: Google Open Buildings 2.5D (CC BY 4.0)</div>`;
+<div class="fm-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Overture Maps · Microsoft Building Footprints · Google Open Buildings · ODbL · Heights © Google (CC BY 4.0)</div>`;
 
 export function createFullMap({ real, world, scene, hud, getFocus, getPolice = () => [], onPause = () => {} }) {
   const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);
@@ -167,8 +168,10 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
   const wpEl = document.createElement('div'); wpEl.id = 'wpDist'; wpEl.className = 'hidden';
   (document.getElementById('hud') || document.body).appendChild(wpEl);
   const where = world.location, corridor = !real || !!where?.corridor;
-  if (where) { $('.fm-title').firstChild.textContent = 'PATNA '; $('.fm-title span').textContent = `${where.subtitle} · ${where.name}`; }
-  $('.fm-note').textContent = real ? 'Real scale: the drive is laid on the actual road.'
+  const city = real && world.osm?.district && world.streets;
+  if (city) $('.fm-title span').textContent = 'City map';
+  else if (where) { $('.fm-title').firstChild.textContent = 'PATNA '; $('.fm-title span').textContent = `${where.subtitle} · ${where.name}`; }
+  $('.fm-note').textContent = city ? 'Zoom in for local streets and building outlines.' : real ? 'Real scale: the drive is laid on the actual road.'
     : 'Compact drive: your position is mapped onto the real 12 km route between Digha and Gai Ghat.';
 
   const M = { open: false, waypoint: null };
@@ -197,11 +200,44 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     d.classAt = (x, z) => { const col = Math.floor((z - L.z0) / L.cell), row = L.h - 1 - Math.floor((x - L.x0) / L.cell); return col < 0 || row < 0 || col >= L.w || row >= L.h ? 0 : src[row * L.w + col]; };
     // buildings
     d.bGrid = new Grid(300);
-    for (const b of osm.buildings) { const p = decodeDm(b[3]); d.bGrid.add({ p }, bbox(p)); }
+    // Keep the packed coordinates in one buffer. Index a district per entry,
+    // instead of allocating an object and a typed array for every house.
+    if (osm.buildings instanceof Int16Array) {
+      const data = osm.buildings;
+      for (let i=0; i<data.length;) {
+        const x=data[i++]*500, z=data[i++]*500, count=data[i++], start=i;
+        let x0=Infinity, z0=Infinity, x1=-Infinity, z1=-Infinity;
+        for (let j=0;j<count;j++) {
+          const n=data[i++];
+          if (n<3 || i+2*n>data.length) throw Error('Invalid map footprint');
+          for (let k=0;k<n;k++) {
+            const a=x+data[i++]/10, b=z+data[i++]/10;
+            x0=Math.min(x0,a); z0=Math.min(z0,b); x1=Math.max(x1,a); z1=Math.max(z1,b);
+          }
+        }
+        d.bGrid.add({x,z,data,start,end:i},[x0,z0,x1,z1]);
+      }
+    } else for (const b of osm.buildings) { const p = decodeDm(b[3]); d.bGrid.add({ p }, bbox(p)); }
     // streets
     d.sGrid = new Grid(400); d.named = [];
     const junctionStreets = new Set(osm.road.links.map(link => link.streetKey).filter(Boolean));
-    for (const s of osm.streets) {
+    d.waterEdges = [];
+    if (city) for (const road of city) {
+      const p = Float32Array.from(road.pts.flat());
+      const it = {p, cls:road.cls, br:+!!road.br, n:road.name, width:road.w};
+      d.sGrid.add(it,bbox(p));
+      if (it.n && p.length>=4) d.named.push(it);
+      if (road.br || road.cls>4) continue;
+      // Cache bank crossings only. Check current water depth again when the map opens.
+      for (let i=2;i<p.length;i+=2) {
+        const x=p[i-2],z=p[i-1],dx=p[i]-x,dz=p[i+1]-z;
+        const n=Math.ceil(Math.hypot(dx,dz)/5);
+        for (let j=0;j<n;j++) {
+          const a=x+dx*(j+.5)/n,b=z+dz*(j+.5)/n;
+          if (d.classAt(a,b)===1) d.waterEdges.push([a,b,dx/n,dz/n]);
+        }
+      }
+    } else for (const s of osm.streets) {
       const p = decodeDm(s[2]), it = { p, cls: s[0], br: s[1], n: s[3] };
       if (!junctionStreets.has(streetKey(s[2]))) d.sGrid.add(it, bbox(p));
       if (it.n && p.length >= 4) d.named.push(it);
@@ -246,7 +282,11 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
       for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { const rr = row + a, cc = col + b; if (rr >= 0 && cc >= 0 && rr < h && cc < w) block[rr * w + cc] = 1; }
     };
     for (const p of d.jp) for (let i = 0; i < p.length; i += 2) mark(p[i], p[i + 1], 1);
-    for (const b of buildings) { const f = b[3]; mark(f[0] / 10, f[1] / 10, 2); }
+    if (buildings instanceof Int16Array) {
+      for (const {data,start,end,x,z} of d.bGrid.query(d.X0,d.Z0,d.X1,d.Z1)) {
+        for (let i=start;i<end;i+=1+2*data[i]) mark(x+data[i+1]/10,z+data[i+2]/10,2);
+      }
+    } else for (const b of buildings) { const f = b[3]; mark(f[0] / 10, f[1] / 10, 2); }
     const MAXD = 190, dist = new Uint16Array(n).fill(65535), q = new Int32Array(n);
     let qh = 0, qt = 0;
     // seed only from the river itself (big connected water bodies), not from city ponds and tanks
@@ -405,10 +445,31 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     c.drawImage(D.landCanvas, D.Z0, -D.X1, D.Z1 - D.Z0, D.X1 - D.X0);
     const x0 = xTop - h * mpp - 60, x1 = xTop + 60, z0 = zA - 60, z1 = zA + w * mpp + 60;
     // buildings
+    c.fillStyle = lvl === 0 ? '#252b35' : PAL.bld;
+    if (lvl === 2) { c.lineWidth = mpp; c.strokeStyle = PAL.bldEdge; }
     c.beginPath();
-    for (const b of D.bGrid.query(x0, z0, x1, z1)) { const p = b.p; c.moveTo(p[1], -p[0]); for (let i = 2; i < p.length; i += 2) c.lineTo(p[i + 1], -p[i]); c.closePath(); }
-    c.fillStyle = lvl === 0 ? '#252b35' : PAL.bld; c.fill();
-    if (lvl === 2) { c.lineWidth = mpp; c.strokeStyle = PAL.bldEdge; c.stroke(); }
+    for (const b of D.bGrid.query(x0, z0, x1, z1)) {
+      if (b.data) {
+        const {data,start,end,x,z}=b;
+        c.beginPath();
+        for (let i=start;i<end;) {
+          const n=data[i++], last=i+2*n;
+          c.moveTo(z+data[i+1]/10,-x-data[i]/10);
+          for (i+=2;i<last;i+=2) c.lineTo(z+data[i+1]/10,-x-data[i]/10);
+          c.closePath();
+        }
+        c.fill();
+        if (lvl===2) c.stroke();
+        c.beginPath();
+      } else {
+        const p=b.p;
+        c.moveTo(p[1],-p[0]);
+        for (let i=2;i<p.length;i+=2) c.lineTo(p[i+1],-p[i]);
+        c.closePath();
+      }
+    }
+    c.fill();
+    if (lvl === 2) c.stroke();
     // streets: casings, then fills from minor to major; bridges after
     const streets = D.sGrid.query(x0, z0, x1, z1), mins = SMIN[lvl];
     const line = (p) => { c.moveTo(p[1], -p[0]); for (let i = 2; i < p.length; i += 2) c.lineTo(p[i + 1], -p[i]); };
@@ -416,13 +477,19 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     for (const br of [0, 1]) {
       for (const pass of [0, 1]) for (let cls = 5; cls >= 0; cls--) {
         if (!mins[cls]) continue;
-        const wpx = Math.max(mins[cls], SW[cls] / mpp);
         if (pass === 0 && lvl === 0 && cls > 2) continue;
-        c.beginPath(); let any = false;
-        for (const s of streets) if (s.cls === cls && s.br === br) { line(s.p); any = true; }
-        if (!any) continue;
-        c.lineWidth = (pass === 0 ? wpx + (lvl ? 2.2 : 1.2) : wpx) * mpp;
-        c.strokeStyle = pass === 0 ? PAL.casing : PAL.streets[cls]; c.stroke();
+        const widths = new Map();
+        for (const s of streets) if (s.cls === cls && s.br === br) {
+          const wpx = Math.max(mins[cls], (s.width || SW[cls]) / mpp);
+          if (!widths.has(wpx)) widths.set(wpx,[]);
+          widths.get(wpx).push(s.p);
+        }
+        for (const [wpx,paths] of widths) {
+          c.beginPath();
+          for (const p of paths) line(p);
+          c.lineWidth = (pass === 0 ? wpx + (lvl ? 2.2 : 1.2) : wpx) * mpp;
+          c.strokeStyle = pass === 0 ? PAL.casing : PAL.streets[cls]; c.stroke();
+        }
       }
       if (br === 0) drawJP(c, mpp, lvl, line);
     }
@@ -525,6 +592,14 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
         const ax = Math.round(sx(D.Z0 + i * T)), bx = Math.round(sx(D.Z0 + (i + 1) * T)), ay = Math.round(sy(D.X1 - j * T)), by = Math.round(sy(D.X1 - (j + 1) * T));
         g.drawImage(t, ax, ay, bx - ax, by - ay);
       }
+    }
+    if (D.flooded?.length) {
+      g.save(); g.beginPath();
+      for (const [x,z,dx,dz] of D.flooded) {
+        g.moveTo(sx(z-dz/2),sy(x-dx/2));
+        g.lineTo(sx(z+dz/2),sy(x+dx/2));
+      }
+      g.strokeStyle='#fb765f'; g.lineWidth=Math.max(3,view.k*3); g.stroke(); g.restore();
     }
     drawLabels();
     drawMarkers();
@@ -711,8 +786,12 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     M.open = true; root.classList.remove('hidden');
     if (document.pointerLockElement) document.exitPointerLock?.();
     onPause(true); resize();
-    $('.fm-zone').textContent = hud.lastZone || world.location?.zone || 'J.P. Ganga Path';
-    const ready = () => { $('.fm-load').classList.add('hidden'); view.k = Math.max(kMin(), W / 6500); centreOnMe(); updateHud(); dirty = true; render(); };
+    const focus=getFocus();
+    $('.fm-zone').textContent = (city && world.zoneAt(focus.z,focus.x)) || hud.lastZone || world.location?.zone || 'J.P. Ganga Path';
+    const ready = () => {
+      D.flooded = D.waterEdges.filter(([x,z])=>world.waterDepth(x,z)>.4);
+      $('.fm-flood').classList.toggle('hidden', !D.flooded.length);
+      $('.fm-load').classList.add('hidden'); view.k = Math.max(kMin(), W / 6500); centreOnMe(); updateHud(); dirty = true; render(); };
     if (D) ready(); else { $('.fm-load').classList.remove('hidden'); load().then(() => { if (M.open && D) ready(); }); }
   }
   function close() {
