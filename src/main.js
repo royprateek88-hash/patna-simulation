@@ -11,6 +11,7 @@ import { createEnvCore, PATNA_LIGHTING, aerialDensity } from './env/core.js';
 import { createEnvPanel } from './env/panel.js';
 import { streetContacts } from './render/scene-detail.js';
 import { createWeather } from './env/weather.js';
+import { TileBounds } from './render/tile-bounds.js';
 import { screenEffects } from './render/screen-effects.js';
 import { settings, saveSettings, autoQuality, laptopMode, canSave, hasCoarsePointer, isIOS } from './core/settings.js';
 import { createMenu } from './ui/menu.js';
@@ -145,6 +146,12 @@ class CityScene extends THREE.Scene {
     super();
     this.matrixAutoUpdate = false;
   }
+  onBeforeRender(renderer, scene, camera) {
+    this.tileBounds?.begin(renderer, camera);
+  }
+  onAfterRender() {
+    this.tileBounds?.end();
+  }
   updateMatrixWorld(force) {
     if (force || this.parent || this.matrixAutoUpdate || this.matrixWorldNeedsUpdate)
       return super.updateMatrixWorld(force);
@@ -182,6 +189,7 @@ sun.shadow.mapSize.set(shadowSize, shadowSize);
 Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf, near: 1, far: 520 });
 sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.025;
 scene.add(sun, sun.target);
+if (REAL) scene.tileBounds = new TileBounds(sun);
 scene.fog = new THREE.FogExp2(0x0b1018, 0.002);
 
 loadProgress(FILES, 'Building the road');
@@ -1545,6 +1553,7 @@ let frameErrors = 0, frameErrorAt = 0;
 function frame(now) {
   try { playFrame(now); frameErrors = Math.max(0, frameErrors - .02); }
   catch (error) {
+    scene.tileBounds?.end(); // render errors can bypass onAfterRender
     if (frameErrors++ < 1 || performance.now() - frameErrorAt > 5000) console.error(error);
     frameErrorAt = performance.now();
     if (frameErrors > 8) { window.__gpFatal?.(error); return; }

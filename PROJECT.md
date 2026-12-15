@@ -51,6 +51,10 @@ To extend the city, follow the Junction district pattern, register the district 
 
 Use the checked-in [route profiler](tools/stream-profile.mjs) for streaming captures and [district gameplay profiler](tools/district-gameplay-profile.mjs) for comparisons at both city spawns. Report JS heap separately from process memory. For host metrics, note whether CPU and GPU readings cover the game tab, browser process tree or whole system.
 
+For a 1,200-frame Balanced sample, run `node tools/district-gameplay-profile.mjs balanced --settled --cruise --clear --frames=1200 --market`. Replace `--market` with `--loc=patna-junction` to walk the forecourt or `--loc=marine-drive` to drive along the river. Omit `--clear` for monsoon rain. Run each timing test on its own. The `--laptop --cpu=2` flags change the browser's device hints and slow page CPU work. The GPU remains the host GPU.
+
+The profiler measures intervals between completed game render calls, including waits for streamed streets. Check `slowest60` (lowest average FPS across 60 consecutive frames), `low1` (FPS from the slowest 1% of intervals), `worstMs` and `longestLateRun` alongside average FPS. The optional `--strict60` check fails below 60 FPS on average or when any interval exceeds 16.67 ms plus 1 ms of timing tolerance. Run `node tools/balanced-visibility-check.mjs` and repeat with `--station` to compare pixels with independent traffic buffers and tile culling disabled.
+
 **Publish or diagnose a broken build.** Serve the repository root as static files. Vercel excludes development tools and reference images through [.vercelignore](.vercelignore); the test and bake pages are local development entry points. Verify a normal visit and a warm-cache revisit after a release. Check that JS modules arrive as JavaScript, WASM decoders load, and files the game gunzips arrive as gzip bytes. A missing district payload or stale JS export can surface as a generic loading error. Use the first failed request or exception to identify the layer. A fresh browser profile is a useful control.
 
 ## Install and run development checks

@@ -72,7 +72,7 @@ self.onmessage = async ({ data }) => {
       const arrays = Object.fromEntries(Object.entries(g.attributes).map(([k, a]) => [k, a.array]));
       arrays.index = g.index.array;
       for (const a of Object.values(arrays)) buffers.push(a.buffer);
-      parts.push({ kind, arrays, center: g.boundingSphere.center.toArray(), radius: g.boundingSphere.radius });
+      parts.push({ kind, arrays, min:g.boundingBox.min.toArray(), max:g.boundingBox.max.toArray(), center: g.boundingSphere.center.toArray(), radius: g.boundingSphere.radius });
     }
     if (contact) buffers.push(contact.X.buffer, contact.Z.buffer, contact.layer.buffer, contact.tris.buffer, contact.indices.buffer, contact.offsets.buffer);
     buffers.push(foliageBuffer);

@@ -668,6 +668,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     if (part === 'W') { m.receiveShadow = true; m.castShadow = !low && extraShadow; }
     else if (part === 'D') { m.receiveShadow = true; m.castShadow = !low; }
     else if (part === 'O') m.renderOrder = 1;
+    m.geometry.computeBoundingBox();
     m.matrixAutoUpdate = false; m.name = 'houses ' + K.job.t.k;
     return m;
   };
@@ -693,8 +694,12 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
   };
   const show = [];   // completed tiles awaiting their offscreen uploads
   const begin = (t) => { K.job = { t, i: 0, poles: false, p: 0, T: null, out: [] }; };
+  const publish = mesh => {
+    scene.tileBounds?.add(mesh);
+    scene.add(mesh);
+  };
   const drop = (t) => {
-    for (const m of t.meshes) { scene.remove(m); m.geometry.dispose(); }
+    for (const m of t.meshes) { scene.tileBounds?.remove(m); scene.remove(m); m.geometry.dispose(); }
     t.meshes = null;
     for (let i = show.length - 1; i >= 0; i--) if (show[i].tile === t) show.splice(i, 1);
   };
@@ -756,14 +761,14 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
       }
       const start = performance.now();
       if (force) {
-        for (const entry of show) for (const mesh of entry.tile.meshes) scene.add(mesh);
+        for (const entry of show) for (const mesh of entry.tile.meshes) publish(mesh);
         show.length = 0;
       } else if (show.length) {
         const entry = show[0], meshes = entry.tile.meshes;
         if (this.prewarm && entry.uploaded < meshes.length) this.prewarm(meshes[entry.uploaded++]);
         if (!this.prewarm || entry.uploaded === meshes.length) {
           show.shift();
-          for (const mesh of meshes) scene.add(mesh);
+          for (const mesh of meshes) publish(mesh);
         }
       }
       const until = force ? Infinity : start + (stats.live < 5 ? 6.0 : BUDGET);
@@ -772,7 +777,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
         if (!work(until)) break;
         const t = K.job.t, out = K.job.out; K.job = null;
         t.meshes = out; stats.built++; stats.live++;
-        if (force) for (const m of out) scene.add(m);
+        if (force) for (const m of out) publish(m);
         else show.push({ tile: t, uploaded: 0 });
         if (performance.now() > until) break;
       }
