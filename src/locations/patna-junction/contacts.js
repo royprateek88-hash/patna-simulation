@@ -42,5 +42,11 @@ export function stationEntrance(st, addCollider) {
   const inCorridor = (x, z) => { const [lx, lz] = toModel(x, z); return lx > CX0 && lx < CX1 && lz > CZ0 && lz < CZ1; };
   const surface = (x, z) => { const [lx, lz] = toModel(x, z); if (lx <= CX0 || lx >= CX1 || lz <= CZ0 || lz >= CZ1) return null; return Math.max(0, Math.min(1, (-11 - lz) / 9)) * PLAT; };
   for (const lx of [CX0 - 0.15, CX1 + 0.15]) { const [a, b2] = toWorld(lx, -27); addCollider({ x: a, z: b2, hw: 0.15, hl: 7.2, yaw: st.yaw, y1: 7 }); }
+  // The 8 m hall narrows to a 5.4 m arch. Keep the two stone jambs
+  // solid within the corridor cutout shared by both city modes.
+  for (const lx of [-5.35, 1.35]) {
+    const [x,z] = toWorld(lx, -11.04);
+    addCollider({ x, z, hw: .65, hl: .45, yaw: st.yaw, y1: 5.6 });
+  }
   return { inCorridor, surface, door: toWorld((CX0 + CX1) / 2, -9) };
 }

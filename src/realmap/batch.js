@@ -96,8 +96,10 @@ export function stationSpill(material, night) {
       float down = 5.3 - vStationXY.y;
       float side = mod(vStationXY.x + 3.3, 6.6) - 3.3;
       float wash = exp(-.28 * abs(down) - side * side / (1.8 + max(0., down)));
-      totalEmissiveRadiance += uStationNight * diffuseColor.rgb * vec3(1., .85, .66)
-        * (.048 + .24 * wash) * (1. - smoothstep(9., 12., vStationXY.y));`,
+      vec2 crest = (vStationXY - vec2(-2.,15.6)) / vec2(9.,6.);
+      float uplight = .42 * exp(-dot(crest, crest));
+      totalEmissiveRadiance += uStationNight * diffuseColor.rgb * vec3(1., .89, .76)
+        * (.064 + .24 * wash + uplight);`,
   });
 }
 
