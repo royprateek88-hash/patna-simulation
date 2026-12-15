@@ -8,6 +8,7 @@ import { gltfLoader, initAssetCache, texture as sharedTexture } from './asset-ca
 import { mergeGeometries, mergeVertices } from '../../lib/addons/BufferGeometryUtils.js';
 import { CAR_SEATED_TIME, fallbackMotion, getBones, reach } from '../people/rig.js';
 import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
+import { checkpointOfficer } from '../pedestrians/constable.js';
 import { loadPedestrianCast } from '../pedestrians/cast.js';
 import { loadScanReview } from '../pedestrians/scan-review.js';
 import { waterNormal } from './tex.js';
@@ -630,7 +631,15 @@ async function loadPeople() {
   const fetchCast = () => Promise.all([
     loadPedestrianCast(ROOT, loader, loadMotion, { adults: true }),
     loadPedestrianCast(ROOT, loader, loadMotion),
-  ]).then(([ad, ped]) => [...ad, ...ped]).catch(error => {
+  ]).then(([ad, ped]) => {
+    const cast = [...ad, ...ped];
+    const source = ad.find(model => model.name === 'patna-clerk');
+    if (source) {
+      try { cast.push(checkpointOfficer(source)); }
+      catch (error) { console.warn('[pedestrians] checkpoint officer unavailable', error.message); }
+    }
+    return cast;
+  }).catch(error => {
     console.warn('[pedestrians] using the bundled base cast', error.message);
     return [];
   });
