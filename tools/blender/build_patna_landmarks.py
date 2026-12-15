@@ -637,6 +637,7 @@ def build_temple(lod):
     # ground-floor colonnade on the east front (dark granite & sandstone)
     for k in range(9):
         x = xs0 + 1.0 + k * (xs1 - xs0 - 2) / 8
+        if abs(x + 16) < 2.3: continue
         box('granite', x - 0.32, x + 0.32, PL, PL + 4.6, hz - 0.5, hz + 0.06)
     # upper-floor open balcony granite columns + low parapet wall (ref_3.jpg)
     for k in range(7):
@@ -649,7 +650,26 @@ def build_temple(lod):
     # authentic curved plaque 'महावीर बिनवउँ हनुमाना...' above + 'महावीर मन्दिर, पटना' on balcony wall (ref_3.jpg)
     quad('decal_temple', [(xs0 + 0.4, BH - 0.78, hz + 0.16), (xs1 - 0.4, BH - 0.78, hz + 0.16), (xs1 - 0.4, BH - 0.06, hz + 0.16), (xs0 + 0.4, BH - 0.06, hz + 0.16)], atlas_uv('temple', 'bandHi'))
     quad('decal_temple', [(xs0 + 4.0, PL + 4.62, hz + 0.07), (xs1 - 4.0, PL + 4.62, hz + 0.07), (xs1 - 4.0, PL + 5.14, hz + 0.07), (xs0 + 4.0, PL + 5.14, hz + 0.07)], atlas_uv('temple', 'name'))
-    quad('decal_temple', [(-hx + 0.1, BH - 0.78, -6), (-hx + 0.1, BH - 0.78, 6), (-hx + 0.1, BH - 0.06, 6), (-hx + 0.1, BH - 0.06, -6)][::-1], atlas_uv('temple', 'bandHi'))
+    # The side facing the station is a second public facade. Carry the
+    # balcony around the corner with dark granite piers and recessed bays.
+    for k in range(7):
+        z = -hz+1.15+k*(2*hz-2.3)/6
+        for y0,y1 in ((PL,PL+4.6),(PL+5.15,BH-.85)):
+            box('granite',xs0-.09,xs0+1.48,y0,y1,z-.25,z+.25)
+            if not lod:
+                box('marble_cream',xs0-.14,xs0+.22,y1-.23,y1,z-.32,z+.32)
+        if k == 6:
+            continue
+        za,zb = z+.26,z+(2*hz-2.3)/6-.26
+        box('marble_cream',xs0-.03,xs0+.31,PL+5.15,PL+5.66,za,zb)
+        if not lod:
+            box('steel_dark',xs0-.04,xs0+.08,PL+5.96,PL+6.02,za,zb)
+            for j in range(1,8):
+                q=za+(zb-za)*j/8
+                box('steel_dark',xs0,xs0+.05,PL+5.66,PL+5.96,q-.02,q+.02)
+            box('granite',xs0-.025,xs0+.1,PL+.03,PL+.42,za,zb)
+    sx = xs0-.348
+    quad('decal_temple', [(sx,BH-.78,-7.4),(sx,BH-.78,7.4),(sx,BH-.06,7.4),(sx,BH-.06,-7.4)],atlas_uv('temple','bandHi'))
     # north block: newer three-storey annexe (dharamshala/offices) with recessed dark window frames & parapet
     xn0, xn1 = -4.5, hx
     box('plaster_cream', xn0, xn1, PL, BH + 1.4, -hz + 0.2, hz - 0.2)
@@ -698,67 +718,54 @@ def build_temple(lod):
         box('terracotta_red', xs0 - .05, xs1 + .05, BH + 1.11, BH + 1.26, z - .19, z + .19)
     box('terracotta_red', xs0 - .05, xs0 + .34, BH + 1.11, BH + 1.26, -hz - .02, hz + .02)
 
-    # ---- the two stepped Nagara triratha shikharas: Dholpur sandstone masonry, projecting central ratha spines,
-    # maroon shadow bands, gold chakras & delicate night fairy-light LED trims + pink/purple cove (ref_3.jpg & ref_4.jpg)
-    def shikhara(cx, cz, base_w, tiers, tier_h, shrink, y0, tag):
-        y = y0
-        w = base_w
-        for t in range(tiers):
-            hwid = w / 2
-            rw = hwid * 0.46   # central ratha spine half-width
-            rp = min(0.55, w * 0.055)
-            # Red-painted tower faces with pale projecting cornices, as seen from Station Road.
-            box('maroon', cx - hwid, cx + hwid, y, y + tier_h * 0.72, cz - hwid, cz + hwid, skip='-y')
-            box('maroon', cx - rw, cx + rw, y, y + tier_h * 0.72, cz - hwid - rp, cz + hwid + rp, skip='-y')
-            box('maroon', cx - hwid - rp, cx + hwid + rp, y, y + tier_h * 0.72, cz - rw, cz + rw, skip='-y')
-            # Thin carved maroon shadow recess beneath stepped stone cornice
-            box('maroon', cx - hwid - 0.06, cx + hwid + 0.06, y + tier_h * 0.62, y + tier_h * 0.74, cz - hwid - 0.06, cz + hwid + 0.06)
-            # Sculpted projecting sandstone cornice ledge (cap)
-            box('marble', cx - hwid - 0.26, cx + hwid + 0.26, y + tier_h * 0.74, y + tier_h, cz - hwid - 0.26, cz + hwid + 0.26)
-            box('marble', cx - rw - 0.18, cx + rw + 0.18, y + tier_h * 0.74, y + tier_h, cz - hwid - rp - 0.22, cz + hwid + rp + 0.22)
-            box('marble', cx - hwid - rp - 0.22, cx + hwid + rp + 0.22, y + tier_h * 0.74, y + tier_h, cz - rw - 0.18, cz + rw + 0.18)
-            # Delicate fairy-light bulbs spaced along eave & corners + subtle pink/purple mid-tier coves (ref_4.jpg)
-            cove_mat = 'led_purple' if t == 2 else 'led_pink' if t == 3 else 'led_yellow'
-            if cove_mat in ('led_purple', 'led_pink'):
-                for (a, b) in (((cx - hwid - 0.27, cz + hwid + 0.27), (cx + hwid + 0.27, cz + hwid + 0.27)),
-                               ((cx + hwid + 0.27, cz + hwid + 0.27), (cx + hwid + 0.27, cz - hwid - 0.27)),
-                               ((cx + hwid + 0.27, cz - hwid - 0.27), (cx - hwid - 0.27, cz - hwid - 0.27)),
-                               ((cx - hwid - 0.27, cz - hwid - 0.27), (cx - hwid - 0.27, cz + hwid + 0.27))):
-                    quad(cove_mat, [(a[0], y + tier_h * 0.69, a[1]), (b[0], y + tier_h * 0.69, b[1]), (b[0], y + tier_h * 0.74, b[1]), (a[0], y + tier_h * 0.74, a[1])])
-            nb = max(3, int(w / 1.4))
-            for b_i in range(nb):
-                bt = (b_i + 0.5) / nb * 2 - 1
-                b_off = bt * (hwid + 0.24)
-                for (bx, bz) in ((cx + b_off, cz + hwid + 0.27), (cx + b_off, cz - hwid - 0.27), (cx + hwid + 0.27, cz + b_off), (cx - hwid - 0.27, cz + b_off)):
-                    by = y + tier_h * 0.73
-                    box('led_yellow', bx - 0.045, bx + 0.045, by - 0.045, by + 0.045, bz - 0.045, bz + 0.045)
-            for corner in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-                kx, kz = cx + corner[0] * (hwid + 0.27), cz + corner[1] * (hwid + 0.27)
-                for ky_i in range(3):
-                    ky = y + tier_h * (0.20 + ky_i * 0.28)
-                    box('led_yellow', kx - 0.045, kx + 0.045, ky - 0.045, ky + 0.045, kz - 0.045, kz + 0.045)
-            # Golden lotus/chakra medallion on each central ratha projection (ref_3.jpg)
-            if lod == 0 and w > 3.2:
-                for (fx, fz, rot) in ((cx, cz + hwid + rp + 0.02, 0), (cx + hwid + rp + 0.02, cz, math.pi / 2), (cx, cz - hwid - rp - 0.02, math.pi), (cx - hwid - rp - 0.02, cz, -math.pi / 2)):
-                    decal('decal_temple', 'temple', 'om' if t % 2 else 'swastik', 0, y + tier_h * 0.36, 0, 0.72, 0.72, ang=rot, ox=fx, oz=fz)
-            y += tier_h
-            w -= shrink
-        # Stone amalaka ring + sculpted gold kalash + multi-tier bronze rings + trishul & saffron dhwaja
-        cyl('marble', cx, cz, y, y + 0.55, max(w / 2, 0.9), max(w / 2, 0.9) * 0.82, seg=18)
-        dome('marble_cream', cx, cz, y + 0.55, max(w / 2, 0.9) * 0.82, 1.05, seg=18, rings=5, bulb=0.22)
-        cyl('gold', cx, cz, y + 1.6, y + 2.05, 0.36, 0.58, seg=12)
-        dome('gold', cx, cz, y + 2.05, 0.58, 0.95, seg=12, rings=4, bulb=0.3)
-        cyl('gold', cx, cz, y + 3.0, y + 4.4, 0.12, 0.02, seg=8)
-        cyl('steel', cx + 0.3, cz, y + 0.5, y + 6.8, 0.05, 0.04, seg=6, cap=False)
-        flag_tri(cx + 0.3, cz, y + 6.7, 2.7, 1.65, tag)
-        return y + 4.4
+    # Square setbacks, red fascia above the pale ledges and a short top drum.
+    # Reference: Bihar Tourism Ready Reckoner, p.86, and the 2025 Ram Navami
+    # side view on Wikimedia Commons. Dimensions are fitted to the mapped site.
+    def shikhara(cx, cz, width, tiers, pitch, y, large):
+        def course(mat, half, y0, y1):
+            box(mat, cx-half, cx+half, y0, y1, cz-half, cz+half, skip='-y')
+        # Recessed gallery below the first red course
+        course('interior_dark', width*.39, y, y+1.46)
+        for side in (-1, 1):
+            for j in range(-2, 3):
+                a, b = j*width*.21, side*width*.44
+                for x, z in ((a,b),(b,a)):
+                    box('granite', cx+x-.19,cx+x+.19,y,y+1.46,cz+z-.19,cz+z+.19)
+        y += 1.46
+        for i in range(tiers):
+            half = (width - (width - (3.15 if large else 2.5)) * i/(tiers-1))*.5
+            if i:
+                # Each band belongs to the foot of the next step, leaving a
+                # broad red plinth and a red (not white) final course.
+                trim = ('rose_stone','warm_stone','violet_stone','rose_stone','warm_stone','rose_stone','warm_stone','violet_stone')[i-1]
+                course(trim, half+.23, y, y+pitch*.175)
+                if not lod:
+                    course('marble_cream', half+.25, y+pitch*.175, y+pitch*.21)
+            course('maroon', half, y+pitch*(.21 if i and not lod else .175 if i else 0), y+pitch)
+            if not lod:
+                course('terracotta_red', half+.045, y+pitch*.942, y+pitch*.99)
+            y += pitch
+        # Square cap, ribbed lotus base and diminishing brass kalash rings.
+        course('maroon', half*.83, y, y+.28)
+        cyl('marble_cream',cx,cz,y+.28,y+.50,half*.82,half*.58,seg=16)
+        cyl('gold',cx,cz,y+.50,y+3.65,.43,.065,seg=12)
+        for i in range(7):
+            radius = .63 - i*.075
+            yb = y+.52+i*.41
+            cyl('gold',cx,cz,yb,yb+.16,radius*.72,radius,seg=16)
+            cyl('gold',cx,cz,yb+.16,yb+.38,radius,radius*.56,seg=16)
+        dome('gold', cx,cz,y+3.5,.16,.28,seg=10,rings=4)
+        cyl('steel',cx,cz,y+3.72,y+5.7 if large else y+4.1,.042,.028,seg=8)
+        if large:
+            flag_tri(cx,cz,y+5.68,2.55,1.35,'big')
+        return y+2.1
 
-    top_big = shikhara(-15.5, 0.0, 13.4, 8, 3.15, 1.28, BH + 0.25, 'big')
-    top_small = shikhara(0.5, -0.5, 9.2, 6, 2.5, 1.05, BH + 1.9, 'small')
+    top_big = shikhara(-15.5, 0, 14.7, 9, 2.55, BH+.25, True)
+    top_small = shikhara(.5, -.5, 10.4, 6, 2.22, BH+1.9, False)
     # Diagonal night string-light festoon between big and small shikhara peaks (visible in ref_3.jpg & ref_4.jpg)
     for k in range(10):
         t = (k + 0.5) / 10
-        fx = -15.2 + t * 16.0
+        fx = -15.5 + t * 16.0
         fz = -0.5 * t
         fy = (top_big + 1.6) * (1 - t) + (top_small + 1.6) * t - 2.4 * t * (1 - t)
         box('led_yellow', fx - 0.08, fx + 0.08, fy - 0.08, fy + 0.08, fz - 0.08, fz + 0.08)
@@ -797,7 +804,11 @@ def build_temple(lod):
         p0 = (gx - math.cos(a0) * R0, PL + 5.75 + math.sin(a0) * R0 * 0.80)
         p1 = (gx - math.cos(a1) * R0, PL + 5.75 + math.sin(a1) * R0 * 0.80)
         quad('marble', [(p0[0], p0[1], gz1 + 0.24), (p1[0], p1[1], gz1 + 0.24), (p1[0], p1[1], gz0), (p0[0], p0[1], gz0)][::-1])
-        quad('maroon', [(gx, PL + 5.75, gz1 + 0.25), (p0[0], p0[1], gz1 + 0.25), (p1[0], p1[1], gz1 + 0.25)])
+        quad('maroon', [(gx, PL + 5.75, gz1 + 0.25), (p1[0], p1[1], gz1 + 0.25), (p0[0], p0[1], gz1 + 0.25)])
+        # The light stone archivolt stands proud of the red tympanum.
+        for r, band, mat in ((R0, .19, 'marble_cream'), (R0-.29, .085, 'gold')):
+            quad(mat, [(gx-math.cos(a)*radius, PL+5.75+math.sin(a)*radius*.8, gz1+.305)
+                       for a,radius in ((a0,r),(a0,r-band),(a1,r-band),(a1,r))])
     # inner decorative cusped arch ribs
     for k in range(12):
         a0, a1 = math.pi * k / 12, math.pi * (k + 1) / 12
@@ -813,8 +824,16 @@ def build_temple(lod):
     quad('decal_temple', [(gx - 0.95, PL + 5.95, gz1 + 0.27), (gx + 0.95, PL + 5.95, gz1 + 0.27), (gx + 0.95, PL + 7.55, gz1 + 0.27), (gx - 0.95, PL + 7.55, gz1 + 0.27)], atlas_uv('temple', 'om'))
     quad('decal_temple', [(gx - 3.45, PL + 5.10, gz1 + 0.26), (gx + 3.45, PL + 5.10, gz1 + 0.26), (gx + 3.45, PL + 5.68, gz1 + 0.26), (gx - 3.45, PL + 5.68, gz1 + 0.26)], atlas_uv('temple', 'name'))
     # iron gates (open leaves) and the sanctum glimpse
-    box('iron', gx - 2.3, gx - 0.6, PL, PL + 3.6, gz1 - 0.1, gz1 - 0.02)
-    box('iron', gx + 0.6, gx + 2.3, PL, PL + 3.6, gz1 - 0.1, gz1 - 0.02)
+    # Open grille leaves, turned back against the two jambs.
+    for side in (-1,1):
+        x = gx+side*2.24
+        for y in (PL+.08,PL+1.2,PL+3.45):
+            box('iron',x-.055,x+.055,y,y+.085,gz1-1.88,gz1-.02)
+        for i in range(9):
+            z=gz1-.06-i*.22
+            cyl('iron',x,z,PL,PL+3.55,.032,seg=6)
+            if not lod:
+                cyl('gold',x,z,PL+3.55,PL+3.72,.07,.006,seg=6)
     quad('interior_glow', [(gx - 2.3, PL, hz - 0.58), (gx + 2.3, PL, hz - 0.58), (gx + 2.3, PL + 4.4, hz - 0.58), (gx - 2.3, PL + 4.4, hz - 0.58)])
     quad('decal_temple', [(gx - 0.9, PL + 0.6, hz - 0.55), (gx + 0.9, PL + 0.6, hz - 0.55), (gx + 0.9, PL + 2.9, hz - 0.55), (gx - 0.9, PL + 2.9, hz - 0.55)], atlas_uv('temple', 'hanuman'))
     # yellow-and-orange striped festival entry canopy awning extending out over the steps (ref_4.jpg)
@@ -826,6 +845,18 @@ def build_temple(lod):
     # marigold garlands over the portal
     if lod == 0:
         quad('decal_temple_cut', [(gx - 3.0, PL + 4.0, gz1 + 0.25), (gx + 3.0, PL + 4.0, gz1 + 0.25), (gx + 3.0, PL + 4.9, gz1 + 0.25), (gx - 3.0, PL + 4.9, gz1 + 0.25)], atlas_uv('temple', 'garland'))
+    # Ground-level stone frames and recessed metal grilles on the station side.
+    for j in range(6):
+        z = -hz+1.15+(j+.5)*(2*hz-2.3)/6
+        box('steel_dark', xs0-.055,xs0+.01,PL+.56,PL+3.76,z-.88,z+.88)
+        box('marble_cream', xs0-.19,xs0+.04,PL+3.76,PL+3.93,z-.97,z+.97)
+        box('marble', xs0-.16,xs0+.04,PL+.42,PL+.56,z-.94,z+.94)
+        if not lod:
+            for k in range(-4,5):
+                q = z+k*.18
+                box('granite',xs0-.091,xs0-.065,PL+.56,PL+3.76,q-.021,q+.021)
+            for y in (PL+1.1,PL+2.16,PL+3.22):
+                box('granite',xs0-.108,xs0-.092,y-.04,y+.04,z-.88,z+.88)
     # roof-edge flags (saffron pennants on the parapet)
     for k, x in enumerate((xs0 + 0.5, xs1 - 0.5, xn1 - 0.5)):
         for zz in (-hz + 0.4, hz - 0.4):
@@ -921,7 +952,10 @@ def make_materials(aux, lod):
         'marble': dict(color=srgb(0xf0e9dc), rough=0.62, tex=tp_marble(tp), normal=T(cc, 'NormalGL') if big else None, nstrength=0.42),
         'marble_cream': dict(color=srgb(0xe4d9c8), rough=0.74, tex=tp_marble(tp), normal=T(cc, 'NormalGL') if big else None, nstrength=0.38),
         'granite': dict(color=srgb(0x464a50), rough=0.48),
-        'maroon': dict(color=srgb(0xa13c28), rough=0.68, tex=T(pp, 'Color'), normal=T(pp, 'NormalGL') if big else None, nstrength=0.45),
+        'rose_stone': dict(color=srgb(0xffebd4), rough=.64, emit=srgb(0xff79a9)),
+        'warm_stone': dict(color=srgb(0xffebd4), rough=.64, emit=srgb(0xffb444)),
+        'violet_stone': dict(color=srgb(0xffebd4), rough=.64, emit=srgb(0x8a57ff)),
+        'maroon': dict(color=srgb(0xc03d23), rough=0.68, tex=T(pp, 'Color'), normal=T(pp, 'NormalGL') if big else None, nstrength=0.45),
         'shikhara_white': dict(color=srgb(0xf5f1e6), rough=0.68, tex=T(pp, 'Color')),
         'gold': dict(color=srgb(0xe8ba38), rough=0.22, metal=1.0),
         'led_yellow': dict(color=srgb(0x6a5a20), rough=0.5, emit=srgb(0xffd23a)),

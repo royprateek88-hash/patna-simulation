@@ -26,7 +26,7 @@ const TEMPLE_APRON = { west: -55, east: -7, south: 86, north: 149 };
 // Lush Peepal (1), Neem/Banyan (0), and Ashoka (2) trees lining Mahavir Mandir, station forecourt, and dividers
 export const templeTrees = [
   // Mahavir Mandir courtyard perimeter (lush Peepal 1 & Neem 0)
-  [93.5, -14.8, 0.72, 1], [101.5, -12.1, 0.80, 0], [131.0, -12.6, 0.78, 1],
+  [93.5, -14.8, 0.72, 1], [110.5, -12.1, 0.80, 0], [131.0, -12.6, 0.78, 1],
   [141.2, -17.4, 0.82, 0], [144.2, -43.2, 0.76, 1], [144.6, -29.8, 0.76, 1],
   [85.5, -24.0, 0.72, 0], [85.5, -36.0, 0.74, 1], [85.5, -48.0, 0.72, 1],
   [120.0, -52.5, 0.78, 0], [134.0, -52.5, 0.75, 1],

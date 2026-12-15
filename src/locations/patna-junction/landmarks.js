@@ -19,9 +19,39 @@ const LOD_FAR = { station: 320, 'mahavir-mandir': 200 };
 
 // emissive response per material: [day, night] intensity (setNight blends)
 const GLOW = {
+  gold: [0, .55, .48], flag_saffron: [0, .28, .5],
+  rose_stone: [0, 1.55, .55], warm_stone: [0, 1.6, .55], violet_stone: [0, 1.45, .55],
   sign_lit: [0, 2.6], screen: [0.55, 1.2], window_lit: [0.15, 1.1], window_lit_warm: [0, 1.3], concourse_glass: [0, 0.95],
   platform_glow: [0.2, 0.55], interior_glow: [0.25, 1.4], lamp: [0.2, 2.2], led_yellow: [0, 2.2, 0.6], led_pink: [0, 2.0, 0.6], led_purple: [0, 2.2, 0.6], led_white: [0, 1.8, 0.6],
 };
+
+// Warm strings on the four vertical faces, with a filtered footprint so
+// distant bulbs blend into the floodlight instead of sparkling as we drive.
+function templeLights(material, night) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTempleNight = night;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vStone;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStone = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTempleNight; varying vec3 vStone;')
+      .replace('#include <emissivemap_fragment>', `
+        #include <emissivemap_fragment>
+        vec2 strand = vec2((vStone.x + vStone.z) * 2.25, vStone.y * 3.3);
+        vec2 footprint = fwidth(strand);
+        float px = max(footprint.x, footprint.y);
+        // Let strings sag slightly and vary brightness from bulb to bulb.
+        strand.y += .32 * sin(floor(strand.x)*4.78);
+        float bulb = .62 + .38 * sin(dot(floor(strand),vec2(41.4,23.7)));
+        float radius = length(fract(strand) - .5);
+        float lamp = 1. - smoothstep(.035, .15 + px * .48, radius);
+        float energy = lamp / (1. + 18. * px * px) + .085 * (1. - smoothstep(.08, .37, radius));
+        float fade = smoothstep(.52, .97, uTempleNight) * smoothstep(4., 6., vStone.y);
+        totalEmissiveRadiance += vec3(6., 3.55, 1.35) * fade * mix(energy * bulb, .016, smoothstep(.22, .72, px));
+      `);
+  };
+  material.customProgramCacheKey = () => 'temple-festoon-v1';
+}
 
 async function getLoader(opts) {
   if (opts.loader) return opts.loader;
@@ -91,6 +121,8 @@ export async function loadLandmarks(scene, opts = {}) {
         const m = o.material, n = m.name.replace(/\.\d{3}$/, '');
         m.vertexColors = o.geometry.hasAttribute('color');
         if (!patched.has(m)) {
+          if (name === 'mahavir-mandir' && !low && /^(maroon|marble|granite)$/.test(n)) templeLights(m, stationNight);
+          if (name === 'mahavir-mandir' && (n === 'gold' || n === 'flag_saffron')) m.emissive.setHex(0xff9f32);
           if (m.map) m.map.anisotropy = low ? 2 : 8;
           if (/^(plaster_|terracotta_red|porch_cream|concrete|shikhara_white)/.test(n)) {
             weatherSurface(m, ground);
@@ -124,7 +156,7 @@ export async function loadLandmarks(scene, opts = {}) {
         if (GLOW[n]) { m.userData.glow = GLOW[n]; if (!m.emissiveMap) m.emissive ??= new THREE.Color(1, 1, 1); glowMats.push(m); }
         // Warm architectural floodlighting on the temple shikharas at night, shared by both LODs.
         if (name === 'mahavir-mandir' && (n === 'maroon' || n === 'shikhara_white' || n === 'marble' || n === 'marble_cream')) {
-          m.emissive.setHex(n === 'maroon' ? 0xd9481e : 0xffd2a0);
+          m.emissive.setHex(n === 'maroon' ? 0xa7492b : 0xffd2a0);
           m.userData.glow = [0, n === 'maroon' ? .26 : .14, 0.5];
           glowMats.push(m);
         }
