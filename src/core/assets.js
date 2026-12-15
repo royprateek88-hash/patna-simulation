@@ -656,11 +656,10 @@ async function loadPeople() {
     console.warn('[pedestrians] using the bundled base cast', error.message);
     return [];
   });
-  // The default cast (about 17 MB) downloads alongside the boot load without holding it up; streamPedestrians()
+  // The default cast downloads alongside scene construction without holding it up; streamPedestrians()
   // adds it once it arrives. The review modes keep it in the boot load, ahead of their own casts.
   const later = !npcMode;
   const cast = npcMode === 'legacy' || later ? [] : fetchCast();
-  castDownload = later ? fetchCast() : null;
   const [motion, list, tex, pedestrians, scanReview, adultReview, atlas] = await Promise.all([
     loadMotion().catch(() => loadMotion()).catch(() => ({})),
     Promise.all([...AVATARS, HERO.name].map(name => {
@@ -672,6 +671,9 @@ async function loadPeople() {
     scans,
     adults, portraits,
   ]);
+  // Give the starter vehicle, base actors and map first use of the link.
+  // Detailed pedestrians download while the road and scenery are built.
+  castDownload = later ? fetchCast() : null;
   A.people = list.map(({scene: root}, i) => {
     const name = AVATARS[i] || HERO.name, own = motion[AVATARS[i] ? name : HERO.body];
     root.traverse(mesh => {

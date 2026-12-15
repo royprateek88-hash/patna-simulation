@@ -22,7 +22,7 @@ import { Avatar } from '../../people/people.js';
 import * as TX from '../../core/tex.js';
 import { rng } from '../../core/geo.js';
 import { waveMaterial } from '../../env/city-life.js';
-import { loadOSM, Carriageway, RoadIndex, Land, EMB, GROUND, CW_IN, CW_OUT, PARAPET, LANES, ring, linkStreetKey } from '../../realmap/data.js';
+import { loadCorridorData, loadOSM, Carriageway, RoadIndex, Land, EMB, GROUND, CW_IN, CW_OUT, PARAPET, LANES, ring, linkStreetKey } from '../../realmap/data.js';
 import { Tiles, Streamer, lampSurface } from '../../realmap/batch.js';
 import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets, buildMedianShrubs, roadStudPoints, buildIslandDressing } from '../../realmap/road.js';
 import { buildAtalMedian } from '../../realmap/atal-median.js';
@@ -55,13 +55,12 @@ import { ghatSites, riverRoadOptions, buildRiverside } from '../../realmap/river
 
 const MEDIAN_MAX = 14;
 
-export function loadRealMap(base) {
+export function loadRealMap(base, survey) {
   preloadTrees();
   stoneTextures();
   rippleTexture();
   naavMaterial();
-  const q = new URLSearchParams(location.search);
-  return loadOSM(base, q.get('stream') !== '0' && q.get('band') !== 'trim' && q.get('fill') !== '1');
+  return survey ?? loadCorridorData(base);
 }
 
 export async function buildRealWorld(scene, quality = {}, opts = {}) {

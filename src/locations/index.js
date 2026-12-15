@@ -98,6 +98,8 @@
 export const LOCATIONS = [
   { id: 'marine-drive', name: 'Marine Drive', subtitle: 'J.P. Ganga Path', ready: true,
     blurb: 'Drive Patna’s J.P. Ganga Path from Digha toward Didarganj. Pull over by the chai stalls at LCT Ghat or switch to the drone for a view over the Ganga.',
+    // The survey can download while the larger scenery modules are resolving.
+    preloadData: () => import('../realmap/data.js').then(m => m.loadCorridorData()),
     load: () => import('./marine-drive/index.js') },
   { id: 'patna-junction', name: 'Patna Junction', subtitle: 'Railway Station', ready: true, hudLine: 'Railway Station · Patna', traffic: { perLane: 60, perLaneLow: 36 },
     blurb: 'The station square, the platforms and the streets around Patna’s main railway station.',
