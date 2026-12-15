@@ -538,7 +538,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       grid.addBox(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), b);
     }
   }
-  const activeCollision = new Map();
+  const activeCollision = new Map(), collisionNeighbours = new Map();
   if (!osm.district) indexFootprints(allB, bColl);
   function nearbyFootprints(x,z,r) {
     if (!osm.district) return bColl.around(x,z,r);
@@ -546,8 +546,17 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     // Include adjacent owners: a footprint crossing a tile cut belongs to its centroid.
     const size = osm.district.manifest.size;
     const cx = Math.floor(x/size), cz = Math.floor(z/size);
-    for (let i = cx-1; i <= cx+1; i++) for (let j = cz-1; j <= cz+1; j++)
-      activeCollision.get(i + ':' + j)?.around(x,z,r,out);
+    const key = cx + ':' + cz;
+    let neighbours = collisionNeighbours.get(key);
+    if (!neighbours) {
+      neighbours = [];
+      for (let i = cx-1; i <= cx+1; i++) for (let j = cz-1; j <= cz+1; j++) {
+        const grid = activeCollision.get(i + ':' + j);
+        if (grid) neighbours.push(grid);
+      }
+      collisionNeighbours.set(key, neighbours);
+    }
+    for (const grid of neighbours) grid.around(x,z,r,out);
     return out;
   }
   if (W.overview) W.containsBuilding = (x,z,pad=0) => {
@@ -819,6 +828,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       houses.addBuildings(records);
       const grid = new SpatialGrid(40);
       indexFootprints(records, grid); activeCollision.set(tile.key, grid);
+      collisionNeighbours.clear();
       tile.colliders = addHouseColliders(W, records, index);
     };
     W.streetTiles.onDrop = (tile, records) => {
@@ -826,6 +836,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       tile.removeShrubs?.(); tile.removeShrubs = null;
       houses.removeBuildings(records);
       activeCollision.delete(tile.key);
+      collisionNeighbours.clear();
       const removed = new Set(tile.colliders);
       if (removed.size) {
         W.obbs = W.obbs.filter(o => !removed.has(o));
@@ -838,6 +849,28 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     };
   }
   W.near = (z) => W.grid.get(Math.floor(z / 20)) || [];
+  // Each Z row spans the entire city. Cache small slices on demand for the
+  // crowd. Insertion appends to the row and eviction replaces it, so neither
+  // can leave old collision geometry in a live slice.
+  const slices = new WeakMap(), noWalls = [];
+  W.walkerWalls = (x, z) => {
+    const row = W.grid.get(Math.floor(z / 20));
+    if (!row?.length) return noWalls;
+    let entry = slices.get(row);
+    if (!entry || entry.count !== row.length) {
+      entry = { count: row.length, columns: new Map() };
+      slices.set(row, entry);
+    }
+    const col = Math.floor(x / 20);
+    let walls = entry.columns.get(col);
+    if (!walls) {
+      const center = col * 20 + 10;
+      // Match the existing eight metre margin, including rotated boxes.
+      walls = row.filter(o => Math.abs(o.x-center) <= 18 + Math.abs(o.c)*o.hw + Math.abs(o.s)*o.hl);
+      entry.columns.set(col, walls);
+    }
+    return walls;
+  };
   for (const support of [...RB.footSupports, ...RB.portalSupports]) W.addOBB(support.x, support.z, support.r, support.r).top = support.top;
   if (osm.cityRoutes) {
     const dividers = cityMedians(W);

@@ -222,7 +222,7 @@ body.touch #clock{right:calc(12px + var(--safe-right));top:calc(12px + var(--saf
 body.touch #toast{left:50%;top:auto;bottom:calc(62px + var(--safe-bottom));transform:translateX(-50%);width:max-content;max-width:calc(var(--game-width) * 0.78);font-size:11px;text-align:center}
 body.touch #prompt{top:calc(97px + var(--safe-top));bottom:auto;left:auto;right:calc(12px + var(--safe-right));transform:none;max-width:calc(var(--game-width) * 0.6);font-size:10px;padding:6px 8px}
 body.touch .envPanel{right:calc(10px + var(--safe-right));top:calc(49px + var(--safe-top));width:min(372px,calc(var(--game-width) - 20px - var(--safe-right) - var(--safe-left)));max-height:calc(var(--game-height) - 60px - var(--safe-top) - var(--safe-bottom))}
-body.touch #wanted{right:calc(12px + var(--safe-right));top:calc(128px + var(--safe-top))}
+body.touch #wanted:not([data-state="Busted"]){right:calc(12px + var(--safe-right));top:calc(128px + var(--safe-top))}
 body.touch #wpDist{left:calc(12px + var(--safe-left));top:calc(clamp(84px,calc(var(--game-width) * 0.18) + 38px,134px) + var(--safe-top));bottom:auto;font-size:12px}
 
 #hud{position:fixed;inset:0;pointer-events:none;z-index:5}
@@ -405,7 +405,7 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
   <div id="zoneBox"><div id="zone"></div><div id="zoneSub"></div></div>
   <div id="speedo"><span id="spd">0</span><small>KM/H</small><div id="barWrap"><div id="spdBar"></div></div><div id="vehName">SUV</div></div>
   <div id="clock"><span id="clockTime"></span><button id="envBtn" data-state="sim" title="Environment (G)">…</button></div>
-  <div id="wanted" class="hidden" role="status" aria-live="polite"><div id="wantedStars" aria-hidden="true"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div><span id="wantedState"></span><span id="wantedReason"></span><span id="checkWarning"></span><progress id="wantedProgress" max="100" value="0" aria-hidden="true" hidden></progress></div>
+  <div id="wanted" class="hidden" role="status" aria-live="polite"><div id="wantedStars" aria-hidden="true"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div><span id="wantedState"></span><span id="wantedReason"></span><span id="wantedDetail" aria-hidden="true"></span><span id="checkWarning"></span><progress id="wantedProgress" max="100" value="0" aria-hidden="true" hidden></progress></div>
   <div id="tip">Tab · controls</div>
   <div id="prompt"></div>
   <div id="toast"></div>

@@ -190,6 +190,21 @@ export const jobs = [
     'Emergency call hai. Patient ko sambhaal ke le jaana.',
     { service: 'ambulance' },
   ),
+  route(
+    'watch', 'Night Watch', 'Bolero', 1950, 205, '=dak +market -west',
+    'Exhibition Road par ek musafir akela hai. Maidan ke gate tak surakshit pahuchao.',
+    { service: 'police', hour: 22, dwell: [1, 3, 2],
+      objectives: ['Sign on', 'Verify pickup', 'Reunite family'],
+      radio: ['Control · Report at Dak Bungalow', 'Control · Hold for 3s at Exhibition Road', 'West gate · Family waiting'] },
+  ),
+  route(
+    'detail', 'Riverfront Convoy', 'Bolero', 2700, 285, '=digha >river >kurji =drive',
+    'Kaafile ko Kurji se Marine Drive le chalo. Black Fortuner ko 30 m ke andar rakho.',
+    { service: 'police', hour: 6, escort: true,
+      objectives: ['Meet convoy', 'Lead convoy', 'Pass Kurji', 'Park together'],
+      radio: ['Control · Meet the Fortuner at Digha', 'Convoy rolling · Keep a steady pace',
+        'Ganga Path clear · Continue to Kurji', 'Final stretch · Stop at Marine Drive'] },
+  ),
 ];
 export function encounter(from) {
   return route(
@@ -217,6 +232,9 @@ export function fresh() {
     fuel: 100,
     health: 100,
     run: null,
+    records: {},
+    cleanStreak: 0,
+    bestStreak: 0,
   };
 }
 export function restore(raw) {
@@ -236,6 +254,16 @@ export function restore(raw) {
     !s.tuned.every((k) => s.owned.includes(k))
   )
     return fresh();
+  // Optional fields extend v1 saves without invalidating an active checkpoint.
+  const records = {};
+  for (const id of [...story, ...jobs].map(v => v.id).concat('help')) {
+    const row = s.records?.[id];
+    if (row && Number.isSafeInteger(row.wins) && row.wins > 0 && Number.isFinite(row.time) &&
+        row.time >= 0 && ['S','A','B','C'].includes(row.grade)) records[id] = row;
+  }
+  s.records = records;
+  s.cleanStreak = Number.isSafeInteger(s.cleanStreak) && s.cleanStreak > 0 ? s.cleanStreak : 0;
+  s.bestStreak = Math.max(s.cleanStreak, Number.isSafeInteger(s.bestStreak) ? s.bestStreak : 0);
   const m = mission(s);
   if (
     !m ||
@@ -246,6 +274,12 @@ export function restore(raw) {
     s.run.left > m.seconds
   )
     s.run = null;
+  if (s.run) {
+    const r = s.run;
+    if (!Number.isFinite(r.elapsed) || r.elapsed < 0) r.elapsed = m.seconds - r.left;
+    if (!Number.isSafeInteger(r.hits) || r.hits < 0) r.hits = 0;
+    r.alerted = !!r.alerted;
+  }
   const pose = s.run?.pose;
   if (
     pose &&
@@ -262,7 +296,7 @@ export function mission(s) {
   if (!r) return null;
   if (r.id === 'help' && ['market', 'west', 'boring', 'dak', 'bailey', 'canal', 'fraser'].includes(r.from))
     return encounter(r.from);
-  return [story[s.chapter], ...jobs].find((m) => m?.id === r.id);
+  return story.slice(0, s.chapter + 1).find(m => m.id === r.id) || jobs.find(m => m.id === r.id);
 }
 export function passengers(m, i) {
   const party = [];
@@ -272,14 +306,30 @@ export function passengers(m, i) {
   }
   return party;
 }
+export function runGrade(run, m) {
+  if (run.alerted || run.hits >= 3) return 'C';
+  if (run.hits) return 'B';
+  return !m.seconds || run.left >= m.seconds * .2 ? 'S' : 'A';
+}
+
 export function completeStop(s, m) {
   if (++s.run.i < m.stops.length) return 0;
-  const payout = m.reward + (s.home ? 250 : 0);
+  const r = s.run, grade = runGrade(r, m), prev = s.records[m.id];
+  const elapsed = Math.round((r.elapsed ?? 0) * 100) / 100;
+  s.records[m.id] = {
+    wins: (prev?.wins || 0) + 1,
+    time: Math.min(prev?.time ?? Infinity, elapsed),
+    grade: !prev || 'SABC'.indexOf(grade) < 'SABC'.indexOf(prev.grade) ? grade : prev.grade,
+  };
+  s.cleanStreak = grade === 'S' || grade === 'A' ? s.cleanStreak + 1 : 0;
+  s.bestStreak = Math.max(s.cleanStreak, s.bestStreak);
+  const replay = story.includes(m) && story[s.chapter] !== m;
+  const payout = (replay ? Math.floor(m.reward / 3) : m.reward) + (s.home ? 250 : 0);
   s.cash += payout;
   if (story[s.chapter] === m) {
     s.chapter++;
     s.rep += 10;
-  } else s.rep += 3;
+  } else if (!replay) s.rep += 3;
   s.run = null;
   return payout;
 }

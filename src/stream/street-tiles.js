@@ -53,6 +53,10 @@ export class StreetTiles {
   }
   plan(focus, actor) {
     const now = performance.now(), size = this.size;
+    // Leave extra range beyond the street-level fog cutoff for off-axis
+    // views and movement before the next streaming plan.
+    const horizon = this.low && this.scene.fog?.isFogExp2
+      ? Math.max(1600, 4.8 / this.scene.fog.density + 180) : Infinity;
     // Distance to the tile bounds, with one anchor at the player even in drone mode.
     const dist = (tile, x, z) => Math.hypot(Math.max(tile.x * size - x, x - (tile.x + 1) * size, 0),
       Math.max(tile.z * size - z, z - (tile.z + 1) * size, 0));
@@ -70,6 +74,7 @@ export class StreetTiles {
       const radius = t.mesh ? 1450 : 1150;
       t.wanted = ahead < 110 || t.distance < 420 || (t.distance < radius && pixels > (t.mesh ? 4 : 6) * (1 + .15 * (this.pressure || 0)));
       t.coarseOnly = pixels < (t.coarseOnly ? 12 : 9);
+      t.horizon = horizon;
       this.showFallback(t);
       if (!t.wanted && t.mesh) this.drop(t);
     }
@@ -80,8 +85,20 @@ export class StreetTiles {
       .sort((a, b) => a.priority - b.priority);
   }
   showFallback(tile) {
-    if (tile.proxy) tile.proxy.visible = !tile.published && !tile.coarseOnly && tile.distance < 3500;
-    if (tile.coarse) tile.coarse.visible = !tile.published && tile.coarseOnly && tile.distance < 5500;
+    const field = tile.coarseOnly ? 'coarse' : 'proxy';
+    const range = Math.min(tile.horizon ?? Infinity, tile.coarseOnly ? 5500 : 3500);
+    const show = !tile.published && tile.distance < range;
+    if (show) this.ensureSkyline?.(tile,field);
+    for (const key of ['proxy','coarse']) {
+      const mesh = tile[key];
+      if (!mesh) continue;
+      mesh.visible = show && key === field;
+      if (!mesh.visible && tile.distance > range + 600) {
+        mesh.removeFromParent();
+        mesh.dispose(); // Only instance buffers belong to this mesh.
+        tile[key] = null;
+      }
+    }
   }
   // Whether the drawn street surface (liftAt) is known here: outside every tile, or its tile is published.
   readyAt(x, z) {

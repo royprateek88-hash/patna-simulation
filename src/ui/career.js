@@ -10,8 +10,10 @@ import {
   saveKey,
   encounter,
   completeStop,
+  runGrade,
 } from '../gameplay/career.js';
 import { missionScene } from '../gameplay/mission-scene.js';
+import { CHECK_SPEED } from '../realmap/checkpoints.js';
 
 const money = (n) => '₹' + n.toLocaleString('en-IN');
 const clock = (n) => Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
@@ -20,6 +22,11 @@ const button = (action, name, disabled = false) =>
 const row = (title, desc, cta) =>
   `<article><div><strong>${title}</strong><small>${desc}</small></div>${cta}</article>`;
 const tabs = ['Story', 'Jobs', 'Garage', 'Property'];
+const timeText = n => clock(n) + '.' + Math.floor(n * 10 % 10);
+const bearings = ['↑', '↖', '←', '↙', '↓', '↘', '→', '↗'];
+const actionText = { '+': 'Pickup', '-': 'Drop', '>': 'Gate', '=': 'Stop' };
+const recordText = r => r ? `<em class="record">Best ${r.grade} · ${timeText(r.time)} · ${r.wins} clear${r.wins === 1 ? '' : 's'}</em>` : '';
+const setText = (el, value) => { if (el.textContent !== value) el.textContent = value; };
 export function createCareer(game) {
   const { env, police, hud } = game;
   const points = locations(game.world);
@@ -51,6 +58,7 @@ export function createCareer(game) {
   panel.hidden = true;
   panel.setAttribute('aria-label', 'Patna career');
   document.body.append(panel);
+  let result = '', retry = null, hudTitle, hudHint, hudMeta, meter;
   let active = false,
     tab = 0,
     m = null,
@@ -71,42 +79,34 @@ export function createCareer(game) {
   }
   function paint() {
     const next = story[s.chapter];
-    const card = (item, action) =>
-      row(
-        item.title,
-        item.line +
-          '<br>' +
-          item.stops.map((v) => points[v.point].name).join(' → ') +
-          ' · ' +
-          money(item.reward) +
-          (item.seconds ? ' · ' + clock(item.seconds) : ''),
-        button(action, 'Start', !!m || s.rep < (item.rep || 0)),
-      );
+    const card = (item, action) => {
+      const duty = item.service === 'police';
+      const title = duty ? '<i class="dispatch">BIHAR POLICE</i>' : '';
+      return `<article class="assignment ${duty ? 'duty' : ''}"><div>${title}<strong>${item.title}</strong>
+        <small>${item.line}</small><small class="route">${item.stops.map(v => points[v.point].name).join(' → ')}</small>
+        <div class="terms">${label(item.ride)}　·　${money(item.reward + (s.home ? 250 : 0))}　·　${item.seconds ? clock(item.seconds) : 'No timer'}</div>
+        ${recordText(s.records[item.id])}</div>${button(action, 'Start', !!m || s.rep < (item.rep || 0))}</article>`;
+    };
     let body = '';
     if (!active) {
-      body = row(
-        'Apna Shehar, Apna Raaj',
-        s.run
-          ? 'Checkpoint saved · ' + mission(s).title
-          : s.chapter
-            ? 'Chapter ' + s.chapter + ' complete · ' + label(s.ride)
-            : '₹5,000 aur ek second-hand bike. Junction se kahaani shuru karo.',
-        button('join', s.run || s.chapter ? 'Continue' : 'Enter story'),
-      );
+      body = `<section class="career-cover"><small>STORY MODE</small><h2>Apna Shehar, Apna Raaj</h2>
+        <div>${s.run ? 'Saved checkpoint · ' + mission(s).title : s.chapter
+          ? 'Chapter ' + s.chapter + ' complete · ' + label(s.ride)
+          : '₹5,000 aur ek second-hand bike. Junction se kahaani shuru karo.'}</div>
+        ${button('join', s.run || s.chapter ? 'Continue' : 'Enter story')}</section>
+        <div class="rules">10 chapters · ${jobs.length} repeatable jobs · Garage &amp; property</div>`;
     } else if (tab === 0) {
       if (next && !m) body = card(next, 'story');
       if (!next) body = '<h2>Patna Ka King · 10/10</h2>';
-      body += story
-        .map((v, i) =>
-          row(
-            String(i + 1).padStart(2, '0') + '　' + v.title,
-            label(v.ride) + ' · ' + money(v.reward),
-            '<b>' + (i < s.chapter ? '✓' : i === s.chapter ? 'NEXT' : 'LOCKED') + '</b>',
-          ),
-        )
-        .join('');
+      body += story.map((v,i) => i === s.chapter && !m ? '' : row(
+        String(i+1).padStart(2, '0') + '　' + v.title,
+        label(v.ride) + ' · ' + money(i < s.chapter ? Math.floor(v.reward/3) + (s.home ? 250 : 0) : v.reward) + recordText(s.records[v.id]),
+        i < s.chapter ? button('replay-' + i, 'Replay', !!m) : '<b>' + (i === s.chapter ? 'NEXT' : 'LOCKED') + '</b>',
+      )).join('');
     } else if (tab === 1) {
-      body = (offer ? card(offer, 'help') : '') + jobs.map((j) => card(j, j.id)).join('');
+      body = (offer ? card(offer, 'help') : '') +
+        jobs.filter(j=>j.service==='police').map(j=>card(j,j.id)).join('') +
+        jobs.filter(j=>j.service!=='police').map(j=>card(j,j.id)).join('');
     } else if (tab === 2) {
       body = row(
         'Roadside service',
@@ -133,11 +133,15 @@ export function createCareer(game) {
         button('flat', s.home ? 'Owned' : '₹12,000', s.home),
       );
     }
-    panel.innerHTML = `<div class="book"><header><div><small>PATNA　 /　 ${s.chapter} OF 10</small><h2>${money(s.cash)}　·　${s.rep} REP</h2></div>${button('close', 'Resume ×')}</header>
+    const progress = Math.round(s.chapter * 100 / story.length);
+    const score = active && tab < 2 ? `<div class="rules">Clean streak <b>${s.cleanStreak}</b>　 Best <b>${s.bestStreak}</b>　·　S rank · No hits or alerts. Keep 20% spare on timed runs.</div>` : '';
+    panel.innerHTML = `<div class="book"><header><div><small>PATNA　 /　 ${s.chapter} OF ${story.length}</small><h2>${money(s.cash)}　·　${s.rep} REP</h2></div>${button('close', 'Resume ×')}</header>
+      <div class="chapters"><div style="width:${progress}%"></div></div>
       ${active ? '<nav>' + tabs.map((n, i) => button('tab' + i, n, i === tab)).join('') + '</nav>' : ''}
       <div class="pages">${!saved ? '<p>Save unavailable · progress may be lost</p>' : ''}${notice ? '<p>' + notice + '</p>' : ''}
+      ${active && !m && tab<2 ? result : ''}
       ${m ? row(m.title, points[m.stops[s.run.i].point].name + ' · ' + status(), button('quit', 'Abandon')) : ''}
-      ${body}${active && !m ? button('leave', 'Return to free roam') : ''}</div></div>`;
+      ${score}${body}${active && !m ? button('leave', 'Return to free roam') : ''}</div></div>`;
   }
   function toggle() {
     if (panel.hidden && !game.allowed()) return;
@@ -155,7 +159,7 @@ export function createCareer(game) {
   badge.onclick = toggle;
   function swap(id, pose) {
     returnLoan = false;
-    vehicle = game.replace(id, pose);
+    vehicle = game.replace(id, pose, m?.service);
     if (s.tuned.includes(id)) vehicle.driveForce *= 1.15;
   }
   function checkpoint() {
@@ -168,7 +172,8 @@ export function createCareer(game) {
   function start(item, resume = false) {
     fx ??= missionScene(game);
     m = item;
-    if (!resume) s.run = { id: m.id, i: 0, left: m.seconds, from: m.id === 'help' ? m.stops[0].point : undefined };
+    result = ''; retry = null; damageCd = 0; display = 0;
+    if (!resume) s.run = { id: m.id, i: 0, left: m.seconds, elapsed: 0, hits: 0, alerted: !!police.level, from: m.id === 'help' ? m.stops[0].point : undefined };
     offer = null;
     delay = 40 + Math.random() * 60;
     previous = { mode: env.mode, custom: { ...env.custom } };
@@ -182,9 +187,17 @@ export function createCareer(game) {
     swap(m.id === 'welcome' && !s.run.i ? s.ride : m.ride, resume ? s.run.pose : null);
     checkpoint();
     intro = game.cinema ? 1.7 : 0;
-    hud.toast(m.line, 5);
+    hud.toast(m.radio?.[s.run.i] || m.line, 5);
   }
-  function end(message) {
+  function end(message, won = false) {
+    tab = jobs.includes(m) ? 1 : 0;
+    if (!won) {
+      s.cleanStreak = 0;
+      retry = m;
+      result = row(m.title, message, button('retry','Retry'));
+    }
+    display = 0;
+    badge.removeAttribute('data-state');
     fx.clear();
     env.setMode(previous.mode);
     Object.assign(env.custom, previous.custom);
@@ -196,7 +209,7 @@ export function createCareer(game) {
     // A race ends at speed. Let the player brake before exchanging the loaner.
     returnLoan = game.car === vehicle && vehicle.variant !== s.ride;
     if (returnLoan && game.driving && !game.busy && vehicle.speed < 1.3) swap(s.ride);
-    notice = message;
+    notice = '';
     hud.toast(message, 5);
     save();
   }
@@ -211,7 +224,7 @@ export function createCareer(game) {
   }
   panel.onclick = (e) => {
     const a = e.target.closest('button')?.dataset.do;
-    if (!a) return;
+    if (!a || !panel.contains(e.target) || e.target.closest('button').disabled) return;
     notice = '';
     if (a === 'close') return toggle();
     if (a.startsWith('tab')) tab = Number(a.slice(-1));
@@ -263,8 +276,11 @@ export function createCareer(game) {
           swap(id);
         });
       } else {
-        const item = a === 'story' ? story[s.chapter] : a === 'help' ? offer : jobs.find((j) => j.id === a);
-        if (item?.service && police?.level) notice = 'Pehle wanted level clear karo.';
+        const replay = a.startsWith('replay-') ? Number(a.slice(7)) : -1;
+        const item = a === 'retry' ? retry : replay >= 0 && replay < s.chapter ? story[replay]
+          : a === 'story' ? story[s.chapter] : a === 'help' ? offer : jobs.find((j) => j.id === a);
+        if (item && (!s.health || !s.fuel)) notice = 'Garage · Repair or refuel first';
+        else if (item?.service && police?.level) notice = 'Pehle wanted level clear karo.';
         else if (item && s.rep >= (item.rep || 0)) {
           start(item);
           return toggle();
@@ -294,6 +310,7 @@ export function createCareer(game) {
       if (car.impact > 5 && damageCd <= 0) {
         s.health = Math.max(0, s.health - (car.impact - 4) * 1.2);
         damageCd = 0.7;
+        if (s.run) s.run.hits++;
       }
     }
     if ((flush += dt) > 5) {
@@ -309,6 +326,8 @@ export function createCareer(game) {
         );
       const r = s.run,
         stop = m.stops[r.i];
+      if (r.i) r.elapsed += dt;
+      if (police.level) r.alerted = true;
       const d = Math.hypot(car.x - target.x, car.z - target.z);
       const gap = fx.update(dt, car, d, driving && m.service && r.i > 0);
       if (gap > 75) return end('Mission failed · VIP convoy lost');
@@ -322,13 +341,21 @@ export function createCareer(game) {
         near = d <= (gate ? 16 : 10) && Math.abs(car.y - target.y) < 3;
       const ready = driving && !game.busy && near && gap < 30 && (gate || car.speed < 1.3);
       hold = ready ? hold + dt : 0;
-      if (ready && (gate || hold >= 0.65)) {
+      const dwell = m.dwell?.[r.i] ?? .65;
+      if (ready && (gate || hold >= dwell)) {
         if (m.id === 'welcome' && !r.i) swap(m.ride);
+        const prev = s.records[m.id];
         const reward = completeStop(s, m);
-        if (reward) return end(m.title + ' ✓  +' + money(reward) + ' · ' + s.rep + ' REP');
+        if (reward) {
+          const grade = runGrade(r, m), record = s.records[m.id];
+          const pb = prev && record.time < prev.time;
+          const summary = timeText(r.elapsed) + ' · ' + r.hits + ' impacts' + (r.alerted ? ' · Police alert' : '');
+          result = row(m.title + (pb ? ' · Personal best' : ''), summary + ' · +' + money(reward), '<b class="medal">' + grade + '</b>');
+          return end(grade + ' rank · +' + money(reward) + ' · ' + (pb ? 'Personal best' : m.title), true);
+        }
         checkpoint();
         hud.toast(
-          m.id === 'auto'
+          m.radio ? m.radio[r.i] : m.id === 'auto'
             ? 'Fare meter · ' + money(Math.floor(r.i / 2) * 500) + ' / ₹2,000'
             : stop.action === '+'
               ? 'Sawaari baith gayi'
@@ -340,30 +367,50 @@ export function createCareer(game) {
         display = 0;
         return;
       }
+      if ((display -= dt) > 0) return;
       const angle = Math.atan2(target.x - car.x, target.z - car.z) - car.yaw;
-      const bearing = ['↑', '↖', '←', '↙', '↓', '↘', '→', '↗'][
-        ((Math.round((angle * 4) / Math.PI) % 8) + 8) % 8
-      ];
-      const action = !driving
-        ? 'Gaadi mein baitho'
-        : gap >= 30
-          ? 'Wait for VIP'
-          : near && !gate
-            ? 'Ruko'
-            : { '+': 'Pickup', '-': 'Drop', '>': 'Gate', '=': 'Stop' }[stop.action];
-      hint = `${near ? '' : bearing} ${action} · ${target.name} · ${Math.round(d)} m${r.i && m.seconds ? ' · ' + clock(r.left) : ''}`;
-    } else if ((delay -= dt) < 0) {
-      delay = 45 + Math.random() * 60;
-      incident(car);
-    }
-    if ((display -= dt) <= 0) {
-      display = 0.15;
-      badge.innerHTML = `<b>J　${m ? m.title + '　' + (s.run.i + 1) + '/' + m.stops.length : money(s.cash) + ' · ' + s.rep + ' REP'}</b>
-        <span>${!s.fuel || !s.health ? 'Garage · service needed' : hint || status()}</span>`;
+      const bearing = bearings[((Math.round(angle * 4 / Math.PI) % 8) + 8) % 8];
+      const action = !driving ? 'Gaadi mein baitho' : gap >= 30 ? 'Wait for VIP'
+        : near && !gate ? ready ? 'Hold ' + Math.ceil((dwell-hold)*10)/10 + 's' : 'Stop'
+        : m.objectives?.[r.i] ?? actionText[stop.action];
+      const distance = d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m';
+      const timed = r.i && m.seconds;
+      const time = timed ? clock(Math.ceil(r.left)) : r.i ? clock(r.elapsed) : 'To start';
+      const extra = m.service && police.approach ? 'Check post · ' + CHECK_SPEED + ' km/h'
+        : m.escort && r.i ? 'Convoy ' + Math.round(gap) + ' m' : r.hits ? r.hits + ' impacts' : r.alerted ? 'Alerted' : 'Clean';
+      hint = (near ? '' : bearing + ' ') + action + ' · ' + target.name;
+      renderBadge(m.title + '　' + (r.i + 1) + '/' + m.stops.length, hint,
+        distance + '　·　' + time + '　·　' + extra, ready && !gate ? hold/dwell : r.i/m.stops.length,
+        timed && r.left <= 30 ? 'urgent' : m.service === 'police' ? 'duty' : 'running');
+      display = ready && !gate ? .07 : .15;
+    } else {
+      if ((delay -= dt) < 0) {
+        delay = 45 + Math.random() * 60;
+        incident(car);
+      }
+      if ((display -= dt) > 0) return;
+      renderBadge(money(s.cash) + ' · ' + s.rep + ' REP', hint || (retry ? 'Retry · ' + retry.title : status()), '', 0, 'idle');
+      display = .25;
     }
   }
+  function renderBadge(title, hint, meta, progress, state) {
+    if (!hudTitle) {
+      badge.innerHTML = '<b></b><span></span><small></small><i></i>';
+      [hudTitle, hudHint, hudMeta, meter] = badge.children;
+    }
+    setText(hudTitle, 'J　' + title);
+    setText(hudHint, !s.fuel || !s.health ? 'Garage · service needed' : hint);
+    setText(hudMeta, meta);
+    if (badge.dataset.state !== state) badge.dataset.state = state;
+    const value = 'scaleX(' + progress.toFixed(2) + ')';
+    if (meter.style.transform !== value) meter.style.transform = value;
+  }
   function refresh() {
-    if (!active) badge.textContent = 'J　Story';
+    if (!active) {
+      hudTitle = null;
+      badge.removeAttribute('data-state');
+      badge.textContent = 'J　Story';
+    }
   }
   refresh();
   window.addEventListener('pagehide', () => {
@@ -371,6 +418,14 @@ export function createCareer(game) {
   });
   return {
     toggle,
+    fine(amount) {
+      if (!active) return 0;
+      const paid = Math.min(s.cash, amount);
+      s.cash -= paid;
+      s.cleanStreak = 0;
+      save();
+      return paid;
+    },
     update(dt) {
       if (active) update(dt);
     },

@@ -1,6 +1,7 @@
 // Browser integration with deterministic physics ticks. Move between checkpoints
 // directly to cover the whole campaign without a real-time cross-city drive.
 import { launch, openPage } from './headless.mjs';
+import { driveEscort } from './drive-escort.mjs';
 import assert from 'node:assert/strict';
 const mobile = process.argv.includes('--mobile');
 const { browser, context } = await launch(mobile ? { mobile, width: 844, height: 390 } : {});
@@ -30,8 +31,6 @@ try {
       const put = (v, q) => Object.assign(v, { x: q.x, y: q.y, z: q.z, vx: 0, vz: 0, spin: 0, speed: 0, vf: 0 });
       put(g.car, p);
       for (const v of g.traffic.vehicles) if (Math.hypot(v.x - p.x, v.z - p.z) < 18) g.traffic.hide(v);
-      // Simulate a convoy that arrived together rather than outrunning it.
-      if (c.escort) put(c.escort, p);
       for (let j = 0; j < 24 && c.state.run?.i === i; j++) __step(1 / 30, [], false);
       return {
         stop: p.name,
@@ -128,7 +127,20 @@ try {
       }
       if (i === 5) assert.equal(await page.evaluate(() => __env.core.custom.rain), 1);
       let steps = 0;
-      while ((await state()).run && steps++ < 12) await atStop();
+      if (i === 3) {
+        // The VIP is solid. Drive both vehicles through the actual course
+        // instead of stacking them inside one another at the next gate.
+        await page.evaluate(() => {
+          const { car, career, traffic } = __game;
+          const {x, y, z} = career.target;
+          Object.assign(car, {x, y, z, yaw: Math.PI, vx: 0, vz: 0, speed: 0, spin: 0, vf: 0});
+          for (const v of traffic.near(x,z,18)) traffic.hide(v);
+        });
+        const escort = await driveEscort(page);
+        assert.deepEqual(escort.stages, [0, 1, 2, 3], JSON.stringify(escort));
+        assert.ok(escort.gap > 7 && escort.gap < 30, JSON.stringify(escort));
+        steps = escort.stages.length;
+      } else while ((await state()).run && steps++ < 12) await atStop();
       assert.equal((await state()).chapter, i + 1, 'chapter ' + (i + 1));
       assert.equal(await page.evaluate(() => __env.core.custom.hour), 14);
       console.log('PASS chapter', i + 1, steps);

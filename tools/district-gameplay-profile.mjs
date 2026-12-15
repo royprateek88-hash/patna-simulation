@@ -3,13 +3,20 @@
 import { launch, openPage } from './headless.mjs';
 
 const settled = process.argv.includes('--settled');
+const chase = process.argv.includes('--chase');
+// Chromium slows the page CPU only. This does not emulate a mobile or integrated GPU.
+const cpu = Number(process.argv.find(v=>v.startsWith('--cpu='))?.slice(6) ?? 1);
+if (!Number.isFinite(cpu) || cpu < 1 || cpu > 8) throw Error('Expected --cpu=1..8');
+const frameCount = Number(process.argv.find(v=>v.startsWith('--frames='))?.slice(9) ?? 360);
+if (!Number.isInteger(frameCount) || frameCount < 120 || frameCount > 7200) throw Error('Expected --frames=120..7200');
 const at = process.argv.includes('--market') ? 'hathwa-market' :
   process.argv.find(arg => arg.startsWith('--at='))?.slice(5);
 const allPresets = ['low', 'balanced', 'high', 'ultra'];
 const requested = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
 if (requested.some(preset => !allPresets.includes(preset))) throw Error('Unknown quality preset');
 const presets = requested.length ? requested : allPresets;
-const { browser, context } = await launch({ width: 1280, height: 720 });
+const viewport = process.argv.includes('--1080p') ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
+const { browser, context } = await launch(viewport);
 let failures = 0;
 await context.addInitScript(() => {
   let seed = 12345;
@@ -25,13 +32,16 @@ try {
     try {
       await page.waitForFunction(() => window.__game && !document.getElementById('loading'), null, { timeout: 120000 });
       const loadMs = performance.now() - start, loadMB = net.bytes / 1e6;
+      const cdp = await context.newCDPSession(page);
+      if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate:cpu });
       if (settled) {
         await page.evaluate(async () => {
           for (let i = 0; i < 90; i++) await new Promise(requestAnimationFrame);
         });
       }
+      if (chase) await page.evaluate(()=>window.__game.police.report('vehicle',5));
       await page.keyboard.down('w');
-      const result = await page.evaluate(async () => {
+      const result = await page.evaluate(async (frames) => {
         const g = window.__game, actor = g.mode === 'car' ? g.car : g.walker;
         const startX = actor.x, startZ = actor.z;
         const times = [], draws = [];
@@ -43,11 +53,11 @@ try {
           if (scene === g.scene && camera === g.camera) rendered = true;
           return originalRender.call(this, scene, camera);
         };
-        let previous = performance.now(), missing = 0, nearTraffic = 0, nearPeople = 0;
-        const deadline = previous + 60000;
+        let previous = performance.now(), missing = 0, maxPatrols = 0, nearTraffic = 0, nearPeople = 0;
+        const deadline = previous + Math.max(60000, frames * 100);
         try {
           renderer.info.reset();
-          while (times.length < 360 && performance.now() < deadline) {
+          while (times.length < frames && performance.now() < deadline) {
             await new Promise(requestAnimationFrame);
             if (g.world.streetTiles && !g.world.streetTiles.coreReady(g.camera.position, actor)) missing++;
             // Streaming uploads also issue draws when the old image is held.
@@ -59,6 +69,7 @@ try {
             rendered = false;
             renderer.info.reset();
             if (times.length % 15 === 1) {
+              maxPatrols = Math.max(maxPatrols,g.police.active.length);
               nearTraffic = Math.max(nearTraffic, g.traffic.near(actor.x, actor.z, 120).length);
               nearPeople = Math.max(nearPeople, g.crowd.people.filter(p => Math.hypot(p.x - actor.x, p.z - actor.z) < 120).length);
             }
@@ -67,30 +78,39 @@ try {
           renderer.render = originalRender;
           renderer.info.autoReset = autoReset;
         }
-        if (times.length < 360) throw Error('Fewer than 360 gameplay frames rendered in 60 seconds');
+        if (times.length < frames) throw Error('Rendered only ' + times.length + '/' + frames + ' gameplay frames before timeout');
         const gl = renderer.getContext(), gpu = gl.getExtension('WEBGL_debug_renderer_info');
         const mean = values => values.reduce((total, value) => total + value, 0) / values.length;
+        // Count actual draws, including the time spent waiting on held frames.
+        // The slowest 60-frame window separates sustained dips from single spikes.
+        let rolling = 0, worst = 0;
+        for (let i=0; i<times.length; i++) {
+          rolling += times[i] - (times[i-60] || 0);
+          if (i>=59) worst = Math.max(worst,rolling);
+        }
         times.sort((a, b) => a - b);
         return {
+          frames, seconds: mean(times)*frames/1000, slowest60: 60000/worst,
+          latePct: 100 * times.filter(ms=>ms>1000/60+1).length / frames,
           fps: 1000 / mean(times), low1: 1000 / mean(times.slice(-Math.ceil(times.length * .01))),
           p95: times[Math.ceil(times.length * .95) - 1], p99: times[Math.ceil(times.length * .99) - 1],
           deckTraffic:g.traffic.vehicles.filter(v=>v.active && /^Ashok Rajpath (Science College|BN College)/.test(g.traffic.paths[v.lane]?.name)).length,
-          drawCalls: mean(draws), missing, nearTraffic, nearPeople,
+          drawCalls: mean(draws), budget: g.pacing.budget, maxPatrols, scale: g.pacing.renderScale, missing, nearTraffic, nearPeople,
           distance: Math.hypot(actor.x - startX, actor.z - startZ),
           streamedMiB: g.world.streetTiles ? g.world.streetTiles.bytes / 1048576 : null,
           rain: g.ENV.rain, workerError: g.world.streetTiles?.lastError,
           gpu: gpu ? gl.getParameter(gpu.UNMASKED_RENDERER_WEBGL) : null,
         };
-      });
+      }, frameCount);
       await page.keyboard.up('w');
-      const cdp = await context.newCDPSession(page);
+      if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', {rate:1});
       const heap = await cdp.send('Runtime.getHeapUsage');
       let retainedHeapMiB;
       if (settled) {
         await cdp.send('HeapProfiler.collectGarbage');
         retainedHeapMiB = (await cdp.send('Runtime.getHeapUsage')).usedSize / 1048576;
       }
-      console.log(JSON.stringify({ q, loc, at:query.get('at'), loadMs, loadMB, heapMiB: heap.usedSize / 1048576, retainedHeapMiB, ...result, errors }));
+      console.log(JSON.stringify({ q, loc, cpu, chase, viewport, at:query.get('at'), loadMs, loadMB, heapMiB: heap.usedSize / 1048576, retainedHeapMiB, ...result, errors }));
       if (q === 'high' && !settled) {
         await page.screenshot({ path: new URL('./results/' + loc + '-high.jpg', import.meta.url).pathname, type: 'jpeg', quality: 82 });
       }

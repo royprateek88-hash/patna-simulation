@@ -84,14 +84,14 @@ export function screenEffects(renderer, compact, force, options = {}) {
     pixel: { value: new THREE.Vector2() }, aoPixel: { value: new THREE.Vector2(1, 1) },
     glow1Pixel: { value: new THREE.Vector2() },
     projection: { value: new THREE.Matrix4() }, inverseProjection: { value: new THREE.Matrix4() }, inverseView: { value: new THREE.Matrix4() },
-    ...WU, wet: { value: 0 }, aoStrength: { value: 0 }, toneMappingExposure: { value: 1 }, bloom: { value: .4 }, grade: { value: 1 }, warmth: { value: 0 },
+    ...WU, wetRange: { value: 110 }, wet: { value: 0 }, aoStrength: { value: 0 }, toneMappingExposure: { value: 1 }, bloom: { value: .4 }, grade: { value: 1 }, warmth: { value: 0 },
   };
   const material = pass(`
     varying vec2 screenUV;
     uniform sampler2D source, depth, aoMap, glow0, glow1, glow2;
     uniform vec2 pixel, aoPixel, glow1Pixel;
     uniform mat4 projection, inverseProjection, inverseView;
-    uniform float wet, aoStrength, bloom, grade, warmth;
+    uniform float wet, wetRange, aoStrength, bloom, grade, warmth;
     #include <tonemapping_pars_fragment>
     ${WET_DECL}
     ${WET_GLSL}
@@ -174,7 +174,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
           }
           float pud = clamp(scene.a - 2., 0., 1.) * step(.001, wet);
           float mask = max(clamp(scene.a - 1., 0., 1.) * wet, pud);
-          if (mask > .03 && dist < 110.) {
+          if (mask > .03 && dist < wetRange) {
             vec3 px = dFdx(p), py = dFdy(p);
             vec3 n = normalize(cross(px, py) + vec3(0., 0., 1e-10));
             if (dot(n, p) > 0.) n = -n;
@@ -182,7 +182,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
             // the mark (a decal, an edge pixel) must not mirror the street below it upside down
             float facing = smoothstep(.62, .85, (inverseView * vec4(n, 0.)).y);
             float stable = 1. - smoothstep(.12, .7, (length(px) + length(py)) / max(1., dist * .06));
-            float gate = facing * stable * mask * (1. - smoothstep(70., 110., dist));
+            float gate = facing * stable * mask * (1. - smoothstep(wetRange * .63636, wetRange, dist));
             if (gate > .005) {
               // the film of water is not flat: wobble the mirror with the same pattern every frame
               vec3 world = (inverseView * vec4(p, 1.)).xyz;
@@ -355,7 +355,11 @@ export function screenEffects(renderer, compact, force, options = {}) {
     uniforms.projection.value.copy(camera.projectionMatrix);
     uniforms.inverseProjection.value.copy(camera.projectionMatrixInverse);
     uniforms.inverseView.value.copy(camera.matrixWorld);
-    uniforms.wet.value = budget > 1 && !force ? 0 : wet;
+    // Keep the area around the car reflective even in the busiest streets.
+    // Ease the far edge in and out without swapping shaders.
+    const range = options.balanced && !force && budget ? (budget > 1 ? 34 : 65) : 110;
+    uniforms.wetRange.value += (range - uniforms.wetRange.value) * .10;
+    uniforms.wet.value = budget > 1 && !force && !options.balanced ? 0 : wet;
     uniforms.toneMappingExposure.value = bright.exposure.value = renderer.toneMappingExposure;
     finish.time.value = performance.now() * .001;
     const previous = renderer.getRenderTarget(), cleared = renderer.autoClear;
@@ -363,10 +367,13 @@ export function screenEffects(renderer, compact, force, options = {}) {
     renderer.render(scene, camera);
     renderer.shadowMap.needsUpdate = false;
     // Under sustained frame drops the AO goes first; the grade stays so the look is stable.
-    const ao = (force || budget === 0) ? ensureAO(camera, w, h) : null;
+    const targetAO = (force || !budget) && aoMode ? 1.02 : 0;
+    const strength = options.balanced && !force && aoMode
+      ? THREE.MathUtils.clamp(targetAO, uniforms.aoStrength.value - .085, uniforms.aoStrength.value + .085) : targetAO;
+    const ao = strength > .001 ? ensureAO(camera, w, h) : null;
     if (ao) {
       ao.render(renderer, null, target);
-      uniforms.aoMap.value = ao.gtaoMap; uniforms.aoStrength.value = 1.02;
+      uniforms.aoMap.value = ao.gtaoMap; uniforms.aoStrength.value = strength;
       uniforms.aoPixel.value.set(1 / ao.width, 1 / ao.height);
     } else uniforms.aoStrength.value = 0;
     renderer.autoClear = false;

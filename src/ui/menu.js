@@ -11,7 +11,7 @@ const PRESETS = [['auto', 'Auto'], ['low', 'Low'], ['balanced', 'Balanced'], ['h
 const NOTES = {
   auto: 'Picks a preset for this device.',
   low: 'For phones and older laptops: no post-processing, shorter view.',
-  balanced: 'Bloom and anti-aliasing, lighter shadows.',
+  balanced: 'Adaptive contact shadows, bloom and wet roads. Targets 60 FPS.',
   high: 'Everything on. Resolution adapts to keep frames smooth.',
   ultra: 'Sharpest shadows, most people and trees; resolution adapts to hold the frame rate.',
 };
@@ -68,7 +68,7 @@ export function createMenu({ settings, save, apply, quality, actions, getStarter
     for (const button of root.querySelectorAll('.seg button')) button.classList.toggle('on', button.dataset.value === settings.quality);
     const chosen = settings.quality, differs = chosen !== 'auto' && chosen !== quality;
     note.innerHTML = NOTES[chosen] + (differs ? ' <button data-act="reload">Reload to apply</button>' : chosen === 'auto' ? ` Running ${quality}.` : '');
-    root.querySelector('[data-key="ao"]').disabled = quality === 'low' || quality === 'balanced';
+    root.querySelector('[data-key="ao"]').disabled = quality === 'low';
   }
   function show(pane) { for (const p of panes) p.classList.toggle('hidden', p.dataset.pane !== pane); }
   function toggle(next = !open) {
