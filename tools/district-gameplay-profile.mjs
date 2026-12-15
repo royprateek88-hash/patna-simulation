@@ -8,6 +8,9 @@ const strict60 = process.argv.includes('--strict60');
 const settled = process.argv.includes('--settled');
 const chase = process.argv.includes('--chase');
 const weather = process.argv.includes('--clear') ? 'clear' : 'monsoon';
+// Reproduce a high-DPI laptop night drive using the actual Auto selection:
+// node tools/district-gameplay-profile.mjs auto --retina --night --clear --loc=marine-drive --frames=600
+const hour = process.argv.includes('--night') ? '20.6' : '15';
 const laptop = process.argv.includes('--laptop');
 const cruise = process.argv.includes('--cruise');
 const only = process.argv.find(v=>v.startsWith('--loc='))?.slice(6);
@@ -21,9 +24,9 @@ const at = process.argv.includes('--market') ? 'hathwa-market' :
   process.argv.find(arg => arg.startsWith('--at='))?.slice(5);
 const allPresets = ['low', 'balanced', 'high', 'ultra'];
 const requested = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
-if (requested.some(preset => !allPresets.includes(preset))) throw Error('Unknown quality preset');
+if (requested.some(preset => preset !== 'auto' && !allPresets.includes(preset))) throw Error('Unknown quality preset');
 const presets = requested.length ? requested : allPresets;
-const viewport = process.argv.includes('--1080p') ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
+const viewport = process.argv.includes('--retina') ? { width:1512, height:875, scale:2 } : process.argv.includes('--1080p') ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
 const { browser, context } = await launch(viewport);
 // Exercise the browser's low-memory / four-core device hint independently
 // of CPU throttling. This does not limit hardware or GPU throughput.
@@ -40,7 +43,8 @@ await context.addInitScript(() => {
 try {
   for (const q of presets) for (const loc of only ? [only] : at ? ['marine-drive'] : ['marine-drive', 'patna-junction']) {
     const start = performance.now();
-    const query = new URLSearchParams({ debug: '', autostart: '', loc, q, mode: 'custom', hour: '15', weather });
+    const query = new URLSearchParams({ debug: '', autostart: '', loc, q, mode: 'custom', hour, weather });
+    if (q === 'auto') query.delete('q');
     if (at) query.set('at', at);
     const { page, net, errors } = await openPage(context, '?' + query);
     try {
@@ -168,7 +172,7 @@ try {
         await cdp.send('HeapProfiler.collectGarbage');
         retainedHeapMiB = (await cdp.send('Runtime.getHeapUsage')).usedSize / 1048576;
       }
-      console.log(JSON.stringify({ q, loc, weather, laptop, cpu, chase, cruise, viewport, at:query.get('at'), loadMs, loadMB, heapMiB: heap.usedSize / 1048576, retainedHeapMiB, ...result, errors }));
+      console.log(JSON.stringify({ q, loc, hour, weather, laptop, cpu, chase, cruise, viewport, at:query.get('at'), loadMs, loadMB, heapMiB: heap.usedSize / 1048576, retainedHeapMiB, ...result, errors }));
       if (q === 'high' && !settled) {
         await page.screenshot({ path: new URL('./results/' + loc + '-high.jpg', import.meta.url).pathname, type: 'jpeg', quality: 82 });
       }

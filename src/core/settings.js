@@ -43,6 +43,8 @@ export function autoQuality() {
   const phone = Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
   if (touch) return !phone && memory >= 6 && cores >= 6 ? 'balanced' : 'low';
   if (memory <= 4 || cores <= 4) return 'low';
-  return 'high';
+  // A high thread count says little about GPU throughput, especially
+  // with a Retina backing buffer. Explicit High and Ultra remain available.
+  return 'balanced';
 }
 export const isTouch = () => matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
