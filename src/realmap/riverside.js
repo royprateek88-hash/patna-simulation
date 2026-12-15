@@ -205,11 +205,16 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
   // ---------- floodplain / diara / channel bed mesh (1 km tiles, 10 m grid) ----------
   const fieldMat = floodplainMaterial();
   // [rx-ground] per-vertex layer weights for the PBR splat: (sand, wet sand / silt, grass, channel mud)
+  // Planted diara around the curved channel opposite the convention centre.
+  // Blend into the regional mask beyond the sampled bend.
+  const diara = (x,z) => x<390 || x>1100 || z<0 || z>1000 ? 0 :
+    smooth(390,480,x)*smooth(1100,900,x)*smooth(0,150,z)*smooth(1000,800,z);
   const gwAt = (x, z, d, dr, mainK) => {
     const s = d - M.beach(x, z);
     const n2 = 0.5 + 0.5 * Math.sin(x * 0.0093 + z * 0.0051 + Math.sin(z * 0.0031) * 2) * Math.sin(z * 0.0079 - x * 0.0047);
     let grass = smooth(0.55, 0.85, n2) * smooth(30, 60, dr) * smooth(-20, -60, s) * 0.6;
     grass = Math.max(grass, (mainK ? 0.25 * smooth(700, 1600, dr) : 0.8) * smooth(-30, -160, s));
+    grass = Math.max(grass,diara(x,z)*smooth(-5,-32,s)*.92);
     const wet = smooth(-16, -1, s), mud = smooth(1, 8, s);
     return [Math.max(0.05, 1 - grass - wet), wet, grass, mud];
   };
@@ -263,7 +268,8 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       pos.push(x, h, z);
       col.push(...gwAt(x, z, d, dr, M.main[k]));   // [rx-ground]
       const patch = smooth(-0.2, 0.25, Math.sin(x * 0.0041 - z * 0.0023 + 0.6) * Math.sin(z * 0.0029 + x * 0.0011) + 0.15);
-      const fm = smooth(-70, -150, d) * smooth(34, 60, dr) * patch;
+      const fm = Math.max(smooth(-70, -150, d) * smooth(34, 60, dr) * patch,
+        diara(x,z)*smooth(-15,-65,d)*smooth(35,80,dr));
       const [dx, dz] = fm > 0.01 ? gradDir(x, z) : [1, 0];
       fld.push(fm, dx, dz);
       return (remap[l] = pos.length / 3 - 1);
@@ -673,6 +679,29 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       stream.items.push({ mesh: im, range: 420, c: new THREE.Vector3(cx, 0, cz), r: 180 });
       kansItems.push([im, cx, cz]);
       kansCount += list.length;
+    }
+    // The city bank lies outside the river flood-fill. Share the existing
+    // kans mesh and material, without advancing the river's placement RNG.
+    const reed = rng(75041), bank = [];
+    for (let z=210; z<585; z+=quality.low ? 5 : 2) {
+      for (let x=265; x<349; x+=3) {
+        const h = groundY(x,z)-WATER_Y;
+        if (h < -.12 || h > .14 || reed()>.57) continue;
+        const s = .52+reed()*.5;
+        o.position.set(x,groundY(x,z)-.06,z);
+        o.rotation.set(0,reed()*Math.PI*2,0);
+        o.scale.set(s,s*.87,s);
+        o.updateMatrix(); bank.push(o.matrix.clone());
+      }
+    }
+    if (bank.length) {
+      const im = new THREE.InstancedMesh(clump,mat,bank.length);
+      bank.forEach((m,i)=>im.setMatrixAt(i,m));
+      im.name = 'Sabhyata channel reeds'; im.receiveShadow = true;
+      im.computeBoundingSphere();
+      scene.add(im);
+      stream.items.push({mesh:im,range:320,c:im.boundingSphere.center,r:im.boundingSphere.radius});
+      kansCount += bank.length;
     }
   }
 

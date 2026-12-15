@@ -188,6 +188,8 @@ Footprints and placement come from OpenStreetMap ways 129093876 (station main bu
 Sabhyata Dwar, Biscomaun Bhawan, Gyan Bhawan, Bapu Sabhagar, Shri Krishna Memorial Hall, Kargil Chowk and the Mahatma Gandhi statue are original models built in code. Inscriptions, the statue's relief, plaque and scroll, and the Biscomaun facade are painted on canvas at load time. No photograph is included in the game.
 
 - Footprints and positions come from OpenStreetMap (© OpenStreetMap contributors, ODbL 1.0). Heights come from Google Open Buildings 2.5D Temporal (CC BY 4.0) where available.
+- The Sabhyata Dwar precinct uses [Bihar Tourism](https://tourism.bihar.gov.in/en/destinations/patna/sabhyata-dwar), [BSDMA](https://bsdma.bihar.gov.in/en/monument/Sabhyata-Dwar) and [Patna Municipal Corporation](https://pmc.bihar.gov.in/tourist.aspx) photographs as visual references.
+- [Esri World Imagery](https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer) was consulted for the layout around the old riverbank and the convention centre. No imagery tiles are distributed. The inner courtyard, roof details, planting, paths and seasonal channel profiles are artistic estimates. The game uses the existing city footprint data for exterior walls.
 - Stated facts (heights, storeys, dates, materials) come from the English Wikipedia articles on Sabhyata Dwar, Biscomaun Bhawan, Gandhi Maidan and the Gandhi statue (CC BY-SA 4.0).
 - Wikimedia Commons photographs were used only as visual reference (CC BY-SA 3.0 / 4.0):
   - "Biscoman Bhawan 01.JPG" and "Biscoman Bhawan 02.JPG" (Shivamsetu)
