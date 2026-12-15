@@ -15,7 +15,13 @@ function terraceLip(batch, ax, az, bx, bz, top, parapet, normal, color) {
 // far LOD: one quad per wall, whole bays per wall (no stretching), inset `inset` m so the near detail
 // (src/realmap/houses.js, built at the true footprint) covers it without a swap
 export function insetRing(pts, d) {
-  const n = pts.length; if (!d) return pts;
+  // Satellite and OSM rings arrive in both winding orders. With a clockwise
+  // ring the coarse wall otherwise expands in front of the detailed facade.
+  const n = pts.length;
+  let area = 0;
+  for (let i=0,j=n-1; i<n; j=i++) area += pts[j][0]*pts[i][1] - pts[i][0]*pts[j][1];
+  if (area < 0) pts = pts.slice().reverse();
+  if (!d) return pts;
   const out = [];
   for (let i = 0; i < n; i++) {
     const p = pts[(i + n - 1) % n], c = pts[i], q = pts[(i + 1) % n];

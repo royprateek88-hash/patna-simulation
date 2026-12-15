@@ -237,3 +237,17 @@ node tools/osm/clear-city-buildings.mjs tools/osm/cache/patna-additions.json --o
 node tools/osm/map-footprints.mjs
 node tools/map-footprints-check.mjs
 ```
+
+### Additional neighbourhood lanes
+
+An additional 915 residential, unclassified and service ways come from the 14 December 2026 Eastern Zone extract, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Their widths use class or clearance estimates. No lane widths in this batch are surveyed. Where a mapped way crosses a satellite detection, the bake subtracts the road reserve from the detection. The resulting polygons carry `roadClipped`. OSM outlines, named landmarks and buildings with recorded heights are protected. The paper notices, door colours, shop awnings and utility hardware are original simulated details.
+
+To rebuild from the city at 0381f93, use the updated tools with Shapely 2.1 or later and the same PBF. The number 2268 is the count of existing entries in that revision's patna-streets.json.
+
+```sh
+python3 tools/osm/patna-streets.py "$EASTERN_PBF" --extend
+python3 tools/osm/patna-streets.py "$EASTERN_PBF" --survey
+python3 tools/osm/lane-clearance.py 2268
+node tools/osm/map-footprints.mjs
+node tools/osm/streetmesh.mjs --city
+```

@@ -302,11 +302,48 @@ export function buildAtlas({ low = false } = {}) {
   cell(CELL.groundWin); plaster('#e7e2d8', 2);
   frame(0.95, 0.95, 1.3, 1.3); glass(0.95, 0.95, 1.3, 1.3); shutters(0.95, 0.95, 1.3, 1.3, SHUT[1]); grill(0.95, 0.95, 1.3, 1.3, GRILLS[0], 0.1);
   sill(0.95, 0.95, 1.3); streaks(0.95, 0.85, 1.3, 0.8);
-  // posters, a meter box and painted phone numbers
+  // Layer pasted notices over limewash. Colour and surface masks share the
+  // torn outline, so the wall grain remains visible along the exposed edge.
+  const notice = (x,y,w,h,angle,heading,sub,ink,seed) => {
+    const rngPaper=rng(seed), width=w*PX, height=h*PX;
+    const edge=new Path2D();
+    edge.moveTo(0,0); edge.lineTo(width,0); edge.lineTo(width,height*.86);
+    for(let i=12;i>=0;i--) edge.lineTo(width*i/12,height*(.88+.12*rngPaper()));
+    edge.closePath();
+    for(const g of [C,S,H,I,M]) {
+      g.save(); g.translate(X(x),Y(y+h)); g.rotate(angle); g.clip(edge);
+      g.fillStyle=g===C ? '#e2d6ad' : '#000';
+      g.fillRect(0,0,width,height);
+      if(g===C) {
+        g.fillStyle=ink; g.fillRect(0,0,width,height*.27);
+        g.textAlign='center'; g.textBaseline='middle';
+        g.font='bold '+height*.17+'px '+DEVA;
+        g.fillStyle='#fff6de'; g.fillText(heading,width/2,height*.15,width*.92);
+        g.fillStyle=ink; g.font='900 '+height*.18+'px sans-serif';
+        g.fillText(sub,width/2,height*.42,width*.92);
+        for(let i=0;i<5;i++) {
+          g.globalAlpha=.56;
+          g.fillRect(width*.08,height*(.56+i*.064),width*(.52+rngPaper()*.34),height*.024);
+        }
+        for(let i=0;i<20;i++) {
+          g.globalAlpha=.18; g.fillStyle=i%2?'#f5ecda':'#8c754d';
+          g.fillRect(rngPaper()*width,rngPaper()*height,1+rngPaper()*4,rngPaper()*2);
+        }
+      }
+      g.restore();
+    }
+  };
   cell(CELL.posters); plaster('#e6e1d6', 3);
-  for (let i = 0; i < 5; i++) { rect(0.3 + R() * 2.2, 1.0 + R() * 0.9, 0.3 + R() * 0.2, 0.4 + R() * 0.15, `hsl(${R() * 360},${6 + R() * 10}%,${48 + R() * 12}%)`); shade(0.2, 0.9, 2.8, 1.4, '#c7bfb0', 0.40); }
-  rect(2.3, 1.6, 0.45, 0.6, '#d7d4ca'); shade(2.3, 1.6, 0.45, 0.6, '#000', 0.15); rect(2.4, 1.75, 0.25, 0.2, '#22262a');
-  C.fillStyle = 'rgba(20,20,20,0.6)'; for (let k = 0; k < 10; k++) C.fillRect(X(0.4 + k * 0.14), Y(0.62), 7, 14);
+  notice(.28,1.17,.56,.79,-.04,'गणित','XI + XII','#733327',821);
+  notice(.79,1.05,.61,.84,.05,'प्रवेश','BPSC','#233f62',822);
+  notice(1.46,1.29,.52,.72,-.06,'पटना','ITI','#803a2a',823);
+  for (const x of [2.4,2.56]) raw(x,2.13,.024,1.06,'#646461');
+  raw(2.25,1.55,.5,.64,'#6b6860'); raw(2.28,1.59,.44,.56,'#b4ae9f');
+  raw(2.34,1.82,.32,.18,'#262c29');
+  for (let i=0;i<6;i++) raw(2.35+i*.048,1.88,.032,.063,i===5?'#a04c31':'#d7d9c6');
+  for (let i=0;i<3;i++) raw(2.35,1.64+i*.041,.24,.012,'#625c50');
+  // Preserve the existing random sequence of the remaining atlas cells.
+  for(let i=0;i<35;i++) R();
   // open stairwell / entrance passage
   cell(CELL.stairOpen); plaster();
   rect(0.7, 0, 1.6, 2.3, '#1d1a16'); for (let s = 0; s < 8; s++) rect(0.7, s * 0.18, 1.6, 0.05, '#3a352e');
@@ -315,9 +352,11 @@ export function buildAtlas({ low = false } = {}) {
   CELL.side.forEach((c, i) => {
     cell(c); plaster('#e9e5dc', 2 + i);
     if (i === 4) { bricks(0.4 + R(), 0.2, 1.1, 0.9); }    // plaster fallen off, bricks show
-    if (i === 5) {   // old torn posters and a painted phone number
-      for (let k = 0; k < 3; k++) { const px = 0.5 + R() * 1.8, py = 0.9 + R() * 0.6; rect(px, py, 0.40, 0.52, `hsl(${R() * 360},${10 + R() * 14}%,${48 + R() * 14}%)`); shade(px, py, 0.40, 0.52, '#cfc8b8', 0.55); shade(px, py, 0.36 * R(), 0.16, '#dad3c4', 0.5); }
-      C.fillStyle = 'rgba(30,30,30,0.45)'; for (let k = 0; k < 10; k++) C.fillRect(X(0.5 + k * 0.12), Y(0.75), 5, 11);
+    if (i === 5) {
+      notice(.55,.94,.51,.76,.04,'कंप्यूटर','DCA','#374c56',824);
+      notice(1.08,1.05,.54,.72,-.08,'कोचिंग','SSC','#814a2b',825);
+      notice(1.56,.88,.58,.76,.06,'बैच','NEET','#6d3425',826);
+      for(let k=0;k<18;k++) R();
     }
     if (i === 2) rect(1.5, 0, 0.11, W, '#7b7d78');
     if (i === 3) for (let k = 0; k < 18; k++) shade(R() * W, R() * 1.4, 0.4, 0.3, '#3a3328', 0.08);
@@ -529,7 +568,7 @@ export function buildAtlas({ low = false } = {}) {
     if (m.width !== n) { const up = document.createElement('canvas'); up.width = up.height = n; const ug = up.getContext('2d', { willReadFrequently: true }); ug.drawImage(m, 0, 0, n, n); m = up; }
     const md = m.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, n, n).data;
     for (let i = 3; i < c.length; i += 4) c[i] = md[i - 3];
-    const t = new THREE.DataTexture(new Uint8Array(c.buffer.slice(0)), n, n, THREE.RGBAFormat);
+    const t = new THREE.DataTexture(new Uint8Array(c.buffer, c.byteOffset, c.byteLength), n, n, THREE.RGBAFormat);
     t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
     t.anisotropy = low ? 4 : 8; t.needsUpdate = true;
     return t;

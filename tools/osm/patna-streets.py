@@ -15,14 +15,23 @@ rows = read('streets.json')['s']
 for i, row in read('city/street-replacements.json').items():
     rows[int(i)] = row
 rows += read('city/extra-streets.json') + read('city/osm-additions.json')['streets']
+# A follow-up pass can retain previously published way indices, then match
+# narrower lanes to the fuller building survey without moving any buildings.
+extend = '--extend' in sys.argv or '--survey' in sys.argv
+previous = read('city/patna-streets.json')['streets'] if extend else []
+rows += previous
+known = {row[4] for row in rows if len(row)>4 and isinstance(row[4],int)}
 roads = [sh.LineString(np.array(row[2]).reshape(-1, 2).cumsum(0) / 10)
          for row in rows if not row[1] and row[0] < 5 and len(row[2]) >= 4]
 existing = sh.STRtree(roads)
 buildings = []
+protected = []
 for tile in read('city/buildings/index.json')['tiles']:
     if tile.get('buildings'):
         with gzip.open(root/'city/buildings'/tile['buildings']) as f:
-            buildings.extend(sh.Polygon(b['pts']) for b in json.load(f))
+            for b in json.load(f):
+                buildings.append(sh.Polygon(b['pts']))
+                protected.append(bool(b.get('osm') or b.get('landmark') or b.get('name') or b.get('hsrc')=='recorded'))
 blocks = sh.STRtree(buildings)
 land = np.array(Image.open(root/'land.png'))
 north = 6371008.8 * math.pi / 180
@@ -57,6 +66,8 @@ def profile(t, cls, length):
 def build(ways):
     additions, lines = [], []
     for key,r,t in ways:
+        if extend and (key in known or t.get('highway') not in ('residential','unclassified','living_street','service')):
+            continue
         if t.get('highway') not in classes or t.get('access') in ('private','no') or t.get('motor_vehicle')=='no':
             continue
         if any(t.get(k,'no')!='no' for k in ['bridge','tunnel','area']) or t.get('layer','0')!='0':
@@ -66,12 +77,30 @@ def build(ways):
         if line.length<5 or a<-7200 or b<-8050 or c>5300 or d>14000:
             continue
         pts=sh.line_interpolate_point(line,[.1,.33,.5,.66,.9],normalized=True)
-        if len(set(existing.query(pts,predicate='dwithin',distance=3.5)[0]))>2:
+        if len(set(existing.query(pts,predicate='dwithin',distance=2 if extend else 3.5)[0]))>2:
             continue
         cls=classes[t['highway']]
         spec=profile(t,cls,line.length)
-        if len(blocks.query(line,predicate='dwithin',distance=spec[0]/2+.2)):
-            continue
+        nearby=blocks.query(line,predicate='dwithin',distance=spec[0]/2+.2)
+        if len(nearby):
+            if not extend or spec[1]!='estimated:class':
+                continue
+            # Round down to leave 25 cm clearance on each side. Restrict
+            # estimates to corridors wide enough for a full-sized car.
+            gap = min(sh.distance(line,blocks.geometries[nearby]))
+            width = math.floor((2*gap-.5)*10)/10
+            if width<3:
+                if '--survey' not in sys.argv or any(protected[j] for j in nearby):
+                    continue
+                # Only satellite detections conflict. Keep the mapped centreline
+                # and cut the road reserve out of those detections after baking.
+                width = min(3.6,spec[0])
+            spec[:2] = [width,'estimated:clearance']
+        if extend:
+            # Exclude short ways lying entirely on another road.
+            samples = sh.line_interpolate_point(line,np.linspace(.1,.9,11),normalized=True)
+            if len(set(existing.query(samples,predicate='dwithin',distance=3)[0]))>=8:
+                continue
         p=sh.get_coordinates(sh.line_interpolate_point(line,np.linspace(0,line.length,math.ceil(line.length/4)+1)))
         if np.isin(land[1949-((p[:,0]+7300)//8).astype(int),((p[:,1]+8100)//8).astype(int)],[1,2]).any():
             continue
@@ -79,6 +108,8 @@ def build(ways):
         additions.append([cls,0,flat,t.get('name',''),int(key),spec])
         lines.append(line)
     # Only publish components that meet existing asphalt. Preserve true cul-de-sacs.
+    if not lines:
+        return
     index=sh.STRtree(lines)
     keep=set(index.query(roads,predicate='dwithin',distance=2.5)[1])
     queue=list(keep)
@@ -89,7 +120,7 @@ def build(ways):
                 keep.add(j)
                 queue.append(j)
     print(len(keep),'connected additions,',round(sum(lines[i].length for i in keep)/1000,2),'km')
-    out={'src':'OpenStreetMap contributors, ODbL 1.0, Geofabrik 2026-12-14','streets':[additions[i] for i in sorted(keep)]}
+    out={'src':'OpenStreetMap contributors, ODbL 1.0, Geofabrik 2026-12-14','streets':previous+[additions[i] for i in sorted(keep)]}
     (root/'city/patna-streets.json').write_text(json.dumps(out,separators=(',',':'),ensure_ascii=False)+'\n')
 
 if __name__=='__main__':

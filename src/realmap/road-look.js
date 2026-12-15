@@ -654,7 +654,15 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
       float finish = 0.;
       if (detail > 0.) {
         float grit = clamp((aggregate.g - .12) * 4., -.5, .5);
-        if (isFoot > .5 && rxWN.y > .7) {
+        // Compacted shoulders collect pale stone chips and bands of silt.
+        // Blend against the same scan as the asphalt to hide straight tile edges.
+        if (isShoulder > .5) {
+          float fleck = smoothstep(.06,.34,grit) * (1.-smoothstep(.008,.052,pixel));
+          float deposits = smoothstep(.27,.71,rxN(P*.82)+.16*grit);
+          col = mix(col, dust*(.57+.54*deposits), detail*.55);
+          col += vec3(.061,.052,.039)*fleck*deposits;
+          finish = .06*deposits;
+        } else if (isFoot > .5 && rxWN.y > .7) {
           vec2 block = P / vec2(.36, .18);
           block.x += .5 * mod(floor(block.y), 2.);
           vec2 edge = (.5 - abs(fract(block) - .5)) * vec2(.36, .18);
@@ -672,6 +680,14 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
           float chipped = smoothstep(.11,.43,grit+macros-.1);
           col = mix(col,kerb * (.7 + macros + grit * .23),detail * (.84-.48*chipped));
         } else if (isFoot + isDirt + isShoulder < .5) {
+          if (isPaint < .5) {
+            // Worn local asphalt, settled grit and the cooler tar beneath patches.
+            float wear = smoothstep(.03,.23,macros+.023*grit);
+            float local = smoothstep(1.,3.,rxUV.x);
+            float grain = (1.-smoothstep(.006,.048,pixel))*grit;
+            col *= 1. + detail*(grain*.32 + (wear-.5)*.38);
+            col = mix(col, dust, local*detail*wear*wear*.18);
+          }
           vec2 grid = mat2(.96,.28,-.28,.96) * P / 5.;
           vec2 id = floor(grid);
           float seed = rxH(id);
