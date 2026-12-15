@@ -124,9 +124,9 @@ export function riverRoadOptions(sites) {
 }
 
 // ------------------------------------------------------------------------------------------------
-export function buildRiverside(scene, { land, terrain, eb, sites, stream, quality = {}, R = rng(20251205), band = {} }) {
+export function buildRiverside(scene, { land, terrain, eb, streets, sites, stream, quality = {}, R = rng(20251205), band = {} }) {
   const t0 = performance.now();
-  const M = new RiverModel(land, eb);
+  const M = new RiverModel(land, eb, streets, terrain);
   const { NX, NZ, H, D } = M;
   const add = (m, range) => { scene.add(m); if (range) stream.add(m, range); return m; };
   const rr = (a, b) => a + R() * (b - a);

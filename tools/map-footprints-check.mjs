@@ -40,12 +40,25 @@ try {
   });
   assert.equal(count,total);
   assert.equal(await page.locator('#fmap .fm-zone').textContent(),'Patna Junction');
-  assert.ok(await page.locator('#fmap .fm-flood').isVisible(), 'Submerged access road must appear in legend');
+  const warning = page.locator('#fmap .fm-flood');
+  assert.ok(await warning.isHidden(), 'Normal water should leave access roads dry');
   await page.mouse.move(480,270);
   await page.mouse.wheel(0,-1200);
   await page.evaluate(()=>{for(let i=0;i<8;i++) __step(1/60,[],true);});
   if (process.argv[2]) await page.screenshot({path:process.argv[2]});
   await page.evaluate(()=>{__game.fullmap.close();__step(1/60,[],true);});
+  await page.evaluate(async()=>{
+    const {WET,LEVEL_MAX}=await import('/src/env/wet.js');
+    WET.level=LEVEL_MAX;
+    __game.fullmap.openMap();
+  });
+  await warning.waitFor({state:'visible',timeout:5000});
+  await page.evaluate(async()=>{
+    __game.fullmap.close();
+    (await import('/src/env/wet.js')).WET.level=0;
+    __game.fullmap.openMap();
+  });
+  await warning.waitFor({state:'hidden',timeout:5000});
   assert.deepEqual(errors,[]);
   console.log({count});
 } finally { await browser.close(); }

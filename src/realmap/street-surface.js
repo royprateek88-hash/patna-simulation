@@ -4,7 +4,7 @@ import * as THREE from '../../lib/three.module.min.js';
 // junctions are merged shapes instead of overlapping ribbons. Layers are disjoint and lie in one plane
 // just above the ground; triangles that span a fold in the terrain are split until they follow it.
 const STREET_LAYERS = [0x26282e, 0x2f3238, 0x393c43, 0x6e675c, 0xdedbd0, 0x8e8b84, 0xd4aa3c];   // asphalt grades, dusty edge, paint, footpath, yellow edge paint
-const FOOTPATH_LAYER = 5, KERB = 0.1;   // footpaths stand a kerb's height above the carriageway
+const PAINT_LAYER = 4, FOOTPATH_LAYER = 5, EDGE_PAINT_LAYER = 6, KERB = 0.1;   // footpaths stand a kerb's height above the carriageway
 // soft(x, z): the ground there is sand, scrub or farmland, where a mapped way is an earth track, not asphalt
 export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift = 0.05) {
   const view = new DataView(buffer);
@@ -99,6 +99,15 @@ export function indexStreetContacts(t,size) {
   t.offsets=offsets;
 }
 
+// Adjacent paint and asphalt rings are rounded separately in the tile bake.
+// Allow 2 mm at a paint edge only. The determinant scales with edge length.
+function beyondPaintEdge(x, z, ax, az, bx, bz, cross) {
+  if (cross >= 0) return false;
+  const dx = ax-bx, dz = az-bz;
+  const t = Math.max(0, Math.min(1, ((x-bx)*dx+(z-bz)*dz)/(dx*dx+dz*dz)));
+  return (x-bx-t*dx)**2 + (z-bz-t*dz)**2 > .002**2;
+}
+
 export function streetLiftAt(walk, size, lift = .05) {
   return (x, z) => {
     const t = walk.get(Math.floor(x / size) + ':' + Math.floor(z / size));
@@ -112,7 +121,13 @@ export function streetLiftAt(walk, size, lift = .05) {
       const d1 = (x - X[b]) * (Z[a] - Z[b]) - (X[a] - X[b]) * (z - Z[b]);
       const d2 = (x - X[c]) * (Z[b] - Z[c]) - (X[b] - X[c]) * (z - Z[c]);
       const d3 = (x - X[a]) * (Z[c] - Z[a]) - (X[c] - X[a]) * (z - Z[a]);
-      if ((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)) continue;
+      if ((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)) {
+        if (t.layer[a] !== PAINT_LAYER && t.layer[a] !== EDGE_PAINT_LAYER) continue;
+        const sign = d1+d2+d3 < 0 ? -1 : 1;
+        if (beyondPaintEdge(x,z,X[a],Z[a],X[b],Z[b],sign*d1) ||
+            beyondPaintEdge(x,z,X[b],Z[b],X[c],Z[c],sign*d2) ||
+            beyondPaintEdge(x,z,X[c],Z[c],X[a],Z[a],sign*d3)) continue;
+      }
       return lift + (t.layer[a] === FOOTPATH_LAYER ? KERB : 0);
     }
     return null;

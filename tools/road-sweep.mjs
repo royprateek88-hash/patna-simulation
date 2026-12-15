@@ -23,6 +23,7 @@ let buildings = 0,
   dividers = 0,
   props = 0,
   samples = 0,
+  missingSurface = 0,
   unpublished = 0;
 try {
   const { page, errors } = await openPage(context, '?capture&loc=patna-junction&q=low');
@@ -46,7 +47,7 @@ try {
             x = ax + (bx - ax) * t,
             z = az + (bz - az) * t,
             key = Math.floor(x / size) + ':' + Math.floor(z / size);
-          if (!W.streetTiles.byKey.has(key)) continue;
+          if (!W.streetTiles.byKey.has(key)) throw Error('No district for street '+id+' at '+key);
           if (!tiles.has(key)) tiles.set(key, []);
           ids.add(id);
           tiles
@@ -156,7 +157,9 @@ try {
           }
           return { key, published: tile.published === true, counts, hits };
         }
+        const gaps = [];
         for (const [sx, sz, cls, name] of list) {
+          if (W.streetLiftAt(sx,sz) == null) gaps.push([sx,sz,cls,name]);
           const y = W.terrainAt(sx, sz),
             house = W.containsBuilding(sx, sz, 0.3);
           // The player checks both the terrain bounds and the local collision grid.
@@ -187,7 +190,7 @@ try {
             throw Error('Invalid recovery at ' + [px, pz]);
           recovery.push([px, pz, ok, distance]);
         }
-        return { key, recovery, published: tile.published === true, samples: list.length, hits };
+        return { key, recovery, gaps, published: tile.published === true, samples: list.length, hits };
       },
       { key, streets },
     );
@@ -199,6 +202,7 @@ try {
     }
     for (const [, , ok] of r.recovery) ok ? recovered++ : noLane++;
     samples += r.samples;
+    missingSurface += r.gaps.length;
     if (!r.published) unpublished++;
     for (const h of r.hits) {
       if (h[4] === 'building') {
@@ -215,12 +219,13 @@ try {
   }
   if (streets) {
     console.log(JSON.stringify({ tiles: plan.keys.length, roads: plan.count, unpublished, ...coverage }));
-    if (!coverage.samples || unpublished || coverage.blocked) process.exitCode = 1;
+    if (!coverage.samples || unpublished || coverage.flooded || coverage.blocked) process.exitCode = 1;
   } else {
     console.log(
       JSON.stringify({
         tiles: plan.keys.length,
         samples,
+        missingSurface,
         recovered,
         noLane,
         unpublished,
@@ -231,7 +236,7 @@ try {
         otherSolids: solids,
       }),
     );
-    if (!samples || buildings || props || unpublished || noLane) process.exitCode = 1;
+    if (!samples || missingSurface || buildings || water || props || unpublished || noLane) process.exitCode = 1;
   }
   if (errors.length) {
     console.error(errors.join('\n'));

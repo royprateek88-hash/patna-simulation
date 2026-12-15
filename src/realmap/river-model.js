@@ -34,7 +34,7 @@ function chamfer(seed, NX, NZ, G) {
 
 export class RiverModel {
   // land: Land (classAt), eb: Carriageway (river-side carriageway, outward normal = river)
-  constructor(land, eb) {
+  constructor(land, eb, streets = [], terrain) {
     const G = G2;
     this.x0 = land.x0; this.z0 = land.z0;
     const NX = this.NX = Math.floor((land.x1 - land.x0) / G) + 1, NZ = this.NZ = Math.floor((land.z1 - land.z0) / G) + 1;
@@ -104,6 +104,7 @@ export class RiverModel {
       const x = this.x0 + i * G, z = this.z0 + j * G;
       H[k] = this.profile(x, z, D[k], this.dRoad[k]);
     }
+    fitBankAccess(this, streets, terrain);
     // ---- the floodplain joined to the embankment (mainland) vs islands and the far bank
     const main = this.main = new Uint8Array(N); sp = 0;
     const dry = (k) => R[k] === 1 && H[k] > WATER_Y + 0.05;
@@ -132,4 +133,44 @@ export class RiverModel {
   inR(x, z) { const i = Math.round((x - this.x0) / G2), j = Math.round((z - this.z0) / G2); return i >= 0 && j >= 0 && i < this.NX && j < this.NZ && this.R[i * this.NZ + j] === 1; }
   // bilinear-ish sample of a node field (nearest node)
   sample(arr, x, z) { const i = Math.max(0, Math.min(this.NX - 1, Math.round((x - this.x0) / G2))), j = Math.max(0, Math.min(this.NZ - 1, Math.round((z - this.z0) / G2))); return arr[i * this.NZ + j]; }
+}
+
+
+// Kacchi Dargah service access (OSM 998689864 and 998689865). The raster
+// channel crosses both arms. Estimate a low bank along their mapped lines
+// before the mainland fill and terrain handoff. Keep seasonal overtopping.
+function fitBankAccess({ H, NZ, NX, x0, z0 }, streets, terrain) {
+  const distances = new Map();
+  for (const { pts } of streets) {
+    const [x, z] = pts[0], [u, v] = pts[pts.length - 1];
+    const approach = x === -5847.5 && z === 12397.7 && u === -5427.3 && v === 12543.6;
+    const spur = x === -5501.5 && z === 12519.4 && u === -5632.1 && v === 12526.5;
+    if (!approach && !spur) continue;
+    for (let n = 1; n < pts.length; n++) {
+      const [a, b] = pts[n-1], [c, d] = pts[n];
+      const dx = c-a, dz = d-b, len2 = dx*dx + dz*dz;
+      if (!len2 || Math.max(a,c) < -5640) continue;
+      const i0 = Math.max(0, Math.floor((Math.min(a,c)-40-x0)/G2));
+      const j0 = Math.max(0, Math.floor((Math.min(b,d)-40-z0)/G2));
+      for (let i = i0; i < NX && x0+i*G2 <= Math.max(a,c)+40; i++) {
+        for (let j = j0; j < NZ && z0+j*G2 <= Math.max(b,d)+40; j++) {
+          const px = x0+i*G2-a, pz = z0+j*G2-b;
+          const t = Math.max(0, Math.min(1, (px*dx+pz*dz)/len2));
+          const dist = Math.hypot(px-t*dx, pz-t*dz), k = i*NZ+j;
+          if (dist < (distances.get(k) ?? 40)) distances.set(k, dist);
+        }
+      }
+    }
+  }
+  // Support the coarser 20 m street grid as well as the 10 m beach.
+  for (const [k, dist] of distances) {
+    const target = WATER_Y + .85 - 7 * smooth(20, 40, dist);
+    if (H[k] < target) H[k] = target;
+    // Cells crossing the viaduct wall interpolate from the inland grid.
+    const i = Math.floor(k/NZ), j = k%NZ;
+    if (terrain && !(i%2 || j%2)) {
+      const q = i/2 * terrain.nz + j/2;
+      if (terrain.h[q] < target) terrain.h[q] = target;
+    }
+  }
 }
