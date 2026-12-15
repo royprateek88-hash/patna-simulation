@@ -78,7 +78,8 @@ export function selectAppearance(person, cast, legacyCount, roll) {
   const role = rawRole || (person.zone === 'keeper' ? 'vendor' : person.zone === 'jog' ? 'everyday'
     : roll < .16 ? 'elder' : roll < .42 ? 'office' : roll < .54 ? 'vendor' : 'everyday');
   const gender = [2, 4].includes(person.tpl) ? 0 : 1;
-  let eligible = cast.filter((model) => model.role === role && (rawRole || model.gender === gender));
+  const officer = role === 'police' && person.sidewalk?.post && cast.find(model => model.checkpoint);
+  let eligible = officer ? [officer] : cast.filter((model) => !model.checkpoint && model.role === role && (rawRole || model.gender === gender));
   if (!eligible.length) eligible = cast.filter((model) => model.role === 'everyday' && model.gender === gender);
   if (!eligible.length) eligible = cast.filter((model) => model.role === role);
   if (!eligible.length) eligible = cast.filter((model) => model.role !== 'police');
@@ -93,9 +94,26 @@ export function selectAppearance(person, cast, legacyCount, roll) {
   if (model.role === 'elder') person.v = Math.min(person.v, 1.12);
 }
 
+const stanceJoints = [['LeftUpLeg',-.115],['LeftFoot',.115],['LeftArm',-.045],
+  ['RightUpLeg',.115],['RightFoot',-.115],['RightArm',.045]];
+const axis = new THREE.Vector3(), delta = new THREE.Quaternion(), parentWorld = new THREE.Quaternion();
+function dutyStance(avatar, strength) {
+  // The civilian idle is very wide. Narrow it in the character's frame
+  // before foot planting, counter-rotating the ankles to keep soles flat.
+  for (const [part, amount] of stanceJoints) {
+    const joint = avatar.bones[part];
+    joint.parent.getWorldQuaternion(parentWorld);
+    axis.set(0,0,1).applyQuaternion(avatar.root.quaternion).applyQuaternion(parentWorld.invert());
+    joint.quaternion.premultiply(delta.setFromAxisAngle(axis, amount*strength));
+  }
+}
+
 export function poseFace(avatar, motion, speed, act) {
   const { face, gt, seed } = avatar;
   if (!avatar.tpl.pedestrian || motion.facePhase === undefined) return;
+  if (avatar.tpl.checkpoint && motion.standing && !motion.fighting && speed < .5) {
+    dutyStance(avatar, 1 - THREE.MathUtils.smoothstep(speed,.04,.5));
+  }
   const time = gt + motion.facePhase * 11;
   const period = 3.9 + motion.facePhase * 2.1;
   const pulse = time % period;

@@ -876,6 +876,14 @@ export class Crowd {
       }
       if (p.seeCar && (p.mode === 'stand' || p.mode === 'sit' || p.mode === 'watch')) {
         p.head = Math.max(-1.2, Math.min(1.2, ang(Math.atan2(p.seeCar.x - p.x, p.seeCar.z - p.z) - p.yaw)));
+      } else if (p.role === 'police' && p.sidewalk?.post && p.mode === 'stand') {
+        // Pause at each end of the approach. Nearby walkers and moving
+        // vehicles take priority over the routine roadside glance.
+        const phase = t * .85 + p.ph * 2 * Math.PI;
+        const target = player && Math.abs(player.y-p.y)<1.6 && (player.x-p.x)**2+(player.z-p.z)**2<36
+          ? ang(Math.atan2(player.x-p.x,player.z-p.z)-p.yaw)
+          : .52 * Math.tanh(2.3 * Math.sin(phase)) + .08 * Math.sin(phase*.41);
+        p.head = THREE.MathUtils.clamp(target, -.96, .96);
       } else if (p.mode === 'stand' || p.mode === 'sit' || p.mode === 'follow' || p.mode === 'watch') {
         if (player && Math.abs(player.z - p.z) < 7 && Math.hypot(player.x - p.x, player.z - p.z) < 6) p.head = Math.max(-1.1, Math.min(1.1, ang(Math.atan2(player.x - p.x, player.z - p.z) - p.yaw)));
         else if (!p.G && R() < dt * 0.3) p.head = R() < 0.5 ? 0 : rr(-0.9, 0.9);
