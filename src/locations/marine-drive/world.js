@@ -318,6 +318,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     };
   }
   const tankMesh = add(buildTanks(tanks));
+  // The custom frontages carry their own signs on the actual fascia.
+  signs = signs.filter(({p}) => !/^(Mona Cinema|Regent Fun Cinemas|Khadi Mall|The Panache|Hotel Maurya Patna|Udyog Bhavan)$/i.test(p?.n));
   const signMeshes = buildSignMeshes(signs);
   for (const m of signMeshes) { add(m); onNight((n) => { m.material.emissiveIntensity = n * 0.55; }); }
   Object.assign(stats, { signs: signs.length, tanks: tanks.length, streets: streets.length, ghats: ghatZones.length });
@@ -427,7 +429,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     return r.c.elevation(r.i, r.along) + (r.u < CW_IN && r.c.gap[r.i] <= MEDIAN_MAX && !openings.get(r.c).median[r.i] ? 0.22 : 0);
   };
   W.groundAt = (x, z) => {
-    const plaza = W.dwarGround?.(x,z);
+    const plaza = W.dwarGround?.(x,z) ?? W.maidanApron?.(x,z);
     if (plaza != null) return plaza;
     for (const island of islands) if (Math.hypot(x - island.x, z - island.z) < island.radius) return island.y + 0.2;
     { const gh = river.ghatAt(x, z); if (gh !== null) return gh; }   // [real-river] ghat steps
@@ -440,7 +442,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       const t = r.u > 0 ? (r.u - PARAPET - 0.15) / (EMB * 2) : (lo - r.u) / (EMB * 2);
       if (t < 1) { const g = terrain.at(x, z); return Math.max(g, level - 0.4 - t * (EMB + level - 0.1)); }
     }
-    const surface = terrain.at(x, z);
+    const surface = W.maidanEntry?.(x,z) ?? terrain.at(x, z);
     return W.maidanTrail?.(x,z) ? Math.max(surface, GROUND+.17) : surface;
   };
   const onMain = (x, z) => {
@@ -1150,7 +1152,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const sample = (x, z) => {
       const h = W.groundAt(x, z);
       const jx = x - cityTransform.origin.x, jz = (z - cityTransform.origin.z) / cityTransform.scaleZ;
-      if (W.maidanTrail?.(x,z) || W.dwarGround?.(x,z) != null || h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.stationHome?.pavedAt(x, z) || forecourtContains(jx, jz, 1.1)) return [h, 0, 0, 0];
+      if (W.maidanTrail?.(x,z) || W.maidanEntry?.(x,z) != null || W.maidanApron?.(x,z) != null || W.dwarGround?.(x,z) != null || h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.stationHome?.pavedAt(x, z) || forecourtContains(jx, jz, 1.1)) return [h, 0, 0, 0];
       if (streetCls(x, z, groundDetailRoadMargin) >= 0 ||
           linkIndex.levelAt(x, z, h, groundDetailRoadMargin, null) ||
           streetLift(x, z) !== null) return [h, 0, 0, 0];

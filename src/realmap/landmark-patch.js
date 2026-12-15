@@ -12,7 +12,6 @@ const FH = 3.1, PLINTH = 0.45;   // city-houses.js storey height and plinth
 // Biscomaun Bhawan and the Shri Krishna Memorial Hall are rebuilt as models (LANDMARK_MODELS below).
 export const LANDMARK_SPECS = [
   { n: 'City Centre Mall', x: -254.9, z: -490.8, floors: 5, paint: 0xd9dde0, clearInside: true },   // a 4-storey arcade
-  { n: 'Udyog Bhavan', x: -400.1, z: 875, floors: 7, paint: 0xdccaa2 },
   { n: 'Srikrishna Science Centre', x: -410.6, z: 108.7, floors: 4, paint: 0xd8c39a, r: 12 },
 ];
 // The main historic block is the only long footprint at this centre. The annexes keep their own geometry.
@@ -24,6 +23,30 @@ function isCourtMain(x, z, span) {
 // Buddha Smriti Park (cityside.js builds the stupa itself)
 // The landmarks round Gandhi Maidan that maidan-landmarks.js rebuilds from their footprints and photographs; each
 // clears the generic footprint within `clear` m of its centre. verified / approx say what each model rests on.
+// The first edge faces the Maidan. Rectangular footprints from OSM, except
+// Maurya where the mapped hotel point and courtyard photographs guide the fit.
+export const MAIDAN_FRONTS = [
+  {id:'maurya',n:'Hotel Maurya',x:-453,z:237,w:51,d:16,yaw:1.36,h:23,clear:6,
+    verified:'Hotel Maurya POI 1356109153, pale recessed window surrounds and tall portico in hotel photographs',
+    approx:'slab outline, entrance depth, roof height and bay count'},
+  {id:'panache',n:'The Panache',x:-536.55,z:389,w:21.6,d:19.25,yaw:1.207,h:31.45,clear:7,
+    verified:'OSM way 648460609, red spandrels, central glass strip and glazed upper floors in hotel photographs',
+    approx:'bay widths, podium and roof equipment'},
+  {id:'mona',n:'Mona Cinema',x:-233,z:878.8,w:36.75,d:17.5,yaw:2.579,h:19.05,clear:8,
+    verified:'OSM way 590736678 and Mona Cinema point 1356116434',
+    approx:'arcade, cinema marquee, cladding and glazing'},
+  {id:'regent',n:'Regent Cinema',x:-330.7,z:930.4,w:20.4,d:29.3,yaw:2.859,h:15.95,clear:7,
+    verified:'OSM way 590736680 and Regent Fun Cinemas point 1464780482',
+    approx:'entrance, signage, materials and cinema volume'},
+  {id:'khadi',n:'Khadi Mall',x:-303.25,z:879.4,w:22.2,d:21.7,yaw:3.137,h:10.2,clear:7,
+    verified:'OSM way 771817579, three levels',
+    approx:'shopfront, screen detailing and colours'},
+  {id:'udyog',n:'Udyog Bhavan',x:-400.1,z:875,h:22.15,clear:13,
+    ring:[[-363.6,895.5],[-356.6,870.2],[-423.1,854.6],[-429.8,854.6],[-434.9,856.5],[-439.1,862.2],[-443.6,875],[-418.6,882.1],[-416.1,873.4],[-392.1,878.2],[-394.6,889.1]],
+    verified:'OSM way 590736674 with two rear wings facing away from the ground',
+    approx:'seven floors, facade, concrete fins and lettering'},
+];
+
 export const LANDMARK_MODELS = [
   { id: 'sabhyata', n: 'Sabhyata Dwar', x: 214.3, z: 389.1, clear: 10,
     verified: 'OSM footprint 24.6 x 6.9 m (way 875652132), 32 m high, buff and red sandstone, two-tier ogee arches on banded red columns, Megasthenes inscription, chakra roundels, stupa and lion capital on top, faces the Ganga',
@@ -46,6 +69,7 @@ export const LANDMARK_MODELS = [
   { id: 'gandhi', n: 'Mahatma Gandhi statue', x: -137.1, z: 253.5, clear: 14,
     verified: '22 m in all: 12.2 m bronze on a 7.3 m pedestal over steps (Wikipedia); standing in a shawl with two children, on a wave over a scroll lettered मेरा जीवन ही मेरा सन्देश है; chamfered pink sandstone pedestal in ashlar courses with a framed bronze relief (अंग्रेजों भारत छोड़ो : अगस्त क्रांति 1942), बापू label, white marble plaque, flood lights at the top corners (Commons photograph)',
     approx: 'the figures are the game\'s own people posed under a modelled shawl, not the sculpture; the relief is a drawn frieze; side and rear panel subjects' },
+  ...MAIDAN_FRONTS,
 ];
 export const LANDMARK_CLEAR = [{ x: -1482, z: -401, r: 40 }, ...LANDMARK_MODELS.map((L) => ({ x: L.x, z: L.z, r: L.clear }))];
 // Golghar Park, the walled garden round Golghar (OSM way 207748176, ODbL), city frame metres. Nothing but the
