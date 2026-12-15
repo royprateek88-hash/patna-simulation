@@ -420,6 +420,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     return r.c.elevation(r.i, r.along) + (r.u < CW_IN && r.c.gap[r.i] <= MEDIAN_MAX && !openings.get(r.c).median[r.i] ? 0.22 : 0);
   };
   W.groundAt = (x, z) => {
+    const plaza = W.dwarGround?.(x,z);
+    if (plaza != null) return plaza;
     for (const island of islands) if (Math.hypot(x - island.x, z - island.z) < island.radius) return island.y + 0.2;
     { const gh = river.ghatAt(x, z); if (gh !== null) return gh; }   // [real-river] ghat steps
     const r = index.query(x, z, 36, -1, q);
@@ -788,7 +790,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         const plaza = forecourtTrees.get(tile.key);
         const nearTemple = Math.abs((tile.x + .5) * size - origin.x) < size &&
           Math.abs((tile.z + .5) * size - origin.z) < size;
-        const outsidePaving = foliage.filter(row => !parkLandmarkPaving(row[13], row[15]) &&
+        const outsidePaving = foliage.filter(row => W.dwarGround?.(row[13], row[15]) == null && !parkLandmarkPaving(row[13], row[15]) &&
           W.offRoad(row[13], row[15]) && !W.containsBuilding(row[13], row[15], row[0] < 5 ? 0.5 : 0.15) &&
           !(row[0] < 5 && (inGolgharPark(row[13], row[15]) || maidanOpen(maidanRing, row[13], row[15]))) &&
           !(nearTemple && templePlazaContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ)));
@@ -837,6 +839,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     }
   }
   Object.assign(stats, cityLandmarks(scene, W, { allB, index, land, terrain, courtModel, golgharModel, stupaModel }));   // real-city
+  if (osm.district && W.dwarTrees) trees.mount(W.dwarTrees);
   for (const [mx, , mz] of golambars.masts) W.addOBB(mx, mz, 0.8, 0.8, 0);   // the high-mast plinth
 
   // ---------- zones: real ghats and neighbourhoods ----------
@@ -1130,7 +1133,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const sample = (x, z) => {
       const h = W.groundAt(x, z);
       const jx = x - cityTransform.origin.x, jz = (z - cityTransform.origin.z) / cityTransform.scaleZ;
-      if (h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.stationHome?.pavedAt(x, z) || forecourtContains(jx, jz, 1.1)) return [h, 0, 0, 0];
+      if (W.dwarGround?.(x,z) != null || h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.stationHome?.pavedAt(x, z) || forecourtContains(jx, jz, 1.1)) return [h, 0, 0, 0];
       if (streetCls(x, z, groundDetailRoadMargin) >= 0 ||
           linkIndex.levelAt(x, z, h, groundDetailRoadMargin, null) ||
           streetLift(x, z) !== null) return [h, 0, 0, 0];
