@@ -1,9 +1,7 @@
 import { CW_IN, CW_OUT } from './data.js';
 
-// Carriageway width by street class (trunk/primary, secondary, tertiary, residential, service, pedestrian),
-// kerb to kerb, on the generous side of the real Patna roads so two cars pass anywhere: Ashok Rajpath and Bailey
-// Road four lanes plus parking (~17 m), Boring Road and the other secondaries ~13 m, tertiaries ~10 m, mohalla
-// streets 7 m, service lanes and galis 5 m, pedestrian streets 4 m.
+// Legacy clearance envelopes. Unified city streets resolve the asphalt width
+// separately so a narrow street doesn't move an existing building or bridge.
 export const STREET_WIDTHS = [17, 13, 10, 7, 5, 4];
 // Paved footpath beyond the kerb on each side (main roads only; the lanes run house to house).
 export const FOOTPATH = [2.2, 2, 1.5, 0, 0, 0];
@@ -18,6 +16,25 @@ export const streetFootpath = (s) => s.crossSection?.kind === 'atal-main' ? 0
   : FOOTPATH[s.cls] + (STREET_WIDTHS[s.cls] - streetWidth(s)) / 2;
 // street-widths.json key: the street's end points in metres (tools/osm/street-widths.py)
 export const streetWidthKey = (pts) => { const a = pts[0], b = pts.at(-1); return `${a[0].toFixed(1)},${a[1].toFixed(1)}/${b[0].toFixed(1)},${b[1].toFixed(1)}`; };
+// Both the offline union and the runtime road queries must use the same
+// cross-section. Never replace an explicit way profile with a local estimate.
+export function cityStreetProfile(street, widths, profile) {
+  if (profile || street.br || !widths) return profile;
+  const { cls, pts, name } = street;
+  if (cls <= 2) return widths[streetWidthKey(pts)] || [[12, 9, 7][cls], 'estimated:class'];
+  if (cls === 5) return [1.6, 'estimated:path'];
+  let length = 0;
+  for (let i = 1; i < pts.length; i++) {
+    length += Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]);
+  }
+  if (cls === 4) return [length < 45 ? 3 : 3.6, 'estimated:service'];
+  // Short unnamed connectors are generally single file.
+  // Longer through streets retain space for opposing neighbourhood traffic.
+  if (!name && length < 55) return [3.6, 'estimated:gali'];
+  if (length >= 180 || (name && length >= 80)) return [5.9, 'estimated:through'];
+  return [4.8, 'estimated:residential'];
+}
+
 export const atalCarriagewayWidth = lanes => lanes * 3.3 + 1;
 
 // Footprints standing on a mapped ramp or on an arterial street (misaligned detections): the asphalt is drawn

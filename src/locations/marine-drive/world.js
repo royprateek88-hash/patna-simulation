@@ -4,7 +4,7 @@ import { marketSpawn } from '../../realmap/market.js';
 import { drawPatrolMarkers } from '../../ui/hud.js';
 import { isUnifiedCity } from '../geography.js';
 import { cityTransform } from '../patna-junction/geo.js';
-import { templePlazaContains, forecourtContains, templeTrees } from '../patna-junction/forecourt.js';
+import { templePlazaContains, forecourtContains, templeTrees, autoStandLoop } from '../patna-junction/forecourt.js';
 import { DistrictOverview } from '../../stream/district-overview.js';
 import { maidanOutline, maidanOpen, patchOverview, GOLGHAR_PARK, inGolgharPark } from '../../realmap/landmark-patch.js';
 import { StreetTiles } from '../../stream/street-tiles.js';
@@ -1023,6 +1023,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     W.bridgeRoutes.push(...cityTrafficRoutes(osm.cityRoutes, W.terrainAt));
     W.baileyRoad = baileyRoad(W, RB.decks);
     W.cityStreetActivity = cityStreetActivity(W);
+    W.cityStreetActivity.routes.push(autoStandLoop(cityTransform, GROUND));
   }
 
   // ---------- minimap ----------
@@ -1044,13 +1045,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const bGrid = new SpatialGrid(100);
   for (const b of allB) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } bGrid.addBox(x0, z0, x1, z1, b); }
   const sGrid = new SpatialGrid(100);
-  for (const s of streets) for (let i = 0; i + 1 < s.pts.length; i++) { const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1]; sGrid.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz, s.cls]); }
+  for (const s of streets) for (let i = 0; i + 1 < s.pts.length; i++) { const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1]; sGrid.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz, streetWidth(s)]); }
   const mappedRoads = new SpatialGrid(100);
   for (const l of [...links, ...RB.decks]) for (let i = 1; i < l.p.length; i++) {
     const [ax, az] = l.p[i - 1], [bx, bz] = l.p[i];
     mappedRoads.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz, l.hw * 2]);
   }
-  const mapByClass = [[], [], [], [], [], []], mapSeen = new Set(), mapQuery = {};
+  const mapByWidth = new Map(), mapSeen = new Set(), mapQuery = {};
   W.drawMinimap = (g, S, px, pz, heading, traffic, parked) => {
     const sc = 0.6;
     g.save(); g.clearRect(0, 0, S, S);
@@ -1059,15 +1060,18 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     g.translate(S / 2, S / 2); g.rotate(heading); g.scale(-sc, -sc); g.translate(-px, -pz);
     g.imageSmoothingEnabled = true;
     g.drawImage(mapCanvas, osm.land.x0, osm.land.z0, osm.land.x1 - osm.land.x0, osm.land.z1 - osm.land.z0);
-    // one path per street class and one for all buildings: a stroke or fill per segment was most of the cost
+    // one path per street width and one for all buildings: a stroke or fill per segment was most of the cost
     const reach = S / 2 / sc + 14;
     g.strokeStyle = '#4a4a50'; g.lineCap = 'round';
-    for (const list of mapByClass) list.length = 0;
+    for (const list of mapByWidth.values()) list.length = 0;
     mapSeen.clear();
-    for (const seg of sGrid.around(px, pz, reach, mapSeen)) mapByClass[seg[4]].push(seg);
-    mapByClass.forEach((list, cls) => {
+    for (const seg of sGrid.around(px, pz, reach, mapSeen)) {
+      if (!mapByWidth.has(seg[4])) mapByWidth.set(seg[4], []);
+      mapByWidth.get(seg[4]).push(seg);
+    }
+    mapByWidth.forEach((list, width) => {
       if (!list.length) return;
-      g.lineWidth = STREET_WIDTHS[cls]; g.beginPath();
+      g.lineWidth = width; g.beginPath();
       for (const [ax, az, bx, bz] of list) { g.moveTo(ax, az); g.lineTo(bx, bz); }
       g.stroke();
     });
