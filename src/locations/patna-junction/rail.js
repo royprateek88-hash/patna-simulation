@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { Buckets, Geo, norm } from './rail-geo.js';
 import * as TX from './rail-tex.js';
+import { platformIndex } from './platform-index.js';
 import { buildTrains } from './rail-trains.js';
 import { rng } from '../../core/geo.js';
 import { FOOTBRIDGE_AO } from '../../realmap/structure-ao.js';
@@ -331,7 +332,7 @@ export async function buildRail(scene, ctx = {}) {
     plat.faceList = [...plat.faces.values()].filter((f) => f.n > 6 && f.s1 - f.s0 > 40).sort((a, b) => (b.s1 - b.s0) - (a.s1 - a.s0));
     for (const f of plat.faceList) f.side = Math.sign(f.sg) || 1;
   }
-  const platAt = (x, z) => { for (const p of platforms) { const b = p.bb; if (x < b[0] || x > b[1] || z < b[2] || z > b[3]) continue; if (inPoly(x, z, p.poly)) return p; } return null; };
+  const platAt = platformIndex(platforms);
 
   for (const plat of platforms) {
     await yieldBuild();
@@ -965,15 +966,12 @@ export async function buildRail(scene, ctx = {}) {
   // walk surfaces
   // ---------------------------------------------------------------------------------------------------
   function heightAt(x, z, y) {
-    const cand = [];
-    if (onDeck(x, z)) cand.push(H.DECK);
-    const sh = stairHeight(x, z, y); if (sh !== null) cand.push(sh);
-    if (platAt(x, z)) cand.push(H.PLAT);
-    if (!cand.length) return null;
-    if (y === undefined) return Math.max(...cand);
-    // the highest surface at or below the feet (+0.6 m step-up), else the lowest one
-    let best = null;
-    for (const h of cand) if (h <= y + 0.6 && (best === null || h > best)) best = h;
+    // Keep the highest reachable surface, including the 60 cm step allowance.
+    const limit = y === undefined ? Infinity : y + .6;
+    if (H.DECK <= limit && onDeck(x, z)) return H.DECK;
+    let best = stairHeight(x, z, y);
+    if (best !== null && best > limit) best = null;
+    if (H.PLAT <= limit && (best === null || best < H.PLAT) && platAt(x, z)) return H.PLAT;
     return best;
   }
 

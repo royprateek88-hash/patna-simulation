@@ -160,14 +160,16 @@ export class StreetTiles {
       if (this.bytes + bytes > this.budget) { tile.retryAt = performance.now() + 1500; return; }
     }
     const group = new THREE.Group();
-    for (const {kind, arrays, center, radius} of parts) {
+    for (const {kind, arrays, min, max, center, radius} of parts) {
       const g = new THREE.BufferGeometry();
       for (const [name, array] of Object.entries(arrays)) {
         if (name === 'index') g.setIndex(new THREE.BufferAttribute(array, 1));
         else g.setAttribute(name, new THREE.BufferAttribute(array, name === 'uv' ? 2 : 3));
       }
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3().fromArray(center), radius);
+      if (min && max) g.boundingBox = new THREE.Box3(new THREE.Vector3().fromArray(min), new THREE.Vector3().fromArray(max));
       const mesh = new THREE.Mesh(g, this.materials[kind]);
+      this.scene.tileBounds?.add(mesh);
       mesh.receiveShadow = true; mesh.castShadow = kind === 'bld'; mesh.matrixAutoUpdate = false;
       mesh.visible = false; group.add(mesh);
     }
@@ -185,7 +187,10 @@ export class StreetTiles {
     tile.published = false; this.showFallback(tile); this.onRoadCoverage?.(tile);
     tile.records = tile.trees = tile.contact = null;
     this.walk.delete(tile.key); tile.mesh.removeFromParent();
-    for (const m of tile.mesh.children) m.geometry.dispose();
+    for (const m of tile.mesh.children) {
+      this.scene.tileBounds?.remove(m);
+      m.geometry.dispose();
+    }
     this.bytes -= tile.cost; tile.mesh = null; this.evictions++;
   }
 }

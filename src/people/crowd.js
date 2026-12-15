@@ -4,7 +4,7 @@ import * as C from '../core/config.js';
 import { rng } from '../core/geo.js';
 import { A, wearHelmet } from '../core/assets.js';
 import { AvatarPool, PUNCH_CONTACT, PUNCH_LENGTH, advanceGait } from './people.js';
-import { circleOBB, sameLevel, vehicleBox, separatePedestrian } from '../core/collision.js';
+import { circleOBB, sameLevel, vehicleBox, PavementGrid, separatePedestrian } from '../core/collision.js';
 
 // Everyone on Ganga Path is a small agent: stand a while (looking around), walk somewhere that fits
 // where they are (promenade, railing, ghat steps, the sand, the water's edge, the city footpath),
@@ -30,7 +30,7 @@ const PERSONALITIES = [
   ['calm', .91, .72, 3.2], ['impatient', 1.13, .63, 2.1], ['curious', .98, .43, 4.2],
   ['nervous', 1.10, .87, 3.5], ['confident', 1.04, .48, 2.7], ['distracted', .89, .28, 4.5],
 ];
-const NO_THREATS = [];
+const EMPTY = [];
 const threatCell = (x,z) => Math.floor(x / 28) * 100003 + Math.floor(z / 28);
 const SIM_NEAR = 55, SIM_MID = 110;   // sim14: m from the player: full rate / every 2nd frame / every 4th
 const inGhatZ = (z, m = 0) => C.GHATS.some((g) => Math.abs(z - g.z) < g.len / 2 + m);
@@ -644,13 +644,15 @@ export class Crowd {
         list.push(th);
       }
     }
+    const pavement = this.people.length >= 64 ? (this.pavement ||= new PavementGrid()) : null;
+    pavement?.rebuild(focus, traffic, parked);
     const frameDt = dt, tick = this.simTick = (this.simTick || 0) + 1;
     this.simStats ||= { run: 0, skipped: 0 };   // sim14: people simulated / skipped (cumulative)
     for (const p of this.people) {
       if (Math.abs(p.z - focus.z) > 230 || Math.abs(p.x - focus.x) > 210) continue;
       // sim14: distance-tiered simulation. Calm people past SIM_NEAR m think and move every 2nd frame, past
       // SIM_MID m every 4th, with the time they skipped (at those distances a 15-30 Hz step is under a pixel).
-      const localThreats = hazards.get(threatCell(p.x, p.z)) || NO_THREATS;
+      const localThreats = hazards.get(threatCell(p.x, p.z)) || EMPTY;
       const dt = this.simDt(p, frameDt, tick, focus, localThreats, camera);
       if (!dt) continue;
       const beforeX = p.x, beforeZ = p.z, beforeYaw = p.yaw;
@@ -899,7 +901,7 @@ export class Crowd {
         const fx = Math.sin(dir), fz = Math.cos(dir), cell = cellAt(p.x, p.z);
         let bias = 0;
         for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
-          for (const q of plaza.get(cell + ix * 4096 + iz) || []) {
+          for (const q of plaza.get(cell + ix * 4096 + iz) || EMPTY) {
             if (q === p || Math.abs(q.y - p.y) > 0.7) continue;
             const dx = q.x - p.x, dz = q.z - p.z, ahead = dx * fx + dz * fz, side = dx * fz - dz * fx;
             if (ahead <= 0.05 || ahead > 1.25 || Math.abs(side) > 0.65) continue;
@@ -930,7 +932,7 @@ export class Crowd {
         const cell = cellAt(beforeX, beforeZ);
         let occupied = false;
         for (let ix=-1; ix<=1 && !occupied; ix++) for (let iz=-1; iz<=1 && !occupied; iz++) {
-          for (const q of plaza.get(cell+ix*4096+iz) || []) {
+          for (const q of plaza.get(cell+ix*4096+iz) || EMPTY) {
             if (q===p || Math.abs(q.y-p.y)>.8) continue;
             const clearance = q.mode === 'sit' ? .72 : .50 * Math.min(1,(p.s+q.s)/2);
             const after = (p.x-q.x)**2 + (p.z-q.z)**2;
@@ -956,11 +958,13 @@ export class Crowd {
         }
       }
       // Apply to every pose, including seated, staggered and fallen pedestrians.
-      const cars = traffic.near(p.x, p.z, 7, this._collisionCars ||= []);
-      for (const car of parked) cars.push(car);
-      if (separatePedestrian(p, cars, pad)) {
-        p.spd *= 0.28;
-        if (p.mode === 'sit') { p.mode = 'stand'; p.act = 'idle'; p.timer = 2; }
+      if (!pavement || pavement.mayOverlap(p)) {
+        const cars = traffic.near(p.x, p.z, 7, this._collisionCars ||= []);
+        for (const car of parked) cars.push(car);
+        if (separatePedestrian(p, cars, pad)) {
+          p.spd *= 0.28;
+          if (p.mode === 'sit') { p.mode = 'stand'; p.act = 'idle'; p.timer = 2; }
+        }
       }
       if ((p.x !== beforeX || p.z !== beforeZ) && p.mode !== 'sit') p.y = this.layout ? this.layout.standY(p) : W.heightAt(p.x, p.z, p.zone === 'road' ? p.y : undefined);
       if (mapped && !['crossing', 'down', 'getup'].includes(p.mode) && (p.x !== p.safeX || p.z !== p.safeZ || p.y !== p.safeY)) {

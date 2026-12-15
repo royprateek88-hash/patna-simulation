@@ -87,6 +87,39 @@ export function boxesOverlap(a, b, out) {
   return true;
 }
 
+// Reject clear patches of pavement once per tick instead of collecting
+// the surrounding traffic cells and every parked car for each walker.
+// Occupied patches still use the original ordered, multi-pass solver.
+const pedestrianReach = car => car.dims.L / 2 + 3;
+const EXTENT = 256, CELL = 4, SIDE = EXTENT * 2 / CELL;
+export class PavementGrid {
+  constructor() {
+    this.cells = new Uint8Array(SIDE * SIDE);
+    this.cars = [];
+  }
+  rebuild(focus, traffic, parked) {
+    this.x = focus.x - EXTENT;
+    this.z = focus.z - EXTENT;
+    this.cells.fill(0);
+    // Superset of every 7 m traffic query inside the grid. Include one
+    // metre of slack at the limits of the floating-point coordinates.
+    const moving = traffic.near(focus.x, focus.z, EXTENT + 8, this.cars);
+    for (let i = 0; i < moving.length; i++) this.mark(moving[i]);
+    for (let i = 0; i < parked.length; i++) this.mark(parked[i]);
+  }
+  mark(car) {
+    const r = pedestrianReach(car) + 1e-6;
+    const x = car.x - this.x, z = car.z - this.z;
+    const x0 = Math.max(0, Math.floor((x-r)/CELL)), x1 = Math.min(SIDE-1, Math.floor((x+r)/CELL));
+    const z0 = Math.max(0, Math.floor((z-r)/CELL)), z1 = Math.min(SIDE-1, Math.floor((z+r)/CELL));
+    for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) this.cells[i*SIDE+j] = 1;
+  }
+  mayOverlap(person) {
+    const x = Math.floor((person.x-this.x)/CELL), z = Math.floor((person.z-this.z)/CELL);
+    return x < 0 || x >= SIDE || z < 0 || z >= SIDE || this.cells[x*SIDE+z] !== 0;
+  }
+}
+
 // Keep the entire pedestrian footprint outside the shell. A fallen person's
 // legs extend behind their hips, so their collision volume follows that pose.
 export function separatePedestrian(person, cars, radius) {
@@ -97,8 +130,9 @@ export function separatePedestrian(person, cars, radius) {
   for (let pass = 0; pass < 3; pass++) {
     let overlap = false;
     for (const car of cars) {
+      const reach = pedestrianReach(car);
+      if (Math.abs(person.x - car.x) > reach || Math.abs(person.z - car.z) > reach) continue;
       if (!sameLevel(person.y, 1.65 * (person.s || 1), car)) continue;
-      if (Math.abs(person.x - car.x) > car.dims.L / 2 + 3 || Math.abs(person.z - car.z) > car.dims.L / 2 + 3) continue;
       vehicleBox(car, box);
       for (let i = 0, points = length > 0.1 ? 3 : 1; i < points; i++) {
         const off = length * i * 0.5;

@@ -2,6 +2,9 @@
 // Use city-roundtrip.mjs to check physics and road continuity over the full journey.
 import { launch, openPage } from './headless.mjs';
 
+// Opt in on calibrated hardware. Report even a single missed 60 Hz
+// interval, allowing 1 ms for callback timing and clock quantisation.
+const strict60 = process.argv.includes('--strict60');
 const settled = process.argv.includes('--settled');
 const chase = process.argv.includes('--chase');
 const weather = process.argv.includes('--clear') ? 'clear' : 'monsoon';
@@ -130,15 +133,22 @@ try {
         const mean = values => values.reduce((total, value) => total + value, 0) / values.length;
         // Count actual draws, including the time spent waiting on held frames.
         // The slowest 60-frame window separates sustained dips from single spikes.
-        let rolling = 0, worst = 0;
+        let rolling = 0, worst = 0, late = 0, lateRun = 0, longestLateRun = 0, over33 = 0, worstFrame = 0;
         for (let i=0; i<times.length; i++) {
+          if (times[i] > 1000/60 + 1) {
+            late++;
+            longestLateRun = Math.max(longestLateRun, ++lateRun);
+          } else lateRun = 0;
+          if (times[i] >= 1000/30) over33++;
+          if (times[i] > times[worstFrame]) worstFrame = i;
           rolling += times[i] - (times[i-60] || 0);
           if (i>=59) worst = Math.max(worst,rolling);
         }
         times.sort((a, b) => a - b);
         return {
           mode:g.mode, limited:g.pacing.limited, travelled, stoppedFrames, frames, seconds: mean(times)*frames/1000, slowest60: 60000/worst,
-          latePct: 100 * times.filter(ms=>ms>1000/60+1).length / frames,
+          latePct: 100 * late / frames, longestLateRun, over33, worstMs:times.at(-1), worstFrame:worstFrame+1,
+          met60: late === 0 && mean(times) <= 1000/60,
           fps: 1000 / mean(times), low1: 1000 / mean(times.slice(-Math.ceil(times.length * .01))),
           p95: times[Math.ceil(times.length * .95) - 1], p99: times[Math.ceil(times.length * .99) - 1],
           deckTraffic:g.traffic.vehicles.filter(v=>v.active && /^Ashok Rajpath (Science College|BN College)/.test(g.traffic.paths[v.lane]?.name)).length,
@@ -162,7 +172,7 @@ try {
       if (q === 'high' && !settled) {
         await page.screenshot({ path: new URL('./results/' + loc + '-high.jpg', import.meta.url).pathname, type: 'jpeg', quality: 82 });
       }
-      if (errors.length || result.missing || result.workerError ||
+      if (errors.length || result.missing || result.workerError || (strict60 && !result.met60) ||
           (laptop && ['low','balanced'].includes(q) && !result.limited) ||
           (cruise && result.travelled < 1)) failures++;
     } catch (error) {

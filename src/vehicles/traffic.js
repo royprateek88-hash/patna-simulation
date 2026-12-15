@@ -322,6 +322,9 @@ export class Traffic {
         return mesh;
       }),
     } : null);
+    for (const group of this.occupantGroups) if (group) {
+      for (const part of group.meshes) part.instanceMatrix = group.meshes[0].instanceMatrix;
+    }
     // headlight beams on the road
     // lights4: low-beam pools that brighten the road under them (multiply), faded per car with distance
     this.beamMat = beamMaterial();
@@ -371,6 +374,10 @@ export class Traffic {
       mesh.frustumCulled = false; mesh.count = 0; mesh.matrixAutoUpdate = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       scene.add(mesh);
+      // Every part uses the same vehicle slot. Upload its transform once,
+      // keeping wheel spin, paint and light colours in separate attributes.
+      // Casters have a different slot order and retain a private buffer.
+      if (parts.length) mesh.instanceMatrix = parts[0].instanceMatrix;
       parts.push(mesh);
       return mesh;
     };
@@ -1264,7 +1271,7 @@ export class Traffic {
         const slot = group.n++;
         group.nearShadow ||= d < 52;
         if (group.caster && d < 70) group.caster.setMatrixAt(group.caster.count++, carTransform);
-        for (const mesh of group.parts) mesh.setMatrixAt(slot, carTransform);
+        group.parts[0].setMatrixAt(slot, carTransform);
         for (const mesh of group.paint) mesh.setColorAt(slot, v.pcol);
         for (const mesh of group.wheels) mesh.geometry.attributes.wspin.setXY(slot, v.wrot || 0, v.steer || 0);
         // lamps glow from the lens surface: unlit by day, low beam + tail at dusk / night / rain / fog,
@@ -1293,7 +1300,7 @@ export class Traffic {
         seatTransform.makeScale(seat.scale, seat.scale, seat.scale);
         seatTransform.setPosition(seat.x, seat.y, seat.z);
         m.multiplyMatrices(carTransform, seatTransform);
-        for (const mesh of people.meshes) mesh.setMatrixAt(i, m);
+        people.meshes[0]?.setMatrixAt(i, m);
       }
       // Use the road pitch from the contact patch, excluding body roll and dive.
       if (!v.parked && d < 145 && (night > .03 || (v.braking && WET.wet > .1))) {
@@ -1332,13 +1339,13 @@ export class Traffic {
       mesh.visible = n > 0;
       mesh.castShadow = !caster && !!mesh.userData.shadowAllowed && nearShadow;
       if (!n) continue;
-      upload(mesh.instanceMatrix, n);
+      if (mesh === parts[0]) upload(mesh.instanceMatrix, n);
       upload(mesh.geometry.attributes.wspin, n);
       upload(mesh.instanceColor, n);
     }
     for (const g of this.occupantGroups) if (g) for (const mesh of g.meshes) {
       mesh.count = g.n; mesh.visible = g.n > 0;
-      upload(mesh.instanceMatrix, g.n);
+      if (mesh === g.meshes[0]) upload(mesh.instanceMatrix, g.n);
     }
     this.trails.count = tails; this.trails.visible = tails > 0; upload(this.trails.instanceMatrix, tails);
     if (tails) upload(this.trails.instanceColor, tails);

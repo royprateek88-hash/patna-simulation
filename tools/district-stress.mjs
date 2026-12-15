@@ -11,7 +11,7 @@ try {
     delayed++; await new Promise(resolve=>setTimeout(resolve,250));await route.fallback();
   });
   const stops=await page.evaluate(async()=>{
-    const {world,camera,car}=window.__game, streamer=world.streetTiles;
+    const {world,camera,car,scene}=window.__game, streamer=world.streetTiles;
     const road=world.cws[0], stops=[];
     for(const [actorS,camS] of [[640,20500],[20500,20500],[6500,6500],[640,640]]){
       function pose(s){const i=Math.round(s/road.len*(road.n-1));return world.poseAt(road.x[i],road.z[i],0,0)}
@@ -24,7 +24,14 @@ try {
         camera.rotation.y+=.4;frames++;
         await new Promise(requestAnimationFrame);
       } while(performance.now()-start<11000 && !(frames>45 && streamer.coreReady(camera.position,car) && !streamer.running.size && !streamer.ready.length && !streamer.warming && !streamer.tiles.some(t=>t.wanted&&!t.published)));
-      stops.push({actorS,camS,frames,gaps,waitMs:Math.round(performance.now()-start),core:streamer.coreReady(camera.position,car),bytes:streamer.bytes,budget:streamer.budget,evictions:streamer.evictions,failed:streamer.failed});
+      const tracked = scene.tileBounds.meshes;
+      for (const mesh of tracked.keys()) {
+        if (mesh.parent !== scene && mesh.parent?.parent !== scene) throw Error('Evicted tile retained');
+      }
+      for (const tile of streamer.tiles) if (tile.mesh) {
+        for (const mesh of tile.mesh.children) if (!tracked.has(mesh)) throw Error('Unregistered street batch');
+      }
+      stops.push({actorS,camS,frames,gaps,tracked:tracked.size,waitMs:Math.round(performance.now()-start),core:streamer.coreReady(camera.position,car),bytes:streamer.bytes,budget:streamer.budget,evictions:streamer.evictions,failed:streamer.failed});
     }
     return stops;
   });
