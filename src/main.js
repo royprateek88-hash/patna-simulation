@@ -123,7 +123,7 @@ const scenePixelRatio = (pixels) => Math.min(pixelLimit(), Math.sqrt(pixels / (v
 // renderScale is the pixel ratio the world is drawn at. With post-processing the canvas stays at the
 // limit and only the scene target shrinks; without it the canvas itself is resized.
 let renderScale = quality.ultra && usePost ? scenePixelRatio(ULTRA_PIXELS)
-  : quality.balanced && limited && usePost ? scenePixelRatio(1050000) : pixelLimit();
+  : quality.balanced && usePost ? scenePixelRatio(limited ? 1050000 : 1850000) : pixelLimit();
 function applyRenderScale(resized) {
   const cap = pixelLimit();
   if (!post) renderer.setPixelRatio(renderScale);
@@ -214,8 +214,12 @@ const weather = createWeather(scene,quality);
 // Balanced adds six-sample contact shading at half resolution when there
 // is headroom. The depth-aware upsample keeps thin silhouettes intact.
 const aoMode = Q.get('ao') === '0' ? false : Q.get('ao') === '1' ? 'half' : Q.get('ao') === 'full' ? 'full' : quality.low ? false : 'half';
+// On dense displays the scene already resolves above CSS resolution.
+// Keep the final FXAA pass and avoid a second multisampled HDR buffer.
+const defaultSamples = limited || (quality.balanced && pixelLimit() > 1.2) ? 0 : 2;
+const samples = Q.get('samples') === '0' ? 0 : Number(Q.get('samples')) || defaultSamples;
 const post = usePost ? screenEffects(renderer,!REAL,quality.ultra || Q.get('fx') === '1',{
-  ao: aoMode, samples: Number(Q.get('samples')) || (limited ? 0 : 2), balanced: quality.balanced,
+  ao: aoMode, samples, balanced: quality.balanced,
   aoSamples: quality.balanced && aoMode === 'half' ? 6 : undefined,
 }) : null;
 if (post && renderScale < pixelLimit()) post.setScale(renderScale / pixelLimit());
@@ -1538,14 +1542,14 @@ function advanceSimulation(dt) {
   while (accumulator >= tick - 1e-5 && substeps++ < 3) {
     for (const p of parked) remember(p);
     remember(walker);
-    step(tick, false, quality.high || accumulator < tick * 2 - 1e-5);
+    step(tick, false, accumulator < tick * 2 - 1e-5);
     accumulator = Math.max(0,accumulator-tick);
   }
   return Math.min(1, accumulator / tick);
 }
 // The display's own frame interval, from the median of recent frames snapped to a common refresh rate.
 const recentFrames = new Float32Array(90), sortedFrames = new Float32Array(90);
-let recentCount = 0, refresh = 1 / 60, halfRate = false, frameIndex = 0, starved = 0;
+let recentCount = 0, refresh = 1 / 60, halfRate = false, starved = 0;
 // Retry full rate periodically on fast displays, backing off between probes.
 let halfSince = 0, halfProbe = 30000;
 function measureRefresh(raw) {
@@ -1583,7 +1587,13 @@ function playFrame(now) {
   // Measure the actual callbacks, including skipped ones. If a render
   // already used a 60 Hz frame, never skip the next opportunity to draw.
   if (interval > 0 && interval < .30 && !document.hidden) measureRefresh(interval);
-  if (halfRate && (frameIndex++ & 1) && raw < 1/60 - .002) { last -= raw * 1000; requestAnimationFrame(frame); return; }
+  // Pace from the last presented frame. Counting callbacks after a missed
+  // vsync produced alternating 8/17 ms frames even in 120 Hz half-rate mode.
+  if (halfRate && refresh <= 1/120 && raw < refresh * 1.5) {
+    last -= raw * 1000;
+    requestAnimationFrame(frame);
+    return;
+  }
   const dt = Math.min(.055, raw);
   if (raw < .30 && !document.hidden) {
     if (!sampleStart) sampleStart = now;
@@ -1593,25 +1603,25 @@ function playFrame(now) {
     // mostly fits 60 Hz but not 120 alternates 8 and 17 ms and judders while it reads as 'fast enough'
     if (!halfRate && refresh <= 1 / 120 && raw > refresh * 1.5) jitterFrames++;
     // Pressure also spaces out reflection updates and reduces distant work.
-    const windowMs = quality.low ? 750 : quality.balanced || quality.ultra ? 1000 : 2000;
+    const windowMs = quality.low ? 750 : 1000;
     if (now - sampleStart >= windowMs && sampleCount >= 12) {
       const missed = lateFrames / sampleCount;
       // uneven pacing on a fast display: drive it at half its rate, evenly, before touching resolution
-      if (!halfRate && refresh <= 1 / 120 && jitterFrames / sampleCount > .2) { halfRate = true; halfSince = now; frameIndex = 0; lastChange = now; }
+      if (!halfRate && refresh <= 1 / 120 && jitterFrames / sampleCount > .2) { halfRate = true; halfSince = now; lastChange = now; }
       // the display slowed down (a 60 Hz monitor, low power mode), or a while has passed: try full rate again
       else if (halfRate && (refresh > 1 / 120 || now - halfSince > halfProbe)) {
         halfProbe = refresh > 1 / 120 ? 30000 : Math.min(240000, halfProbe * 2);
-        halfRate = false; frameIndex = 0; starved = 0; lastChange = now;   // a trial window never costs resolution
+        halfRate = false; starved = 0; lastChange = now;   // a trial window never costs resolution
       }
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
       const cap = pixelLimit();
       const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR))
         : limited ? Math.min(cap, Math.max(.7 * cap, scenePixelRatio(580000)))
-        : quality.balanced && post ? Math.min(cap, Math.max(.82 * cap, scenePixelRatio(720000)))
-        : Math.min(cap, quality.low ? cap * .7 : post && quality.budget >= 1 ? .88 : 1);
+        : quality.balanced && post ? Math.min(cap, Math.max(.72 * cap, scenePixelRatio(780000)))
+        : Math.min(cap, quality.low ? cap * .7 : post && quality.budget >= 1 ? .82 * Math.min(1,cap) : 1);
       let next = renderScale;
-      const tolerance = quality.balanced ? .08 : quality.low || quality.ultra ? .12 : .23;
-      const cooldown = quality.low ? 700 : quality.balanced ? 950 : quality.ultra ? 1200 : 2800;
+      const tolerance = quality.balanced ? .08 : .12;
+      const cooldown = quality.low ? 700 : quality.balanced ? 950 : quality.ultra ? 1200 : 1250;
       if (missed > tolerance && now - lastChange > cooldown) {
         quality.budget = Math.min(2, quality.budget + 1);
         // Balanced sheds extra contact shading and distant CPU work first.
@@ -1621,8 +1631,12 @@ function playFrame(now) {
         // already at the floor and still late on a fast display: settle for every second refresh instead
         if (quality.high && Math.abs(next - renderScale) <= .035 && !halfRate && refresh <= 1 / 120 && ++starved >= 2) { halfRate = true; halfSince = now; starved = 0; next = Math.min(cap, renderScale + .25); quality.budget = Math.max(0, quality.budget - 1); }
       } else if (healthyWindows >= (quality.ultra ? 3 : 4) && now - lastChange > (quality.ultra ? 4000 : 8000)) {
-        quality.budget = Math.max(0, quality.budget - 1);
-        next = Math.min(cap, renderScale + (quality.ultra ? .06 : .125));
+        // Recover one cost at a time. Reallocating HDR buffers on the
+        // same frame that AO and distant avatars return causes a hitch.
+        if (quality.budget) {
+          quality.budget--;
+          lastChange = now;
+        } else next = Math.min(cap, renderScale + (quality.ultra ? .06 : .125));
         healthyWindows = 0;
       }
       if (Math.abs(next - renderScale) > (quality.ultra ? .02 : .035)) {
