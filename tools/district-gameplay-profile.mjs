@@ -4,6 +4,11 @@ import { launch, openPage } from './headless.mjs';
 
 const settled = process.argv.includes('--settled');
 const chase = process.argv.includes('--chase');
+const weather = process.argv.includes('--clear') ? 'clear' : 'monsoon';
+const laptop = process.argv.includes('--laptop');
+const cruise = process.argv.includes('--cruise');
+const only = process.argv.find(v=>v.startsWith('--loc='))?.slice(6);
+if (only && !['marine-drive','patna-junction'].includes(only)) throw Error('Unknown location');
 // Chromium slows the page CPU only. This does not emulate a mobile or integrated GPU.
 const cpu = Number(process.argv.find(v=>v.startsWith('--cpu='))?.slice(6) ?? 1);
 if (!Number.isFinite(cpu) || cpu < 1 || cpu > 8) throw Error('Expected --cpu=1..8');
@@ -17,6 +22,12 @@ if (requested.some(preset => !allPresets.includes(preset))) throw Error('Unknown
 const presets = requested.length ? requested : allPresets;
 const viewport = process.argv.includes('--1080p') ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
 const { browser, context } = await launch(viewport);
+// Exercise the browser's low-memory / four-core device hint independently
+// of CPU throttling. This does not limit hardware or GPU throughput.
+if (laptop) await context.addInitScript(() => {
+  Object.defineProperty(navigator,'deviceMemory',{get:()=>4});
+  Object.defineProperty(navigator,'hardwareConcurrency',{get:()=>4});
+});
 let failures = 0;
 await context.addInitScript(() => {
   let seed = 12345;
@@ -24,9 +35,9 @@ await context.addInitScript(() => {
 });
 
 try {
-  for (const q of presets) for (const loc of at ? ['marine-drive'] : ['marine-drive', 'patna-junction']) {
+  for (const q of presets) for (const loc of only ? [only] : at ? ['marine-drive'] : ['marine-drive', 'patna-junction']) {
     const start = performance.now();
-    const query = new URLSearchParams({ debug: '', autostart: '', loc, q, mode: 'custom', hour: '15', weather: 'monsoon' });
+    const query = new URLSearchParams({ debug: '', autostart: '', loc, q, mode: 'custom', hour: '15', weather });
     if (at) query.set('at', at);
     const { page, net, errors } = await openPage(context, '?' + query);
     try {
@@ -40,11 +51,19 @@ try {
         });
       }
       if (chase) await page.evaluate(()=>window.__game.police.report('vehicle',5));
+      // For ordinary city driving, release the accelerator at 32 km/h.
+      // Only normal key events control the car. No pose or speed writes.
+      if (cruise) await page.exposeFunction('cruiseInput', async (previous, next) => {
+        if (previous) await page.keyboard.up(previous);
+        if (next) await page.keyboard.down(next);
+      });
       await page.keyboard.down('w');
-      const result = await page.evaluate(async (frames) => {
+      const result = await page.evaluate(async ({frames,cruise}) => {
         const g = window.__game, actor = g.mode === 'car' ? g.car : g.walker;
         const startX = actor.x, startZ = actor.z;
         const times = [], draws = [];
+        let lastX = startX, lastZ = startZ, travelled = 0, leg = 0;
+        let control = 'w', alertReason = '', stoppedFrames = 0;
         const renderer = g.renderer, originalRender = renderer.render;
         const autoReset = renderer.info.autoReset;
         let rendered = false;
@@ -68,7 +87,35 @@ try {
             previous = now;
             rendered = false;
             renderer.info.reset();
+            const moved = Math.hypot(actor.x-lastX,actor.z-lastZ);
+            lastX = actor.x; lastZ = actor.z; travelled += moved;
+            if (moved < .001) stoppedFrames++;
+            // Walk the station forecourt in both directions, turning back
+            // before the curb. Count path length separately from displacement.
+            if (cruise && g.mode === 'foot' && (leg += moved) >= 4) {
+              const next = control === 'w' ? 's' : 'w';
+              void window.cruiseInput(control,next);
+              control = next;
+              leg = 0;
+            }
+            if (cruise && g.mode === 'car' && times.length % 6 === 1) {
+              let stop = false;
+              for (const light of g.traffic.signals?.approaches || []) {
+                if (light.phase === 2 || Math.abs(light.y-actor.y) > 1.5 ||
+                    Math.cos(light.yaw-actor.yaw) < .8) continue;
+                const dx = light.x - actor.x, dz = light.z - actor.z;
+                const ahead = dx*light.sn + dz*light.cs - actor.dims.L/2;
+                if (ahead >= 0 && ahead < 6 + actor.speed**2 / 9 &&
+                    Math.abs(dx*light.cs - dz*light.sn) < 2.4) { stop = true; break; }
+              }
+              const next = stop ? 'Space' : actor.speed*3.6 < (control === 'w' ? 32 : 26) ? 'w' : '';
+              if (next !== control) {
+                void window.cruiseInput(control,next);
+                control = next;
+              }
+            }
             if (times.length % 15 === 1) {
+              alertReason ||= g.police.reason;
               maxPatrols = Math.max(maxPatrols,g.police.active.length);
               nearTraffic = Math.max(nearTraffic, g.traffic.near(actor.x, actor.z, 120).length);
               nearPeople = Math.max(nearPeople, g.crowd.people.filter(p => Math.hypot(p.x - actor.x, p.z - actor.z) < 120).length);
@@ -90,19 +137,20 @@ try {
         }
         times.sort((a, b) => a - b);
         return {
-          frames, seconds: mean(times)*frames/1000, slowest60: 60000/worst,
+          mode:g.mode, limited:g.pacing.limited, travelled, stoppedFrames, frames, seconds: mean(times)*frames/1000, slowest60: 60000/worst,
           latePct: 100 * times.filter(ms=>ms>1000/60+1).length / frames,
           fps: 1000 / mean(times), low1: 1000 / mean(times.slice(-Math.ceil(times.length * .01))),
           p95: times[Math.ceil(times.length * .95) - 1], p99: times[Math.ceil(times.length * .99) - 1],
           deckTraffic:g.traffic.vehicles.filter(v=>v.active && /^Ashok Rajpath (Science College|BN College)/.test(g.traffic.paths[v.lane]?.name)).length,
-          drawCalls: mean(draws), budget: g.pacing.budget, maxPatrols, scale: g.pacing.renderScale, missing, nearTraffic, nearPeople,
+          drawCalls: mean(draws), budget: g.pacing.budget, maxPatrols, alertReason, scale: g.pacing.renderScale, missing, nearTraffic, nearPeople,
           distance: Math.hypot(actor.x - startX, actor.z - startZ),
           streamedMiB: g.world.streetTiles ? g.world.streetTiles.bytes / 1048576 : null,
           rain: g.ENV.rain, workerError: g.world.streetTiles?.lastError,
           gpu: gpu ? gl.getParameter(gpu.UNMASKED_RENDERER_WEBGL) : null,
         };
-      }, frameCount);
+      }, { frames:frameCount, cruise });
       await page.keyboard.up('w');
+      if (cruise) { await page.keyboard.up('Space'); await page.keyboard.up('s'); }
       if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', {rate:1});
       const heap = await cdp.send('Runtime.getHeapUsage');
       let retainedHeapMiB;
@@ -110,11 +158,13 @@ try {
         await cdp.send('HeapProfiler.collectGarbage');
         retainedHeapMiB = (await cdp.send('Runtime.getHeapUsage')).usedSize / 1048576;
       }
-      console.log(JSON.stringify({ q, loc, cpu, chase, viewport, at:query.get('at'), loadMs, loadMB, heapMiB: heap.usedSize / 1048576, retainedHeapMiB, ...result, errors }));
+      console.log(JSON.stringify({ q, loc, weather, laptop, cpu, chase, cruise, viewport, at:query.get('at'), loadMs, loadMB, heapMiB: heap.usedSize / 1048576, retainedHeapMiB, ...result, errors }));
       if (q === 'high' && !settled) {
         await page.screenshot({ path: new URL('./results/' + loc + '-high.jpg', import.meta.url).pathname, type: 'jpeg', quality: 82 });
       }
-      if (errors.length || result.missing || result.workerError) failures++;
+      if (errors.length || result.missing || result.workerError ||
+          (laptop && ['low','balanced'].includes(q) && !result.limited) ||
+          (cruise && result.travelled < 1)) failures++;
     } catch (error) {
       const loading = await page.locator('#loading').textContent({ timeout: 1000 }).catch(() => null);
       console.log(JSON.stringify({ q, loc, error: error.message, loading, errors }));

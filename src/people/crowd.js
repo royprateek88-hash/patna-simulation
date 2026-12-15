@@ -638,9 +638,13 @@ export class Crowd {
       // speeding vehicles: jump clear, or get knocked down if too late
       p.seeCar = null;
       for (const th of threats) {
-        if (!th.fast || Math.abs(p.y - (th.y ?? 0)) > 1.4) continue;
-        if (th.spd > 6 && Math.abs(th.x - p.x) < 14 && Math.abs(th.z - p.z) < 14) p.seeCar = th;
-        const dx = p.x - th.x, dz = p.z - th.z, d2 = dx * dx + dz * dz;
+        if (!th.fast) continue;
+        const dx = p.x - th.x;
+        if (Math.abs(dx) >= 14) continue;
+        const dz = p.z - th.z;
+        if (Math.abs(dz) >= 14 || Math.abs(p.y - (th.y ?? 0)) > 1.4) continue;
+        if (th.spd > 6) p.seeCar = th;
+        const d2 = dx * dx + dz * dz;
         if (d2 > 24 || p.mode === 'down' || p.mode === 'getup') continue;
         if (th.vx !== undefined) {
           const speed = Math.max(1, Math.hypot(th.vx, th.vz)), ahead = (dx * th.vx + dz * th.vz) / speed;
@@ -971,9 +975,9 @@ export class Crowd {
     const load = this.quality.budget || 0;
     // During a catch-up frame in a car, simulation and gait still advance
     // every tick. Only pose the rigs and upload the cards once per frame.
-    // Foot interactions need current hand positions even on intermediate ticks.
+    // Always pose on a contact tick so that hand positions are current.
     const poseDt = (this.deferredPoseTime || 0) + dt;
-    if (!present && !player && !contacts.length) {
+    if (!present && (!player || this.quality.limited) && !contacts.length) {
       this.deferredPoseTime = poseDt;
       return this.events;
     }
@@ -981,12 +985,14 @@ export class Crowd {
     // A 20-rig minimum left a 22-rig laptop pool almost no room to
     // respond to pressure. Keep nearby motion detailed and use the
     // existing cards for distant people, without changing simulation.
-    this.pool.limit = this.quality.low ? this.pool.capacity - load * 4 : Math.max(20, this.pool.capacity - load * 9);
+    this.pool.limit = this.quality.low ? this.pool.capacity - load * 4
+      : this.quality.limited ? 26 - load * 5 : Math.max(20, this.pool.capacity - load * 9);
+    this.pool.shadowRange = this.quality.limited ? 16 - load * 2 : 19;
     this.pool.nearPose = 18 - load * 2;
     this.pool.midPose = 34 - load * 3;
     this.pool.farPose = 36 - load * 3;
     this.pool.budgetMs = 4 - load * .65;
-    const nearRange = this.quality.ultra ? 74 : this.quality.high ? 58 - load*6 : this.quality.low ? 30 - load*3 : 48 - load*9;
+    const nearRange = this.quality.ultra ? 74 : this.quality.high ? 58 - load*6 : this.quality.low ? 30 - load*3 : this.quality.limited ? 34 - load*5 : 48 - load*9;
     const activeRange = camera.position.y > 32 ? 0 : nearRange;
     const dir = camera.getWorldDirection(this._dir ||= new THREE.Vector3());
     const flat = Math.hypot(dir.x, dir.z);
@@ -1022,7 +1028,8 @@ export class Crowd {
     // Keep active reactions and nearby traffic at full simulation rate.
     // Only calm background walkers use longer steps under frame pressure.
     const load = this.quality.high ? 0 : this.quality.budget || 0;
-    const near = SIM_NEAR - load * 12, mid = SIM_MID - load * 20;
+    const near = this.quality.limited ? 30 - load * 5 : SIM_NEAR - load * 12;
+    const mid = this.quality.limited ? 65 - load * 8 : SIM_MID - load * 20;
     let every = !calm || d2 < near * near ? 1
       : d2 < mid * mid && !(this.world.chunks?.lodAt(p.x, p.z) > 0) ? 2 : 4 + load;
     if (every === 1 && calm && d2 > 15 * 15 && camera) {   // close by but behind the camera: every 2nd frame

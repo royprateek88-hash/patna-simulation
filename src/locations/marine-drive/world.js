@@ -415,7 +415,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // ---------- trees (parks, maidans, along streets, roadside) ----------
   const trees = buildTrees({ streamed: !!osm.district, land, streets, index, citySide, occupiedBy: allB, R, quality, extra: citySideBits.treeSpots, built: citySideBits.built, groundAt: (x, z) => terrain.at(x, z) });
   if (baking) W.bakeTrees = trees.bake;
-  if (W.streetTiles) W.streetTiles.low = !!quality.low;
+  if (W.streetTiles) W.streetTiles.low = !!(quality.low || quality.limited);
   if (trees) { add(trees.mesh); scene.add(trees.group); stats.trees = trees.count; }   // [rx-ground] near LOD group
 
   // ---------- named bridges: built above with the junction ramps (bridges-real.js, real-roads) ----------

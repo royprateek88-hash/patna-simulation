@@ -12,7 +12,7 @@ import { createEnvPanel } from './env/panel.js';
 import { streetContacts } from './render/scene-detail.js';
 import { createWeather } from './env/weather.js';
 import { screenEffects } from './render/screen-effects.js';
-import { settings, saveSettings, autoQuality, canSave, hasCoarsePointer, isIOS } from './core/settings.js';
+import { settings, saveSettings, autoQuality, laptopMode, canSave, hasCoarsePointer, isIOS } from './core/settings.js';
 import { createMenu } from './ui/menu.js';
 import { createTouch } from './ui/touch.js';
 import { viewportPoint, viewportSize } from './core/game-viewport.js';
@@ -74,12 +74,17 @@ installAtmosphericDepth();
 const canvas = document.getElementById('c');
 // the preset: named in the URL for this visit, else the saved choice, else one that suits the device
 const mobile = hasCoarsePointer() || Q.get('mobile') === '1';
-const preferredQuality = () => settings.quality !== 'auto' ? settings.quality : Q.get('mobile') === '1' ? 'low' : autoQuality();
+const automaticQuality = Q.get('mobile') === '1' ? 'low' : autoQuality();
+const preferredQuality = () => settings.quality !== 'auto' ? settings.quality : automaticQuality;
 const profile = Q.get('q') ?? preferredQuality();
 const qualityName = ['low', 'balanced', 'ultra'].includes(profile) ? profile : 'high';
 let lookGain = settings.sensitivity, bloomGain = settings.bloom;
-const quality = { balanced: profile === 'balanced', high: profile !== 'balanced' && profile !== 'low', low: profile === 'low', ultra: profile === 'ultra' };
-const requestedTraffic = Number(Q.get('traffic') ?? (REAL ? (quality.low ? LOC.traffic?.perLaneLow ?? 44 : LOC.traffic?.perLane ?? 76) : quality.low ? 38 : 62));
+// Device hints are conservative startup defaults. Browsers that omit them
+// still get the frame-time governor. Explicit High / Ultra stay untouched.
+const laptop = laptopMode();
+const limited = (profile === 'balanced' || profile === 'low') && laptop;
+const quality = { limited, balanced: profile === 'balanced', high: profile !== 'balanced' && profile !== 'low', low: profile === 'low', ultra: profile === 'ultra' };
+const requestedTraffic = Number(Q.get('traffic') ?? (REAL ? (quality.low || limited ? LOC.traffic?.perLaneLow ?? 44 : LOC.traffic?.perLane ?? 76) : quality.low ? 38 : 62));
 const perLane = Number.isFinite(requestedTraffic) ? Math.max(0, Math.min(144, Math.round(requestedTraffic))) : 58;
 const loadProgress = createLoadingBar();
 const FILES = 0.55;   // share of the bar given to downloads
@@ -87,7 +92,7 @@ const FILES = 0.55;   // share of the bar given to downloads
 const boot = window.__boot = {};
 const bootMark = (name) => { boot[name] = Math.round(performance.now()); };
 THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => loadProgress(FILES * loaded / Math.max(total, 90), 'Loading ' + LOC.name);
-// with post-processing the scene is multisampled in its own target, so the canvas itself is not
+// The post pass applies FXAA. Laptop mode avoids a second multisampled HDR buffer.
 const usePost = Q.get('fx') !== '0' && (!quality.low || Q.get('fx') === '1');
 let renderer;
 try {
@@ -103,7 +108,7 @@ canvas.addEventListener('webglcontextrestored', () => { contextLost = false; win
 // A pixel budget keeps the same preset usable across laptop and external displays.
 let { width: viewWidth, height: viewHeight } = viewportSize();
 function pixelLimit() {
-  const pixels = quality.ultra ? 11000000 : quality.low ? (mobile ? 750000 : 1050000) : quality.high ? 4500000 : 2900000;
+  const pixels = quality.ultra ? 11000000 : quality.low ? (mobile ? 750000 : 1050000) : quality.high ? 4500000 : limited ? 1600000 : 2900000;
   return Math.min(devicePixelRatio, quality.ultra || quality.high ? 2 : quality.low ? 1 : 1.5,
     Math.sqrt(pixels / (viewWidth * viewHeight)));
 }
@@ -112,10 +117,12 @@ function pixelLimit() {
 // ULTRA_FLOOR and the full canvas, so a Retina laptop holds its refresh rate instead of shading 6 MP of
 // multisampled HDR every frame.
 const ULTRA_PIXELS = 3.2e6, ULTRA_FLOOR = 2.0e6;
+// Leave the final presentation at canvas resolution, including the HUD.
 const scenePixelRatio = (pixels) => Math.min(pixelLimit(), Math.sqrt(pixels / (viewWidth * viewHeight)));
 // renderScale is the pixel ratio the world is drawn at. With post-processing the canvas stays at the
 // limit and only the scene target shrinks; without it the canvas itself is resized.
-let renderScale = quality.ultra && usePost ? scenePixelRatio(ULTRA_PIXELS) : pixelLimit();
+let renderScale = quality.ultra && usePost ? scenePixelRatio(ULTRA_PIXELS)
+  : quality.balanced && limited && usePost ? scenePixelRatio(1050000) : pixelLimit();
 function applyRenderScale(resized) {
   const cap = pixelLimit();
   if (!post) renderer.setPixelRatio(renderScale);
@@ -152,7 +159,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1);
 sun.castShadow = true;
 // rx-light: one camera-following sun shadow, pushed ahead of the view (most of the box is in
 // front of the camera) and snapped to its own texel grid so edges don't crawl. ~5-7 cm texels.
-const shadowSize = quality.ultra || quality.high ? 2048 : quality.low ? 768 : 1536;
+const shadowSize = quality.ultra || quality.high ? 2048 : quality.low ? 768 : limited ? 1024 : 1536;
 let shadowHalf = quality.ultra ? 68 : quality.high ? 62 : quality.low ? 30 : 50;
 let shadowTexel = 2 * shadowHalf / shadowSize;
 sun.shadow.mapSize.set(shadowSize, shadowSize);
@@ -180,7 +187,7 @@ const weather = createWeather(scene,quality);
 // is headroom. The depth-aware upsample keeps thin silhouettes intact.
 const aoMode = Q.get('ao') === '0' ? false : Q.get('ao') === '1' ? 'half' : Q.get('ao') === 'full' ? 'full' : quality.low ? false : 'half';
 const post = usePost ? screenEffects(renderer,!REAL,quality.ultra || Q.get('fx') === '1',{
-  ao: aoMode, samples: Number(Q.get('samples')) || 2, balanced: quality.balanced,
+  ao: aoMode, samples: Number(Q.get('samples')) || (limited ? 0 : 2), balanced: quality.balanced,
   aoSamples: quality.balanced && aoMode === 'half' ? 6 : undefined,
 }) : null;
 if (post && renderScale < pixelLimit()) post.setScale(renderScale / pixelLimit());
@@ -418,6 +425,10 @@ function applyNight(cinemaTime) {
     .lerp(stormFog,storm*.62).lerp(winterColor,winter*(1-n*.75));
   // fog density from the visibility (Koschmieder: ~2% contrast at the visibility distance)
   scene.fog.density = aerialDensity(ENV.visibility, ENV.haze, g, n, storm, winter, DAY.fog / .00048);
+  // Distant geometry is the dominant cost on the long open riverfront.
+  // Keep the transition stable as pressure fluctuates. The far plane follows
+  // the atmospheric extinction distance, well behind the visible skyline.
+  if (limited && !cinematicActive) scene.fog.density = Math.max(.0023, scene.fog.density);
   skyU.uHaze.value.copy(scene.fog.color);
   skyU.uHazeAmount.value = THREE.MathUtils.lerp(DAY.haze*(.75+.5*ENV.haze)*(1-n*.6), .97, winter); skyU.uHazeFall.value = 7.5 + g*4.5*(1-winter) - winter*6.3;   // the golden-hour dust sits low: colour above it
   // IBL crossfade, quantised so the 384x512 blend only re-renders when the mix visibly changes
@@ -520,12 +531,22 @@ function restartWithCar(variant) {
   next.searchParams.set('loc', spawnId);
   location.href = next.href;
 }
-const menu = createMenu({ settings, save: saveSettings, apply: applySettings, quality: qualityName,
+const menu = createMenu({ settings, save: saveSettings, apply: applySettings, quality: qualityName, automaticQuality, laptop,
   getStarterCar: () => startingCar,
   actions: {
     reset: () => resetCar(), restart: () => location.reload(), restartWithCar,
     // the saved choice applies after the reload; without storage (private mode, blocked cookies) the URL carries it
-    reload: () => { const next = new URL(location.href); if (canSave()) next.searchParams.delete('q'); else next.searchParams.set('q', preferredQuality()); location.href = next.href; },
+    reload: (chosePreset) => {
+      const next = new URL(location.href);
+      if (canSave()) {
+        if (chosePreset || settings.quality !== 'auto') next.searchParams.delete('q');
+        if (settings.laptop != null) next.searchParams.delete('laptop');
+      } else {
+        if (chosePreset || settings.quality !== 'auto') next.searchParams.set('q', preferredQuality());
+        if (settings.laptop != null) next.searchParams.set('laptop', settings.laptop ? '1' : '0');
+      }
+      location.href = next.href;
+    },
   },
   onToggle: (open) => { sound.pause(open); clearInput(); touch.show(started && !open && !fullmap.open); if (!open && !touch.state.active) lockPointer(); } });
 const touch = createTouch({
@@ -1367,7 +1388,7 @@ function step(dt, draw = true, present = true) {
   }
   mapClock -= dt;
   if (mapClock <= 0) {
-    mapClock = quality.low ? 1 / 12 : 1 / 20;
+    mapClock = quality.low ? 1 / 12 : limited && quality.budget ? 1 / 15 : 1 / 20;
     _hudParked.length = 0;
     for (let i = 0; i < parked.length; i++) if (parked[i] !== car || mode === 'foot') _hudParked.push(parked[i]);
     hud.minimap(focus.x, focus.z, mode === 'car' ? camS.yaw : camS.yaw + camS.uYaw, traffic, _hudParked, walker, police?.active);
@@ -1375,7 +1396,7 @@ function step(dt, draw = true, present = true) {
   }
   if (t >= shadowAt && nightShadows) {
     renderer.shadowMap.needsUpdate = true;
-    shadowAt = t + (quality.low && quality.budget ? 1/20 : 1/30) - .001;
+    shadowAt = t + ((quality.low || limited) && quality.budget ? 1/20 : 1/30) - .001;
   }
   if (inspector.enabled) inspector.update(performance.now()-cpuStart);
   if (draw) drawFrame(dt);
@@ -1415,7 +1436,9 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
     const ms = performance.now();
     if (!quality.low && nightShadows) {
       const moved = (camera.position.x - shadowCamX) ** 2 + (camera.position.z - shadowCamZ) ** 2 > 0.04 || Math.abs(camS.yaw - shadowCamYaw) > 0.015;
-      if (moved ? ms - shadowDrawn > 13.5 : ms - shadowDrawn > 32 * (1 + quality.budget)) {
+      // Laptop mode has one ambient timer above. Still refresh immediately
+      // for camera motion and interpolated motion of the player's car.
+      if (moved ? ms - shadowDrawn > 13.5 : !limited && ms - shadowDrawn > 32 * (1 + quality.budget)) {
         shadowCamX = camera.position.x; shadowCamZ = camera.position.z; shadowCamYaw = camS.yaw;
         renderer.shadowMap.needsUpdate = true; shadowDrawn = ms;
       }
@@ -1470,7 +1493,7 @@ const carName = (t) => ({ hatch: 'Hatchback', sedan: 'Sedan', suv: 'SUV', auto: 
 
 // React to sustained missed frames. A single streamed model cannot change the resolution.
 let sampleStart = 0, sampleCount = 0, lateFrames = 0, jitterFrames = 0, healthyWindows = 0, lastChange = 0;
-quality.budget = 0;
+quality.budget = limited ? 1 : 0;
 const tick = 1/60;
 let accumulator = 0;
 function advanceSimulation(dt) {
@@ -1546,6 +1569,7 @@ function playFrame(now) {
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
       const cap = pixelLimit();
       const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR))
+        : limited ? Math.min(cap, Math.max(.7 * cap, scenePixelRatio(580000)))
         : quality.balanced && post ? Math.min(cap, Math.max(.82 * cap, scenePixelRatio(720000)))
         : Math.min(cap, quality.low ? cap * .7 : post && quality.budget >= 1 ? .88 : 1);
       let next = renderScale;
@@ -1734,7 +1758,7 @@ if (Q.has('capture') || Q.has('debug')) {
   window.__press = (c) => once.add(c);
   window.__game = { scene, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
-    city, ENV, sun, post, sound, get pacing() { return { halfRate, refresh, renderScale, budget: quality.budget }; },
+    city, ENV, sun, post, sound, get pacing() { return { limited, halfRate, refresh, renderScale, budget: quality.budget }; },
     setSceneryFocus(point) {
       if (!Q.has('capture')) return;
       if (point) cockpitArms?.show(false);

@@ -1209,6 +1209,14 @@ export class Traffic {
         let entry = candPool[poolIdx];
         if (!entry) entry = candPool[poolIdx] = { v: null, d: 0 };
         entry.v = v; entry.d = d;
+        // A car behind the player can still cast a shadow onto the street.
+        // Keep its caster, but skip body and seat batches well outside the
+        // view. Keep full batches at dusk and on wet roads for light spill.
+        entry.shadowOnly = false;
+        if (this.quality.limited && d > 6 && d <= 23 && v.renderNear.caster && night <= .03 && WET.wet <= .1) {
+          bounds.radius += 2;
+          entry.shadowOnly = !view.intersectsSphere(bounds);
+        }
         candidates.push(entry);
         poolIdx++;
       }
@@ -1231,7 +1239,7 @@ export class Traffic {
       const detail = this.details.get(v);
       const useDetail = detail && detail._warmed;
       const cutoff = this.paths[v.lane]?.localSpeed ? (this.quality.low ? 38 : 57)
-        : this.quality.ultra ? 205 : this.quality.high ? 145 : this.quality.low ? 58 : 118;
+        : this.quality.ultra ? 205 : this.quality.high ? 145 : this.quality.low ? 58 : this.quality.limited ? 78 : 118;
       // Keep simulation density unchanged under load. Switch distant cars
       // to their lightweight mesh earlier, with hysteresis at the boundary.
       const lodRange = this.quality.high ? cutoff : cutoff * (1 - .125 * load);
@@ -1248,7 +1256,10 @@ export class Traffic {
       const sig = v.hazard ? 2 : v.sig, blinkOn = sig && !v.parked && (blinkPhase + (v.hazard ? 0 : v.id * 0.37)) % 1 < 0.5;
       const ind = blinkOn ? 4 + night : 0, fogOn = fogLamp > 0.05 && !v.parked && v.type !== 'bike' ? 0.6 + 1.6 * fogLamp : 0;
       const sigL = blinkOn && (sig === 2 || sig > 0) ? ind : 0, sigR = blinkOn && (sig === 2 || sig < 0) ? ind : 0;
-      if (useDetail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night, this.age); }
+      const shadowOnly = candidates[ci].shadowOnly && group.caster && !useDetail;
+      if (shadowOnly) {
+        group.caster.setMatrixAt(group.caster.count++, carTransform);
+      } else if (useDetail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night, this.age); }
       else {
         const slot = group.n++;
         group.nearShadow ||= d < 52;
@@ -1270,14 +1281,14 @@ export class Traffic {
         }
         group.aux?.setColorAt(slot, col.setRGB(sigL, sigR, fogOn));
       }
-      if (d < 155) {
+      if (!shadowOnly && d < 155) {
         p.set(v.x, v.y + 0.043, v.z);
         e.set(v.pitch || 0, v.yaw, 0, 'YXZ');
         sc.set(v.dims.W * 1.7, 1, v.dims.L * 1.2);
         (this._contactQ ||= new THREE.Quaternion()).setFromEuler(e);
         this.contacts.setMatrixAt(contacts++, m.compose(p, this._contactQ, sc));
       }
-      if (!far && d < (this.quality.high ? 81 : this.quality.low ? 25 : 58)) for (const seat of v.seats) {
+      if (!shadowOnly && !far && d < (this.quality.high ? 81 : this.quality.low || this.quality.limited ? 25 : 58)) for (const seat of v.seats) {
         const people = this.occupantGroups[seat.batch], i = people.n++;
         seatTransform.makeScale(seat.scale, seat.scale, seat.scale);
         seatTransform.setPosition(seat.x, seat.y, seat.z);

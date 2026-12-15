@@ -267,7 +267,7 @@ const REACH = 170, BEHIND = 150, AHEAD = 200;
 // Borrow from the existing simulations and render batches only while the player is on this corridor.
 export function localStreetTraffic(traffic, W, routes, firstLane) {
   const index = new SpatialGrid(110), nearby = new Set(), borrowed = new Map(), windows = new Map();
-  const R = rng(19241), cap = traffic.quality.low ? 30 : 72;
+  const R = rng(19241), cap = traffic.quality.low ? 30 : traffic.quality.limited ? 52 : 72;
   for (let i = 0; i < routes.length; i++) {
     const lane = routes[i], id = firstLane + i;
     for (let j = 0; j < lane.n; j += 40) index.addBox(lane.x[j], lane.z[j], lane.x[j], lane.z[j], id);
@@ -429,7 +429,7 @@ export function streetThelaSpots(W, roads, quality) {
 // Walkers use the shared character pool. Each strip is a short, clear part of the outer sidewalk.
 export function streetCrowdLayout(W, roads, quality, stalls) {
   const grid = new SpatialGrid(100), near = new Set(), slots = new Set(), active = new Set();
-  const R = rng(4352), cap = quality.low ? 65 : 130;
+  const R = rng(4352), cap = quality.low ? 65 : quality.limited ? 96 : 130;
   const frontages = new Set(roads);
   const streets = new Set([...frontages, ...(W.streets || [])]);
   for (const road of streets) {
@@ -513,8 +513,15 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
       }
       if (active.size >= cap) return;
       near.clear();
-      const candidates = [...grid.around(focus.x, focus.z, 265, near)].filter(slot => !active.has(slot) && distance(slot) < 265);
-      candidates.sort((a, b) => (Number(!!b.post)-Number(!!a.post))*400 + distance(a) - distance(b) + (a.vendor ? -28 : 0) + (b.vendor ? 28 : 0));
+      const candidates = [];
+      for (const slot of grid.around(focus.x, focus.z, 265, near)) {
+        if (active.has(slot)) continue;
+        const d = distance(slot);
+        if (d >= 265) continue;
+        slot.priority = d - (slot.post ? 400 : 0) - (slot.vendor ? 28 : 0);
+        candidates.push(slot);
+      }
+      candidates.sort((a,b) => a.priority - b.priority);
       const addPerson = (person) => {
         crowd.initPerson(person);
         if ((t > arrivalUntil || distance(person) > 60) && crowd.shouldDefer?.(person)) { person.away = true; person.envSeen = true; crowd.away.push(person); }
@@ -555,7 +562,7 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
           addPerson(keeper);
           // Keep shoppers facing merchandise and leave the seller room to work.
           const shopping = !!st.model && st.model !== 'thela';
-          const custCount = shopping && !quality.low ? 3 : R() < .68 ? 2 : 1;
+          const custCount = shopping && !quality.low ? (quality.limited ? 2 : 3) : R() < .68 ? 2 : 1;
           for (let ci = 0, added = 0; ci < 4 && added < custCount; ci++) {
             const side = shopping ? -1 : 1;
             const offset = side * (1.38 + (ci % 2) * .22);
