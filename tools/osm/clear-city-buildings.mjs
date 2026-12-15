@@ -21,6 +21,11 @@ const city = JSON.parse(fs.readFileSync(path.join(out, 'index.json')));
 const augmentFile = process.argv.slice(2).find(arg => !arg.startsWith('--'));
 const augment = augmentFile ? JSON.parse(fs.readFileSync(augmentFile)).districts : null;
 const onlyAugment = process.argv.includes('--only-augment');
+// Additions-only mode keeps the old tile records and rejects any new footprint
+// that would have to be moved, split or clipped to fit the running road network.
+const preserve = process.argv.includes('--preserve');
+if (preserve && (!onlyAugment || Object.values(augment || {}).some(a => a.drop.length || a.set.length)))
+  throw Error('--preserve requires --only-augment and additions only');
 const signsOnly = process.argv.includes('--signs-only');
 if (onlyAugment && !augment) throw Error('--only-augment requires a footprint file');
 const unpack = (dir, name) => JSON.parse(gunzipSync(fs.readFileSync(path.join(dir, name))));
@@ -121,11 +126,22 @@ try {
   for (const [key, src] of signsOnly ? [] : sources) {
     if (!src || onlyAugment && !augment[key]) continue;
     const before = src.file ? unpack(src.dir, src.file) : [], aug = augment?.[key];
-    const { rows, stats } = await page.evaluate(({ rows, aug }) => {
+    const { rows, stats } = await page.evaluate(({ rows, aug, preserve }) => {
+      if (preserve) {
+        const fresh = window.__augment([], aug);
+        const original = new Map(fresh.rows.map(b => [b, b.pts]));
+        const cleared = window.__clear(fresh.rows);
+        const kept = cleared.rows.filter(b => original.get(b) === b.pts);
+        return { rows: kept, stats: { ...cleared.stats, added: kept.length, authored: fresh.stats.authored } };
+      }
       let a = null; if (aug) { a = window.__augment(rows, aug); rows = a.rows; }
       const c = window.__clear(rows);
       return a ? { rows: c.rows, stats: { ...c.stats, heights: a.stats.heights, added: a.stats.added, infillDropped: a.stats.dropped, authored: a.stats.authored } } : c;
-    }, { rows: structuredClone(before), aug });
+    }, { rows: preserve ? [] : structuredClone(before), aug, preserve });
+    if (preserve) {
+      if (!rows.length) continue;
+      rows.unshift(...before);
+    }
     for (const k of Object.keys(totals)) totals[k] += stats[k] || 0;
     if (JSON.stringify(rows) !== JSON.stringify(before)) changed.set(key, { ...src, rows, stats });
   }

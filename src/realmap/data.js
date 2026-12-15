@@ -103,7 +103,13 @@ export async function loadOSM(base = BASE, streamStreets = false) {
   for (const way of [...bridges.bridges, ...road.links]) if (atalPhaseTwo.has(way.id)) way.n = 'Atal Path Phase II';
   const cityStreets = Object.assign(streets.s,replacements).concat(extra, additions?.streets || [], expansion?.streets || []);
   if (unified) joinRajpath(cityStreets, bridges.bridges);
-  return { road, cityRoutes, grounds, buildings: buildings?.b || [], mapBuildings: () => json('buildings.json', base).then(v => v.b),
+  return { road, cityRoutes, grounds, buildings: buildings?.b || [], mapBuildings: async () => {
+      if (unified) {
+        const buf = await packed('city/map-footprints.bin.gz', base);
+        if (buf) return new Int16Array(buf);
+      }
+      return (await json('buildings.json', base)).b;
+    },
     streets: cityStreets, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
     streetMesh, district, chunkBase, waterways: waterways?.w || [], streetWidths: streetWidths?.widths || null };
 
