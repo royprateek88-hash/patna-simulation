@@ -1,3 +1,4 @@
+import { GROUND } from './data.js';
 import { G2 } from './river-model.js';
 
 // Keep the same seasonal river exclusion for streamed footprints and every
@@ -34,10 +35,14 @@ export function filterWaterBuildings(buildings, wet) {
   });
 }
 
-export function clearWaterBoxes(records, wet) {
+export function clearWaterBoxes(records, wet, terrain) {
   for (let i = 0; i < records.length; i += 6) {
     if (!records[i + 4]) continue;
     const x = (records[i] + records[i + 2]) * .05, z = (records[i + 1] + records[i + 3]) * .05;
     if (wet(x, z)) records[i + 4] = 0;
+    else if (terrain && x>0) {
+      const rise = terrain.at(x,z)-GROUND;
+      if (rise>3) records[i+4]+=Math.round(rise*10);
+    }
   }
 }

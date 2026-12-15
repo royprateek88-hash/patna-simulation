@@ -150,7 +150,7 @@ export function roadNetwork(index, links, streets, terrainAt) {
   };
   return {
     accepted, blocked, check,
-    streetAt(x, z) { return streetAt(x, z, 0, true); },
+    streetAt(x, z, margin = 0) { return streetAt(x, z, margin, true); },
     trafficAt(x, z, y, margin) {
       return inMain(x, z, margin, level => Math.abs(level - y) < 0.9)
         || links.levelAt(x, z, y, margin, null, 0.9, road => !road.foot);

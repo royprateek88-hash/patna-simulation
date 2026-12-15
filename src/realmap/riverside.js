@@ -11,7 +11,7 @@ import { countryBoat, naavMaterial, naavBoatman, NAAV_DRAFT } from '../world/pat
 import { createBoatman } from './boatman.js';
 import { buildRiverLife } from './river-life.js';   // [rx-water]
 import { tintPatch } from '../core/geo.js';   // [rx-water]
-import { WET, WU, waterY as liveWaterY } from '../env/wet.js';   // [wet] seasonal level, rain-soaked sand
+import { WET, WU, LEVEL_MAX, waterY as liveWaterY } from '../env/wet.js';   // [wet] seasonal level, rain-soaked sand
 import { box, cyl, paint, merge, rng } from '../core/geo.js';
 import { Tiles } from './batch.js';
 import { GROUND, WATER_Y, CW_OUT, PARAPET } from './data.js';
@@ -124,10 +124,53 @@ export function riverRoadOptions(sites) {
 }
 
 // ------------------------------------------------------------------------------------------------
+// The far-bank raster used to put every settlement at sandbar height,
+// which submerged even inland blocks in the seasonal building mask.
+// Estimate a low terrace only along mapped village streets. Taper the
+// land back into the floodplain before reaching the channel.
+function settleFarBank(M, streets, terrain) {
+  const { x0, z0, NX, NZ, R, H, D, main } = M;
+  const { nx, nz, G } = terrain;
+  const distance = new Uint8Array(nx*nz).fill(255);
+  const tiles = new Set();
+  for (const road of streets) {
+    if (road.br || road.cls>4 || road.pts[0][0]<500) continue;
+    for (let i=1; i<road.pts.length; i++) {
+      const [x,z]=road.pts[i-1], [a,b]=road.pts[i];
+      const n=Math.max(1, Math.ceil(Math.hypot(a-x,b-z)/G));
+      for (let j=0; j<=n; j++) {
+        const u=x+(a-x)*j/n-x0, v=z+(b-z)*j/n-z0;
+        const ci=Math.round(u/G), cj=Math.round(v/G);
+        if (ci<0 || ci>=nx || cj<0 || cj>=nz) continue;
+        const k=ci*2*NZ+cj*2;
+        if (!R[k] || main[k]) continue;
+        for (let p=Math.max(0,ci-9); p<=Math.min(nx-1,ci+9); p++) {
+          for (let q=Math.max(0,cj-9); q<=Math.min(nz-1,cj+9); q++) {
+            const d=Math.sqrt((p*G-u)**2+(q*G-v)**2);
+            if (d<distance[p*nz+q]) distance[p*nz+q]=d;
+          }
+        }
+      }
+    }
+  }
+  for (let i=0; i<NX; i++) for (let j=0; j<NZ; j++) {
+    const k=i*NZ+j;
+    if (!R[k] || main[k]) continue;
+    const a=i>>1, b=j>>1, c=Math.min(nx-1,a+(i&1)), d=Math.min(nz-1,b+(j&1));
+    const dist=(distance[a*nz+b]+distance[a*nz+d]+distance[c*nz+b]+distance[c*nz+d])*.25;
+    if (dist>=200) continue;
+    tiles.add(Math.floor(i*G2/1000)+':'+Math.floor(j*G2/1000));
+    const w=smooth(180,85,Math.min(180,dist))*smooth(-15,-110,D[k]);
+    H[k]+=(WATER_Y+LEVEL_MAX+.45-H[k])*w;
+  }
+  return {tiles, near:(x,z)=>distance[Math.round((x-x0)/G)*nz+Math.round((z-z0)/G)]<100};
+}
+
 export function buildRiverside(scene, { land, terrain, eb, streets, sites, stream, quality = {}, R = rng(20251205), band = {} }) {
   const t0 = performance.now();
   const M = new RiverModel(land, eb, streets, terrain);
   const { NX, NZ, H, D } = M;
+  const settlements = settleFarBank(M, streets || [], terrain);
   const add = (m, range) => { scene.add(m); if (range) stream.add(m, range); return m; };
   const rr = (a, b) => a + R() * (b - a);
   const local = (g, x, z) => ({ u: (x - g.ox) * g.nx + (z - g.oz) * g.nz, w: (x - g.ox) * g.tx + (z - g.oz) * g.tz });
@@ -241,7 +284,7 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
     for (const a of [I0, (I0 + I1) >> 1, I1]) for (const b of [J0, (J0 + J1) >> 1, J1]) {
       dNear = Math.min(dNear, M.dRoad[Math.min(NX - 1, 2 * a) * NZ + Math.min(NZ - 1, 2 * b)]);
     }
-    if (dNear < FP_KEEP) floodTiles.push({ TI, TJ, I0, J0, I1, J1, coarse: dNear > FP_FINE });
+    if (dNear < FP_KEEP || settlements.tiles.has(TI+':'+TJ)) floodTiles.push({ TI, TJ, I0, J0, I1, J1, coarse: dNear > FP_FINE });
   }
   const averageEdge = (a, mid, b) => { H[mid] = (H[a] + H[b]) / 2; };
   for (const { I0, J0, I1, J1, coarse } of floodTiles) {
@@ -713,7 +756,7 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
       const k = i * NZ + j; if (!M.R[k]) continue;
       const dr = M.dRoad[k]; if (dr < 450 || dr > 3700) continue;
       const x = M.x0 + i * G2 + rr(-9, 9), z = M.z0 + j * G2 + rr(-9, 9), d = D[k], s = d - M.beach(x, z);
-      if (s > -25 || M.main[k]) continue;   // trees on the islands and the far bank, the floodplain below the road stays open
+      if (s > -25 || M.main[k] || settlements.near(x,z)) continue;   // trees on the islands and the far bank, the floodplain below the road stays open
       const vn = 0.5 + 0.5 * Math.sin(x * 0.0061 + z * 0.0043 + 1.1) * Math.sin(z * 0.0057 - x * 0.0031);
       const line = smooth(-30, -60, s) * (1 - smooth(-200, -320, s)) * 0.3;
       const grove = smooth(-260, -400, s) * smooth(0.62, 0.8, vn) * 0.55;

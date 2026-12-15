@@ -74,17 +74,20 @@ export class SidewalkCrowd {
         if (distance(a, b) < .25) continue;
         indexSegment(this.roads, a, b, width + .1, { a, b, width, cls });
       }
-      if (!pavement || frontages.has(street)) continue;
+      // The street mesh only raises main-road pavements. A narrower local
+      // lane can leave a walkable strip of earth between asphalt and houses.
+      const verge = !!world.unifiedCity && (cls === 3 || cls === 4) && !street.crossSection;
+      if ((!verge && !pavement) || frontages.has(street)) continue;
       const frames = roadFrame(polyline);
       for (const side of street.crossSection?.outside ? [street.crossSection.outside] : [-1, 1]) {
-        const offset = side * (width + pavement * .58);
+        const offset = side * (width + (verge ? .85 : pavement * .58));
         const line = polyline.map(([x, z], i) => ({ x: x + frames[i][0] * offset, z: z + frames[i][1] * offset }));
         let prev;
         for (let j = 1; j < line.length; j++) {
           const a = line[j - 1], b = line[j], length = distance(a, b);
           const steps = Math.max(1, Math.ceil(length / 2.6));
           for (let i = j === 1 ? 0 : 1; i <= steps; i++) {
-            const u = i / steps, node = { x: a.x + (b.x - a.x) * u, z: a.z + (b.z - a.z) * u, side };
+            const u = i / steps, node = { x: a.x + (b.x - a.x) * u, z: a.z + (b.z - a.z) * u, side, verge };
             if (prev) { node.prev = prev; prev.next = node; }
             index(this.points, ...quantize(node.x, node.z), node);
             prev = node;
@@ -116,9 +119,17 @@ export class SidewalkCrowd {
     }
   }
 
-  walksHere(x, z) {
+  walksHere(x, z, verge = false) {
     const w = this.world;
     const base = w.groundAt(x, z);
+    if (verge) {
+      if (!w.streetTiles.readyAt(x, z) || w.pedestrianRoadAt(x, z, base, .36) ||
+          w.buildingWaterAt(x, z) || w.waterDepth(x, z) > 0) return false;
+      const y = w.walkAt(x, z, base);
+      return Math.abs(y - w.terrainAt(x, z)) < .25 &&
+        !w.bounds(x, z, .38, true, x, y) &&
+        !w.near(z).some(o => circleOBB(x, z, .38, o, undefined, y));
+    }
     if (w.maidanTrail?.(x,z)) return !w.pedestrianRoadAt?.(x,z,base) &&
       !w.near(z).some(o=>circleOBB(x,z,.42,o,undefined,base));
     return w.walkAt(x, z, base) - w.heightAt(x, z, base) > .09 && !w.pedestrianRoadAt?.(x, z, base) && !w.inHouse?.(x, z, .26);
@@ -126,8 +137,18 @@ export class SidewalkCrowd {
 
   usable(node) {
     if (this.world.streetTiles && !this.world.streetTiles.readyAt(node.x, node.z)) return false;
-    if (node.ok === undefined) node.ok = this.walksHere(node.x, node.z);
+    if (node.ok === undefined) node.ok = this.walksHere(node.x, node.z, node.verge);
     return node.ok;
+  }
+
+  clearStep(a, b) {
+    if (!b || !this.usable(b)) return false;
+    // A pole, corner or side street can interrupt two valid endpoints.
+    const n = a.verge ? Math.ceil(distance(a,b) / .55) : 2;
+    for (let i=1; i<n; i++) {
+      if (!this.walksHere(a.x + (b.x-a.x)*i/n, a.z + (b.z-a.z)*i/n, a.verge)) return false;
+    }
+    return true;
   }
 
   roadAt(x, z) {
@@ -165,7 +186,11 @@ export class SidewalkCrowd {
 
   height(x, z, y) { return this.world.walkAt(x, z, y ?? this.world.groundAt(x, z)); }
 
-  stream(crowd, focus) {
+  stream(crowd, focus, t) {
+    // New tiles may not be ready during the initial camera settle time.
+    // Only allow a local refill on arrival, never on continuous drives.
+    if (!this.lastFocus || distance(focus, this.lastFocus) > 180) this.arrivalUntil = t + 4;
+    this.lastFocus = {x: focus.x, z: focus.z};
     const [gx, gz] = quantize(focus.x, focus.z);
     for (const [key, cell] of this.cells) {
       if (Math.max(Math.abs(cell.x - gx), Math.abs(cell.z - gz)) <= 5) continue;
@@ -187,11 +212,11 @@ export class SidewalkCrowd {
     cells.sort((a, b) => Math.hypot(a.x - gx, a.z - gz) - Math.hypot(b.x - gx, b.z - gz));
     for (const cell of cells.slice(0, 6)) {
       if (crowd.people.length + crowd.away.length >= crowd.layout.capacity - 10) break;
-      this.spawn(crowd, cell);
+      this.spawn(crowd, cell, t <= this.arrivalUntil ? focus : null);
     }
   }
 
-  spawn(crowd, { key, x, z }) {
+  spawn(crowd, { key, x, z }, arrival) {
     this.cells.set(key, { x, z });
     const R = rng((x * 73856093) ^ (z * 19349663) ^ 23917);
     const spots = this.points.get(cellKey(x, z));
@@ -201,12 +226,20 @@ export class SidewalkCrowd {
     for (let i = 0; i < count * 3 && assigned.length < count; i++) {
       const node = spots[Math.floor(R() * spots.length)];
       if (!this.usable(node) || !node.prev || !node.next || assigned.some(p => distance(p, node) < 1.4)) continue;
-      const next = R() < .5 ? 'prev' : 'next';
+      let next = R() < .5 ? 'prev' : 'next';
+      if (node.verge) {
+        // Keep village crowds near houses, not strung through open fields.
+        if (!places.length && !this.world.overview?.contains(node.x, node.z, 16)) continue;
+        if (!this.clearStep(node, node[next])) {
+          next = next === 'prev' ? 'next' : 'prev';
+          if (!this.clearStep(node, node[next])) continue;
+        }
+      }
       const poi = places.find(place => distance(place, node) < (place.role === 'police' ? 30 : 18));
       const look = poi?.role === 'shop' ? heading(node, poi) : heading(node, node[next]);
       const role = poi?.role === 'police' && R() < .32 ? 'police' : poi?.role === 'office' && R() < .57 ? 'office' : undefined;
       const p = { x: node.x, z: node.z, y: this.height(node.x, node.z), yaw: look, look, role, v: 1.03 + R() * .52,
-        zone: 'sidewalk', ar: 'city', cityWalk: true, chunk: key, sidewalk: node, footward: next, mode: 'stand', path: [], spd: 0, hp: 3,
+        zone: 'sidewalk', ar: node.verge ? 'sidewalk' : 'city', busy: places.length ? .85 : .42, cityWalk: true, chunk: key, sidewalk: node, footward: next, mode: 'stand', path: [], spd: 0, hp: 3,
         shop: poi?.role === 'shop' ? poi : null, timer: .3 + R() * (poi?.role === 'shop' ? 12 : 3) };
       if (R() < .17) p.act = 'phoneI';
       crowd.initPerson(p);
@@ -222,7 +255,7 @@ export class SidewalkCrowd {
       mate.look = heading(mate, p);
     }
     for (const p of assigned) {
-      if (crowd.shouldDefer?.(p)) { p.away = true; p.envSeen = true; crowd.away.push(p); }
+      if ((!arrival || distance(arrival, p) > 75) && crowd.shouldDefer?.(p)) { p.away = true; p.envSeen = true; crowd.away.push(p); }
       else crowd.people.push(p);
     }
     if (assigned.length) crowd.envFresh = true;
@@ -249,12 +282,12 @@ export class SidewalkCrowd {
     let current = from;
     for (let i = 0, steps = 10 + Math.floor(random() * 14); i < steps; i++) {
       const next = current[side];
-      if (!next || !this.usable(next) || !this.walksHere((next.x + current.x) * .5, (next.z + current.z) * .5)) break;
+      if (!this.clearStep(current, next)) break;
       path.push(next);
       current = next;
     }
     if (path.length) { person.act = 'idle'; go(path); return; }
-    const cross = !from.maidan && this.crossing(from, side);
+    const cross = !from.verge && !from.maidan && this.crossing(from, side);
     if (cross && distance(person, from) < .85) {
       person.streetCrossing = cross;
       person.mode = 'crossWait'; person.timer = .35 + random();
@@ -270,9 +303,9 @@ export class SidewalkCrowd {
     const path = [];
     let node = start;
     const side = !start.prev || start.next && distance(start.next, { x, z }) > distance(start.prev, { x, z }) ? 'next' : 'prev';
-    for (let i = 0; i < 12 && node[side] && this.usable(node[side]); i++) {
+    for (let i = 0; i < 12 && node[side]; i++) {
       const next = node[side];
-      if (!this.walksHere((next.x + node.x) * .5, (next.z + node.z) * .5)) break;
+      if (!this.clearStep(node, next)) break;
       path.push(next);
       node = next;
     }
@@ -311,11 +344,11 @@ export class SidewalkCrowd {
   }
 
   constrain(person) {
-    if (!['walk', 'stand', 'crossWait'].includes(person.mode) || this.walksHere(person.x, person.z)) return;
+    if (!['walk', 'stand', 'crossWait'].includes(person.mode) || this.walksHere(person.x, person.z, person.sidewalk.verge)) return;
     const from = person.sidewalk, to = person.path[0] || from;
     const u = projection(from, to, person.x, person.z);
     person.x = from.x + (to.x - from.x) * u;
     person.z = from.z + (to.z - from.z) * u;
-    if (!this.walksHere(person.x, person.z)) { person.x = from.x; person.z = from.z; }
+    if (!this.walksHere(person.x, person.z, person.sidewalk.verge)) { person.x = from.x; person.z = from.z; }
   }
 }

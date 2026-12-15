@@ -69,7 +69,7 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     if (!bounds || !info) throw new Error('Missing district overview');
     return { manifest, clusters: new Int32Array(clusters), bounds: new Int32Array(bounds), info: JSON.parse(new TextDecoder().decode(info)) };
   };
-  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district, extra, cityRoutes, replacements,cityBridges, streetWidths, additions, grounds, expansion, localities] = await Promise.all([
+  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district, extra, cityRoutes, replacements,cityBridges, streetWidths, additions, grounds, expansion, localities, cover, frontage] = await Promise.all([
     json('road.json', base), streamStreets ? null : json('buildings.json', base), json('streets.json', base),
     json('poi.json', base), json('bridges.json', base), json('land.json', base), image('land.png', base),
     streamStreets ? null : packed('streetmesh.bin.gz', base), json('waterways.json', base).catch(() => null),
@@ -82,6 +82,8 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     unified ? json('city/grounds.json',base).catch(() => []) : [],
     unified ? json('city/patna-streets.json',base) : null,
     unified ? json('city/localities.json',base) : null,
+    unified ? packed('city/cover.bin.gz',base).catch(()=>null) : null,
+    unified ? packed('city/frontage.bin.gz',base).catch(()=>null) : null,
   ]);
   if (localities) {
     poi.places.push(...localities.places);
@@ -103,14 +105,16 @@ export async function loadOSM(base = BASE, streamStreets = false) {
   for (const way of [...bridges.bridges, ...road.links]) if (atalPhaseTwo.has(way.id)) way.n = 'Atal Path Phase II';
   const cityStreets = Object.assign(streets.s,replacements).concat(extra, additions?.streets || [], expansion?.streets || []);
   if (unified) joinRajpath(cityStreets, bridges.bridges);
-  return { road, cityRoutes, grounds, buildings: buildings?.b || [], mapBuildings: async () => {
+  return { road, cityRoutes, grounds,
+    frontage: frontage?.byteLength === land.w*land.h*2 ? new Uint8Array(frontage) : null,
+    buildings: buildings?.b || [], mapBuildings: async () => {
       if (unified) {
         const buf = await packed('city/map-footprints.bin.gz', base);
         if (buf) return new Int16Array(buf);
       }
       return (await json('buildings.json', base)).b;
     },
-    streets: cityStreets, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
+    streets: cityStreets, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg, cover: cover?.byteLength===land.w*land.h ? new Uint8Array(cover) : null },
     streetMesh, district, chunkBase, waterways: waterways?.w || [], streetWidths: streetWidths?.widths || null };
 
 }

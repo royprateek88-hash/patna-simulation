@@ -165,12 +165,13 @@ try {
       }
       if (hit) { roadBoxes++; roadList.push([x0, z0, x1, z1, ov[i + 4] / 10, ov[i + 5] >> 16, (ov[i + 5] << 16) >> 16]); }
     }
+    const missingBoxes = [];
     let all = 0, covered = 0, noBox = 0;
     for (const b of B) {
       if (b.landmark) continue;
       let n = 0, inBox = 0;
       for (let k = 0; k < b.cells.length; k += 8) { n++; all++; if (W.overview.contains(b.cells[k], b.cells[k + 1], 0)) { inBox++; covered++; } }
-      if (n && !inBox) noBox++;
+      if (n && !inBox) { noBox++; missingBoxes.push({...desc(b),box:b.box}); }
     }
     // signs on no wall
     const edges = new Map(), ek = (x, z) => Math.floor(x / 20) + ':' + Math.floor(z / 20);
@@ -199,7 +200,7 @@ try {
     }).map((sg) => ({ n: sg.p?.n, x: Math.round(sg.x), z: Math.round(sg.z) }));
     return {
       park, rings: { count: rings.length, list: rings },
-      overview: { records, roadBoxes, roadList: roadList.slice(0, 20), noBox, skylineWater, uncovered: Math.round((1 - covered / Math.max(1, all)) * 1000) / 1000 },
+      overview: { records, roadBoxes, roadList: roadList.slice(0, 20), noBox, missingBoxes, skylineWater, uncovered: Math.round((1 - covered / Math.max(1, all)) * 1000) / 1000 },
       signs: { count: floating.length, of: cityInfo.signs.length, list: floating },
       buildings: B.length,
       overlap: { pairs: overlap.length, dup: overlap.filter((o) => o.frac > 0.3).length, top: overlap.slice(0, 40) },

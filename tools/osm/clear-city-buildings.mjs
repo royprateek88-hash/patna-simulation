@@ -24,6 +24,8 @@ const onlyAugment = process.argv.includes('--only-augment');
 // Additions-only mode keeps the old tile records and rejects any new footprint
 // that would have to be moved, split or clipped to fit the running road network.
 const preserve = process.argv.includes('--preserve');
+const append = process.argv.includes('--append-roofs');
+if (append && !preserve) throw Error('--append-roofs requires --preserve');
 if (preserve && (!onlyAugment || Object.values(augment || {}).some(a => a.drop.length || a.set.length)))
   throw Error('--preserve requires --only-augment and additions only');
 const signsOnly = process.argv.includes('--signs-only');
@@ -123,12 +125,38 @@ try {
       return { rows: list.filter((b) => !onRoad.has(b)).concat(whole), stats: { ...r, onRoad: onRoad.size } };
     };
   });
+  if (append) await page.evaluate(async () => {
+    const G=await import('/tools/osm/city-geometry.js');
+    const N=await import('/src/realmap/network.js');
+    const PJ=await import('/src/locations/patna-junction/geo.js');
+    const map=await (await fetch('/assets/locations/patna-junction/map.json')).json();
+    const W=__game.world;
+    const surface=G.carriageways(W.streets,N.streetWidth,5);
+    const decks=G.elevatedCarriageways(G.collectElevatedWays(W,N.streetWidth,map,(x,z)=>PJ.cityTransform.toCity(x,z)));
+    const plan=G.landmarkCells(__game.scene);
+    window.__roofFits = b => {
+      const [x,z,a,c]=G.boxOf(b.pts);
+      if (G.selfIntersects(b.pts) || W.buildingWaterAt((x+a)/2,(z+c)/2)) return false;
+      if (!surface.boxClear(x-.15,z-.15,a+.15,c+.15,1,0) ||
+          !decks.lowClear(x-.15,z-.15,a+.15,c+.15,W.terrainAt,1,0,b.h+5)) return false;
+      const cells=G.cellsOf(b.pts);
+      for (let i=0;i<cells.length;i+=2) {
+        if (plan.has(G.cellKey(cells[i],cells[i+1])) ||
+            W.buildingWaterAt((cells[i]+.5)*G.R,(cells[i+1]+.5)*G.R)) return false;
+      }
+      return cells.length>0;
+    };
+  });
   for (const [key, src] of signsOnly ? [] : sources) {
     if (!src || onlyAugment && !augment[key]) continue;
     const before = src.file ? unpack(src.dir, src.file) : [], aug = augment?.[key];
     const { rows, stats } = await page.evaluate(({ rows, aug, preserve }) => {
       if (preserve) {
         const fresh = window.__augment([], aug);
+        if (window.__roofFits) {
+          const kept = fresh.rows.filter(window.__roofFits);
+          return { rows: kept, stats: { added: kept.length, authored: fresh.stats.authored } };
+        }
         const original = new Map(fresh.rows.map(b => [b, b.pts]));
         const cleared = window.__clear(fresh.rows);
         const kept = cleared.rows.filter(b => original.get(b) === b.pts);
@@ -143,7 +171,7 @@ try {
       rows.unshift(...before);
     }
     for (const k of Object.keys(totals)) totals[k] += stats[k] || 0;
-    if (JSON.stringify(rows) !== JSON.stringify(before)) changed.set(key, { ...src, rows, stats });
+    if (JSON.stringify(rows) !== JSON.stringify(before)) changed.set(key, { ...src, rows, stats, start: append ? before.length : 0 });
   }
   if (signsOnly) {
     const info = unpack(out, city.city);
@@ -195,14 +223,36 @@ for (const [key, c] of changed) {
   console.log(key, JSON.stringify(c.stats));
 }
 const old = gunzipSync(fs.readFileSync(path.join(out, city.overview))), overview = [];
-for (let i = 0; i < old.length; i += 24) if (!ids.has(old.readInt32LE(i + 20))) overview.push(old.subarray(i, i + 24));
-for (const c of changed.values()) for (const row of c.rows) {
+for (let i = 0; i < old.length; i += 24) if (!append && !ids.has(old.readInt32LE(i + 20))) overview.push(old.subarray(i, i + 24));
+for (const c of changed.values()) for (const row of c.rows.slice(c.start)) {
   const xs = row.pts.map((p) => p[0]), zs = row.pts.map((p) => p[1]);
   const v = [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), row.h].map((n) => Math.round(n * 10));
   overview.push(Buffer.from(Int32Array.from([...v, c.x << 16 | c.z & 65535]).buffer));
 }
 const bounds = Buffer.concat(overview), oldOverview = city.overview, oldClusters = city.clusters;
-city.overview = pack('overview', bounds);
-bakeClusters(city, bounds, out);
+if (append) {
+  const clusters=gunzipSync(fs.readFileSync(path.join(out,oldClusters)));
+  // Preserve the previously split skyline. The station flyover clips the
+  // corner of this rotated house's coarse box. Inset only its proxy.
+  for (const data of [old,clusters]) for (let i=0;i<data.length;i+=24) {
+    if (data.readInt32LE(i)===-17408 && data.readInt32LE(i+4)===-10329 &&
+        data.readInt32LE(i+8)===-17336 && data.readInt32LE(i+12)===-10232) {
+      for (const j of [0,4,8,12]) data.writeInt32LE(data.readInt32LE(i+j)+(j<8?10:-10),i+j);
+    }
+  }
+  city.overview=pack('overview',Buffer.concat([old,bounds]));
+  city.clusters=pack('clusters',Buffer.concat([clusters,bounds]));
+  for (const c of changed.values()) {
+    const t=city.tiles.find(t=>t.x===c.x&&t.z===c.z);
+    for (const b of c.rows.slice(c.start)) {
+      const xs=b.pts.map(p=>p[0]),zs=b.pts.map(p=>p[1]);
+      t.error=Math.max(t.error||8,Math.ceil(Math.hypot(Math.max(...xs)-Math.min(...xs),Math.max(...zs)-Math.min(...zs))));
+    }
+  }
+  fs.writeFileSync(path.join(out,'index.json'),JSON.stringify(city));
+} else {
+  city.overview = pack('overview', bounds);
+  bakeClusters(city, bounds, out);
+}
 for (const f of [oldOverview, oldClusters]) if (f !== city.overview && f !== city.clusters) fs.rmSync(path.join(out, f), { force: true });
 console.log(changed.size, 'districts changed', JSON.stringify(totals));

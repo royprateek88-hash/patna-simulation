@@ -5,7 +5,9 @@ import { launch, openPage, ROOT } from './headless.mjs';
 
 const dir = ROOT + '/assets/osm/city/buildings/';
 const manifest = JSON.parse(fs.readFileSync(dir+'index.json'));
-const total = gunzipSync(fs.readFileSync(dir+manifest.overview)).length/24;
+// A concave building can have multiple road-safe skyline boxes.
+const total = manifest.tiles.reduce((count,tile)=>tile.buildings
+  ? count + JSON.parse(gunzipSync(fs.readFileSync(dir+tile.buildings))).length : count, 0);
 const {browser,context} = await launch({width:960,height:540});
 try {
   const {page,errors}=await openPage(context,'?capture&intro=0&loc=patna-junction&q=low&traffic=8');

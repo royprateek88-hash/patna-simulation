@@ -141,7 +141,7 @@ function polyHouse(K, b, ctx) {
   const local = ctx.frontage(cx,cz);
   const shopHouse = b.type === 3 || b.shop || fabricMarket || (local && hash2(cx,cz)<.65);
   // lowest ground under the footprint: the plinth reaches down to it
-  let base = 0; for (const [x, z] of pts) base = Math.min(base, ctx.groundAt(x, z) - GROUND);
+  let base = 0; for (const [x, z] of pts) base = Math.min(base, ctx.groundAt(x, z) - K.ground);
   base -= 0.35;
   const exposedEdges = [];
   for (let i = 0; i < n; i++) {
@@ -674,7 +674,9 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     K.T = J.T;
     while (J.i < t.list.length) {
       const b = t.list[J.i++];
+      K.ground = GROUND + (b.groundRise || 0);
       polyHouse(K, b, { low, streetCls, frontage, role: role(b), party: (x, z) => party(x, z, b), groundAt });
+      K.ground = GROUND;
       if (performance.now() > until) { J.T = K.T; K.T = null; return false; }
     }
     if (!J.poles) { poles(K, t.k); J.poles = true; J.T = K.T; if (performance.now() > until) { K.T = null; return false; } }

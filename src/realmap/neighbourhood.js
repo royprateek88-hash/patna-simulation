@@ -9,7 +9,7 @@ export function neighbourhoodTraffic(traffic, world) {
   const capacity = traffic.quality.low ? 4 : 10;
   let eligible = 0;
   for (const road of world.streets) {
-    if (road.br || road.cls !== 3 || streetWidth(road) < 5.8 || road.pts.length < 2) continue;
+    if (road.br || road.cls !== 3 || streetWidth(road) < 4.2 || road.pts.length < 2) continue;
     let length = 0;
     const segments = [];
     for (let i=1; i<road.pts.length; i++) {
@@ -35,7 +35,8 @@ export function neighbourhoodTraffic(traffic, world) {
       x -= frame[i][0]*offset; z -= frame[i][1]*offset;
       return [x,z,world.terrainAt(x,z)+.045];
     }), road.name || 'Mohalla',false);
-    lane.localSpeed = 4.6;
+    lane.bikesOnly = streetWidth(road)<5.8;
+    lane.localSpeed = lane.bikesOnly ? 3.8 : 4.6;
     lane.residential = true;
     lane.general = true;
     return lane;

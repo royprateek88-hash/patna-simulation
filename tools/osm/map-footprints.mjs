@@ -39,6 +39,10 @@ const packed = gzipSync(Buffer.concat(parts),{level:9});
 fs.writeFileSync(base+'city/map-footprints.bin.gz',packed);
 console.log({count, districts: parts.length, bytes:packed.length});
 
+// After tidy-city-buildings, each footprint can have multiple road-safe
+// skyline boxes. Preserve those and refresh only the pause-map polygons.
+if (process.argv.includes('--map-only')) process.exit(0);
+
 // Rebuild from authoritative records. An incremental rebuild can retain stale
 // skyline boxes for districts whose street-level records were not changed.
 const dir=base+'city/buildings/';

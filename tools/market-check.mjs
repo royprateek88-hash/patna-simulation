@@ -24,7 +24,7 @@ try {
       cloth:cloth.length,produce:count('produce'),books:count('books'),bags:count('bags'),
       autos:w.autoStandVehicles,shoppers:shoppers.length,
       onRoad:w.marketStalls.filter(p=>w.streetCls(p.x,p.z,1)>=0).length,spot:st,
-      inside:cloth.filter(p=>w.containsBuilding(p.x,p.z,.35)).length,zone:w.zoneAt(st.z,st.x)};
+      inside:w.marketStalls.filter(p=>w.containsBuilding(p.x,p.z,.45)).length,zone:w.zoneAt(st.z,st.x)};
   });
   console.log(stats,errors);
   if(process.env.OUT)for(const [i,angle] of [0,1,-1].entries()){
