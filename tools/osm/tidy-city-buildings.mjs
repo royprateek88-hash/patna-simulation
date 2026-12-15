@@ -39,7 +39,7 @@ const pack = (stem, bytes) => {
 const sources = new Map();
 for (const t of md.tiles) if (t.buildings) sources.set(t.x + ':' + t.z, { x: t.x, z: t.z, dir: chunks, file: t.buildings });
 for (const t of city.tiles) sources.set(t.x + ':' + t.z, t.buildings ? { x: t.x, z: t.z, dir: out, file: t.buildings, own: t } : null);
-const tiles = [...sources.values()].filter(Boolean).map((s) => ({ ...s, key: s.x + ':' + s.z, rows: unpack(s.dir, s.file) }));
+const tiles = [...sources.values()].filter(Boolean).map((s) => ({ ...s, key: s.x + ':' + s.z, url: 'assets/osm/'+(s.dir===out?'city/buildings/':'chunks/')+s.file }));
 const info = unpack(out, city.city);   // signs, tanks, seed
 
 const { browser, context } = await launch({ width: 480, height: 320 });
@@ -47,7 +47,14 @@ let result;
 try {
   const { page } = await openPage(context, '?capture&loc=patna-junction&q=low');
   await page.waitForFunction(() => !!window.__game?.world?.streetTiles, null, { timeout: 180000 });
-  result = await page.evaluate(async ({ tiles, info }) => {
+  // Stream districts from the same asset URLs as the game. Serialising
+  // 200k JS objects as individual Playwright arguments exhausts the heap.
+  await page.evaluate(async ({ tiles, info }) => {
+    for (const t of tiles) {
+      const response = await fetch(new URL(t.url, location.href));
+      if (!response.ok) throw Error('Missing '+t.url);
+      t.rows = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+    }
     const at = (p) => new URL(p, location.href).href;
     const [G, N, LP, PJ, pjMap] = await Promise.all([
       import(at('tools/osm/city-geometry.js')),
@@ -81,7 +88,7 @@ try {
     stats.buildings = B.length;
     const rank = (b) => b.name || b.landmark ? 5 : b.src === 'OpenStreetMap' || (!b.src && b.tagged < 2) ? 4
       : b.infill || b.src === 'procedural' || b.osm === false ? 1 : b.hsrc === 'estimated' ? 2 : 3;
-    for (const e of B) { e.rank = rank(e.b); e.cells = cellsOf(e.b.pts); e.area = e.cells.length / 2 * R * R; }
+    for (const e of B) { e.rank = rank(e.b); e.cells = Int16Array.from(cellsOf(e.b.pts)); e.area = e.cells.length / 2 * R * R; }
     B.sort((p, q) => q.rank - p.rank || q.area - p.area);
 
     // the footprint holding each cell (index into B, -1 free), in 200 m blocks of cells
@@ -147,7 +154,7 @@ try {
       return kept.length > 2 ? kept : null;
     };
     const drop = (e) => { e.dropped = e.b.dropped = true; tiles[e.ti].dirty = true; };
-    const reshape = (e, pts) => { e.b.pts = cleanRing(pts); e.cells = cellsOf(e.b.pts); e.area = e.cells.length / 2 * R * R; tiles[e.ti].dirty = true; e.reshaped = true; };
+    const reshape = (e, pts) => { e.b.pts = cleanRing(pts); e.cells = Int16Array.from(cellsOf(e.b.pts)); e.area = e.cells.length / 2 * R * R; tiles[e.ti].dirty = true; e.reshaped = true; };
 
     for (let idx = 0; idx < B.length; idx++) {
       const e = B[idx], area0 = e.area;
@@ -299,8 +306,13 @@ try {
       for (const b of list) errors.set(id, Math.max(errors.get(id) || 0, Math.hypot(b[2] - b[0], b[3] - b[1])));
     }
     const changed = tiles.map((t, ti) => t.dirty ? { ti, rows: t.rows.filter((b) => !b.dropped) } : null).filter(Boolean);
-    return { stats, changed, overview, clusters, errors: [...errors], signs };
+    window.cityOutput = JSON.stringify({ stats, changed, overview, clusters, errors: [...errors], signs });
   }, { tiles, info });
+  const length = await page.evaluate(()=>window.cityOutput.length);
+  const parts = [];
+  for (let offset=0; offset<length; offset+=4_000_000)
+    parts.push(await page.evaluate(i=>window.cityOutput.slice(i,i+4_000_000),offset));
+  result = JSON.parse(parts.join(''));
 } finally { await browser.close(); }
 
 const { stats, changed, overview, clusters, errors, signs } = result;

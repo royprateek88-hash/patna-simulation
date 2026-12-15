@@ -7,6 +7,22 @@ import { streetWidth } from './network.js';
 const centre = cityFrame.project(25.6150795, 85.1525939);
 export const inBazaar = (x,z) => (x-centre.x)**2 + (z-centre.z)**2 < 190**2;
 
+// Static props are placed before detailed districts arrive. Check the full
+// footprint raster as well as skyline boxes, which omit some irregular corners.
+export function frontageBlocked(world, x, z, pad) {
+  if (world.containsBuilding?.(x, z, pad)) return true;
+  const { frontage, land } = world.osm;
+  if (!frontage) return false;
+  const width = land.w * 4, height = land.h * 4, size = land.cell / 4;
+  const col = (z - land.z0) / size, row = (land.x1 - x) / size, r = pad / size;
+  for (let i = Math.max(0, Math.floor(row-r)); i < height && i <= row+r; i++)
+    for (let j = Math.max(0, Math.floor(col-r)); j < width && j <= col+r; j++) {
+      const k = i * width + j;
+      if (frontage[k >>> 3] & (1 << (k & 7))) return true;
+    }
+  return false;
+}
+
 export function marketSpawn(world) {
   let score=Infinity, pose=null;
   for (const road of world.streets) {
@@ -159,7 +175,7 @@ export function addTextiles(W,roads,spots,quality) {
     for (let s=4;s<length-3;s+=quality.low?18:9) for (const side of [-1,1]) {
       const distance=streetWidth(road)/2+2.15;
       const x=ax+dx*s+dz*side*distance, z=az+dz*s-dx*side*distance;
-      if (!inBazaar(x,z) || W.streetCls(x,z,1.45)>=0 || W.containsBuilding?.(x,z,1.1)
+      if (!inBazaar(x,z) || W.streetCls(x,z,1.45)>=0 || frontageBlocked(W,x,z,1.35)
           || W.overheadAt(x,z)!=null || W.landClassAt(x,z)===1 ||
           spots.some(st=>(st.x-x)**2+(st.z-z)**2<4.5**2)) continue;
       const y=W.terrainAt(x,z);

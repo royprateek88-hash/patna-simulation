@@ -35,6 +35,7 @@ import { WATER_Y } from '../../realmap/data.js';   // [rx-ground]
 import { LEVEL_MAX, waterY } from '../../env/wet.js';
 import { buildLanePaths, cityTrafficRoutes } from '../../realmap/lanes.js';
 import { atalDriveLane, baileyRoad, cityStreetActivity } from '../../realmap/bailey-road.js';
+import { coverTrees } from '../../realmap/settlement-cover.js';
 import { buildTrees, preloadTrees } from '../../realmap/trees.js';
 import { rippleTexture } from '../../world/river.js';
 import { naavMaterial } from '../../world/patna-props.js';
@@ -207,8 +208,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     patchOverview(osm.district.clusters, maidan, !!courtModel);
     buildingFloodplain = floodplainMask(river.model, terrain, WATER_Y + LEVEL_MAX);
     const wet = W.buildingWaterAt = buildingWater(land, buildingFloodplain);
-    clearWaterBoxes(bounds, wet);
-    clearWaterBoxes(osm.district.clusters, wet);
+    clearWaterBoxes(bounds, wet, terrain);
+    clearWaterBoxes(osm.district.clusters, wet, terrain);
     signs = signs.filter(({ x, z }) => !wet(x, z));
     tanks = tanks.filter(([x, , z]) => !wet(x, z));
     W.overview = new DistrictOverview(bounds);
@@ -669,12 +670,12 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     return pushOutOfBuildings(x, z, r, y);
   };
   W.trafficSurfaceAt = (x, z, y, margin = 0.6) => network.trafficAt(x, z, y, margin);
-  W.pedestrianRoadAt = (x, z, y) => {
-    if (W.trafficSurfaceAt(x, z, y, 0)) return true;
+  W.pedestrianRoadAt = (x, z, y, margin = 0) => {
+    if (W.trafficSurfaceAt(x, z, y, margin)) return true;
     if (Math.abs(y - terrain.at(x, z)) > 0.65) return false;
     if (W.dividerAt?.(x, z)) return true;
     const lift = streetLift(x, z);
-    return (lift === null || lift < 0.1) && network.streetAt(x, z);
+    return (lift === null || lift < 0.1) && network.streetAt(x, z, margin);
   };
   const walkingStreets = new Set(), walkingMain = {};
   W.streetHeadingAt = (x, z, y) => {
@@ -800,6 +801,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     stats.gandhiMaidanTrees = maidanTrees.length;
     const { origin, scaleZ } = cityTransform;
     W.streetTiles.onInstall = (tile, records, foliage) => {
+      coverTrees(tile,land,W,foliage,quality.low);
       if (foliage.length) {
         // Each row stores a species index followed by a column-major placement matrix.
         const plaza = forecourtTrees.get(tile.key);

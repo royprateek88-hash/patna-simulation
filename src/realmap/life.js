@@ -21,7 +21,7 @@ import { vehicleCaster } from '../vehicles/vehicle-shadows.js';
 import { Land, CW_IN, PARAPET, WATER_Y } from './data.js';
 import { buildPromenade, RoadFrame, PU0, PU1, PY, LEDGE, STAIR_END, STAIR_W } from './promenade.js';
 import { layoutChowpati, buildChowpati, chowDensity, stallLocal } from './chowpati.js';   // digha2
-import { marketRoads, addTextiles, installMarket, inBazaar } from './market.js';
+import { frontageBlocked, marketRoads, addTextiles, installMarket, inBazaar } from './market.js';
 import { streetWidth } from './network.js';
 import { streetCrowdLayout, streetThelaSpots } from './bailey-road.js';
 import { StateStore } from '../stream/state.js';   // sim14: persistent entity state
@@ -279,7 +279,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
       if (!bikeNames.length) break;
       for (const meters of [-3.1, -4.8]) {
         const x = st.x + st.dx * meters, z = st.z + st.dz * meters;
-        if (W.streetCls(x, z, 1.1) >= 0 || W.trafficSurfaceAt?.(x, z, st.y, 0.55) || W.containsBuilding?.(x, z, 1.0)) continue;
+        if (W.streetCls(x, z, 1.1) >= 0 || W.trafficSurfaceAt?.(x, z, st.y, 0.55) || frontageBlocked(W, x, z, 1.0)) continue;
         if (bikes.some((bike) => Math.hypot(bike.x - x, bike.z - z) < 2)) continue;
         const yaw = Math.atan2(st.dx, st.dz) - st.side * 0.72;
         bikes.push({ variant: bikeNames[(R() * bikeNames.length) | 0], x, y: footpathY(x, z, W.terrainAt(x, z)), z, yaw, seed: R() });
@@ -305,7 +305,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
             const y0 = W.terrainAt(bx0, bz0);
             const cell = Math.floor(bx0 / 35) + ':' + Math.floor(bz0 / 35);
             if (!standCells.has(cell) && !W.dividerAt?.(bx0, bz0) && W.streetCls(bx0, bz0, 1.25) < 0
-                && !W.trafficSurfaceAt?.(bx0, bz0, y0, 0.6) && !W.containsBuilding?.(bx0, bz0, 0.85)
+                && !W.trafficSurfaceAt?.(bx0, bz0, y0, 0.6) && !frontageBlocked(W, bx0, bz0, 0.85)
                 && !W.bounds?.(bx0, bz0, 0.9, true, bx0, y0)
                 && W.landClassAt(bx0, bz0) !== 1 && W.overheadAt(bx0, bz0) == null) {
               standCells.add(cell);
@@ -314,7 +314,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
                   const axp = ax + dx * (along + a * 3.4) + dz * side * (curb + 1.8);
                   const azp = az + dz * (along + a * 3.4) - dx * side * (curb + 1.8);
                   const ay = W.terrainAt(axp, azp);
-                  if (W.streetCls(axp, azp, 1.35) >= 0 || W.trafficSurfaceAt?.(axp, azp, ay, 0.7) || W.containsBuilding?.(axp, azp, 0.95) || W.bounds?.(axp, azp, 0.95, true, axp, ay)) continue;
+                  if (W.streetCls(axp, azp, 1.35) >= 0 || W.trafficSurfaceAt?.(axp, azp, ay, 0.7) || frontageBlocked(W, axp, azp, 0.95) || W.bounds?.(axp, azp, 0.95, true, axp, ay)) continue;
                   if (roadsideStalls.some((st) => Math.hypot(st.x - axp, st.z - azp) < 4)) continue;
                   const vn = autoStands[(a + i) % autoStands.length], vd = A.veh[vn];
                   const yaw = Math.atan2(dx, dz) + (R() - 0.5) * 0.14;
@@ -325,7 +325,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
                 for (let b = 0; b < 2; b++) {
                   const bxp = bx0 + dx * (b * 1.35), bzp = bz0 + dz * (b * 1.35);
                   const by = W.terrainAt(bxp, bzp);
-                  if (W.streetCls(bxp, bzp, 1.1) >= 0 || W.trafficSurfaceAt?.(bxp, bzp, by, 0.55) || W.containsBuilding?.(bxp, bzp, 0.95)) continue;
+                  if (W.streetCls(bxp, bzp, 1.1) >= 0 || W.trafficSurfaceAt?.(bxp, bzp, by, 0.55) || frontageBlocked(W, bxp, bzp, 0.95)) continue;
                   if (bikes.some((bk) => Math.hypot(bk.x - bxp, bk.z - bzp) < 1.8) || roadsideStalls.some((st) => Math.hypot(st.x - bxp, st.z - bzp) < 3)) continue;
                   bikes.push({ variant: bikeNames[(R() * bikeNames.length) | 0], x: bxp, y: footpathY(bxp, bzp, by), z: bzp, yaw: Math.atan2(dx, dz) - side * 0.68, seed: R() });
                 }
@@ -404,6 +404,8 @@ export function realLife(scene, world, quality = {}, paths = []) {
     };
   }
 
+  // Only the initial placement pass needs this temporary bitset.
+  if (W.unifiedCity) W.osm.frontage = null;
   const layout = new RealCrowdLayout(W, prom, { bands, bandU, stalls, drift, ghats, parked, Fw, chairs: chow.chairs.filter((c) => c.seat), sellers: chow.extras.filter((e) => e.seller) }, quality);
   if (W.unifiedCity) {
     const sidewalk = streetCrowdLayout(W, streetFrontages, quality, roadsideStalls);
@@ -471,7 +473,7 @@ export class RealCrowdLayout {
     this.cool = (this.cool || 0) - Math.max(0, dt);
     if (this.cool > 0) return;
     this.cool = 0.25;
-    this.cityWalkers.stream(crowd, focus);
+    this.cityWalkers.stream(crowd, focus, t);
     const f = this.F.near(focus.x, focus.z, this.fi, this._f); this.fi = f.i;
     const far = f.i < 0 || Math.abs(f.u) > 700;
     // env-life: at the evening peak the people budget is spent close by (a packed chowpati), not spread thin

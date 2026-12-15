@@ -57,6 +57,11 @@ self.onmessage = async ({ data }) => {
     const color = new THREE.Color();
     for (const b of buildings) {
       if (b.visualReplacement) continue;
+      // Extrusion and collision tops are relative to the city's datum.
+      // Keep the source storey count on the higher far-bank terrace.
+      const [ax,az] = b.pts[0];
+      const rise = ax>0 ? gridHeight(grid,ax,az)-GROUND : 0;
+      if (rise>3) { b.groundRise=rise; b.h+=rise; }
       let base = b.base ?? GROUND - .4;
       for (const [x, z] of b.pts) base = Math.min(base, gridHeight(grid, x, z) - .4);
       extrude(tiles, b, color.fromArray(b.color), base, b.noDetail ? 0 : .22);

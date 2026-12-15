@@ -270,3 +270,46 @@ node tools/osm/map-footprints.mjs
 node tools/osm/streetmesh.mjs --city
 python3 tools/osm/city-coverage.py "$EASTERN_PBF" docs/patna-tiles.csv > docs/patna-coverage.csv
 ```
+
+### Southern approaches and far-bank settlements
+
+The next 1,092 road sections and 57 short bridge ways use the same Eastern
+Zone extract, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
+ODbL 1.0. This includes the [NH22 span](https://www.openstreetmap.org/way/1391749711).
+Lengths use the projected lines clipped to the game bounds. Bridge grades,
+road widths without tags and the elevation of far-bank settlements are estimates.
+
+The additional roof candidates use the same Google, Microsoft and OSM sources
+credited under Citywide footprint additions. Google Open Buildings polygons
+with confidence from 0.75 to below 0.85 require supporting height pixels in
+the 2023 temporal raster. A separate pass for 14–400 m² roofs scoring 0.65 to
+below 0.75 requires at least three pixels inside the footprint with building
+probability above 0.5 and an 85th percentile height between 2.5 and 60 m.
+Road and building clearance filters apply. Confidence scores and height
+estimates can be wrong.
+
+The ground and vegetation layer resamples and filters [ESA WorldCover 10 m
+2021 v200](https://doi.org/10.5281/zenodo.7254221), Zanaga et al. (2022),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), onto the 8 m game
+grid. Tree positions are estimates within these classes.
+© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data
+(2021) processed by ESA WorldCover consortium.
+
+Rebuild from 3ba4bdf with the updated tools and the previously documented cache.
+
+```sh
+python3 tools/osm/complete-network.py "$EASTERN_PBF" --survey --network
+python3 tools/osm/lane-clearance.py 5127
+python3 tools/osm/complete-network.py "$EASTERN_PBF" --survey --network --far-bank
+python3 tools/osm/lane-clearance.py 5774
+node tools/osm/streetmesh.mjs --city
+python3 tools/osm/patna-footprints.py tools/osm/cache "$EASTERN_PBF" tools/osm/cache/tight.json --tight
+node tools/osm/clear-city-buildings.mjs tools/osm/cache/tight.json --only-augment --preserve
+node tools/osm/tidy-city-buildings.mjs
+python3 tools/osm/patna-footprints.py tools/osm/cache "$EASTERN_PBF" tools/osm/cache/small.json --small-roofs
+node tools/osm/clear-city-buildings.mjs tools/osm/cache/small.json --only-augment --preserve --append-roofs
+python3 tools/osm/land-cover.py
+node tools/osm/map-footprints.mjs --map-only
+python3 tools/osm/frontage-mask.py
+python3 tools/osm/city-coverage.py "$EASTERN_PBF" docs/patna-tiles.csv > docs/patna-coverage.csv
+```

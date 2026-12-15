@@ -142,8 +142,8 @@ const wingBounds = CONVENTION_WINGS.map(({ring}) => {
 // Cold collision and skyline bakes split an angled footprint into inset boxes.
 function conventionWing(x,z,x1,z1,packed = false) {
   return x>=80 && x<=221 && z>=295 && z<=506 &&
-    wingBounds.some(([a,b,c,d]) => packed
-      ? x>=a-.1 && z>=b-.1 && x1<=c+.1 && z1<=d+.1
+    wingBounds.some(([a,b,c,d],i) => packed
+      ? x>=a-.1 && z>=b-.1 && x1<=c+.1 && z1<=d+.1 && inside(CONVENTION_WINGS[i].ring,(x+x1)/2,(z+z1)/2)
       : Math.abs(x-a)<.5 && Math.abs(z-b)<.5 && Math.abs(x1-c)<.5 && Math.abs(z1-d)<.5);
 }
 

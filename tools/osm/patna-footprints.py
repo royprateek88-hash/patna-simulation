@@ -13,7 +13,11 @@ import rasterio
 from rasterio.warp import transform
 import shapely as sh
 
-cache, source, output = map(Path, sys.argv[1:])
+cache, source, output = map(Path, sys.argv[1:4])
+# Second pass for tight streets. Lower-confidence roofs require a positive
+# building height response inside the polygon from the temporal raster.
+small = '--small-roofs' in sys.argv
+tight = '--tight' in sys.argv or small
 root = Path(__file__).resolve().parents[2]/'assets/osm'
 def read(name):
     return json.loads((root/name).read_text())
@@ -48,11 +52,13 @@ def google_shapes():
     for token in ('39ed','39f3'):
         with (cache/(token+'.csv')).open() as f:
             for lat,lon,area,confidence,wkt,code in csv.reader(f):
-                if float(confidence)<.85 or float(area)<20:
+                if small and not (.65<=float(confidence)<.75 and 14<=float(area)<=400):
+                    continue
+                if not small and (float(confidence)<(.75 if tight else .85) or float(area)<20):
                     continue
                 p = sh.from_wkt(wkt)
                 if p.geom_type=='Polygon' and not p.interiors:
-                    yield [xy(y,x) for x,y in p.exterior.coords[:-1]], None, None
+                    yield [xy(y,x) for x,y in p.exterior.coords[:-1]], None, None, float(confidence)
 
 def microsoft_shapes():
     rows = json.loads((cache/'msbuildings.json').read_text())['buildings']
@@ -84,7 +90,14 @@ lines = defaultdict(list)
 for r in roads:
     if len(r[2])>=4:
         dist = [11,9,7,3.85,2.85,2.3][r[0]]
+        if tight and not r[1] and len(r)>5 and r[5]:
+            dist = r[5][0]/2+.55
+        elif tight and not r[1] and r[0]>=3:
+            dist = [3.25,2.15,1.35][r[0]-3]
         lines[dist].append(sh.LineString(np.array(r[2]).reshape(-1,2).cumsum(0)/10))
+if tight:
+    for b in read('city/osm-additions.json')['bridges']+read('city/bridges.json')['bridges']:
+        lines[2.6+1.75*b.get('lanes',1)].append(sh.LineString(np.array(b['p']).reshape(-1,2)))
 streets = [(d,sh.STRtree(gs)) for d,gs in lines.items()]
 height_tiles = []
 for path in sorted(cache.glob('tile_*.tif')):
@@ -123,19 +136,24 @@ def cells(p):
 def process(batch,src):
     polygons = np.array([sh.Polygon(a[0]) for a in batch],dtype=object)
     areas = sh.area(polygons)
-    mask = sh.is_valid(polygons) & (areas>=18) & (areas<15000)
+    mask = sh.is_valid(polygons) & (areas>=(14 if small else 18)) & (areas<15000)
     for index in (existing, parks):
         mask[index.query(polygons,predicate='intersects')[0]] = False
     for d,index in streets:
         idx = np.flatnonzero(mask)
         mask[idx[index.query(polygons[idx],predicate='dwithin',distance=d)[0]]] = False
+    if small:
+        # Require the entire cold skyline box to fit behind the kerb.
+        for d,index in streets:
+            idx = np.flatnonzero(mask)
+            mask[idx[index.query(sh.envelope(polygons[idx]),predicate='dwithin',distance=d+.35)[0]]] = False
     idx = np.flatnonzero(mask)
     if not len(idx):
         return
     x,z = sh.get_coordinates(sh.centroid(polygons[idx])).T
     e,n = transform('EPSG:4326','EPSG:32645',85.14+z/east,25.62+x/north)
     for k,i in enumerate(idx):
-        pts,h,way = batch[i]
+        pts,h,way = batch[i][:3]
         p = polygons[i]
         a,b,c,d = p.bounds
         if a<-7200 or b<-8050 or c>5300 or d>14000 or min(c-a,d-b)<2.3:
@@ -145,12 +163,14 @@ def process(batch,src):
         keys = cells(p)
         if any(p.intersects(q) for key in keys for q in accepted[key]):
             continue
-        for key in keys:
-            accepted[key].append(p)
         hsrc = 'recorded'
         if h is None:
             h = estimate(p,e[k],n[k])
             hsrc = 'gob25' if h else 'estimated'
+        if len(batch[i])>3 and batch[i][3]<.85 and h is None:
+            continue
+        for key in keys:
+            accepted[key].append(p)
         cx,cz = (sum(q)/len(q) for q in zip(*pts))
         key = f"{math.floor(cx/md['size'])}:{math.floor(cz/md['size'])}"
         districts[key]['add'].append(dict(pts=pts,h=h,hsrc=hsrc,src=src,id=way))
@@ -158,6 +178,8 @@ def process(batch,src):
         stats[hsrc]+=1
 
 for src,shapes in [('OpenStreetMap',osm_shapes),('Google Open Buildings',google_shapes),('Microsoft ML Buildings',microsoft_shapes)]:
+    if small and src!='Google Open Buildings':
+        continue
     batch=[]
     for row in shapes():
         if len(row[0])<3:

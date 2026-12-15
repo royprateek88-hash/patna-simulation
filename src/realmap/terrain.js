@@ -188,7 +188,11 @@ export function terrainMaterial(land, seam = null) {
   const { w, h, data } = land;
   const a = new Uint8Array(w * h * 4), b = new Uint8Array(w * h * 4);
   for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
-    const W = CLASS_W[data[r * w + c]] || CLASS_W[0], o = ((h - 1 - r) * w + c) * 4;
+    // Only fill unclassified ground. Leave mapped land, road surfacing
+    // and physics classes unchanged.
+    const k = r*w+c, cover = land.cover?.[k];
+    const cls = data[k] || (cover===40 ? 6 : cover===10 || cover===30 ? 3 : 0);
+    const W = CLASS_W[cls] || CLASS_W[0], o = ((h - 1 - r) * w + c) * 4;
     for (let k = 0; k < 4; k++) { a[o + k] = W[k] * 255; b[o + k] = W[4 + k] * 255; }
   }
   const tex = (d) => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };

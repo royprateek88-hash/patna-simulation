@@ -3,7 +3,7 @@ import { trade } from './localities.js';
 // Some through lanes and surface connectors have missing or inconsistent OSM names.
 import { rng } from '../core/geo.js';
 import { neighbourhoodTraffic } from './neighbourhood.js';
-import { inBazaar } from './market.js';
+import { inBazaar, frontageBlocked } from './market.js';
 import { SpatialGrid } from './city.js';
 import { OpenLane, polyPoints } from './lanes.js';
 import { roadFrame, streetWidth } from './network.js';
@@ -279,9 +279,9 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
   const sample = {};
   const idle = [], spare = [];
   const available = v => !borrowed.has(v);
-  const take = type => {
+  const take = (type, strict = false) => {
     const match = v => v.type === type && available(v);
-    return idle.find(match) || spare.find(match) || idle.find(available) || spare.find(available);
+    return idle.find(match) || spare.find(match) || (!strict && (idle.find(available) || spare.find(available)));
   };
 
   const release = (v, home) => {
@@ -325,7 +325,7 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
         }
         if (lane.residential) {
           if (Math.abs(point.y - focus.y) > 3 || dist > 98) continue;
-          windows.set(id, { s, lo, hi, rank:dist+24, busy:false, target:traffic.dens>.55?2:1, count:0, filling:false });
+          windows.set(id, { s, lo, hi, rank:dist+24, busy:false, target:traffic.dens>.55 && !lane.bikesOnly?2:1, count:0, filling:false });
           continue;
         }
         // Where decks overlap, fill the player's own level before the parallel road below.
@@ -368,12 +368,12 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
           // Take cars that are not being simulated first; a running one only from well away from the player, so
           // the corridor the player drives along (the Ganga Path beside a side street) keeps its own traffic.
           const residential = traffic.paths[id].residential;
-          const v = take(traffic.paths[id].autoStand && win.count%3 !== 2 ? 'auto' : residential ? (win.count ? 'auto' : 'bike') : MIX[mix++ % MIX.length]);
+          const v = traffic.paths[id].bikesOnly ? take('bike',true) : take(traffic.paths[id].autoStand && win.count%3 !== 2 ? 'auto' : residential ? (win.count ? 'auto' : 'bike') : MIX[mix++ % MIX.length]);
           if (!v) break;
           const home = { lane: v.lane, offset: v.latOff, base: v.latBase };
           borrowed.set(v, home);
           traffic.hide(v);
-          v.lane = id; v.latOff = v.latBase = (R() - .5) * (v.type === 'bike' ? 1.15 : .56);
+          v.lane = id; v.latOff = v.latBase = (R() - .5) * (traffic.paths[id].bikesOnly ? .28 : v.type === 'bike' ? 1.15 : .56);
           traffic.tryRespawn(v, focus, obstacles);
           if (!v.active) {
             release(v, home);
@@ -410,7 +410,7 @@ export function streetThelaSpots(W, roads, quality) {
             const key = Math.floor(x / (market ? 20 : 30)) + ':' + Math.floor(z / (market ? 20 : 30));
             const y = W.terrainAt(x, z) + 0.15;
             if (cells.has(key) || W.dividerAt?.(x, z) || W.streetCls(x, z, 1.35) >= 0
-                || W.trafficSurfaceAt(x, z, y, .55) || W.containsBuilding?.(x, z, .75)
+                || W.trafficSurfaceAt(x, z, y, .55) || frontageBlocked(W, x, z, 1.35)
                 || W.landClassAt(x, z) === 1 || W.overheadAt(x, z) != null) continue;
             const th = Math.atan2(dx, dz);
             spots.push({ x, z, y, th, side, dx, dz, trade:trade(road.name,x,z), kind: 'street', label: labels[spots.length % labels.length] });
