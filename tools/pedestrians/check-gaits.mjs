@@ -87,17 +87,29 @@ try {
     const crew = createBoatman(new T.Scene(), A.people[1]);
     const deck = new T.Matrix4().makeRotationY(0.2).setPosition(0, -NAAV_DRAFT, 0);
     const pole = crew.group.children[1];
-    const tip = new T.Vector3();
+    const { getBones } = await import('/src/people/rig.js');
+    const bones = getBones(crew.group.children[0]);
+    const contacts = ['Left', 'Right'].map((side) => bones[side + 'HandMiddle1']);
+    const grip = [],
+      tip = new T.Vector3();
+    let drift = 0;
     let min = Infinity,
       max = -Infinity;
     for (let i = 0; i < 120; i++) {
       crew.pose(deck, (Math.PI * i) / 60);
       pole.localToWorld(tip.set(0, -pole.geometry.parameters.height / 2, 0));
+      contacts.forEach((bone, index) => {
+        const local = pole.worldToLocal(bone.getWorldPosition(new T.Vector3()));
+        if (!i) grip[index] = local;
+        drift = Math.max(drift, local.distanceTo(grip[index]));
+      });
       min = Math.min(min, tip.y);
       max = Math.max(max, tip.y);
     }
+    if (!(drift < 0.001 && grip[0].y - grip[1].y > 0.3 && grip.every((p) => Math.hypot(p.x, p.z) < 0.05)))
+      throw Error('Unstable boat grip ' + drift);
     if (!(min < 0 && max > 0)) throw Error('Bamboo never crossed waterline');
-    return { count: names.length, clips, samples, motions: [...motions], stroke: [min, max] };
+    return { count: names.length, clips, samples, motions: [...motions], stroke: [min, max], drift };
   });
   console.log(report);
   assert.ok(report.count > 15);

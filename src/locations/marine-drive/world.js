@@ -1165,7 +1165,11 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // ---------- per-frame ----------
   W.setNight = (n) => W.nightSet.forEach((f) => f(n));
   let gdT = 0, lastCam = null;
-  W.update = (t, dt = 1 / 60) => { water.flow.value = t; river.update(t, lastCam); RB.update(t, dt); };   // [real-river] boats, real-roads trains
+  W.updateRiver = (t, camera = lastCam) => { water.flow.value = t; river.update(t, camera); };
+  W.update = (t, dt = 1 / 60, deferRiver = false) => {
+    if (!deferRiver) W.updateRiver(t);
+    RB.update(t, dt);
+  };
   W.treeFocus = (x, z) => trees?.focus(x, z);   // [rx-ground] nearest trees as real trunk + leaf-cluster canopy
   W.updateScenery = (camera, dt = 1 / 60) => { lastCam = camera; stream.update(camera.position); W.cityUpdate?.(camera); gd.update(camera, gdT += dt); };   // [rx-ground] gd
   stream.update(new THREE.Vector3(eb.x[0], 0, eb.z[0]), true);
@@ -1187,7 +1191,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const deck = W.deckAt;
     W.deckAt = (x,z,y) => district.deckAt(x,z,y) ?? deck(x,z,y);
     W.bounds = (x,z,r,foot,prevX,y=0) => district.contact(x,z,r,foot,y) ?? bounds(x,z,r,foot,prevX,y);
-    W.update = (time,dt=1/60) => { sim(time,dt); district.simulate(dt,time); };
+    W.update = (time,dt=1/60,deferRiver=false) => { sim(time,dt,deferRiver); district.simulate(dt,time); };
     W.walkAt = (x,z,y) => district.walkSurface(x,z,y) ?? walk(x,z,y);
     const update = W.updateScenery;
     W.updateScenery = (camera, dt, actor) => { update(camera, dt); district.update(camera, dt, actor); };
