@@ -111,27 +111,29 @@ function dutyStance(avatar, strength) {
 
 export function poseFace(avatar, motion, speed, act) {
   const { face, gt, seed } = avatar;
-  if (!avatar.tpl.pedestrian || motion.facePhase === undefined) return;
+  const phase = motion.facePhase ?? seed / (2*Math.PI);
+  const time = gt + phase * 11;
+  if (avatar.gaze?.isVector3) avatar.gaze.z = officerBlink(time);
+  if (!avatar.tpl.pedestrian) return;
   if (avatar.tpl.checkpoint && motion.standing && !motion.fighting && speed < .5) {
     dutyStance(avatar, 1 - THREE.MathUtils.smoothstep(speed,.04,.5));
   }
-  const time = gt + motion.facePhase * 11;
-  const period = 3.9 + motion.facePhase * 2.1;
-  const pulse = time % period;
-  const blink = avatar.tpl.checkpoint ? officerBlink(time) : pulse < .19 ? Math.sin(pulse / .19 * Math.PI) ** 1.5 : 0;
+  const blink = officerBlink(time);
   if (face) {
     const { Blink, Speak } = face.morphTargetDictionary;
     // A little lid tension changes with the gaze. Retain the full
     // authored closure when the eye blinks.
-    const squint = avatar.tpl.checkpoint ? .095 + .044 * Math.sin(time * 1.8) + .07 * Math.abs(avatar.hy) : 0;
+    const squint = .075 + .044 * Math.sin(time * 1.8) + .07 * Math.abs(avatar.hy || 0);
     face.morphTargetInfluences[Blink] = blink + squint * (1-blink);
     if (Speak !== undefined) {
       const speaks = /^(talk|phone|sitT|sitL|serve)/.test(act) && speed < .25;
       const syllable = .48 + Math.sin(time * 7.2) * .24 + Math.sin(time * 19.9 + seed) * .21;
-      face.morphTargetInfluences[Speak] = speaks ? Math.max(0, syllable) * .28 : 0;
+      const phrase = THREE.MathUtils.smoothstep(Math.sin(time*2.4+seed),-.95,-.24);
+      face.morphTargetInfluences[Speak] = speaks ? Math.max(0, syllable) * phrase * .36 : 0;
+      if (speaks) avatar.bones.Head?.rotateX(.035 * phrase * Math.sin(time*4.8+seed));
     }
   }
   if (speed < .25 && !motion.fighting) {
-    avatar.bones.Spine2?.rotateX(Math.sin(time * (1.47 + motion.facePhase * .62)) * .012);
+    avatar.bones.Spine2?.rotateX(Math.sin(time * (1.47 + phase * .62)) * .012);
   }
 }

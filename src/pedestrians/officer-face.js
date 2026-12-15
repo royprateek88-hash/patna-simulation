@@ -37,18 +37,28 @@ export function faceShader(shader, map) {
 // Independent uniforms per active avatar. The GPU moves the iris on the
 // corneal surface inside the original socket, leaving its rim in place.
 export function createOfficerEyes(avatar) {
-  const eye = avatar.adultNear.find(m=>m.material.name==='NPC_Eyes');
+  const eye = (avatar.adultNear ?? avatar.meshes).find(m=>m.material.name==='NPC_Eyes');
   if (!eye) return;
   const material = eye.material = eye.material.clone();
   const gaze = new THREE.Vector2();
+  // The original pedestrian pack uses a different UV island for each
+  // eye. Locate both irises in rest space on these meshes.
+  const split = avatar.tpl?.portrait && !avatar.tpl.adults;
   material.roughness = .32;
   material.onBeforeCompile = shader => {
     shader.uniforms.look = {value:gaze};
-    shader.fragmentShader = 'uniform vec2 look;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
-      vec2 local = (vMapUv - .5) * vec2(1.15,1.14);
+    if (split) {
+      shader.uniforms.eyeRig={value:avatar.tpl.portrait.rig};
+      shader.vertexShader = 'varying vec2 orbit; uniform vec4 eyeRig;\n' + shader.vertexShader.replace(
+        '#include <uv_vertex>', `#include <uv_vertex>
+          orbit=(position.xy*1000.-vec2(sign(position.x)*eyeRig.y,eyeRig.x))/31.;`);
+    }
+    shader.fragmentShader = (split ? 'varying vec2 orbit;\n' : '')+'uniform vec2 look;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+      vec2 local = ${split ? 'orbit' : '(vMapUv - .5) * vec2(1.15,1.14)'};
       vec2 offset = local - look;
       float r = length(offset);
-      vec3 iris = texture2D(map, clamp(offset+.5,0.,1.)).rgb;
+      vec3 iris = ${split ? `mix(vec3(.063,.029,.014) * smoothstep(.057,.092,r),
+        vec3(.64,.56,.5),smoothstep(.163,.19,r))` : 'texture2D(map, clamp(offset+.5,0.,1.)).rgb'};
       // Tint the sclera near the lid and keep a small corneal catchlight.
       float lid = smoothstep(-.12,.16,local.y);
       iris *= mix(vec3(.31,.24,.22),vec3(.86,.80,.77),lid);
@@ -58,7 +68,7 @@ export function createOfficerEyes(avatar) {
       diffuseColor.rgb *= iris;
     `);
   };
-  material.customProgramCacheKey = ()=>'constable-eye-v1';
+  material.customProgramCacheKey = ()=>split ? 'street-eyes' : 'constable-eye-v1';
   avatar.gaze = gaze;
   avatar.eyeMaterial = material;
 }

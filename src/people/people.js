@@ -1,3 +1,4 @@
+import { animatePortrait } from '../pedestrians/portraits.js';
 import { NEAR_SCAN, FAR_SCAN } from '../pedestrians/scan-review.js';
 import { ScanContacts } from '../pedestrians/scan-contacts.js';
 import * as THREE from 'three';
@@ -7,7 +8,7 @@ import { A } from '../core/assets.js';
 import { CAR_SEATED_TIME, getBones, reach, aimJoint } from './rig.js';
 import { GroundReaction } from './reaction.js';
 import { gaitName } from '../pedestrians/gait.js';
-import { createOfficerEyes, lookAtTraffic } from '../pedestrians/officer-face.js';
+import { createOfficerEyes, lookAtTraffic, officerBlink } from '../pedestrians/officer-face.js';
 import { applyWardrobe, poseFace } from '../pedestrians/cast.js';
 import { FarCrowd } from './people-far.js';
 
@@ -132,10 +133,11 @@ export class Avatar {
       this.adultNear = this.meshes.filter(mesh => mesh.userData.crowdDetail === 1);
       this.adultCompact = this.meshes.filter(mesh => mesh.userData.crowdDetail === 2);
     }
-    if (tpl.checkpoint) {
+    if (tpl.checkpoint || tpl.portrait) {
       this.shoulderYaw=this.turnRate=0;
       this.hy=0;
-      createOfficerEyes(this);
+      if (tpl.pedestrian) createOfficerEyes(this);
+      else animatePortrait(this);
     }
     this.face = this.meshes.find((mesh) => mesh.morphTargetDictionary?.Blink !== undefined);
     this.mixer = new THREE.AnimationMixer(this.root);
@@ -290,6 +292,14 @@ export class Avatar {
     reach(f.thigh, f.shin, f.ankle, point, pole, influence);
   }
 
+  // Seated rigs can bypass move() entirely. Use their existing simulation
+  // clock so a render-only pass never advances a blink twice.
+  seatedGaze(clock, look) {
+    if (!this.gaze?.isVector3) return;
+    const t = clock + this.seed;
+    this.gaze.set(THREE.MathUtils.clamp(look*.18,-.085,.085) + .009*Math.sin(t*2.2),
+      .006*Math.sin(t*1.7),officerBlink(t));
+  }
   seatPose(style, weight, hip, pitch = 0, roll = 0, look = 0, placement = weight) {
     const pose = seatedRig(this.tpl, style);
     for (const [key, rotation] of pose) this.bones[key]?.quaternion.slerp(rotation, weight);
@@ -798,9 +808,16 @@ export class Avatar {
     // a runner's torso stays near upright (the sprint clips hunched it ~33° forward at full speed)
     if (speed > 2.2 && !this.pt && this.fw < 0.15 && !motion.down) uprightSpine(this.bones, this.root.rotation.y, speed, motion.balance?.lean || 0, THREE.MathUtils.smoothstep(speed, 2.2, 3.2));
     this.streetAction(speed < .25 && !fighting && !this.pt && !landing && flinch < .02 ? act : null, this.mixer.time);
-    if (this.tpl.checkpoint) lookAtTraffic(this, head, dt, motion.facePhase ?? 0);
+    if (this.tpl.checkpoint || this.tpl.portrait) {
+      const phase = motion.facePhase ?? this.seed;
+      const t = this.gt + phase * 9;
+      // A quiet glance between tasks. Leave authored interactions in control.
+      const idle = speed < .25 && motion.standing && !fighting && !this.pt && act==='idle' && !this.tpl.checkpoint;
+      const glance = idle ? .16*Math.sin(t*1.13)*THREE.MathUtils.smoothstep(Math.sin(t*.83),.1,.92) : 0;
+      lookAtTraffic(this, head+glance, dt, phase);
+    }
     else this.hy = THREE.MathUtils.lerp(this.hy || 0, head, 1 - Math.exp(-dt * 4));
-    const follow = this.tpl.checkpoint && motion.standing && !fighting && !this.pt ? this.shoulderYaw : 0;
+    const follow = this.shoulderYaw && motion.standing && !fighting && !this.pt ? this.shoulderYaw * (1-THREE.MathUtils.smoothstep(speed,.1,.65)) : 0;
     if (follow) {
       // Distribute the turn above the pelvis so the planted feet stay put.
       for (const spine of [this.bones.Spine1,this.bones.Spine2]) {
@@ -809,7 +826,7 @@ export class Avatar {
         spine.quaternion.premultiply(q.setFromAxisAngle(pole,follow*.5));
       }
     }
-    if ((this.tpl.checkpoint || Math.abs(this.hy) > 0.02 || flinch > 0) && this.bones.Head) {
+    if ((this.tpl.checkpoint || this.tpl.portrait || Math.abs(this.hy) > 0.02 || flinch > 0) && this.bones.Head) {
       for (const [b, w] of [[this.bones.Neck, 0.4], [this.bones.Head, 0.6]]) {
         if (!b) continue;
         q.setFromAxisAngle(Y, (this.hy - follow - flinch * 0.16) * w);
@@ -961,7 +978,7 @@ export class AvatarPool {
         applyWardrobe(a, p.palette);
         a.gt = p.vt || 0;
         if (a.face) a.face.morphTargetInfluences.fill(0);
-        if (a.tpl.checkpoint) { a.shoulderYaw=a.turnRate=0; a.gaze?.set(0,0); }
+        if (a.tpl.checkpoint || a.tpl.portrait) { a.shoulderYaw=a.turnRate=0; a.gaze?.setScalar(0); }
         a.pt = 0; a.strike = null; a.hy = 0; a.cur = null; a.fw = 0;
         for (const f of a.feet) { f.weight = 0; f.planted = false; }
       }
@@ -1161,6 +1178,7 @@ export function bakePose(tpl, pose = 'ride', fit) {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    if (tpl.portrait) g.setAttribute('faceRest',src.attributes.position);
     if (src.attributes.uv) g.setAttribute('uv', src.attributes.uv);
     if (src.index) g.setIndex(src.index);
     g.computeVertexNormals();

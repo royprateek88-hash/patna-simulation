@@ -457,6 +457,7 @@ export class VehicleInteractions {
       ? (v.bikeFit?.pitch ?? .14) + v.tuck * (1 - smoothstep(Math.abs(steering), .28, .62))
       : clamp((v.accelLong || 0) * .016, -.14, .12);
     av.seatPose(bike ? 'bike' : 'car', 1, hip, pitch + breath, bike ? 0 : v.body.rotation.z * .72, this.seatLook);
+    av.seatedGaze(this.driverClock, steering);
     if (v.bars) {
       // Rotate the shoulder line into a tight turn so the outside arm
       // can still reach the grip at full steering lock.

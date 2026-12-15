@@ -1,3 +1,4 @@
+import { portraitShader, portraitFor } from '../pedestrians/portraits.js';
 import { faceShader } from '../pedestrians/officer-face.js';
 import { FAR_SCAN } from '../pedestrians/scan-review.js';
 import * as THREE from 'three';
@@ -14,13 +15,17 @@ const POSES = {
 // Keep the review adults' conversation cues when they switch to GPU instancing.
 const ADULT_POSES = { ...POSES, agree: 5, yes: 5, no: 5, headShake: 5, pace: 7 };
 
-function boneMaterial(source, rows, faceMap) {
+function boneMaterial(source, rows, faceMap, portrait) {
   const material = source.clone();
   // The instanced LOD retains the albedo and alpha cutouts. At this distance the
   // normal and roughness lookups cost more than the texture detail they resolve.
   material.normalMap = null;
   material.roughnessMap = null;
   material.onBeforeCompile = (shader) => {
+    if (portrait) {
+      shader.defines = { ...shader.defines, CROWD_POSE:1 };
+      portraitShader(shader,portrait,new THREE.Vector3());
+    }
     if (faceMap) faceShader(shader,faceMap);
     shader.uniforms.crowdBones = rows;
     shader.vertexShader = shader.vertexShader
@@ -45,7 +50,7 @@ function boneMaterial(source, rows, faceMap) {
         vec3 objectNormal = normalize(mat3(skin) * normal);`)
       .replace('#include <begin_vertex>', 'vec3 transformed = (skin * vec4(position, 1.)).xyz;');
   };
-  material.customProgramCacheKey = () => faceMap ? 'instanced-constable' : 'instanced-crowd-skin';
+  material.customProgramCacheKey = () => portrait ? 'instanced-portrait' : faceMap ? 'instanced-constable' : 'instanced-crowd-skin';
   return material;
 }
 
@@ -101,7 +106,8 @@ export class FarCrowd {
       geometry.setIndex(source.geometry.index);
       const poses = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
       geometry.setAttribute('poseFrames', poses);
-      const mesh = new THREE.InstancedMesh(geometry, boneMaterial(source.material, rig.rows, source.material.name==='NPC_Skin' && tpl.faceMap), this.capacity);
+      const mesh = new THREE.InstancedMesh(geometry, boneMaterial(source.material, rig.rows, source.material.name==='NPC_Skin' && tpl.faceMap,
+        portraitFor(source.material)), this.capacity);
       mesh.count = 0; mesh.visible = false; mesh.frustumCulled = false;
       mesh.userData.noReflect = true;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

@@ -257,10 +257,10 @@ export function checkpointOfficer(source, faceMap) {
     if (name==='NPC_Wardrobe') shirts.push(mesh);
     if (name==='NPC_Hair' || name==='NPC_Wardrobe' || name==='NPC_Trousers') tailor(mesh,name);
     if (name==='NPC_Skin') {
-      const skin=mesh.material, toned=skin.clone();
+      const skin=mesh.material, toned=skin.clone(), wrap=skin.onBeforeCompile;
       toned.color.multiply(new THREE.Color(.72,.59,.50));
       toned.onBeforeCompile=shader=>{
-        skin.onBeforeCompile(shader);
+        wrap.call(skin,shader);
         faceShader(shader,faceMap);
       };
       toned.customProgramCacheKey=()=>'constable-skin-v1';
