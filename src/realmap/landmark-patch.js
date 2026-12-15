@@ -1,3 +1,4 @@
+import { boundary } from './maidan-survey.js';
 // Real heights and finishes for Patna's named landmarks, applied to the building records wherever they
 // come from (the live city build in cityside.js, or the baked district tiles in the street worker), so the
 // survey's estimated heights do not leave an 18-storey tower as a 4-storey brick block.
@@ -78,28 +79,11 @@ const inside = (pts, x, z) => {
 };
 const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 
-// Use the same surveyed park boundary for the wall, detailed footprints and skyline.
-export function maidanOutline(land) {
-  const C0 = { x: -300, z: 508 }, cell = land.cell;
-  const cls = land.classAt(C0.x, C0.z); if (cls !== 4 && cls !== 5) return [];
-  const seen = new Set(), stack = [[0, 0]], rows = new Map();
-  while (stack.length && seen.size < 12000) {
-    const [i, j] = stack.pop(), k = i * 4096 + j; if (seen.has(k)) continue;
-    const c = land.classAt(C0.x + i * cell, C0.z + j * cell); if (c !== 4 && c !== 5) continue;
-    seen.add(k);
-    const r = rows.get(i) || [1e9, -1e9]; r[0] = Math.min(r[0], j); r[1] = Math.max(r[1], j); rows.set(i, r);
-    if (Math.abs(i) < 60 && Math.abs(j) < 60) stack.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
-  }
-  const is = [...rows.keys()].sort((a, b) => a - b); if (is.length < 8) return [];
-  // outline: west edge going north, east edge coming back (smoothed)
-  const left = [], right = [];
-  for (const i of is) { const [a, b] = rows.get(i); left.push([C0.x + i * cell, C0.z + (a - 0.5) * cell]); right.push([C0.x + i * cell, C0.z + (b + 0.5) * cell]); }
-  const smooth = (l) => l.map((p, k) => { let s = 0, n = 0; for (let d = -3; d <= 3; d++) { const q = l[k + d]; if (q) { s += q[1]; n++; } } return [p[0], s / n]; });
-  return [...smooth(left), ...smooth(right).reverse()];
-}
+// The vector ring retains both tips lost by the old raster outline.
+export function maidanOutline() { return boundary; }
 
-function maidanContains(ring, x, z) {
-  return x > -590 && x < -65 && z > 220 && z < 820 && inside(ring, x, z);
+export function maidanContains(ring, x, z) {
+  return x >= -556 && x <= -43 && z >= 174 && z <= 841 && inside(ring, x, z);
 }
 // The open middle of Gandhi Maidan: the real ground is bare grass for rallies and the Republic Day parade, its trees
 // stand only in a band along the boundary wall. True more than `edge` metres inside the outline.

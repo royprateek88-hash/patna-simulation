@@ -1,3 +1,4 @@
+import { circleOBB } from '../core/collision.js';
 import { rng } from '../core/geo.js';
 import { roadFrame, streetFootpath, streetWidth } from '../realmap/network.js';
 
@@ -91,6 +92,21 @@ export class SidewalkCrowd {
         }
       }
     }
+    // Map the actual paths as walking routes, leaving motor traffic on
+    // the ring roads. The existing crowd pool handles streaming and limits.
+    for (const points of world.maidanPaths || []) {
+      let prev;
+      for (let i=1;i<points.length;i++) {
+        const [x,z]=points[i-1], [u,v]=points[i];
+        const n=Math.ceil(Math.hypot(u-x,v-z)/2.6);
+        for (let j=i===1?0:1;j<=n;j++) {
+          const node={x:x+(u-x)*j/n,z:z+(v-z)*j/n,side:1,maidan:true};
+          if (prev) { prev.next=node; node.prev=prev; }
+          index(this.points,...quantize(node.x,node.z),node);
+          prev=node;
+        }
+      }
+    }
     this.destinations = new Map();
     for (const poi of osm.poi?.pois || []) {
       const role = poi.v === 'police' ? 'police'
@@ -103,6 +119,8 @@ export class SidewalkCrowd {
   walksHere(x, z) {
     const w = this.world;
     const base = w.groundAt(x, z);
+    if (w.maidanTrail?.(x,z)) return !w.pedestrianRoadAt?.(x,z,base) &&
+      !w.near(z).some(o=>circleOBB(x,z,.42,o,undefined,base));
     return w.walkAt(x, z, base) - w.heightAt(x, z, base) > .09 && !w.pedestrianRoadAt?.(x, z, base) && !w.inHouse?.(x, z, .26);
   }
 
@@ -236,7 +254,7 @@ export class SidewalkCrowd {
       current = next;
     }
     if (path.length) { person.act = 'idle'; go(path); return; }
-    const cross = this.crossing(from, side);
+    const cross = !from.maidan && this.crossing(from, side);
     if (cross && distance(person, from) < .85) {
       person.streetCrossing = cross;
       person.mode = 'crossWait'; person.timer = .35 + random();

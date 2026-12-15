@@ -18,6 +18,7 @@ import { grillTexture } from '../world/city-atlas.js';
 import { EMB, GROUND, PARAPET } from './data.js';
 import { streetClear } from './network.js';
 import { specFor, centroid, areaOf } from './houses.js';
+import { gandhiMaidan } from './maidan.js';
 import { maidanLandmarks } from './maidan-landmarks.js';
 import { stoneLook } from './road-look.js';
 
@@ -302,7 +303,7 @@ export function buildCitySide(scene, W, { cws, index, land, terrain, allB, stree
 }
 
 // Landmarks and house colliders (needs W.addOBB, so it runs after the query section of index.js).
-export function cityLandmarks(scene, W, { allB, index, land, terrain, courtModel, golgharModel, stupaModel }) {
+export function cityLandmarks(scene, W, { allB, index, land, terrain, courtModel, golgharModel, stupaModel, low }) {
   const stats = {}, q = {};
   const placeLandmark = (model, x, z, offset = 0, yaw = 0) => {
     const ground = terrain.at(x, z) + offset;
@@ -328,7 +329,7 @@ export function cityLandmarks(scene, W, { allB, index, land, terrain, courtModel
     W.addOBB(x, z, 16, 16);
   } else addGolghar(scene, W, GOLGHAR, terrain.at(GOLGHAR.x, GOLGHAR.z) + .045);
   golgharPark(scene, W, terrain);
-  gandhiMaidan(scene, W, land, terrain);
+  gandhiMaidan(scene, W, terrain, low);
   gandhiStatue(scene, W, terrain);
   stats.maidanLandmarks = maidanLandmarks(scene, W, terrain);   // Sabhyata Dwar, Biscomaun, Gyan Bhawan, Bapu Sabhagar, SK Memorial Hall, Kargil Chowk
   if (stupaModel) {
@@ -432,61 +433,6 @@ function golgharPark(scene, W, terrain) {
     const t = signTexture(['गोलघर', 'GOLGHAR'], { hwy: true, w: 512, h: 160, bg: '#6b2f22', font: 'bold 56px "Kohinoor Devanagari", Arial, sans-serif' });
     const sg = new THREE.PlaneGeometry(4.4, 1.35); sg.rotateY(gate.yaw + Math.PI / 2); sg.translate(gate.x, gy + 4.75, gate.z);
     scene.add(new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ map: t, roughness: 0.75, side: THREE.DoubleSide })));
-  }
-}
-
-// Gandhi Maidan: the big open ground. Its outline is traced from the land raster (park / pitch cells
-// connected to the OSM point), then a low brick boundary wall with pillars, green railings and gates.
-function gandhiMaidan(scene, W, land, terrain) {
-  // The coarse land cells can extend across South Gandhi Maidan Marg.
-  // Inset the shared mesh/collision outline toward the field, leaving room
-  // for the pillars and a footpath along the mapped carriageway.
-  const onRoad = (x, z, clearance) => W.streetCls?.(x, z, clearance) >= 0;
-  const ring = maidanOutline(land).map(([x,z]) => {
-    const dx = MAIDAN.x - x, dz = MAIDAN.z - z;
-    const length = Math.hypot(dx,dz) || 1;
-    for (let d = 0; d <= 16; d += .5) {
-      const a = x + dx*d/length, b = z + dz*d/length;
-      if (!onRoad(a,b,1.3)) return [a,b];
-    }
-    return [x,z];
-  });
-  if (!ring.length) return;
-  const brick = [], rail = [], y0 = GROUND;
-  const railMat = new THREE.MeshStandardMaterial({ map: grillTexture(), alphaTest: 0.45, side: THREE.DoubleSide, color: 0x2f5a3c, roughness: 0.6, metalness: 0.3 });
-  const rp = [], rn = [], ru = [], ri = [];
-  let gateAt = null;
-  for (let k = 0; k < ring.length; k++) {
-    const a = ring[k], b = ring[(k + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.5) continue;
-    const yaw = Math.atan2(b[0] - a[0], b[1] - a[1]), mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, y = terrain.at(mx, mz);
-    // An access road can still cross the chord between two clear endpoints.
-    let crosses = false;
-    for (let j=0, n=Math.ceil(L); j<=n; j++) {
-      if (onRoad(a[0]+(b[0]-a[0])*j/n, a[1]+(b[1]-a[1])*j/n, .8)) { crosses=true; break; }
-    }
-    if (crosses) continue;
-    if (k % 14 === 7) { if (!gateAt) gateAt = { x: mx, z: mz, yaw }; continue; }   // openings / gates
-    brick.push(paint(box(0.4, 0.75, L, mx, y + 0.37, mz, yaw), 0x9a6a50));
-    brick.push(paint(box(0.6, 1.9, 0.6, a[0], y + 0.95, a[1]), 0xb8a58a));
-    // railing panel on top of the low wall
-    const nx = Math.cos(yaw), nz = -Math.sin(yaw), i0 = rp.length / 3;
-    rp.push(a[0], y + 0.75, a[1], b[0], y + 0.75, b[1], b[0], y + 1.8, b[1], a[0], y + 1.8, a[1]);
-    for (let q = 0; q < 4; q++) rn.push(nx, 0, nz);
-    ru.push(0, 0, L / 1.0, 0, L / 1.0, 1, 0, 1); ri.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
-    W.addOBB(mx, mz, 0.25, L / 2, yaw);
-  }
-  const mas = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
-  const m1 = new THREE.Mesh(merge(brick), mas); m1.receiveShadow = m1.castShadow = true; m1.name = 'Gandhi Maidan wall'; scene.add(m1);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(rn, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(ru, 2)); g.setIndex(ri);
-  scene.add(new THREE.Mesh(g, railMat));
-  if (gateAt) {   // name board at a gate
-    const t = signTexture(['गांधी मैदान', 'GANDHI MAIDAN'], { hwy: true, w: 512, h: 160, bg: '#31574b', font: 'bold 52px "Kohinoor Devanagari", Arial, sans-serif' });
-    const sg = new THREE.PlaneGeometry(5, 1.55); sg.rotateY(gateAt.yaw + Math.PI / 2); sg.translate(gateAt.x, terrain.at(gateAt.x, gateAt.z) + 3.2, gateAt.z);
-    scene.add(new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ map: t, roughness: 0.75, side: THREE.DoubleSide })));
-    const gp = [];
-    for (const s of [-1, 1]) gp.push(paint(box(0.7, 4.2, 0.7, gateAt.x + Math.cos(gateAt.yaw) * 0 + Math.sin(gateAt.yaw) * s * 3, terrain.at(gateAt.x, gateAt.z) + 2.1, gateAt.z + Math.cos(gateAt.yaw) * s * 3), 0xc9b79a));
-    scene.add(new THREE.Mesh(merge(gp), mas));
   }
 }
 

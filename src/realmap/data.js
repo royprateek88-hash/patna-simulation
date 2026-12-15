@@ -69,7 +69,7 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     if (!bounds || !info) throw new Error('Missing district overview');
     return { manifest, clusters: new Int32Array(clusters), bounds: new Int32Array(bounds), info: JSON.parse(new TextDecoder().decode(info)) };
   };
-  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district, extra, cityRoutes, replacements,cityBridges, streetWidths, additions] = await Promise.all([
+  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district, extra, cityRoutes, replacements,cityBridges, streetWidths, additions, grounds] = await Promise.all([
     json('road.json', base), streamStreets ? null : json('buildings.json', base), json('streets.json', base),
     json('poi.json', base), json('bridges.json', base), json('land.json', base), image('land.png', base),
     streamStreets ? null : packed('streetmesh.bin.gz', base), json('waterways.json', base).catch(() => null),
@@ -79,6 +79,7 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     unified ? json('city/bridges.json',base) : null,
     unified ? json('city/street-widths.json',base).catch(() => null) : null,
     unified ? json('city/osm-additions.json',base).catch(() => null) : null,   // main roads the bake missed (tools/osm/osm-additions.py)
+    unified ? json('city/grounds.json',base).catch(() => []) : [],
   ]);
   if(cityBridges){
     const local=new Set(cityBridges.stationIds);
@@ -96,7 +97,7 @@ export async function loadOSM(base = BASE, streamStreets = false) {
   for (const way of [...bridges.bridges, ...road.links]) if (atalPhaseTwo.has(way.id)) way.n = 'Atal Path Phase II';
   const cityStreets = Object.assign(streets.s,replacements).concat(extra, additions?.streets || []);
   if (unified) joinRajpath(cityStreets, bridges.bridges);
-  return { road, cityRoutes, buildings: buildings?.b || [], mapBuildings: () => json('buildings.json', base).then(v => v.b),
+  return { road, cityRoutes, grounds, buildings: buildings?.b || [], mapBuildings: () => json('buildings.json', base).then(v => v.b),
     streets: cityStreets, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
     streetMesh, district, chunkBase, waterways: waterways?.w || [], streetWidths: streetWidths?.widths || null };
 
