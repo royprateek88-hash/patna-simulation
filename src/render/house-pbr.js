@@ -121,6 +121,16 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
           vec3 fPaint = vec3(1.);
         #endif
         ${wall ? `vec4 fAtl = texture2D(map, vMapUv); vec4 fSw = texture2D(uSurf, vMapUv);` : far ? `vec4 fAtl = texture2D(map, vMapUv); vec4 fSw = vec4(1., 0., 0., 0.);` : `vec4 fAtl = vec4(1., 1., 1., 0.); vec4 fSw = vec4(1., 0., 0., 0.);`}
+        ${wall ? `// Vary the pressed steel enamel by house, preserving panel shading and brass hardware.
+        vec2 doorUV = vMapUv*8.-vec2(2.,1.);
+        if (all(greaterThan(doorUV,vec2(.281,.25))) && all(lessThan(doorUV,vec2(.719,.906)))) {
+          vec3 chroma = fPaint / max(.001,dot(fPaint,vec3(1.)));
+          float finishId = fract(dot(chroma,vec3(5.3,16.2,28.1)));
+          vec3 enamel = finishId<.25 ? vec3(.049,.104,.115) :
+            finishId<.5 ? vec3(.061,.093,.052) : finishId<.75 ? vec3(.144,.046,.029) : vec3(.089,.063,.047);
+          float luma = dot(fAtl.rgb,vec3(.3,.59,.11));
+          fAtl.rgb = mix(fAtl.rgb,enamel*luma/.066,1.-smoothstep(.13,.22,luma));
+        }` : ''}
         // ---- plaster loss: faded chalky paint, grey cement render, spalled patches showing brick
         float fBn = ${far ? '0.5' : 'fMpp < .07 ? fNoise(fW * vec2(.8, 1.1) + fNF.xz * 23.) * .7 + fNoise(fW * 3.7 + 5.) * .3 : 0.5'};
         float fLow = 1. - smoothstep(.6, 4.5, fHy);
@@ -201,6 +211,16 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
         float fDamp = (1. - smoothstep(.02, fDh, fHy)) * (1. - fHz) * fG;
         fCol = mix(fCol, vec3(dot(fCol, vec3(.2126, .7152, .0722))), .14 * fDamp);
         fCol *= mix(vec3(1.), vec3(.72, .68, .62), fDamp * .65);
+        ${wall && !low ? `if (fHy<1.6 && fHz<.5 && fDetail>.01) {
+          // Broken efflorescence along the drying edge of the lower plaster.
+          float line = .23 + .7*fN3 + .14*fN1 + .18*(fBn-.5);
+          float width = .026 + fMpp;
+          float rim = 1.-smoothstep(.01,width+.02,abs(fHy-line));
+          float wallMask = (wP+wC)*fDetail*(.22+.78*fOld);
+          float damp = 1.-smoothstep(line-width,line+width,fHy);
+          fCol *= mix(vec3(1.),vec3(.65,.69,.62),wallMask*damp);
+          fCol = mix(fCol,vec3(.59,.54,.43),rim*wallMask*.35);
+        }` : ''}
         fCol *= mix(1., fAO, .7);
         diffuseColor.rgb *= fCol;`)
       .replace('#include <color_fragment>', wall ? '#include <color_fragment>' : '')   // wall: patchWalls (city-houses.js) does the rooms

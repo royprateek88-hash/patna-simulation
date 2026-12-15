@@ -115,6 +115,7 @@ class AOBuf { constructor() { this.P = []; this.C = []; this.I = []; }
   }
 }
 
+const wireDark = new THREE.Color(0x20282c);
 const col = new THREE.Color(), WHITE = new THREE.Color(1, 1, 1);
 const pick = (R, a) => a[(R() * a.length) | 0];
 
@@ -203,10 +204,39 @@ function polyHouse(K, b, ctx) {
           cell = CELL.local[local];
           win = false;
         }
+        // Keep notices at pedestrian height. Avoid identical runs of posters
+        // across the same wall without changing the building's random sequence.
+        if (cell===CELL.side[5] || cell===CELL.posters) {
+          const variant=hash2(cx+i*3.7,cz+1.8);
+          if (f>0 || k!==Math.floor(variant*nb)) cell=CELL.side[(Math.abs(s.seed|0)+i+k)%5];
+          else if (variant<.38) cell=CELL.side[5];
+        }
         const v0 = f === 0 ? (PLINTH * 0.6 - PLINTH) / FH : 0;
         K.face(W, bl, br, y0, y1, cell, c, v0, 1);
         // contact AO: darken the plaster tint toward the foot of the ground floor (lanes darker)
         if (f === 0) { const k0 = W.C.length - 12, a = lane || role === 'party' ? 0.62 : 0.78; for (let q = 0; q < 6; q++) W.C[k0 + q] *= a; }
+        // Door reveal, recessed threshold and service hardware. Reuse the
+        // tile detail batch and keep every step outside the carriageway.
+        if (!ctx.low && f===0 && role==='street' && cell===CELL.door && L/nb>2.2) {
+          const x=(bl[0]+br[0])/2, z=(bl[1]+br[1])/2, bay=L/nb;
+          const box=(u,v,h,half,depth,rise,paint)=>K.obox(D,x+ux*u+nx*v,h,z+uz*u+nz*v,ux,uz,half,rise,depth,paint,true);
+          const edge=bay*.23;
+          const frame=wall.clone().multiplyScalar(.78);
+          for (const side of [-1,1]) box(side*edge,.047,1.63,.055,.062,1.12,frame);
+          box(0,.086,2.8,edge+.11,.12,.065,frame);
+          if (!lane && ctx.streetCls(x+nx*.63,z+nz*.63,edge+.15)<0) {
+            for (let j=0;j<3;j++) {
+              const depth=.30-j*.09;
+              box(0,depth-.01,.114+j*.168,edge+.14-j*.035,depth,.084,concrete);
+            }
+          }
+          if (hash2(x,z)>.42) {
+            const u=edge+.29, metal=col.setHex(0x545957).clone();
+            box(u,.075,1.61,.15,.09,.22,metal);
+            box(u,.17,1.65,.098,.018,.065,wireDark);
+            box(u,.047,2.58,.017,.019,.76,metal);
+          }
+        }
         if (!win) continue;
         const mx = (bl[0] + br[0]) / 2, mz = (bl[1] + br[1]) / 2, bw = L / nb;
         const sun = isBrick || cement ? concrete : dark;
@@ -225,10 +255,10 @@ function polyHouse(K, b, ctx) {
       // shop sunshade & corrugated tin bazaar awnings along commercial street fronts
       if (f === 0 && shops) {
         const mx = (Lp[0] + Rp[0]) / 2, mz = (Lp[1] + Rp[1]) / 2;
-        K.obox(D, mx + nx * 0.5, 2.85, mz + nz * 0.5, ux, uz, L / 2, 0.06, 0.5, dark, true);
+        K.obox(D, mx + nx * 0.5, 3.46, mz + nz * 0.5, ux, uz, L / 2, 0.06, 0.5, dark, true);
         if (!lane && nb >= 2 && R() < 0.45) {
           const ac = col.setHex([0x2d4b5e, 0x3b5944, 0x734136, 0x5c605e][(R() * 4) | 0]).clone();
-          K.obox(D, mx + nx * 0.42, 2.52, mz + nz * 0.42, ux, uz, L * 0.44, 0.03, 0.44, ac, true);
+          K.obox(D, mx + nx * 0.42, 2.69, mz + nz * 0.42, ux, uz, L * 0.44, 0.03, 0.44, ac, true);
         }
       }
       // balcony slab, parapet and grill cage
@@ -554,7 +584,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
       const ux = (bx - ax) / length, uz = (bz - az) / length;
       for (; next < length; next += 30) {
         const x = ax + ux * next - uz * off, z = az + uz * next + ux * off;
-        if (streetCls(x, z, 1.0) !== -1 || Math.hypot(x + 1815, z + 325) < 165) { prev = null; continue; }
+        if (streetCls(x, z, .56) !== -1 || Math.hypot(x + 1815, z + 325) < 165) { prev = null; continue; }
         const pole = { x, z, ux, uz, index: index++, prev };
         const key = Math.floor(x / TILE) + ':' + Math.floor(z / TILE);
         if (!poleRows.has(key)) poleRows.set(key, []);
@@ -582,7 +612,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
       K.obox(D, x, g + 8.1, z, -uz, ux, .72, .06, .055, tfC);
       for (const w of wires) K.box(D, x - uz * w, g + 8.22, z + ux * w, .06, .095, .06, poleC);
       if (index % 5 === 2) K.obox(D, x + ux * .24, g + 5.9, z + uz * .24, ux, uz, .15, .28, .23, tfC);
-      const service = !low && !!frontage(x,z);
+      const service = !low && (!!frontage(x,z) || hash2(x,z)<.58);
       if (service) {
         K.obox(D,x,g+6.36,z,ux,uz,.22,.29,.19,tfC);
         for (let k=0;k<3;k++) K.obox(D,x+ux*.23,g+6.2+k*.11,z+uz*.23,ux,uz,.04,.023,.14,wireC);
@@ -602,7 +632,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
       }
       if (!wireClear) continue;
       // Lower communication cables follow the kerb, with separate sag and bridge clearance.
-      const bundle = service && frontage(prev.x,prev.z);
+      const bundle = !low && (service || !!frontage(prev.x,prev.z));
       for (const w of bundle ? [...wires, .11, -.13] : wires) {
         const drop = w===.11 ? 1.86 : w===-.13 ? 2.11 : 0;
         if (drop) {
@@ -613,11 +643,12 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
           }
           if(!free)continue;
         }
-        for (let q = 0; q < 4; q++) {
-          const [ax, ay, az] = point(q / 4, w, drop), [bx, by, bz] = point((q + 1) / 4, w, drop);
+        const spans = low ? 4 : 8;
+        for (let q = 0; q < spans; q++) {
+          const [ax, ay, az] = point(q / spans, w, drop), [bx, by, bz] = point((q + 1) / spans, w, drop);
           const a = [ax, ay - wireHalfWidth, az], b = [bx, by - wireHalfWidth, bz];
           const c = [bx, by + wireHalfWidth, bz], d = [ax, ay + wireHalfWidth, az];
-          K.quad(E, [a, b, c, d], [-uz, 0, ux], [[0, 0], [0, 1], [1, 1], [1, 0]], wireC);
+          K.quad(E, [a, b, c, d], [-uz, 0, ux], [0, 0, 0, 1, 1, 1, 1, 0], wireC);
         }
       }
     }
@@ -643,7 +674,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     K.T = J.T;
     while (J.i < t.list.length) {
       const b = t.list[J.i++];
-      polyHouse(K, b, { frontage, role: role(b), party: (x, z) => party(x, z, b), groundAt });
+      polyHouse(K, b, { low, streetCls, frontage, role: role(b), party: (x, z) => party(x, z, b), groundAt });
       if (performance.now() > until) { J.T = K.T; K.T = null; return false; }
     }
     if (!J.poles) { poles(K, t.k); J.poles = true; J.T = K.T; if (performance.now() > until) { K.T = null; return false; } }

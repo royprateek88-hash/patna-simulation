@@ -82,7 +82,7 @@ function pierced(k, kind, w, h, d, y0, holes, col, inner) {
   for (const [hw, spring, dx] of holes.slice().sort((a, b) => a[2] - b[2])) for (const [x, y] of archPts(hw, spring).reverse()) pts.push([x + dx, y]);
   pts.push([w / 2, 0], [w / 2, h]);
   const s = shapeOf(pts.reverse());
-  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: 4 }).toNonIndexed();
+  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: 4 });
   g.translate(0, y0, -d / 2);
   const p = g.attributes.position, n = g.attributes.normal, colA = new Float32Array(p.count * 3), a = new THREE.Color(col), b = new THREE.Color(inner);
   for (let i = 0; i < p.count; i += 3) {
