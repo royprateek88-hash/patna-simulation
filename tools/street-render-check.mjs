@@ -10,8 +10,8 @@ try {
     for (let i = 0; i < 5; i++) window.__step(1 / 30, []);
     const gl = window.__game.renderer.getContext();
     if (gl.isContextLost()) throw Error('WebGL context lost');
-    const streets = window.__game.renderer.info.programs.filter(p => p.cacheKey.includes('rx-street4') &&
-      !p.cacheKey.includes('rx-street4L'));
+    const streets = window.__game.renderer.info.programs.filter(p => p.cacheKey.includes('rx-street5') &&
+      !p.cacheKey.includes('rx-street5L'));
     for (const p of streets) {
       if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p.program));
     }

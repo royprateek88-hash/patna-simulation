@@ -83,6 +83,11 @@ for (const w of ways) {
   const mapped = cityStreetProfile(w, unified ? widths : null, w.profile);
   w.w = mapped?.[0] || WIDTH[w.cls];
   w.crossSection = mapped?.[3];
+  // Match the two same-direction traffic ribbons. Maidan Marg widths
+  // without lane tags are estimates. Leave single-lane links unpainted.
+  w.splitLanes = unified && mapped?.[2] && !w.crossSection && w.cls<=2 &&
+    ((mapped[1]==='osm:lanes' && w.w===7.6) ||
+     (/Gandhi Maidan Marg/i.test(w.name) && w.w>=6.5));
 }
 function groundSpans(joins) {
   const spans = []; let from = -1;
@@ -149,10 +154,26 @@ const linkPaths = links.filter((l) => !l.br).map((l) => { const pts = []; for (l
 const linkBand = union(linkPaths.flatMap((l) => offset([toPath(l.pts)], l.hw, EndType.etOpenRound)));
 const footpath = minus(minus(union(walk), whole), linkBand);
 const inner = offset(whole, -BAND, EndType.etClosedPolygon);
-const centre = ways.filter((w) => w.cls <= 2 && w.crossSection?.kind !== 'atal-main').map((w) => trimmed(w.pts, cutBack(w.pts[0]), cutBack(w.pts.at(-1)))).filter(Boolean).map(toPath);
+const centre = ways.filter((w) => w.cls <= 2 && !w.splitLanes && w.crossSection?.kind !== 'atal-main').map((w) => trimmed(w.pts, cutBack(w.pts[0]), cutBack(w.pts.at(-1)))).filter(Boolean).map(toPath);
 let paint = within(offset(centre, PAINT, EndType.etOpenButt), offset(grade[0].concat(grade[1]), -1.2, EndType.etClosedPolygon));
 const dashed = [], edges = [];
 for (const w of ways) {
+  if (w.splitLanes) {
+    // Break the stripe at side-road mouths as well as at the way ends.
+    let from=0;
+    for(let i=1;i<w.pts.length;i++) {
+      if(i<w.pts.length-1 && (touch.get(spot(w.pts[i]))||0)<2) continue;
+      const line=w.pts.slice(from,i+1);
+      from=i;
+      const length=line.slice(1).reduce((sum,[x,z],j)=>sum+Math.hypot(x-line[j][0],z-line[j][1]),0);
+      const end=length-cutBack(line.at(-1));
+      for(let start=cutBack(line[0]);start+2<=end;start+=9) {
+        const dash=trimmed(line,start,length-Math.min(end,start+3.5),1);
+        if(dash) dashed.push(toPath(dash));
+      }
+    }
+    continue;
+  }
   if (w.crossSection?.kind !== 'atal-main') continue;
   const pts = trimmed(w.pts, cutBack(w.pts[0]), cutBack(w.pts.at(-1)));
   if (!pts) continue;
@@ -168,7 +189,7 @@ for (const w of ways) {
   }
 }
 let edgePaint = [];
-if (edges.length) {
+if (edges.length || dashed.length) {
   edgePaint = within(offset(edges, PAINT, EndType.etOpenButt), inner);
   paint = minus(union(paint, within(offset(dashed, PAINT, EndType.etOpenButt), inner)), edgePaint);
 }

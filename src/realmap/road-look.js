@@ -614,7 +614,7 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
     rxRoadCoverage: { value: coverage.texture }, rxRoadOrigin: { value: coverage.origin },
     rxRoadExtent: { value: coverage.extent }, rxRoadTile: { value: coverage.size },
   } : {};
-  inject(mat, 'street4' + (low ? 'L' : '') + (coverage ? 'Fallback' : ''), {
+  inject(mat, 'street5' + (low ? 'L' : '') + (coverage ? 'Fallback' : ''), {
     last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 1.85 + wPud : 1.0;',
     uniforms: { rxAD: { value: asp.map }, rxAN: { value: asp.nor }, rxAR: { value: asp.rough }, rxCD: { value: conc.map }, rxCN: { value: conc.nor }, rxMD: { value: macro.map }, ...WU, ...maskUniforms },
     decl: `${BITUMEN}
@@ -639,7 +639,10 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
       vec3 roadCol = bitumen(aggregate, macros, P);
       roadCol *= mix(vec3(.89, .91, .94), vec3(1.12, 1.1, 1.07), smoothstep(.021, .056, lum));
       vec3 dust = vec3(.22, .18, .13) * mix(.76, 1.16, smoothstep(.06, .23, macros));
-      roadCol = mix(roadCol, dust, max(isShoulder * .6, isDirt * .9));
+      // The exposed shoulder varies from dark asphalt to packed silt. The
+      // macro scan stays continuous where the streamed street tiles meet.
+      float silt = mix(.31, .79, smoothstep(.065,.205,macros));
+      roadCol = mix(roadCol, dust, max(isShoulder * silt, isDirt * .9));
       vec3 footCol = texture2D(rxCD, footUV).rgb * vec3(1.02, .98, .91) * mix(.79, 1.11, smoothstep(.06, .23, macros));
       vec3 col = mix(roadCol, footCol, isFoot);
       col = mix(col, mix(roadCol, diffuseColor.rgb * .83, mix(.68, .91, smoothstep(.055, .22, macros))), isPaint);
@@ -666,7 +669,8 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
           float alongKerb = abs(rxWN.x) > abs(rxWN.z) ? P.y : P.x;
           float stripe = rxBand(alongKerb + grit * .075, 2., 1., max(.08,pixel*1.8));
           vec3 kerb = mix(vec3(.035),vec3(.62,.43,.095),stripe);
-          col = mix(col,kerb * (.7 + macros + grit * .23),detail * .78);
+          float chipped = smoothstep(.11,.43,grit+macros-.1);
+          col = mix(col,kerb * (.7 + macros + grit * .23),detail * (.84-.48*chipped));
         } else if (isFoot + isDirt + isShoulder < .5) {
           vec2 grid = mat2(.96,.28,-.28,.96) * P / 5.;
           vec2 id = floor(grid);
@@ -680,6 +684,13 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
           col = mix(col, roadCol * .65, repairMask * .82);
           col *= 1. - seam * .48;
           finish = -.11 * repairMask - .13 * seam;
+          // Fine tar seams follow a distorted contour of the underlying
+          // asphalt scan. Fade the subpixel strands before they shimmer.
+          if (pixel < .06 && isPaint < .5 && repairMask < .1) {
+            float craze = rxN(P*.72) + .14*rxN(P*4.2) + .047*grit;
+            float crack = rxCov(craze-.58,.006,pixel*.85) * smoothstep(.14,.22,macros);
+            col *= 1. - .58*crack*(1.-smoothstep(.016,.06,pixel));
+          }
           // Flush utility covers with an iron rim, diamond tread and two lifting slots.
           // World-space masks keep the cover intact across streamed tile boundaries.
           vec2 cellP = floor(P / 16.);
