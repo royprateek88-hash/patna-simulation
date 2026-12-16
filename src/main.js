@@ -1,6 +1,6 @@
 import { updatePoles, poleAt } from './world/streetlight-impact.js';
 import { PhysicsEvents } from './physics/events.js';
-import { repair, syncDents } from './vehicles/damage.js';
+import { repair, syncDents, flushDents, readyDents, handDents } from './vehicles/damage.js';
 import { createCareer } from './ui/career.js';
 import { isUnifiedCity } from './locations/geography.js';
 import * as THREE from 'three';
@@ -1009,6 +1009,7 @@ function promoteTraffic(v) {
   const pv = new PlayerVehicle(scene,v.type,v.variant,{paint:v.pcol,detailed:!quality.low});
   Object.assign(pv,{x:v.x,z:v.z,y:v.y,yaw:v.yaw});
   pv.panelHits = v.panelHits; pv.crush = v.crush;
+  if (traffic.details.has(v)) handDents(traffic.details.get(v), pv);
   parked.push(pv);
   pv.render(0,traffic.night);
   // the person who gets off is the one who was riding / driving: the bike's own rider (its modelled
@@ -1355,7 +1356,8 @@ function step(dt, draw = true, present = true) {
   restoreVehicles(focus);
   weather.splash(dt, { car, carActive: mode === 'car', walker, traffic, renderer });   // [wet] tyre spray
   for (const p of parked) p.update(dt, inputCache, world, traffic, solidCars, traffic.lights ?? traffic.night);
-  for (const p of parked) if (p.panelHits) syncDents(p);
+  for (const p of parked) syncDents(p);
+  if (present) flushDents(camera.position);
   if (car.rigid && mode === 'car') {
     if (car.rigid.up < .4 && car.rigid.hullTouch && !car.rigid.warned) {
       hud.toast('Vehicle tipped • Reset from the menu or press R');
@@ -2094,6 +2096,7 @@ async function runOpening() {
   });
 }
 await runOpening();
+readyDents(car, renderer);   // a crash in the first second of play costs no more than a later one
 if (!Q.has('capture')) {
   loadProgress(.985, 'Starting the engine');
   step(1 / 60);
