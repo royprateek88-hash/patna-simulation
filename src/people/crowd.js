@@ -1152,6 +1152,7 @@ export class Crowd {
   // The card atlas is drawn ahead of a frame. Everything known is baked under the loading screen; what arrives
   // during play (the cast on a slow link, a district rig) takes a small slice of each frame.
   beforeRender(renderer) {
+    this.pool.lod.drawn++;
     const ticks = this._ticks || 0;
     this.bootTicks ??= ticks;
     if (ticks > this.bootTicks) this.presented = true;

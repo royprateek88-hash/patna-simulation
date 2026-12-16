@@ -56,14 +56,16 @@ export class PeopleCards {
     geo.setAttribute('cardCell', this.cells = attribute(2));
     geo.setAttribute('cardTint', this.tint = attribute(3));
     this.atlas = { value: null };
+    this.sun = { value: new THREE.Vector3(0, 1, 0) };   // towards the scene's main light, as the shader's light 0
     const mat = new THREE.MeshStandardMaterial({ alphaTest: .34, alphaToCoverage: true, roughness: .9 });
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.cardAtlas = this.atlas;
       shader.uniforms.cardSlots = { value: this.slots };
+      shader.uniforms.cardSun = this.sun;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
           attribute vec2 cardCell; attribute vec3 cardTint;
-          uniform vec2 cardSlots;
+          uniform vec2 cardSlots; uniform vec3 cardSun;
           varying vec2 vCard; varying vec3 vCardTint;`)
         .replace('#include <uv_vertex>', `
           vec3 cardAt = instanceMatrix[3].xyz;
@@ -76,12 +78,22 @@ export class PeopleCards {
           if (cardView == 1. && left < 0.) cardUv.x = 1. - cardUv.x;
           vCard = (vec2(cardCell.x * ${VIEWS}. + cardView, cardCell.y) + mix(vec2(.012, .006), vec2(.988, .994), cardUv)) / cardSlots;
           vCardTint = cardTint;`)
-        // rounded like a body, so the sun side of a card matches the sun side of the avatar
+        // A body is round: across its width the sun side, the shaded side and the lit rim average to what the
+        // avatar shows. Shading the card itself that way splits it down the middle under a side sun, so the card
+        // gets one normal that catches that average, and the renderer's own lights and shadows do the rest.
         .replace('#include <beginnormal_vertex>', `
-          vec3 cardNormal = normalize(vec3(toEye.x, .3, toEye.y) + vec3(toEye.y, 0., -toEye.x) * position.x * 2.);
+          float cardWidth = cardCell.x >= ${(STILL.length + WALK).toFixed(1)} ? ${RUN_WIDE} : ${WIDE};
+          vec3 cardFront = normalize(vec3(toEye.x, .2, toEye.y)), cardSide = vec3(toEye.y, 0., -toEye.x);
+          // the body's normals are cardFront turned sideways by up to 50 degrees: average their sun term, then turn
+          // cardFront sideways (the least way) to the angle that receives that much
+          float sunAhead = dot(cardFront, cardSun), sunSide = dot(cardSide, cardSun), cardLit = 0.;
+          for (int i = 0; i < 8; i++) { float s = (float(i) - 3.5) * .34; cardLit += max(0., (sunAhead + s * sunSide) * inversesqrt(1. + s * s)) / 8.; }
+          float sunAt = atan(sunSide, sunAhead), turn = acos(clamp(cardLit / max(length(vec2(sunAhead, sunSide)), 1e-4), -1., 1.));
+          float turnA = mod(sunAt + turn + PI, PI2) - PI, turnB = mod(sunAt - turn + PI, PI2) - PI;
+          float cardTurn = abs(turnA) < abs(turnB) ? turnA : turnB;
+          vec3 cardNormal = cardFront * cos(cardTurn) + cardSide * sin(cardTurn);
           vec3 objectNormal = transpose(mat3(instanceMatrix)) * cardNormal;`)
         .replace('#include <begin_vertex>', `
-          float cardWidth = cardCell.x >= ${(STILL.length + WALK).toFixed(1)} ? ${RUN_WIDE} : ${WIDE};
           vec3 transformed = vec3(position.x * cardWidth * toEye.y, position.y * ${TALL} - ${BELOW}, -position.x * cardWidth * toEye.x) * cardScale;`)
         .replace('#include <project_vertex>', `
           vec4 mvPosition = viewMatrix * modelMatrix * vec4(cardAt + transformed, 1.0);
@@ -92,13 +104,27 @@ export class PeopleCards {
         .replace('#include <map_fragment>', `
           vec4 card = texture2D(cardAtlas, vCard);
           diffuseColor.rgb *= card.rgb / max(card.a, .02) * mix(vec3(1.), vCardTint, smoothstep(${PLAIN}, 1., card.a));
-          diffuseColor.a = min(1., card.a / ${PLAIN});`);
+          diffuseColor.a = min(1., card.a / ${PLAIN});`)
+        // Folds and limbs shade part of a sunlit body and catch some sun on a backlit one; a flat card has neither.
+        // Values fitted to the avatars seen from four sides of the sun.
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          reflectedLight.directDiffuse *= .75;
+          #if NUM_DIR_LIGHTS > 0
+            reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * RECIPROCAL_PI * .04;
+          #endif`);
     };
     mat.customProgramCacheKey = () => 'crowdCard';
     const mesh = new THREE.InstancedMesh(geo, mat, this.capacity);
     mesh.frustumCulled = false; mesh.count = 0;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.name = 'crowd cards';
+    mesh.onBeforeRender = (renderer, scene) => {
+      // three puts the shadow-casting directional light first; that is the sun by day and the moon by night
+      if (this.light?.parent !== scene) this.light = scene.children.find((o) => o.isDirectionalLight && o.castShadow) || null;
+      if (!this.light) return;
+      const m = this.light.matrixWorld.elements, t = this.light.target.matrixWorld.elements;
+      this.sun.value.set(m[12] - t[12], m[13] - t[13], m[14] - t[14]).normalize();
+    };
     return mesh;
   }
 
