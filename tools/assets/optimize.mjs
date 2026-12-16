@@ -19,6 +19,8 @@ import sharp from 'sharp';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dry = process.argv.includes('--dry');
+const only = process.argv.find(arg => arg.startsWith('--only='))?.slice('--only='.length);
+const selected = file => !only || path.relative(ROOT, file) === only;
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 const mb = (bytes) => (bytes / 1e6).toFixed(2);
 let before = 0, after = 0;
@@ -30,7 +32,7 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
 });
 const textureLimit = (file) => (file.includes('/locations/') ? (file.includes('_lod1') ? 512 : 2048) : file.includes('/cars/hi/') ? 2048 : 1024);
 const locations = fs.existsSync(path.join(ROOT, 'assets/locations')) ? walk(path.join(ROOT, 'assets/locations')) : [];
-for (const file of [...walk(path.join(ROOT, 'assets/models')), ...walk(path.join(ROOT, 'assets/generated')), ...locations].filter((f) => f.endsWith('.glb'))) {
+for (const file of [...walk(path.join(ROOT, 'assets/models')), ...walk(path.join(ROOT, 'assets/generated')), ...locations].filter((f) => f.endsWith('.glb') && selected(f))) {
   const was = fs.statSync(file).size;
   const document = await io.read(file), root = document.getRoot();
   if (root.listExtensionsUsed().some((e) => e.extensionName === 'KHR_draco_mesh_compression' || e.extensionName === 'EXT_meshopt_compression')) { record(file, was, was, '(already compressed)'); continue; }
@@ -46,7 +48,7 @@ for (const file of [...walk(path.join(ROOT, 'assets/models')), ...walk(path.join
 }
 
 // ---------------------------------------------------------------- textures
-for (const file of [...walk(path.join(ROOT, 'assets/tex')), ...walk(path.join(ROOT, 'assets/generated'))].filter((f) => /\.jpe?g$/i.test(f))) {
+for (const file of [...walk(path.join(ROOT, 'assets/tex')), ...walk(path.join(ROOT, 'assets/generated'))].filter((f) => /\.jpe?g$/i.test(f) && selected(f))) {
   const was = fs.statSync(file).size;
   if (was < 60000) continue;
   // normal maps and packed occlusion/roughness/metal maps are data: keep every channel at full resolution

@@ -2,6 +2,7 @@
 // embankment (west, at grade on the bund) or viaduct (east, bridge=yes), and median lamps.
 import * as THREE from 'three';
 import { Tiles } from './batch.js';
+import { FLYOVER_AO } from './structure-ao.js';
 import { EMB, CW_IN, CW_OUT, PARAPET } from './data.js';
 import { promenadeAt, PY } from './promenade.js';
 import { hedgeGeometry, cardFoliageMaterial, cardDepthMaterial, soilBedMaterial } from './trees.js';   // median planting
@@ -40,13 +41,23 @@ export function buildRoad(cws, mats, tileSize = 500, opts = {}) {
   const P = (c, i, off, y) => [c.x[i] + c.nx[i] * off, y + c.elevation(i), c.z[i] + c.nz[i] * off];
   for (const c of cws) {
     const open = opts.openings.get(c);
+    // Store the next junction's chainage once per segment. Both carriageways
+    // are sampled in travel order. No extra decal surfaces above the asphalt.
+    const approach = new Float32Array(c.n);
+    let next = Infinity;
+    for (let k = c.n - 2; k >= 0; k--) {
+      if ((open.outer[k] && !open.outer[k-1]) || (open.inner[k] && !open.inner[k-1])) next = c.s[k];
+      if (next - c.s[k] < 65) approach[k] = next;
+    }
     for (let i = 0; i + 1 < c.n; i++) {
       const j = i + 1, mx = (c.x[i] + c.x[j]) / 2, mz = (c.z[i] + c.z[j]) / 2;
       const v0 = c.s[i] / 24, v1 = c.s[j] / 24;
       const bridge = c.b[i] === 1;
       const out = [c.nx[i], 0, c.nz[i]], inn = [-c.nx[i], 0, -c.nz[i]];
       // asphalt
-      T.get(mx, mz, 'road').quad(P(c, i, CW_IN, 0.02), P(c, i, CW_OUT, 0.02), P(c, j, CW_OUT, 0.02), P(c, j, CW_IN, 0.02), UP, [[0, v0], [1, v0], [1, v1], [0, v1]]);
+      T.get(mx, mz, 'road').quad(P(c, i, CW_IN, 0.02), P(c, i, CW_OUT, 0.02), P(c, j, CW_OUT, 0.02), P(c, j, CW_IN, 0.02), UP,
+        [[0, v0], [1, v0], [1, v1], [0, v1]],
+        {r: open.inner[i] || open.median[i] ? 0 : 1, g: open.outer[i] ? 0 : 1, b: approach[i]});
       // outer parapet (New Jersey style block, 1.0 m); [real-river] opts.gap opens it at the at-grade ghats
       if (withParapets && !(opts.gap && opts.gap(c, i))) parapet(T, c, i, j, 1);
       // median side
@@ -59,7 +70,9 @@ export function buildRoad(cws, mats, tileSize = 500, opts = {}) {
           const paved = open.median[i];
           const my = paved ? 0.012 : c.dir > 0 ? 0.22 : 0.217;   // [rx-road] the two halves meet at the middle: no z-fighting
           const surface = paved ? T.get(mx, mz, 'junction') : med;
-          surface.quad(P(c, i, CW_IN - 0.18, my), P(c, i, -g0 - 0.2, my), P(c, j, -g1 - 0.2, my), P(c, j, CW_IN - 0.18, my), UP, null, paved ? null : cGrass);
+          // An opening has no 18 cm kerb. Join the carriageway vertices directly.
+          const start = paved ? CW_IN : CW_IN - .18, lip = paved ? .02 : my;
+          surface.quad(P(c, i, start, lip), P(c, i, -g0 - 0.2, my), P(c, j, -g1 - 0.2, my), P(c, j, start, lip), UP, null, paved ? null : cGrass);
           if (!paved) {
           const kuv = [[2, c.s[i]], [2, c.s[j]], [2, c.s[j]], [2, c.s[i]]], K = T.get(mx, mz, 'conc');
           K.quad(P(c, i, CW_IN, 0), P(c, j, CW_IN, 0), P(c, j, CW_IN, 0.24), P(c, i, CW_IN, 0.24), out, kuv, cKerbY);
@@ -126,7 +139,12 @@ export function pier(b, x, z, yaw, bot, top, c1, c2, size = {}) {
   for (let k = 0; k < SIDES; k++) {
     const a0 = k / SIDES * Math.PI * 2, a1 = (k + 1) / SIDES * Math.PI * 2, am = (a0 + a1) / 2;
     const n = [nx * Math.cos(am) + tx * Math.sin(am), 0, nz * Math.cos(am) + tz * Math.sin(am)];
-    b.quad(pt(Math.cos(a0) * r, Math.sin(a0) * r, bot), pt(Math.cos(a1) * r, Math.sin(a1) * r, bot), pt(Math.cos(a1) * r, Math.sin(a1) * r, top - capH), pt(Math.cos(a0) * r, Math.sin(a0) * r, top - capH), n, null, c2);
+    const column = size.mural ?? b;
+    // One complete panel spans each quarter of the column.
+    const u = (k % 3) / 3, nextU = u + 1 / 3;
+    const height = top - capH - bot;
+    const uv = size.mural ? [[u, 0], [nextU, 0], [nextU, 1], [u, 1]] : [[-1, 0], [-1, 0], [-1, height], [-1, height]];
+    column.quad(pt(Math.cos(a0) * r, Math.sin(a0) * r, bot), pt(Math.cos(a1) * r, Math.sin(a1) * r, bot), pt(Math.cos(a1) * r, Math.sin(a1) * r, top - capH), pt(Math.cos(a0) * r, Math.sin(a0) * r, top - capH), n, uv, c2);
   }
   // hammerhead: wide at the top (bearings for the girder), narrowing to the column
   const cw = size.cap ?? 3.8, cb = size.neck ?? 1.25, cd = size.depth ?? 0.95;
@@ -134,7 +152,7 @@ export function pier(b, x, z, yaw, bot, top, c1, c2, size = {}) {
     b.quad(pt(-cb, s * cd, top - capH), pt(cb, s * cd, top - capH), pt(cw, s * cd, top), pt(-cw, s * cd, top), [tx * s, 0, tz * s], null, c1);
     b.quad(pt(s * cb, -cd, top - capH), pt(s * cb, cd, top - capH), pt(s * cw, cd, top), pt(s * cw, -cd, top), [nx * s, -0.6, nz * s], null, c1);
   }
-  b.quad(pt(-cb, -cd, top - capH), pt(cb, -cd, top - capH), pt(cb, cd, top - capH), pt(-cb, cd, top - capH), [0, -1, 0], null, c1);
+  b.quad(pt(-cb, -cd, top - capH), pt(cb, -cd, top - capH), pt(cb, cd, top - capH), pt(-cb, cd, top - capH), [0, -1, 0], null, c1.clone().multiplyScalar(FLYOVER_AO));
   // bearing pads
   const pad = size.pads ?? 2.1;
   for (const a of [-pad, pad]) for (const s of [-1, 1]) b.quad(pt(a - 0.35, s * 0.35, top + 0.02), pt(a + 0.35, s * 0.35, top + 0.02), pt(a + 0.35, s * 0.35, top + 0.2), pt(a - 0.35, s * 0.35, top + 0.2), [tx * s, 0, tz * s], null, c2);
@@ -151,10 +169,20 @@ export function buildParapets(cws, openings, ghatGap, tileSize = 500) {
       else if (c.b[i]) {
         const edge = (j, y) => [c.x[j] + c.nx[j] * (PARAPET + 0.15),
           c.elevation(j) + y, c.z[j] + c.nz[j] * (PARAPET + 0.15)];
-        tiles.get(c.x[i], c.z[i], 'conc').quad(edge(i, 0.01), edge(i + 1, 0.01),
+        const inner = j => [c.x[j]+c.nx[j]*CW_OUT,c.elevation(j)+.02,c.z[j]+c.nz[j]*CW_OUT];
+        const slab = tiles.get(c.x[i], c.z[i], 'conc');
+        slab.quad(inner(i),inner(i+1),edge(i+1,.01),edge(i,.01),UP,null,concrete);
+        slab.quad(edge(i, 0.01), edge(i + 1, 0.01),
           edge(i + 1, -1), edge(i, -1), [c.nx[i], 0, c.nz[i]], null, concrete);
       }
-      if (c.gap[i] > MEDIAN_MAX && !open.inner[i]) parapet(tiles, c, i, i + 1, -1);
+      if (c.gap[i] > MEDIAN_MAX) {
+        if (!open.inner[i]) parapet(tiles,c,i,i+1,-1);
+        else {
+          const rim=(j,u,y)=>[c.x[j]+c.nx[j]*u,c.elevation(j)+y,c.z[j]+c.nz[j]*u];
+          tiles.get(c.x[i],c.z[i],'conc').quad(rim(i,CW_IN,.02),rim(i+1,CW_IN,.02),
+            rim(i+1,CW_IN-.5,.01),rim(i,CW_IN-.5,.01),UP,null,concrete);
+        }
+      }
     }
   }
   return tiles;
@@ -166,7 +194,7 @@ function parapet(T, c, i, j, side) {
   const cConc = new THREE.Color(0xb9b4aa), cDark = new THREE.Color(0x8d8a84), bot = bridge ? -1.0 : -0.4;
   const a = side > 0 ? CW_OUT : CW_IN, b = side > 0 ? PARAPET + 0.15 : CW_IN - 0.5, s = side;
   if (side > 0 && promenadeAt(c, i)) {   // real-life: low kerb up to the promenade paving (src/realmap/promenade.js)
-    // [rx-road] black-and-white painted kerb face (uv.x = 3, uv.y = s)
+    // [rx-road] black-and-yellow painted kerb face (uv.x = 3, uv.y = s)
     con.quad(P(i, a, 0), P(j, a, 0), P(j, a, PY), P(i, a, PY), inn, [[3, c.s[i]], [3, c.s[j]], [3, c.s[j]], [3, c.s[i]]], cConc);
     con.quad(P(i, a, PY), P(j, a, PY), P(j, b, PY), P(i, b, PY), UP, null, cDark);
     return;
@@ -198,9 +226,11 @@ export function buildLamps(lamps, headMat) {
     // arms point across the road (along the outward normal)
     o.position.set(l.x, l.y, l.z); o.rotation.set(0, Math.atan2(l.nx, l.nz), 0); o.updateMatrix();
     mPole.setMatrixAt(i, o.matrix); mHead.setMatrixAt(i, o.matrix);
-    lampPos.push([l.x + l.nx * 2.2, l.y + 9.8, l.z + l.nz * 2.2, 1]);
+    lampPos.push([l.x + l.nx * 2.2, l.y + 9.8, l.z + l.nz * 2.2, 1, l.deckY]);
   });
   mPole.castShadow = true;
+  mPole.name = 'Ganga Path streetlight poles';
+  mHead.name = 'Ganga Path streetlight heads';
   return { meshes: [mPole, mHead], lampPos };
 }
 
@@ -347,4 +377,52 @@ export function roadStudPoints(cws, skip = () => false) {
     }
   });
   return pts;
+}
+
+// Golambar islands: a ring of flowering bougainvillea and kaner inside the painted kerb, and a high-mast
+// light at the centre of the larger rings. Returns { meshes, lampPos }.
+export function buildIslandDressing(islands, headMat, R = Math.random) {
+  const bush = [], masts = [];
+  for (const { x, z, y, radius } of islands) {
+    if (radius < 5) continue;
+    const top = y + 0.2, rr = radius - 0.9, n = Math.floor((2 * Math.PI * rr) / 1.5);
+    for (let k = 0; k < n; k++) {
+      if (R() < 0.05) continue;
+      const a = (k + R() * 0.3) / n * 2 * Math.PI, r = rr - R() * 0.25;
+      const kind = R() < 0.55 ? 2 : 1;
+      bush.push([x + Math.cos(a) * r, top, z + Math.sin(a) * r, 1.1 + R() * 0.35, 0.75 + R() * 0.35, R() * 6.283, kind]);
+    }
+    if (radius > 9) masts.push([x, top, z]);
+  }
+  const meshes = [], lampPos = [], o = new THREE.Object3D(), col = new THREE.Color();
+  if (bush.length) {
+    const geo = hedgeGeometry(), mat = cardFoliageMaterial('hedge', { wind: 0.6, alphaTest: 0.45 });
+    const im = new THREE.InstancedMesh(geo.clone(), mat, bush.length), cell = new Float32Array(bush.length);
+    bush.forEach(([bx, by, bz, w, h, yaw, kind], j) => {
+      o.position.set(bx, by, bz); o.rotation.set(0, yaw, 0); o.scale.set(w, h, w); o.updateMatrix(); im.setMatrixAt(j, o.matrix);
+      cell[j] = kind; col.setRGB(0.85, 0.85, 0.8).multiplyScalar(0.8 + R() * 0.25); im.setColorAt(j, col);
+    });
+    im.geometry.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 1));
+    im.customDepthMaterial = cardDepthMaterial(0.45); im.castShadow = true; im.receiveShadow = true; im.name = 'golambar bushes';
+    im.computeBoundingSphere(); meshes.push(im);
+  }
+  if (masts.length) {
+    // a 20 m tapered octagonal mast on a plinth, with a ring of six flood heads
+    const plinth = new THREE.CylinderGeometry(0.75, 0.85, 0.6, 8); plinth.translate(0, 0.3, 0);
+    const pole = new THREE.CylinderGeometry(0.16, 0.36, 20, 8); pole.translate(0, 10.6, 0);
+    const ringG = new THREE.TorusGeometry(0.9, 0.07, 4, 12); ringG.rotateX(Math.PI / 2); ringG.translate(0, 20.3, 0);
+    const heads = [];
+    for (let k = 0; k < 6; k++) { const h = new THREE.BoxGeometry(0.42, 0.24, 0.55); h.rotateX(-0.5); h.translate(0, 20.15, 1.05); h.rotateY(k * Math.PI / 3); heads.push(h); }
+    const metal = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.5, metalness: 0.6 });
+    const mPole = new THREE.InstancedMesh(mergeAll([plinth, pole, ringG]), metal, masts.length);
+    const mHead = new THREE.InstancedMesh(mergeAll(heads), headMat, masts.length);
+    masts.forEach(([mx, my, mz], i) => {
+      o.position.set(mx, my, mz); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); o.updateMatrix();
+      mPole.setMatrixAt(i, o.matrix); mHead.setMatrixAt(i, o.matrix);
+      for (let k = 0; k < 3; k++) lampPos.push([mx + Math.sin(k * 2.094) * 1.1, my + 20.1, mz + Math.cos(k * 2.094) * 1.1, 1]);
+    });
+    mPole.castShadow = true; mPole.computeBoundingSphere(); mHead.computeBoundingSphere();
+    mPole.name = 'golambar masts'; meshes.push(mPole, mHead);
+  }
+  return { meshes, lampPos, masts };
 }

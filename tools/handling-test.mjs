@@ -1,4 +1,4 @@
-// Handling test drives for the v2 car model (src/vehicle-dynamics.js), run in Node without the game:
+// Handling test drives for the v2 car model (src/vehicles/vehicle-dynamics.js), run in Node without the game:
 // straight-line 0-80 km/h, braking 80-0, a constant-radius circle (lateral grip), a step steer at
 // 80 km/h (how fast the car settles), a lift-off mid-corner, a handbrake turn and a wet circle.
 //   node tools/handling-test.mjs [variant ...]      e.g. node tools/handling-test.mjs Fortuner Swift
@@ -8,8 +8,8 @@ import { registerHooks } from 'node:module';
 // the game imports 'three' through the page's import map; point Node at the same file
 const THREE_URL = new URL('../lib/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (spec, ctx, next) => spec === 'three' ? { url: THREE_URL, shortCircuit: true } : next(spec, ctx) });
-const { TYPES } = await import('../src/vehicles.js');
-const { dynamicsFor, stepDynamics, sideslip, driverControls } = await import('../src/vehicle-dynamics.js');
+const { TYPES } = await import('../src/vehicles/vehicles.js');
+const { dynamicsFor, stepDynamics, sideslip, driverControls } = await import('../src/vehicles/vehicle-dynamics.js');
 
 const CARS = { Swift: ['hatch', 2.45, 1.7], Creta: ['sedan', 2.61, 1.8], Fortuner: ['suv', 2.75, 1.86], Thar: ['suv', 2.45, 1.82], Scorpio: ['suv', 2.68, 1.82], Bus: ['bus', 5.6, 2.5] };
 const dt = 1 / 60;
@@ -22,12 +22,12 @@ function makeCar(variant) {
 function tick(c, { up = 0, down = 0, steer = 0, hand = false, grip = 1 } = {}) {
   const P = c.P, m = c.dyn.mass;
   const forward = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw), lateral = c.vx * Math.cos(c.yaw) - c.vz * Math.sin(c.yaw);
-  const pedal = !down ? up : 0;
-  c.pedal += (pedal - c.pedal) * (1 - Math.exp(-dt * (pedal ? 5.4 / Math.sqrt(P.mass || 1) : 9)));
+  const pedal = down || hand || forward < -.08 ? 0 : up;
+  c.pedal += (pedal - c.pedal) * (1 - Math.exp(-dt * (pedal ? 6.8 / Math.sqrt(P.mass || 1) : 16)));
   const rate = steer ? 4.4 / (1 + Math.abs(forward) / 30) : 7;
   c.steer += (steer - c.steer) * (1 - Math.exp(-dt * rate));
-  c.reverseTime = down && forward < .25 ? c.reverseTime + dt : 0;
-  const reversing = down && c.reverseTime > .23 && forward < .25;
+  c.reverseTime = down && !up && !hand && forward < .08 ? c.reverseTime + dt : 0;
+  const reversing = c.reverseTime >= .30;
   const ctl = driverControls(P, m, { throttle: up, brake: down, hand, reversing, forward, lateral, pedal: c.pedal, steer: c.steer, vmax: P.maxV, offRoad: false, aquaK: 1, driven: true });
   ctl.grip = grip;
   const o = stepDynamics(c, dt, ctl);

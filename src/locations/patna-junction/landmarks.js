@@ -10,6 +10,8 @@
 // and the colliders in model space; place(name) may move a model, but a place within 30 m / 0.12 rad of the
 // OSM one is treated as the same spot and snapped to it (the footprints are what the city cut out).
 import * as THREE from 'three';
+import { concourseGlass, landmarkWindows, stationSpill, weatherSurface } from '../../realmap/batch.js';
+import { AUTO_BAY_U, FC_FRONT, forecourtAt } from './forecourt.js';
 
 const BASE = new URL('../../../assets/locations/patna-junction/models/', import.meta.url).href;
 const NAMES = ['station', 'mahavir-mandir'];
@@ -17,13 +19,82 @@ const LOD_FAR = { station: 320, 'mahavir-mandir': 200 };
 
 // emissive response per material: [day, night] intensity (setNight blends)
 const GLOW = {
-  sign_lit: [0, 2.6], screen: [0.55, 1.2], window_lit: [0.15, 1.1], window_lit_warm: [0, 1.3], platform_glow: [0.35, 1.0],
-  interior_glow: [0.25, 1.4], lamp: [0.2, 2.2], led_yellow: [0, 3], led_purple: [0, 3], led_white: [0, 2.5],
+  gold: [0, .55, .48], flag_saffron: [0, .28, .5],
+  rose_stone: [0, 1.55, .55], warm_stone: [0, 1.6, .55], violet_stone: [0, 1.45, .55],
+  sign_lit: [0, 2.6], screen: [0.55, 1.2], window_lit: [0.15, 1.1], window_lit_warm: [0, 1.3], concourse_glass: [0, 0.95],
+  platform_glow: [0.2, 0.55], interior_glow: [0.25, 1.4], lamp: [0.2, 2.2], led_yellow: [0, 2.2, 0.6], led_pink: [0, 2.0, 0.6], led_purple: [0, 2.2, 0.6], led_white: [0, 1.8, 0.6],
 };
+
+// Warm strings on the four vertical faces, with a filtered footprint so
+// distant bulbs blend into the floodlight instead of sparkling as we drive.
+function templeLights(material, night) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTempleNight = night;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vStone;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStone = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTempleNight; varying vec3 vStone;')
+      .replace('#include <emissivemap_fragment>', `
+        #include <emissivemap_fragment>
+        vec2 strand = vec2((vStone.x + vStone.z) * 2.25, vStone.y * 3.3);
+        vec2 footprint = fwidth(strand);
+        float px = max(footprint.x, footprint.y);
+        // Let strings sag slightly and vary brightness from bulb to bulb.
+        strand.y += .32 * sin(floor(strand.x)*4.78);
+        float bulb = .62 + .38 * sin(dot(floor(strand),vec2(41.4,23.7)));
+        float radius = length(fract(strand) - .5);
+        float lamp = 1. - smoothstep(.035, .15 + px * .48, radius);
+        float energy = lamp / (1. + 18. * px * px) + .085 * (1. - smoothstep(.08, .37, radius));
+        float fade = smoothstep(.52, .97, uTempleNight) * smoothstep(4., 6., vStone.y);
+        totalEmissiveRadiance += vec3(6., 3.55, 1.35) * fade * mix(energy * bulb, .016, smoothstep(.22, .72, px));
+      `);
+  };
+  material.customProgramCacheKey = () => 'temple-festoon-v1';
+}
 
 async function getLoader(opts) {
   if (opts.loader) return opts.loader;
-  return (await import('../../assets.js')).loader;
+  return (await import('../../core/assets.js')).loader;
+}
+
+async function addCycleRickshaws(loader, group, colliders) {
+  const url = new URL('../../../assets/models/cars/CycleRickshaw.glb', import.meta.url);
+  try {
+    const { scene: model } = await loader.loadAsync(url.href);
+    model.updateMatrixWorld(true);
+    const slots = [-60.8, -58.4, -56].map((s, i) => {
+      const [x, z] = forecourtAt(s, AUTO_BAY_U);
+      const yaw = Math.atan2(FC_FRONT[0], FC_FRONT[1]) + (i - 1) * .13;
+      const transform = new THREE.Matrix4().makeRotationY(yaw);
+      transform.setPosition(x, .04, z);
+      colliders.push({ x, z, hw: .56, hl: 1.47, yaw, y1: 1.95, name: 'Cycle rickshaw' });
+      return transform;
+    });
+    const row = new THREE.Group();
+    row.name = 'Cycle rickshaw stand';
+    const matrix = new THREE.Matrix4();
+    const finish = { frame_blue: [0x2d5962, 0x4f653d, 0x6d3c34], maroon_vinyl: [0x81352e, 0x573437, 0x6c463a] };
+    const paint = new THREE.Color();
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      const palette = finish[o.material.name];
+      if (palette) o.material.color.setRGB(1, 1, 1);
+      const batch = new THREE.InstancedMesh(o.geometry, o.material, slots.length);
+      slots.forEach((slot, i) => {
+        batch.setMatrixAt(i, matrix.multiplyMatrices(slot, o.matrixWorld));
+        if (palette) batch.setColorAt(i, paint.setHex(palette[i]));
+      });
+      batch.computeBoundingSphere();
+      batch.castShadow = batch.receiveShadow = true;
+      row.add(batch);
+    });
+    group.add(row);
+    return slots.length;
+  } catch (error) {
+    console.warn('Cycle rickshaw model unavailable', error);
+    return 0;
+  }
 }
 
 export async function loadLandmarks(scene, opts = {}) {
@@ -32,6 +103,9 @@ export async function loadLandmarks(scene, opts = {}) {
   const low = !!opts.quality?.low;
   const group = new THREE.Group(); group.name = 'patna-junction landmarks'; scene.add(group);
   const glowMats = [], flags = [], colliders = [];
+  const stationNight = { value: 0 };
+  const ground = { value: opts.groundY ?? 0 };
+  const saffronTime = { value: 0 };
 
   const loadOne = async (name) => {
     const [hi, lo] = await Promise.all([low ? null : loader.loadAsync(BASE + name + '.glb'), loader.loadAsync(BASE + name + '_lod1.glb')]);
@@ -41,15 +115,51 @@ export async function loadLandmarks(scene, opts = {}) {
     const lod = new THREE.LOD(); lod.name = name;
     for (const [g, dist] of [[hi, 0], [lo, hi ? LOD_FAR[name] : 0]]) {
       if (!g) continue;
+      const patched = new Set();
       g.scene.traverse((o) => {
         if (!o.isMesh) return;
-        const m = o.material, n = m.name;
+        const m = o.material, n = m.name.replace(/\.\d{3}$/, '');
+        m.vertexColors = o.geometry.hasAttribute('color');
+        if (!patched.has(m)) {
+          if (name === 'mahavir-mandir' && !low && /^(maroon|marble|granite)$/.test(n)) templeLights(m, stationNight);
+          if (name === 'mahavir-mandir' && (n === 'gold' || n === 'flag_saffron')) m.emissive.setHex(0xff9f32);
+          if (m.map) m.map.anisotropy = low ? 2 : 8;
+          if (/^(plaster_|terracotta_red|porch_cream|concrete|shikhara_white)/.test(n)) {
+            weatherSurface(m, ground);
+          } else if (n === 'concourse_glass') {
+            concourseGlass(m);
+          } else if (n.startsWith('window_lit') && o.geometry.hasAttribute('uv')) {
+            m.emissive.setHex(0xffffff);
+            landmarkWindows(m);
+          } else if (n === 'flag_saffron') {
+            const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey?.bind(m);
+            m.onBeforeCompile = (sh, r) => {
+              prev?.call(m, sh, r);
+              sh.uniforms.uFlagT = saffronTime;
+              sh.vertexShader = sh.vertexShader
+                .replace('#include <common>', '#include <common>\nuniform float uFlagT;')
+                .replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat fU = clamp(uv.x, 0., 1.);\ntransformed.z += sin(uFlagT * 5.2 - position.x * 2.4 - position.y * .7) * .22 * fU;\ntransformed.y -= fU * fU * .08;');
+            };
+            m.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|dhwaja';
+          }
+          if (m.envMapIntensity !== undefined) m.envMapIntensity = n === 'gold' || n.startsWith('steel') ? 1.15 : 0.78;
+          if (name === 'station' && /^(plaster_|terracotta_red|porch_cream|decal_station|jali)/.test(n)) {
+            stationSpill(m, stationNight);
+          }
+          patched.add(m);
+        }
         const overlay = /^decal|^grime/.test(n);
         o.castShadow = !overlay && !/^(flag|led_|lamp|window|screen|sign_lit|platform_glow|interior)/.test(n);
         o.receiveShadow = true;
         if (overlay) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; }
         if (n === 'grime') { m.depthWrite = false; m.transparent = true; o.renderOrder = 1; }
         if (GLOW[n]) { m.userData.glow = GLOW[n]; if (!m.emissiveMap) m.emissive ??= new THREE.Color(1, 1, 1); glowMats.push(m); }
+        // Warm architectural floodlighting on the temple shikharas at night, shared by both LODs.
+        if (name === 'mahavir-mandir' && (n === 'maroon' || n === 'shikhara_white' || n === 'marble' || n === 'marble_cream')) {
+          m.emissive.setHex(n === 'maroon' ? 0xa7492b : 0xffd2a0);
+          m.userData.glow = [0, n === 'maroon' ? .26 : .14, 0.5];
+          glowMats.push(m);
+        }
         if (n === 'flag') flags.push({ mesh: o, base: o.geometry.attributes.position.array.slice() });
         o.matrixAutoUpdate = false; o.updateMatrix();
       });
@@ -67,7 +177,10 @@ export async function loadLandmarks(scene, opts = {}) {
     }
     return lod;
   };
-  const lods = await Promise.all(NAMES.map(loadOne));
+  const [lods, cycleRickshaws] = await Promise.all([
+    Promise.all(NAMES.map(loadOne)),
+    addCycleRickshaws(loader, group, colliders),
+  ]);
 
   // flag: hoisted along local +u from the mast; a travelling wave grows towards the fly end
   const fi = info.flag;
@@ -82,7 +195,12 @@ export async function loadLandmarks(scene, opts = {}) {
   let night = 0;
   const setNight = (v) => {
     night = v;
-    for (const m of glowMats) { const [d, n] = m.userData.glow; m.emissiveIntensity = d + (n - d) * v; }
+    stationNight.value = v;
+    for (const m of glowMats) {
+      const [d, n, cut = 0] = m.userData.glow;
+      const amt = cut ? Math.max(0, (v - cut) / (1 - cut)) : v;
+      m.emissiveIntensity = d + (n - d) * amt;
+    }
   };
   setNight(0);
   opts.onNight?.(setNight);
@@ -90,6 +208,7 @@ export async function loadLandmarks(scene, opts = {}) {
   let t = 0, acc = 0;
   const update = (dt = 1 / 60) => {
     t += dt; acc += dt;
+    saffronTime.value = t;
     if (acc < 1 / 30) return; acc = 0;           // flag at 30 Hz is plenty
     for (const f of flags) {
       const pos = f.mesh.geometry.attributes.position, a = pos.array, b = f.base;
@@ -100,5 +219,5 @@ export async function loadLandmarks(scene, opts = {}) {
       pos.needsUpdate = true; f.mesh.geometry.computeVertexNormals();
     }
   };
-  return { group, lods, colliders, update, setNight, placement: { station: info.station, 'mahavir-mandir': info['mahavir-mandir'] } };
+  return { group, lods, colliders, update, setNight, cycleRickshaws, placement: { station: info.station, 'mahavir-mandir': info['mahavir-mandir'] } };
 }

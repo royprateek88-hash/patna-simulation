@@ -8,6 +8,21 @@ import { ENV, listeners } from './env.js';
 import { sunPosition, moonPosition, moonIllumination, sunTimes, toDir, istParts, istToMs, fmtIST, phaseName, IST_OFFSET } from './astro.js';
 import { createLive, sampleHourly } from './live.js';
 
+// Linear lighting and exposure settings shared by the weather-driven render rig.
+export const PATNA_LIGHTING = Object.freeze({
+  skyFill: 0xbac5ce,
+  groundBounce: 0x7a6b59,
+  dayExposure: 0.96,
+  duskExposure: 1.05,
+  nightExposure: 1.02,
+});
+
+export function aerialDensity(visibility, haze, gold, night, storm, fog, scale) {
+  const measured = Math.min(.02, 2.26 / Math.max(50, visibility));
+  return (Math.max(.000105, measured * (.68 + .32 * haze)) + gold * .00011
+    + night * .00086 + storm * .0021 + fog * .0012) * scale;
+}
+
 const DEG = Math.PI / 180;
 const clamp01 = (x) => x < 0 ? 0 : x > 1 ? 1 : x;
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -194,14 +209,15 @@ export function createEnvCore(opts = {}) {
   // provenance per value, for the panel: 'measured' | 'forecast' | 'simulated' | 'custom'
   const src = ENV.sources;
 
-  function readWeather(ms) {
+  function readWeather(ms, cinema) {
     const r = live.state.reading, status = live.refreshStatus();
-    if (mode === 'custom') {
-      S.temp = custom.temp; S.humidity = 60 + custom.rain * 35 + custom.fog * 30; S.cloud = custom.cloud * 100;
-      S.mm = custom.rain > 0 ? -7 * Math.log(1 - Math.min(.995, custom.rain)) : 0;
-      S.code = custom.rain > .8 && custom.cloud > .8 ? 95 : custom.fog > .5 ? 45 : custom.rain > .02 ? 63 : custom.cloud > .6 ? 3 : 0;
-      S.vis = custom.fog > 0 ? 10000 * Math.pow(1 - custom.fog, 2.2) + 60 : 10000 / (1 + S.mm * .5);
-      S.windSpeed = custom.wind; S.windDir = 285; S.gusts = custom.wind * 1.6;
+    if (cinema || mode === 'custom') {
+      const sky = cinema || custom;
+      S.temp = sky.temp; S.humidity = 60 + sky.rain * 35 + sky.fog * 30; S.cloud = sky.cloud * 100;
+      S.mm = sky.rain > 0 ? -7 * Math.log(1 - Math.min(.995, sky.rain)) : 0;
+      S.code = sky.rain > .8 && sky.cloud > .8 ? 95 : sky.fog > .5 ? 45 : sky.rain > .02 ? 63 : sky.cloud > .6 ? 3 : 0;
+      S.vis = sky.fog > 0 ? 10000 * Math.pow(1 - sky.fog, 2.2) + 60 : 10000 / (1 + S.mm * .5);
+      S.windSpeed = sky.wind; S.windDir = 285; S.gusts = sky.wind * 1.6;
       for (const k in src) src[k] = 'custom';
       ENV.provenance = 'custom';
       return;
@@ -250,7 +266,7 @@ export function createEnvCore(opts = {}) {
   }
 
   // -------- per-frame update --------
-  function updateEnv(dtReal) {
+  function updateEnv(dtReal, cinema) {
     dtReal = fin(dtReal, 0);
     // tab was hidden / long stall (the game loop skips hidden frames, so also check the wall clock)
     const wall = performance.now(), gap = lastWall ? (wall - lastWall) / 1000 : 0; lastWall = wall;
@@ -260,7 +276,8 @@ export function createEnvCore(opts = {}) {
 
     // 1. the instant
     let targetMs;
-    if (mode === 'live') targetMs = Date.now();
+    if (cinema) targetMs = istToMs(2026, 10, 12, 0, 0) + cinema.hour * 3600000;
+    else if (mode === 'live') targetMs = Date.now();
     else if (mode === 'custom') targetMs = customTargetMs();
     else {
       if (!lapse.paused) lapse.simMs += Math.min(dtReal, .25) * lapse.rate * 1000; // rate = sim seconds per real second
@@ -268,7 +285,7 @@ export function createEnvCore(opts = {}) {
     }
     const diff = targetMs - displayMs;
     // smooth sweep through the sky on slider / mode changes; snap for time-lapse, resumes, >1 day jumps
-    if (mode === 'timelapse' || big || Math.abs(diff) > 86400000 || Math.abs(diff) < 50 || !Number.isFinite(displayMs)) displayMs = targetMs;
+    if (cinema || mode === 'timelapse' || big || Math.abs(diff) > 86400000 || Math.abs(diff) < 50 || !Number.isFinite(displayMs)) displayMs = targetMs;
     else displayMs += diff * (1 - Math.exp(-2.6 * dt));
     const ms = displayMs;
     ENV.time.date.setTime(ms);
@@ -292,22 +309,23 @@ export function createEnvCore(opts = {}) {
     moon.phase = illum.phase; moon.illumination = illum.fraction; moon.name = phaseName(illum.phase);
 
     // 3. weather targets
-    readWeather(ms);
+    readWeather(ms, cinema);
+    const customSky = cinema || (mode === 'custom' ? custom : null);
     const sdt = mode === 'timelapse' ? dt * Math.max(1, ENV.time.rate) : mode === 'custom' ? dt * 90 : dt;
     // damping rates (per real second). In time-lapse the hourly data itself moves fast, so follow it closely.
     const r1 = mode === 'timelapse' ? 4 : .8, r2 = mode === 'timelapse' ? 4 : .45;
     // first seconds (loading, first fetch) and resumes after a hidden tab: jump, don't sweep
-    const snap = (big && mode === 'live') || elapsed < 3 ? 60 : 1;
-    const rainT = Math.max(rainIntensity(S.mm), mode === 'custom' ? 0 : CODE.rainMin(S.code) * (S.mm > 0 || S.code >= 51 ? 1 : 0));
-    const stormT = mode === 'custom' ? smooth(.65, .95, custom.rain) * smooth(.6, .9, custom.cloud) : CODE.storm(S.code) * Math.max(.4, rainT);
+    const snap = cinema ? 18 : (big && mode === 'live') || elapsed < 3 ? 60 : 1;
+    const rainT = Math.max(rainIntensity(S.mm), customSky ? 0 : CODE.rainMin(S.code) * (S.mm > 0 || S.code >= 51 ? 1 : 0));
+    const stormT = customSky ? smooth(.65, .95, customSky.rain) * smooth(.6, .9, customSky.cloud) : CODE.storm(S.code) * Math.max(.4, rainT);
     // visibility: measured when available; else from fog/rain/humidity (labelled simulated)
     const doy = p.dayOfYear;
     let vis = S.vis;
     if (vis < 0) vis = S.humidity > 95 && sun.altitude < 15 * DEG ? 800 : 10000 * (1 - .55 * monthly(HAZE, doy)) / (1 + S.mm * .5);
-    const fogCode = mode === 'custom' ? custom.fog : CODE.fog(S.code);
+    const fogCode = customSky ? customSky.fog : CODE.fog(S.code);
     // fog = humid low visibility; dry low visibility is haze (dust/smoke)
     const humidFog = smooth(70, 95, S.humidity) * smooth(2500, 300, vis);
-    const fogT = mode === 'custom' ? custom.fog : Math.max(fogCode, humidFog);
+    const fogT = customSky ? customSky.fog : Math.max(fogCode, humidFog);
     const hazeT = clamp01(monthly(HAZE, doy) * .55 + smooth(12000, 3000, vis) * .45 * (1 - fogT) + (S.humidity > 80 ? .08 : 0)) * (1 - rainT * .6);
 
     ENV.temp = damp(ENV.temp, S.temp, r2 * snap, dt);
@@ -331,16 +349,16 @@ export function createEnvCore(opts = {}) {
     ENV.heatHaze = damp(ENV.heatHaze, smooth(32, 40, ENV.temp) * smooth(10 * DEG, 35 * DEG, sun.altitude) * (1 - ENV.cloud * .8) * (1 - smooth(.1, .4, sim.wet)), r2, dt);
 
     // 4. simulated surface water + seasonal river
-    if (!warm && mode === 'live' && live.state.reading?.hourly) warmStart(ms);
-    integrateSurface(Math.min(sdt, 3600), ENV.rain, ENV.temp, ENV.windSpeed, ENV.humidity * 100, sun.altitude, ENV.cloud);
-    ENV.wetness = damp(ENV.wetness, sim.wet, 3, dt);
-    ENV.puddles = damp(ENV.puddles, sim.puddle, 3, dt);
+    if (!cinema && !warm && mode === 'live' && live.state.reading?.hourly) warmStart(ms);
+    if (!cinema) integrateSurface(Math.min(sdt, 3600), ENV.rain, ENV.temp, ENV.windSpeed, ENV.humidity * 100, sun.altitude, ENV.cloud);
+    ENV.wetness = damp(ENV.wetness, cinema?.wet ?? sim.wet, 3, dt);
+    ENV.puddles = damp(ENV.puddles, cinema?.puddle ?? sim.puddle, 3, dt);
     const lvl = mode === 'custom' ? gangaLevel(Math.round((custom.month - .5) * 30.44)) : gangaLevel(doy);
     ENV.waterLevel = damp(ENV.waterLevel, lvl, mode === 'live' && !big ? .5 : 3, dt);
     ENV.traction = 1 - .3 * smooth(.05, .6, ENV.wetness) - .12 * ENV.puddles;
 
     // 5. living city
-    const darkness = 1 - smooth(-3 * DEG, 5 * DEG, sun.altitude);
+    const darkness = 1 - smooth(-3 * DEG, 8 * DEG, sun.altitude);   // Patna's street lights come on by timer around sunset, not at full dark
     ENV.lightsOn = damp(ENV.lightsOn, clamp01(Math.max(darkness, ENV.storm * .8, ENV.fog * .7, smooth(.75, 1, ENV.cloud) * ENV.rain * .6)), 1.5 * snap, dt);
     const hr = p.hour, weatherDamp = 1 - .75 * smooth(.05, .6, ENV.rain) - .4 * ENV.storm;
     const heat = 1 - .45 * smooth(36, 43, ENV.temp) * smooth(10, 13, hr) * (1 - smooth(16, 18, hr));
@@ -348,8 +366,8 @@ export function createEnvCore(opts = {}) {
     ENV.trafficLevel = damp(ENV.trafficLevel, clamp01(trafficCurve(hr) * (1 - .3 * smooth(.2, .8, ENV.rain)) * (1 - .25 * ENV.fog)), r2, dt);
 
     // 6. lightning (real seconds; thunder at the speed of sound)
-    ENV.lightning = 0;
-    if (ENV.storm > .08) {
+    ENV.lightning = cinema?.flash ?? 0;
+    if (!cinema && ENV.storm > .08) {
       nextStrike -= dt;
       if (nextStrike <= 0) {
         const dist = 600 + 7400 * Math.pow(Math.random(), 1.4);   // metres
@@ -359,8 +377,8 @@ export function createEnvCore(opts = {}) {
         ENV.thunderQueue.push({ at: performance.now() / 1000 + dist / 343, power: strikePower, dist });
         nextStrike = (7 + Math.random() * 22) / (.4 + ENV.storm);
       }
-    } else nextStrike = Math.max(nextStrike, 3);
-    if (strikeT >= 0) { // a few return strokes, then decay
+    } else if (!cinema) nextStrike = Math.max(nextStrike, 3);
+    if (!cinema && strikeT >= 0) { // a few return strokes, then decay
       strikeT += dt;
       const s = strikeT;
       ENV.lightning = s > .55 ? 0 : Math.min(1, strikePower * Math.max(0, Math.sin(s * 47) * Math.exp(-s * 5.5) + (s < .06 ? .6 : 0) + (s > .18 && s < .24 ? .5 : 0)));
@@ -376,7 +394,7 @@ export function createEnvCore(opts = {}) {
     ENV.timelapse.rate = lapse.rate; ENV.timelapse.paused = lapse.paused; ENV.timelapse.startMs = lapse.startMs;
     guard();
     ENV.driven = true;   // env-life: city systems follow ENV once the core is filling it (field declared on env-life)
-    for (const f of listeners) f(ENV);
+    if (!cinema) for (const f of listeners) f(ENV);
     return ENV;
   }
 

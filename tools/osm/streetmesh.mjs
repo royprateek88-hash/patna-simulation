@@ -15,19 +15,35 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import ClipperLib from 'clipper-lib';
 import earcut from 'earcut';
+import { roadFrame, streetFootpath, streetWidth, cityStreetProfile, STREET_WIDTHS as WIDTH, FOOTPATH } from '../../src/realmap/network.js';
+import { linkStreetKey } from '../../src/realmap/data.js';
 
 // node tools/osm/streetmesh.mjs --loc <id>: a playable location's streets (assets/locations/<id>/map.json,
 // flyovers and their ramps left out) into assets/locations/<id>/streetmesh.bin.gz
 const LOC = process.argv.includes('--loc') ? process.argv[process.argv.indexOf('--loc') + 1] : null;
 const OSM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets', LOC ? 'locations/' + LOC : 'osm');
 const LOC_MAP = LOC ? JSON.parse(fs.readFileSync(path.join(OSM, 'map.json'), 'utf8')) : null;
-const read = (name) => (LOC_MAP ? (name === 'road.json' ? { links: [] } : { s: LOC_MAP.streets.map((r, k) => (LOC_MAP.streetY[k] ? [r[0], 1, r[2]] : r)) }) : JSON.parse(fs.readFileSync(path.join(OSM, name), 'utf8')));
+const unified = process.argv.includes('--city');
+function read(name) {
+  if (LOC_MAP) {
+    if (name === 'road.json') return {links:[]};
+    return {s:LOC_MAP.streets.map((r,k)=>LOC_MAP.streetY[k] ? [r[0],1,r[2]] : r)};
+  }
+  const dataset=JSON.parse(fs.readFileSync(path.join(OSM,name),'utf8'));
+  if(unified && name==='streets.json'){
+    Object.assign(dataset.s,JSON.parse(fs.readFileSync(path.join(OSM,'city/street-replacements.json'))));
+    dataset.s.push(...JSON.parse(fs.readFileSync(path.join(OSM,'city/extra-streets.json'))));
+    dataset.s.push(...JSON.parse(fs.readFileSync(path.join(OSM,'city/patna-streets.json'))).streets);
+    const added=path.join(OSM,'city/osm-additions.json');
+    if(fs.existsSync(added))dataset.s.push(...JSON.parse(fs.readFileSync(added)).streets);
+  }
+  return dataset;
+}
+const outputDir = unified ? path.join(OSM,'city') : OSM;
 const S = 100;                                  // clipper works in integer centimetres
-const WIDTH = [17, 13, 10, 7, 5, 4];            // metres by street class, as src/realmap/network.js STREET_WIDTHS
-const FOOTPATH = [2.2, 2, 1.5, 0, 0, 0];         // paved footpath each side, as network.js FOOTPATH
 const LAYER_OF = [0, 0, 1, 1, 2, 2];            // class -> asphalt grade (0 arterial, 1 street, 2 lane)
 const BAND = 0.35, PAINT = 0.07, TILE = 500;
-const LAYERS = { arterial: 0, street: 1, lane: 2, edge: 3, paint: 4, footpath: 5 };
+const LAYERS = { arterial: 0, street: 1, lane: 2, edge: 3, paint: 4, footpath: 5, edgePaint: 6 };
 const { ClipType, PolyType, PolyFillType, JoinType, EndType } = ClipperLib;
 
 const ring = (flat) => { const out = []; let x = 0, z = 0; for (let i = 0; i < flat.length; i += 2) { x += flat[i]; z += flat[i + 1]; out.push([x / 10, z / 10]); } return out; };
@@ -58,9 +74,22 @@ const area = (paths) => Math.abs(ClipperLib.JS.AreaOfPolygons(paths)) / S / S;
 // Ganga Path. Where such a link runs along the ground it is still a street: those stretches join the union
 // here, and the game leaves that part of the link's own ribbon out (groundSpans in src/realmap/links.js).
 const links = read('road.json').links;
-const linkStreets = new Set(links.map((l) => l.streetKey).filter(Boolean));
+const linkStreets = new Set(links.map(linkStreetKey));
 const ways = read('streets.json').s.filter(([, br, flat]) => !br && !linkStreets.has(streetKey(flat)))
-  .map(([cls, , flat]) => ({ cls, pts: ring(flat) })).filter((w) => w.pts.length > 1);
+  .map(([cls, , flat, name, , profile]) => ({ cls, pts: ring(flat), name, profile })).filter((w) => w.pts.length > 1);
+// a main street's real carriageway (street-widths.py, from its mapped lanes or width), as src/realmap/network.js
+// streetWidth; the footpath still reaches the class building line, so it takes up what the carriageway gave back
+const widths = unified && fs.existsSync(path.join(OSM, 'city/street-widths.json')) ? JSON.parse(fs.readFileSync(path.join(OSM, 'city/street-widths.json'))).widths : {};
+for (const w of ways) {
+  const mapped = cityStreetProfile(w, unified ? widths : null, w.profile);
+  w.w = mapped?.[0] || WIDTH[w.cls];
+  w.crossSection = mapped?.[3];
+  // Match the two same-direction traffic ribbons. Maidan Marg widths
+  // without lane tags are estimates. Leave single-lane links unpainted.
+  w.splitLanes = unified && mapped?.[2] && !w.crossSection && w.cls<=2 &&
+    ((mapped[1]==='osm:lanes' && w.w===7.6) ||
+     (/Gandhi Maidan Marg/i.test(w.name) && w.w>=6.5));
+}
 function groundSpans(joins) {
   const spans = []; let from = -1;
   for (const [i, type] of [...joins].sort((a, b) => a[0] - b[0])) {
@@ -74,7 +103,7 @@ for (const l of links) {
   if (!l.streetKey || l.streetClass == null || l.br) continue;
   for (const [a, b] of groundSpans(l.joins || [])) {
     const pts = []; for (let i = a; i <= b; i++) pts.push([l.p[i * 2], l.p[i * 2 + 1]]);
-    if (pts.length > 1) ways.push({ cls: l.streetClass, pts });
+    if (pts.length > 1) ways.push({ cls: l.streetClass, pts, w: WIDTH[l.streetClass] });
   }
 }
 
@@ -86,42 +115,90 @@ for (const w of ways) w.pts.forEach((p, i) => {
   if (i === 0 || i === w.pts.length - 1) ends.set(k, (ends.get(k) || 0) + 1);
 });
 const cutBack = (p) => { const k = spot(p); return touch.get(k) === 2 && ends.get(k) === 2 ? 0 : touch.get(k) === 1 ? 4 : 9; };
-function trimmed(pts, a, b) {
+function trimmed(pts, a, b, min = 12) {
   const s = [0]; for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-  const len = s.at(-1); if (len - a - b < 12) return null;
+  const len = s.at(-1); if (len - a - b < min) return null;
   const at = (d) => { let i = 1; while (i < s.length - 1 && s[i] < d) i++; const t = (d - s[i - 1]) / (s[i] - s[i - 1] || 1); return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]; };
   const out = [at(a)];
   for (let i = 1; i < pts.length - 1; i++) if (s[i] > a + 0.5 && s[i] < len - b - 0.5) out.push(pts[i]);
   out.push(at(len - b));
   return out;
 }
+function offsetLine(pts, amount) {
+  const frames = roadFrame(pts);
+  return pts.map(([x, z], i) => [x + frames[i][0] * amount, z + frames[i][1] * amount]);
+}
 
 // ---------------------------------------------------------------- layers
 console.time('union');
 const raw = [[], [], []];
-for (let cls = 0; cls < WIDTH.length; cls++) {
-  const paths = ways.filter((w) => w.cls === cls).map((w) => toPath(w.pts));
-  if (paths.length) raw[LAYER_OF[cls]].push(...offset(paths, WIDTH[cls] / 2, EndType.etOpenRound));
-}
+const byWidth = new Map();
+for (const w of ways) { const k = LAYER_OF[w.cls] + '|' + w.w; if (!byWidth.has(k)) byWidth.set(k, []); byWidth.get(k).push(toPath(w.pts)); }
+for (const [k, paths] of byWidth) { const [layer, width] = k.split('|').map(Number); raw[layer].push(...offset(paths, width / 2, EndType.etOpenRound)); }
 const grade = raw.map((paths) => union(paths));
 const whole = union([...grade[0], ...grade[1], ...grade[2]]);
 // footpaths: the main roads buffered by their footpath, less every carriageway and the at-grade junction links
 const walk = [];
 for (let cls = 0; cls < WIDTH.length; cls++) {
   if (!FOOTPATH[cls]) continue;
-  const paths = ways.filter((w) => w.cls === cls).map((w) => toPath(w.pts));
+  const paths = ways.filter((w) => w.cls === cls && !w.crossSection).map((w) => toPath(w.pts));
   if (paths.length) walk.push(...offset(paths, WIDTH[cls] / 2 + FOOTPATH[cls], EndType.etOpenButt));
+}
+for (const w of ways) {
+  const side = w.crossSection?.outside;
+  if (!side) continue;
+  const footpath = streetFootpath(w);
+  const centre = offsetLine(w.pts, side * (streetWidth(w) / 2 + footpath / 2));
+  walk.push(...offset([toPath(centre)], footpath / 2, EndType.etOpenButt));
 }
 const linkPaths = links.filter((l) => !l.br).map((l) => { const pts = []; for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]); return { pts, hw: Math.max(1, l.lanes || 1) * 1.75 + 1 }; }).filter((l) => l.pts.length > 1);
 const linkBand = union(linkPaths.flatMap((l) => offset([toPath(l.pts)], l.hw, EndType.etOpenRound)));
 const footpath = minus(minus(union(walk), whole), linkBand);
 const inner = offset(whole, -BAND, EndType.etClosedPolygon);
-const centre = ways.filter((w) => w.cls <= 2).map((w) => trimmed(w.pts, cutBack(w.pts[0]), cutBack(w.pts.at(-1)))).filter(Boolean).map(toPath);
-const paint = within(offset(centre, PAINT, EndType.etOpenButt), offset(grade[0].concat(grade[1]), -1.2, EndType.etClosedPolygon));
+const centre = ways.filter((w) => w.cls <= 2 && !w.splitLanes && w.crossSection?.kind !== 'atal-main').map((w) => trimmed(w.pts, cutBack(w.pts[0]), cutBack(w.pts.at(-1)))).filter(Boolean).map(toPath);
+let paint = within(offset(centre, PAINT, EndType.etOpenButt), offset(grade[0].concat(grade[1]), -1.2, EndType.etClosedPolygon));
+const dashed = [], edges = [];
+for (const w of ways) {
+  if (w.splitLanes) {
+    // Break the stripe at side-road mouths as well as at the way ends.
+    let from=0;
+    for(let i=1;i<w.pts.length;i++) {
+      if(i<w.pts.length-1 && (touch.get(spot(w.pts[i]))||0)<2) continue;
+      const line=w.pts.slice(from,i+1);
+      from=i;
+      const length=line.slice(1).reduce((sum,[x,z],j)=>sum+Math.hypot(x-line[j][0],z-line[j][1]),0);
+      const end=length-cutBack(line.at(-1));
+      for(let start=cutBack(line[0]);start+2<=end;start+=9) {
+        const dash=trimmed(line,start,length-Math.min(end,start+3.5),1);
+        if(dash) dashed.push(toPath(dash));
+      }
+    }
+    continue;
+  }
+  if (w.crossSection?.kind !== 'atal-main') continue;
+  const pts = trimmed(w.pts, cutBack(w.pts[0]), cutBack(w.pts.at(-1)));
+  if (!pts) continue;
+  const half = w.w / 2, lanes = w.crossSection.lanes, spacing = (w.w - 1) / lanes;
+  for (const side of [-1, 1]) edges.push(toPath(offsetLine(pts, side * (half - .55))));
+  for (let lane = 1; lane < lanes; lane++) {
+    const line = offsetLine(pts, (lane - lanes / 2) * spacing);
+    const length = line.slice(1).reduce((sum, [x, z], i) => sum + Math.hypot(x - line[i][0], z - line[i][1]), 0);
+    for (let start = 0; start + 2 < length; start += 9) {
+      const dash = trimmed(line, start, Math.max(0, length - start - 3.5), 1);
+      if (dash) dashed.push(toPath(dash));
+    }
+  }
+}
+let edgePaint = [];
+if (edges.length || dashed.length) {
+  edgePaint = within(offset(edges, PAINT, EndType.etOpenButt), inner);
+  paint = minus(union(paint, within(offset(dashed, PAINT, EndType.etOpenButt), inner)), edgePaint);
+}
 const layers = [];
 layers[LAYERS.paint] = paint;
+if (unified) layers[LAYERS.edgePaint] = edgePaint;
 layers[LAYERS.edge] = minus(whole, inner);
-layers[LAYERS.arterial] = minus(within(grade[0], inner), paint);
+layers[LAYERS.arterial] = minus(minus(within(grade[0], inner), paint), edgePaint);
 layers[LAYERS.street] = minus(minus(within(grade[1], inner), grade[0]), paint);
 layers[LAYERS.lane] = minus(within(grade[2], inner), union(grade[0], grade[1]));
 layers[LAYERS.footpath] = footpath;
@@ -138,12 +215,17 @@ const T = TILE * S, STRIP = 4 * T;
 for (let layer = 0; layer < layers.length; layer++) {
   // cut into strips first so each tile intersects a small set of edges
   for (let sx = Math.floor(bounds.left / STRIP); sx <= Math.floor(bounds.right / STRIP); sx++) {
-    const strip = within(layers[layer], [[{ X: sx * STRIP, Y: bounds.top - 1 }, { X: (sx + 1) * STRIP, Y: bounds.top - 1 }, { X: (sx + 1) * STRIP, Y: bounds.bottom + 1 }, { X: sx * STRIP, Y: bounds.bottom + 1 }]]);
+    const strip = within(layers[layer].filter(r=>r.some(p=>p.X>=sx*STRIP) && r.some(p=>p.X<=(sx+1)*STRIP)), [[{ X: sx * STRIP, Y: bounds.top - 1 }, { X: (sx + 1) * STRIP, Y: bounds.top - 1 }, { X: (sx + 1) * STRIP, Y: bounds.bottom + 1 }, { X: sx * STRIP, Y: bounds.bottom + 1 }]]);
     if (!strip.length) continue;
     const sb = ClipperLib.JS.BoundsOfPaths(strip, 1);
+    // Keep containing outer rings and holes even if no vertex falls inside the tile.
+    const boxes = strip.map(r=>ClipperLib.JS.BoundsOfPaths([r],1));
     for (let tx = sx * 4; tx < sx * 4 + 4; tx++) for (let tz = Math.floor(sb.top / T); tz <= Math.floor(sb.bottom / T); tz++) {
       const c = new ClipperLib.Clipper();
-      c.AddPaths(strip, PolyType.ptSubject, true);
+      const nearby=strip.filter((_,i)=>boxes[i].right>=tx*T && boxes[i].left<=(tx+1)*T &&
+        boxes[i].top<=(tz+1)*T && boxes[i].bottom>=tz*T);
+      if (!nearby.length) continue;
+      c.AddPaths(nearby, PolyType.ptSubject, true);
       c.AddPath([{ X: tx * T, Y: tz * T }, { X: (tx + 1) * T, Y: tz * T }, { X: (tx + 1) * T, Y: (tz + 1) * T }, { X: tx * T, Y: (tz + 1) * T }], PolyType.ptClip, true);
       const tree = new ClipperLib.PolyTree();
       c.Execute(ClipType.ctIntersection, tree, PolyFillType.pftNonZero, PolyFillType.pftNonZero);
@@ -180,5 +262,16 @@ for (const t of tiles.values()) {
   if (o % 4) o += 4 - o % 4;
 }
 const packed = zlib.gzipSync(buffer, { level: 9 });
-fs.writeFileSync(path.join(OSM, 'streetmesh.bin.gz'), packed);
+if (!unified) fs.writeFileSync(path.join(OSM, 'streetmesh.bin.gz'), packed);
 console.log(`${ways.length} ways -> ${tiles.size} tiles, ${vertices} vertices, ${triangles} triangles, ${(bytes / 1e6).toFixed(2)} MB (${(packed.length / 1e6).toFixed(2)} MB gzipped)`);
+
+const { partitionStreets } = await import('./partition-streets.mjs');
+const partition = partitionStreets(buffer, path.join(outputDir,'chunks'));
+if (unified) {
+  const original = new Set(JSON.parse(fs.readFileSync(path.join(OSM,'chunks/index.json'))).tiles.map(t=>t.file));
+  for(const t of partition.tiles) if(original.has(t.file)){
+    fs.unlinkSync(path.join(outputDir,'chunks',t.file));
+    t.file='../'+t.file;
+  }
+  fs.writeFileSync(path.join(outputDir,'streets-index.json'),JSON.stringify(partition));
+}

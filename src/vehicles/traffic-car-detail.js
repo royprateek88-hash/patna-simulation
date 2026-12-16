@@ -1,0 +1,201 @@
+import * as THREE from 'three';
+import { randomPlate } from './plates.js';
+
+// Coordinates are in the source atlas, normalized to a 512px square. Body and
+// window islands share the albedo atlas, so they need separate surface responses.
+const ATLASES = {
+  hatch: {
+    glass: [[108,62,273,112], [76,97,159,158], [278,117,329,159],
+      [109,223,261,264], [80,253,145,309], [287,265,331,310],
+      [128,358,277,390], [113,378,171,434], [291,388,330,434],
+      [385,99,450,153], [425,123,470,260], [380,255,431,300]],
+    plate: [386,384,126,49],
+  },
+  sedan: {
+    glass: [[114,55,253,104], [39,98,124,140], [213,97,260,141],
+      [121,202,257,232], [87,225,145,274], [224,227,276,275],
+      [118,321,243,355], [89,350,127,393], [212,344,257,393],
+      [468,136,512,211], [444,209,471,338], [472,323,512,382]],
+    plate: [389,0,123,50],
+  },
+  suv: {
+    glass: [[128,51,306,85], [117,80,179,135], [326,81,373,138],
+      [124,186,298,224], [105,210,153,272], [295,208,336,274],
+      [126,321,279,354], [106,348,150,404], [275,364,302,404],
+      [428,82,465,226], [463,210,512,255], [472,36,512,67]],
+    plate: [383,356,129,48],
+  },
+  ev: {
+    glass: [[110,54,285,92], [421,75,506,131],
+      [54,172,236,212], [418,242,505,312],
+      [80,380,220,412], [414,431,503,490]],
+    plate: [252,416,23,96],
+  },
+};
+
+const atlasFor = name => {
+  if (/^Traffic_Hatchback_01/i.test(name)) return ATLASES.hatch;
+  if (/^Traffic_Luxury_01/i.test(name)) return ATLASES.sedan;
+  if (/^Traffic_SUV_01/i.test(name)) return ATLASES.suv;
+  if (/^traffic_ev_01_body/i.test(name)) return ATLASES.ev;
+  return null;
+};
+const between = (x, y, [left, top, right, bottom]) =>
+  x >= left && y >= top && x <= right && y <= bottom;
+const smooth = THREE.MathUtils.smoothstep;
+const materials = new WeakMap();
+const surfaceMaps = new WeakMap();
+
+function makeCanvas(w, h) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  return canvas;
+}
+
+function copyUV(texture, source) {
+  texture.flipY = source.flipY;
+  texture.wrapS = source.wrapS;
+  texture.wrapT = source.wrapT;
+  texture.repeat.copy(source.repeat);
+  texture.offset.copy(source.offset);
+  texture.anisotropy = 8;
+  return texture;
+}
+
+// Draw a fictional private HSRP in the existing model's front/rear UV island.
+function registration(ctx, atlas, scaleX, scaleY) {
+  const [x, y, width, height] = atlas.plate;
+  const ev = atlas === ATLASES.ev;
+  const w = ev ? height : width, h = ev ? width : height;
+  ctx.save();
+  ctx.scale(scaleX, scaleY);
+  ctx.translate(x + (ev ? width : 0), y);
+  if (ev) ctx.rotate(Math.PI / 2);
+  ctx.fillStyle = ev ? '#246246' : '#e3e4df';
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = ev ? '#e6e9e2' : '#555b5f';
+  ctx.lineWidth = 0.65;
+  ctx.beginPath();
+  ctx.roundRect(w * .11, h * .17, w * .78, h * .66, h * .06);
+  ctx.stroke();
+  ctx.fillStyle = '#215c92';
+  ctx.fillRect(w * .137, h * .205, w * .084, h * .59);
+  ctx.fillStyle = '#f7fbff';
+  ctx.font = `bold ${h * .15}px Arial, sans-serif`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillText('IND', w * .179, h * .56, w * .078);
+  ctx.fillStyle = ev ? '#f1f7ee' : '#1a1d1e';
+  ctx.font = `bold ${h * .43}px Arial, sans-serif`;
+  ctx.fillText(randomPlate(), w * .551, h * .51, w * .63);
+  ctx.restore();
+}
+
+function bodyTextures(source, atlas) {
+  const { width, height } = source.image;
+  const canvas = makeCanvas(width, height), mask = makeCanvas(width, height);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const target = mask.getContext('2d');
+  ctx.drawImage(source.image, 0, 0);
+  const albedo = ctx.getImageData(0, 0, width, height);
+  const reuseMask = surfaceMaps.get(source.image);
+  if (!reuseMask) {
+    const surface = target.createImageData(width, height);
+    const [px, py, pw, ph] = atlas.plate;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const ax = x * 512 / width, ay = y * 512 / height;
+      const r = albedo.data[i], g = albedo.data[i + 1], b = albedo.data[i + 2];
+      const light = Math.max(r, g, b);
+      const isPlate = ax >= px && ay >= py && ax < px + pw && ay < py + ph;
+      const glass = atlas.glass.some(zone => between(ax, ay, zone))
+        ? (1 - smooth(light, 95, 144)) * (1 - smooth(light - Math.min(r, g, b), 21, 50))
+        : 0;
+      const paint = (1 - glass) * smooth(light, 39, 93);
+      // R: clearcoat, G: roughness, B: metalness (the standard glTF packing).
+      surface.data[i] = isPlate ? 16 : 235 * glass + 182 * paint;
+      surface.data[i + 1] = isPlate ? 106 : 157 - 118 * glass - 86 * paint;
+      surface.data[i + 2] = isPlate ? 5 : 26 * paint;
+      surface.data[i + 3] = 255;
+      // Lift the baked shadow slightly in the surrounding paint. The sky and
+      // clearcoat now provide the distinct highlight rather than the albedo.
+      const matteLift = 8 * paint * (1 - smooth(light, 75, 160));
+      for (let c = 0; c < 3; c++) {
+        albedo.data[i + c] = albedo.data[i + c] * (1 - .31 * glass) + matteLift;
+      }
+    }
+    ctx.putImageData(albedo, 0, 0);
+    target.putImageData(surface, 0, 0);
+    const pbr = copyUV(new THREE.CanvasTexture(mask), source);
+    surfaceMaps.set(source.image, { pbr, paint: albedo });
+  } else {
+    ctx.putImageData(reuseMask.paint, 0, 0);
+  }
+  registration(ctx, atlas, width / 512, height / 512);
+  const map = copyUV(new THREE.CanvasTexture(canvas), source);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return { map, pbr: surfaceMaps.get(source.image).pbr };
+}
+
+export function detailTrafficBody(material) {
+  const atlas = atlasFor(material.name);
+  if (!atlas || !material.map?.image) return material;
+  if (!materials.has(material)) {
+    const { map, pbr } = bodyTextures(material.map, atlas);
+    materials.set(material, new THREE.MeshPhysicalMaterial({
+      name: material.name, map, color: material.color, side: material.side,
+      roughness: 1, roughnessMap: pbr, metalness: 1, metalnessMap: pbr,
+      clearcoat: 1, clearcoatMap: pbr, clearcoatRoughness: .18, envMapIntensity: 1.28,
+    }));
+  }
+  return materials.get(material);
+}
+
+let tyreGeometry, tyreMaterial;
+export function detailTrafficTyre(radius, width) {
+  if (!tyreGeometry) {
+    // Normalized profile across the tyre. The curved shoulder catches light and
+    // the centre opening leaves the model's rim and hub visible.
+    const profile = [
+      [.66,-.512], [.77,-.527], [.87,-.509], [.944,-.448], [.983,-.348],
+      [1.013,-.21], [1.019,-.08], [1.019,.08], [1.013,.21],
+      [.983,.348], [.944,.448], [.87,.509], [.77,.527], [.66,.512],
+    ];
+    tyreGeometry = new THREE.LatheGeometry(profile.map(([r, x]) => new THREE.Vector2(r, x)), 56)
+      .rotateZ(-Math.PI / 2);
+
+    // A repeatable asymmetric tread with two drainage channels and short sipes.
+    // Single low-amplitude bump texture shared by all the detailed tyres.
+    const tread = makeCanvas(256, 128), ctx = tread.getContext('2d');
+    ctx.fillStyle = '#9b9b9b'; ctx.fillRect(0, 0, 256, 128);
+    ctx.fillStyle = '#4c4c4c';
+    for (const y of [47, 79]) ctx.fillRect(0, y, 256, 2);
+    ctx.strokeStyle = '#676767'; ctx.lineWidth = 1.3;
+    for (let x = -16; x < 256; x += 8) {
+      ctx.beginPath();
+      ctx.moveTo(x, 38); ctx.lineTo(x + 4, 47); ctx.lineTo(x + 1, 55);
+      ctx.moveTo(x + 4, 70); ctx.lineTo(x + 8, 79); ctx.lineTo(x + 4, 88);
+      ctx.stroke();
+    }
+    const bumpMap = new THREE.CanvasTexture(tread);
+    bumpMap.anisotropy = 8;
+    tyreMaterial = new THREE.MeshStandardMaterial({
+      color: 0x242523, roughness: .86, metalness: 0, bumpMap, bumpScale: .0014,
+    });
+  }
+  const tyre = new THREE.Mesh(tyreGeometry, tyreMaterial);
+  tyre.scale.set(width, radius, radius);
+  tyre.castShadow = true;
+  tyre.receiveShadow = true;
+  return tyre;
+}
+
+// Preserve the atlas's bulb housings, reflector patterns and red/clear lenses.
+export function detailTrafficLamp(lens, original) {
+  lens.color.setHex(0xffffff);
+  lens.map = original.map;
+  lens.emissiveMap = original.map;
+  lens.roughness = .24;
+  lens.metalness = .16;
+}

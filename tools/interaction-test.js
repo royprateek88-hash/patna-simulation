@@ -8,20 +8,26 @@ const assert = (value, message) => { if (!value) throw new Error(message); };
 const breathe = () => new Promise(resolve=>setTimeout(resolve,0));
 
 async function fixture(name) {
-  const vehicles = { bike: 'Motorbike_02', scooter: 'Motorbike_03', fortuner: 'Fortuner', rickshaw: 'Erick', sealed: 'Thar' };
+  const vehicles = { splendor:'SplendorPlus', pulsar:'Pulsar150', ybr:'YBR125', classic:'Classic350',
+    bike: 'Motorbike_03', scooter: 'Motorbike_02', swift: 'Swift', fortuner: 'Fortuner', rickshaw: 'Erick',
+    sealed: 'Hatchback_02', baleno: 'Baleno', bolero: 'Bolero', 'scorpio-glass': 'Scorpio' };
   const vehicle = vehicles[name] || 'ScorpioS11';
   const real = name.startsWith('simulation-') && name !== 'simulation-police';
-  const density = name === 'simulation-traffic' ? 28 : name === 'takeover' ? 24 : 0;
-  // ?physics=v2 / ?assist=… on this page pass through to the game, so the suite can run either car model
-  const own=new URLSearchParams(location.search), pass=['physics','assist'].filter(k=>own.has(k)).map(k=>'&'+k+'='+encodeURIComponent(own.get(k))).join('');
-  game.src='../?capture=1&map='+(real?'real':'compact')+'&mode=custom&time=day&q=low&traffic='+density+'&z=-946&car='+vehicle+pass;
+  const density = name === 'simulation-checkpost' ? 8 : name === 'simulation-bailey' ? 44 : name === 'simulation-traffic' ? 28 : ['takeover', 'baleno', 'bolero'].includes(name) ? 24 : 0;
+  const url = new URL('../?capture=1&map='+(real?'real':'compact')+'&mode=custom&time=day&q=low&traffic='+density+'&z=-946&car='+vehicle, location.href);
+  url.searchParams.set('fixture', String(performance.now()));
+  const params = new URLSearchParams(location.search);
+  for (const key of ['physics', 'assist']) if (params.has(key)) url.searchParams.set(key, params.get(key));
+  game.src = url.href;
   await new Promise((resolve,reject)=>{
     const start=performance.now();
     const poll=setInterval(()=>{
-      if(game.contentWindow?.__game) { clearInterval(poll); resolve(); }
+      const frame = game.contentWindow;
+      if(frame?.location.href === url.href && frame.__game && frame.__press) { clearInterval(poll); resolve(); }
       else if(performance.now()-start>45000) { clearInterval(poll); reject(new Error('The scene did not load')); }
     },80);
   });
+  if (vehicles[name]) assert(game.contentWindow.__game.car.variant === vehicle, 'Wrong fixture for '+vehicle);
   return game.contentWindow;
 }
 
@@ -30,7 +36,7 @@ button.addEventListener('click',async()=>{
   try {
     const name=scenario.value, win=await fixture(name), g=win.__game, v=g.car, player=g.walker.av;
     if (name.startsWith('simulation-')) {
-      result.textContent='Passed '+name+'\n'+runEngineChecks(win,name);
+      result.textContent='Passed '+name+'\n'+await runEngineChecks(win,name);
       return;
     }
     const phases=new Set(), doorStates=new Set();
@@ -39,6 +45,11 @@ button.addEventListener('click',async()=>{
       if(low) win.__advance(.082); else win.__step(1/60,[],false);
       const j=g.jack;
       if(j) phases.add(j.phase);
+      if (v.type === 'bike' && j) {
+        for (const bone of Object.values(player.bones)) {
+          assert(Number.isFinite(bone.position.lengthSq() + bone.quaternion.lengthSq()), 'Invalid '+bone.name+' in '+j.phase);
+        }
+      }
       if(j?.door) doorStates.add(j.door.state);
       const contact=player.doorContact;
       if(contact?.weight>.98 && (j?.phase==='open'||j?.door?.state==='closing')) maxGrip=Math.max(maxGrip,contact.error);
@@ -105,19 +116,25 @@ button.addEventListener('click',async()=>{
       d.release(fixtureOwner);
       use('foot'); use('car');
       assert(phases.has('recover'),'Recovery was not observed');
-    } else if(name==='takeover') {
+    } else if (['takeover','baleno','bolero'].includes(name)) {
       use('foot');
       const w=g.walker;
       w.z+=7; w.vx=w.vz=0;
-      const original=g.traffic.vehicles.find(q=>q.variant==='ScorpioS11'&&q.seats.length);
+      const assetsUrl = new URL('../src/core/assets.js', location.href).href;
+      const { A, occupants } = await win.Function('url', 'return import(url)')(assetsUrl);
+      const variant = name === 'takeover' ? 'ScorpioS11' : name === 'bolero' ? 'Bolero' : 'Baleno';
+      const original = g.traffic.vehicles.find(q => q.variant === variant && q.seats.length);
       const staged={...original,cell:undefined,x:w.x+1.68,y:w.y,z:w.z+.24,yaw:0,speed:0,active:true};
+      if (name !== 'takeover') staged.seats = occupants(variant, staged.type, staged.dims, 12);
       g.traffic.reindex(staged);
-      assert(g.interactions.start({kind:'ai',v:staged}),'Could not reserve the stopped occupied Scorpio');
-      let actor, previous, maxStep=0;
-      for(let n=0;n<390&&g.jack;n++) {
+      assert(g.interactions.start({kind:'ai',v:staged}),'Could not reserve the stopped occupied ' + variant);
+      let actor, previous, riders, maxStep=0;
+      const releasedBefore = new Set(g.crowd.people);
+      for(let n=0;n<720&&g.jack;n++) {
         step();
         const j=g.jack;
         if(j?.pv?.npc) actor=j.pv.npc.avatar;
+        if(j?.pv && !riders) riders=j.pv.passengers.map(group => group.occupant);
         if(j?.phase==='vacate'&&actor) {
           const {x,z}=actor.root.position;
           if(previous) maxStep=Math.max(maxStep,Math.hypot(x-previous.x,z-previous.z));
@@ -126,9 +143,48 @@ button.addEventListener('click',async()=>{
       }
       assert(g.crowd.people.some(p=>p.exDriver&&p.av===actor),'The NPC rig was replaced or did not exit');
       assert(g.mode==='car'&&!g.jack&&!staged.jacked&&maxStep<.15,'Takeover did not complete cleanly');
-    } else if(name==='bike' || name==='scooter') {
+      if (name !== 'takeover') {
+        const released = g.crowd.people.filter(p => p.exDriver && !releasedBefore.has(p));
+        assert(released.length === staged.seats.length && !g.car.passengers.length, variant+' occupant was duplicated or left behind');
+        assert(released.every(p => p.visualTpl === p.tpl && p.av?.tpl === A.people[p.tpl]), 'An occupant changed model on exit');
+        assert(riders.length === staged.seats.length - 1 && riders.every((avatar,i) =>
+          avatar?.tpl === A.people[staged.seats[i+1].who] && released.some(p => p.av === avatar)),
+          'A passenger rig was replaced between the seat and the road');
+        const before = staged.seats.map(s => s.who).sort().join();
+        assert(released.map(p => p.tpl).sort().join() === before, 'The people outside differ from the seated occupants');
+        for (const door of g.car.doors.values()) {
+          if (name === 'baleno') assert(door.pivot.children.some(o => /^door.*glass/i.test(o.name)), 'Baleno window is detached from its hinge');
+          assert(door.state === 'closed' && !door.owner, variant+' door stayed open following the handoff');
+        }
+      }
+    } else if(v.type==='bike') {
       use('foot'); v.tipped=1; advance(90);
       assert(v.lean>.52,'Unsupported bike did not fall');
+      use('car');
+    } else if (name === 'swift' || name === 'scorpio-glass') {
+      const doors = [...v.doors.values()];
+      assert(doors.length === 2, 'Front hinges are missing');
+      const panes = doors.map(d => d.pivot.children.find(o => /^door.*glass/i.test(o.name)));
+      assert(panes.every(Boolean), 'The front window is detached from its hinge');
+      const centers = panes.map(p => {
+        const mesh = p.isMesh ? p : p.children.find(o => o.isMesh);
+        assert(mesh, 'Front window has no rendered mesh');
+        mesh.geometry.computeBoundingBox();
+        const local = mesh.geometry.boundingBox.getCenter(p.position.clone());
+        return { mesh, local, closed: mesh.localToWorld(local.clone()) };
+      });
+      press();
+      let paneTravel = 0;
+      for (let n = 0; n < 390; n++) {
+        step();
+        for (let i = 0; i < panes.length; i++) {
+          const pane = panes[i], d = doors[i];
+          assert(pane.parent === d.pivot, 'The door lost the window during the swing');
+          paneTravel = Math.max(paneTravel, centers[i].mesh.localToWorld(centers[i].local.clone()).distanceTo(centers[i].closed));
+        }
+        if (!g.jack && g.mode === 'foot') break;
+      }
+      assert(g.mode === 'foot' && paneTravel > .3, 'Exit did not swing the glass outward');
       use('car');
     } else if (name === 'sealed') {
       // no door parts: fade at the driver door, stand clear of the body, opacity restored afterwards

@@ -45,7 +45,7 @@
  * @typedef {object} AttachContext
  * @property {THREE.Scene} scene
  * @property {World} world
- * @property {import('../traffic.js').Traffic} traffic
+ * @property {import('../vehicles/traffic.js').Traffic} traffic
  * @property {object} quality
  */
 //
@@ -98,12 +98,14 @@
 export const LOCATIONS = [
   { id: 'marine-drive', name: 'Marine Drive', subtitle: 'J.P. Ganga Path', ready: true,
     blurb: 'Drive Patna’s J.P. Ganga Path from Digha toward Didarganj. Pull over by the chai stalls at LCT Ghat or switch to the drone for a view over the Ganga.',
+    // The survey can download while the larger scenery modules are resolving.
+    preloadData: () => import('../realmap/data.js').then(m => m.loadCorridorData()),
     load: () => import('./marine-drive/index.js') },
   { id: 'patna-junction', name: 'Patna Junction', subtitle: 'Railway Station', ready: true, hudLine: 'Railway Station · Patna', traffic: { perLane: 60, perLaneLow: 36 },
     blurb: 'The station square, the platforms and the streets around Patna’s main railway station.',
     load: () => import('./patna-junction/index.js') },
 ];
-// the compressed 3 km drive (src/world.js) is not a location module; it keeps its own ?map=compact path
+// the compressed 3 km drive (src/world/compact/world.js) is not a location module; it keeps its own ?map=compact path
 export const COMPACT = { id: 'compact', name: 'Compact drive', subtitle: '3 km · light', ready: true };
 
 export const DEFAULT_LOCATION = 'marine-drive';

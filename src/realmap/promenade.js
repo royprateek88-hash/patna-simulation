@@ -5,14 +5,14 @@
 // where the river comes close (Digha). Also: a road frame (s along the road, u across, + = river)
 // used by life.js, a sceneryRow streamer (same semantics as world.js) and the walk-height queries.
 import * as THREE from 'three';
-import { A, pbrTop } from '../assets.js';
+import { A, pbrTop } from '../core/assets.js';
 import { paverLook, concreteLook, grimeLook } from './road-look.js';   // [rx-road]
-import { box, cyl, paint, merge, rng } from '../geo.js';
+import { box, cyl, paint, merge, rng } from '../core/geo.js';
 import { Tiles, Streamer } from './batch.js';
 import { EMB, CW_OUT, PARAPET } from './data.js';
 import { waveMaterial } from '../env/city-life.js';
 import { shrubGeometry, foliageMaterial } from './trees.js';   // [polish3]
-import { lightPool } from '../tex.js';
+import { lightPool } from '../core/tex.js';
 
 export const PU0 = PARAPET + 0.15;      // promenade inner edge (the kerb's outer edge)
 export const PW = 6.6;                   // width of the walk
@@ -100,13 +100,15 @@ export function ensureSceneryRows(W) {
       mesh.frustumCulled = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       return { mesh, matrices: mesh.instanceMatrix.array.slice(), colors: mesh.instanceColor?.array.slice() };
     });
-    rows.push({ batches, locations, distance });
+    const row = { batches, locations, distance };
+    rows.push(row);
     for (const b of batches) { b.mesh.count = 0; b.mesh.visible = false; }
     last.set(Infinity, 0, Infinity);
+    return () => { const i = rows.indexOf(row); if (i >= 0) rows.splice(i, 1); };
   };
   const up0 = W.updateScenery;
-  W.updateScenery = (camera, dt) => {
-    up0(camera, dt);
+  W.updateScenery = (camera, dt, actor) => {
+    up0(camera, dt, actor);
     if (camera.position.distanceToSquared(last) < 4 && Math.abs(camera.quaternion.dot(lastQ)) > 0.9998) return;
     last.copy(camera.position); lastQ.copy(camera.quaternion);
     camera.updateMatrixWorld();
@@ -206,12 +208,13 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
     for (let d = 0; d < 18; d++) { g.fillStyle = `rgba(70,58,44,${(Math.random() * 0.07).toFixed(3)})`; g.beginPath(); g.arc(Math.random() * w, Math.random() * w, 6 + Math.random() * 26, 0, 7); g.fill(); }
   });
   // [rx-road] granite pavers with dirt in the joints / weathered stone and concrete (src/realmap/road-look.js)
-  const deckMat = paverLook(); void tiles;
+  const deckMat = paverLook({}, { granite: true }); void tiles;
   const stoneMat = concreteLook({ side: THREE.DoubleSide }, { formwork: 0 });
   const railTex = canvasTex(64, 32, (g) => {
     g.clearRect(0, 0, 64, 32);
-    g.fillStyle = '#2b4f97'; g.fillRect(2, 0, 11, 32);
-    g.fillStyle = '#e9e6dc'; g.fillRect(34, 0, 11, 32);
+    // dense pickets, blue and white alternating, as photographed (about 12 cm pitch)
+    g.fillStyle = '#2b4f97'; g.fillRect(3, 0, 24, 32);
+    g.fillStyle = '#e9e6dc'; g.fillRect(35, 0, 24, 32);
   });
   railTex.colorSpace = THREE.SRGBColorSpace;
   const railMat = grimeLook(new THREE.MeshStandardMaterial({ map: railTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.15 }), { bottom: PY, height: 1.3 });   // [rx-road]
@@ -245,7 +248,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
       S.quad(P(a, PU1, PY + 0.3), P(b, PU1, PY + 0.3), P(b, PU1, BANK_TOP - 0.05), P(a, PU1, BANK_TOP - 0.05), out, null, cWall);
       // railing panel (slats) + top rail
       const y0 = PY + 0.3, y1 = PY + 1.22;
-      T.get(mx, mz, 'rail').quad(P(a, RAIL_U, y0 + 0.06), P(b, RAIL_U, y0 + 0.06), P(b, RAIL_U, y1), P(a, RAIL_U, y1), inn, [[s / 0.42, 0], [s2 / 0.42, 0], [s2 / 0.42, 1], [s / 0.42, 1]]);
+      T.get(mx, mz, 'rail').quad(P(a, RAIL_U, y0 + 0.06), P(b, RAIL_U, y0 + 0.06), P(b, RAIL_U, y1), P(a, RAIL_U, y1), inn, [[s / 0.24, 0], [s2 / 0.24, 0], [s2 / 0.24, 1], [s / 0.24, 1]]);
       const R2 = T.get(mx, mz, 'post');
       for (const [yy, col] of [[y1, cRed], [y0 + 0.5, cCream]]) {
         R2.quad(P(a, RAIL_U - 0.04, yy + 0.07), P(a, RAIL_U + 0.04, yy + 0.07), P(b, RAIL_U + 0.04, yy + 0.07), P(b, RAIL_U - 0.04, yy + 0.07), UP, null, col);
@@ -285,7 +288,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
   const meshes = T.meshes({ deck: deckMat, stone: stoneMat, rail: railMat, post: postMat }, { shadow: { post: true, stone: true } });
   for (const m of meshes) { scene.add(m); stream.add(m, m.material === railMat || m.material === postMat ? 900 : 1600, true); }
   const up0 = W.updateScenery;
-  W.updateScenery = (camera, dt) => { up0(camera, dt); stream.update(camera.position); };
+  W.updateScenery = (camera, dt, actor) => { up0(camera, dt, actor); stream.update(camera.position); };
   stream.update(new THREE.Vector3(eb.x[0], 0, eb.z[0]), true);
 
   // ---- furniture: ornamental lamps, benches, planters ----
@@ -320,7 +323,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
   const iron = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 });
   instanceRow(W, scene, lampBody, iron, lamps, 520, true);
   instanceRow(W, scene, glowG, glowMat, lamps, 520);
-  lamps.forEach((l, k) => { W.addOBB(l.x, l.z, 0.2, 0.2); if (k % 2 === 0) W.lampPos.push([l.x + Math.cos(l.yaw) * 0.66, PY + 3.9, l.z - Math.sin(l.yaw) * 0.66, 0.45]); });
+  lamps.forEach((l, k) => { W.addOBB(l.x, l.z, 0.2, 0.2, 0, PY, 4.2); if (k % 2 === 0) W.lampPos.push([l.x + Math.cos(l.yaw) * 0.66, PY + 3.9, l.z - Math.sin(l.yaw) * 0.66, 0.45]); });
   // green slatted bench with cast-iron ends; local +z = facing direction, seat top at 0.45
   const green = 0x2f5a3c, bparts = [];
   for (let k = 0; k < 3; k++) bparts.push(paint(box(1.8, 0.04, 0.12, 0, 0.43, -0.16 + k * 0.15), green));
@@ -331,7 +334,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
   }
   const benchG = merge(bparts);
   instanceRow(W, scene, benchG, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.15 }), benches, 260, true);
-  benches.forEach((bn) => W.addOBB(bn.x, bn.z, 0.92, 0.32, bn.yaw));
+  benches.forEach((bn) => W.addOBB(bn.x, bn.z, 0.92, 0.32, bn.yaw, PY, 1));
   // granite planter with a brass fence, shrubs and a sapling; local x = along the road
   const pparts = [paint(box(3.0, 0.5, 1.3, 0, 0.25, 0), 0x222325), paint(box(3.1, 0.07, 1.4, 0, 0.53, 0), 0x77736d), paint(box(2.8, 0.05, 1.1, 0, 0.55, 0), 0x4e3d2c)];
   for (const sx of [-1.35, -0.45, 0.45, 1.35]) for (const sz of [-0.55, 0.55]) pparts.push(paint(cyl(0.015, 0.015, 0.38, 5, sx, 0.75, sz), 0xc9a64a));
@@ -340,7 +343,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
   // a young tree tied to a bamboo stake, as in the photo (its crown and the shrubs are leaf clusters below)
   pparts.push(paint(cyl(0.02, 0.03, 2.4, 5, 0.25, 1.75, 0.05), 0x8a7650), paint(cyl(0.025, 0.035, 1.9, 5, 0.2, 1.5, 0), 0x5a4a36));
   instanceRow(W, scene, merge(pparts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), planters, 320, true);
-  planters.forEach((p) => W.addOBB(p.x, p.z, 0.7, 1.55, p.heading));
+  planters.forEach((p) => W.addOBB(p.x, p.z, 0.7, 1.55, p.heading, PY, 1.2));
   { // [polish3] planter shrubs and the sapling's crown: leaf-cluster domes (trees.js) instead of faceted blobs
     const geo = shrubGeometry(R), mat = foliageMaterial('planter', 0.5), spots = [], o = new THREE.Object3D(), col = new THREE.Color();
     for (const p of planters) {
@@ -364,7 +367,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
     const m = lightPool(new THREE.CanvasTexture(c), 0xffffff, 7, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     const spots = lamps.map((l) => ({ x: l.x + Math.cos(l.yaw) * 1.2, y: PY + 0.01, z: l.z - Math.sin(l.yaw) * 1.2, yaw: 0 }));
     const im = instanceRow(W, scene, g, m, spots, 420); im.renderOrder = 2; im.receiveShadow = false;
-    W.nightSet.push((n) => { m.opacity = n; im.material.visible = n > 0.03; }); waveMaterial(m);
+    W.nightSet.push((n) => { const k = Math.min(1, Math.max(0, (n - .55) / .45)); m.opacity = k * k; im.material.visible = k > 0.03; }); waveMaterial(m);   // pools read only once the sky has dimmed
   }
 
   installQueries(W, F, stairs, runAt);
@@ -391,7 +394,7 @@ function installQueries(W, F, stairs, runAt) {
   };
   W.promenadeY = promY;
   const d0 = W.deckAt, g0 = W.groundAt, b0 = W.bounds;
-  W.deckAt = (x, z) => { const p = promY(x, z); return p !== null ? p : d0(x, z); };
+  W.deckAt = (x, z, y) => { const p = promY(x, z); return p !== null ? p : d0(x, z, y); };
   // Under the promenade the river-side stone pitching starts at the walk's outer edge (riverside.js buildPitching:
   // BANK_TOP at PU1 down to -10.3 at PU0 + 20), steeper than the plain embankment slope g0 answers. Feet beside a
   // ghat landing stood up to a metre inside the stones.
