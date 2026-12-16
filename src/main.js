@@ -1,5 +1,5 @@
 import { updatePoles, poleAt } from './world/streetlight-impact.js';
-import { repair, syncDents, flushDents, readyDents } from './vehicles/damage.js';
+import { repair, syncDents, flushDents, readyDents, handDents } from './vehicles/damage.js';
 import { createCareer } from './ui/career.js';
 import { isUnifiedCity } from './locations/geography.js';
 import * as THREE from 'three';
@@ -538,7 +538,6 @@ async function placePlayer(id) {
 }
 await placePlayer(spawnId);
 parked.push(car);
-readyDents(car);   // dent grids and the rehearsal dent while the loading screen is up
 const startOnFoot = mode === 'foot';
 const sourceOverlay = createSourceOverlay(scene, world);
 const fullmap = createFullMap({ real: REAL, world, scene, hud, getFocus: () => mode === 'car' ? car : walker, getPolice: () => police?.active ?? [],
@@ -1007,6 +1006,7 @@ function promoteTraffic(v) {
   const pv = new PlayerVehicle(scene,v.type,v.variant,{paint:v.pcol,detailed:!quality.low});
   Object.assign(pv,{x:v.x,z:v.z,y:v.y,yaw:v.yaw});
   pv.panelHits = v.panelHits; pv.crush = v.crush;
+  if (traffic.details.has(v)) handDents(traffic.details.get(v), pv);
   parked.push(pv);
   pv.render(0,traffic.night);
   // the person who gets off is the one who was riding / driving: the bike's own rider (its modelled
@@ -2092,6 +2092,7 @@ async function runOpening() {
   });
 }
 await runOpening();
+readyDents(car, renderer);   // a crash in the first second of play costs no more than a later one
 if (!Q.has('capture')) {
   loadProgress(.985, 'Starting the engine');
   step(1 / 60);

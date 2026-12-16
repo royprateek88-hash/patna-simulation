@@ -2,7 +2,7 @@
 // moment of contact, so a tumbling car or a pooled traffic model can replay
 // them. Vehicle meshes share cached geometry. Copy only the panels an impact
 // reaches and return those copies to a pool on reset.
-import { Vector3, Matrix4, Quaternion, BufferAttribute, BufferGeometry, Box3, Group, Mesh, PlaneGeometry } from 'three';
+import { Vector3, Matrix4, Quaternion, BufferAttribute, BufferGeometry, Box3, Group, Mesh, PlaneGeometry, Scene, Camera, MeshBasicMaterial, WebGLRenderTarget } from 'three';
 import { buildIndex, readyIndex, rowsIn } from './dent-index.js';
 const p = new Vector3(),
   q = new Vector3(),
@@ -58,7 +58,7 @@ export function queueDent(c, point, normal, strength, sign = 1, kind = 'blunt') 
 // A dent is worked out over several frames within a fixed budget and shown
 // whole once every panel it reaches is ready. Collisions do not wait for it:
 // queueDent has already returned the crush they need.
-const BUDGET = 1.2; // ms per frame for dent work and its uploads
+const BUDGET = 1.6; // ms per frame for dent work and its uploads
 const active = new Set(),
   waiting = [],
   prepared = new WeakSet(),
@@ -91,12 +91,49 @@ function rehearse() {
 // whether work remains.
 export const dentClock = { ms: 0, busy: false };
 
-// Builds a car's grids and runs the rehearsal dent at once, for a car made
-// under the loading screen, so a crash in the first frames of play does not
-// wait for them or pay for compiling the dent code.
-export function readyDents(c) {
+// For a car made under the loading screen: builds its grids and dents every
+// side of it out of sight, then repairs it and sends the pristine copies to
+// the GPU. A crash in the first frames of play then pays neither for
+// compiling the dent code nor for a whole panel's upload.
+export function readyDents(c, renderer) {
+  if (c.type === 'bike') return;
+  const { L, W } = c.dims,
+    s = Math.sin(c.yaw),
+    k = Math.cos(c.yaw);
+  const finish = () => {
+    do flushDents(null, Infinity);
+    while (dentClock.busy);
+  };
   syncDents(c);
-  for (let i = 0; i < 400 && (i === 0 || dentClock.busy); i++) flushDents(null, Infinity);
+  finish();
+  for (let round = 0; round < 2; round++) {
+    for (const [x, z] of [[0, L / 2], [0, -L / 2], [W / 2, 0], [-W / 2, 0]]) {
+      const dx = x * k + z * s,
+        dz = z * k - x * s,
+        far = Math.hypot(dx, dz);
+      queueDent(c, { x: c.x + dx, y: c.y + 0.6, z: c.z + dz }, { x: -dx / far, y: 0, z: -dz / far }, 15);
+    }
+    syncDents(c);
+    finish();
+    repair(c);
+  }
+  const scene = new Scene(),
+    material = new MeshBasicMaterial(),
+    target = new WebGLRenderTarget(1, 1),
+    before = renderer.getRenderTarget();
+  c.body.traverse((mesh) => {
+    const copy = mesh.isMesh && pools.get(mesh.geometry)?.at(-1);
+    if (!copy || !owners.get(copy).fresh) return;
+    reset(copy);
+    const shown = new Mesh(copy, material);
+    shown.frustumCulled = false;
+    scene.add(shown);
+  });
+  renderer.setRenderTarget(target);
+  renderer.render(scene, new Camera());
+  renderer.setRenderTarget(before);
+  material.dispose();
+  target.dispose();
 }
 // Uploads count against the same budget, at about 0.3 ms per MB of vertex
 // data (glBufferSubData time measured in headless Chrome on Metal).
@@ -160,6 +197,19 @@ const hash = (x, y) => {
   const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
   return h - Math.floor(h);
 };
+// A dent asks for the same few hundred lattice points at every vertex. Keep
+// the values: four sines per sample were most of the cost of a dent.
+const SLOTS = 4096,
+  cellX = new Float64Array(SLOTS).fill(NaN),
+  cellY = new Float64Array(SLOTS),
+  cellV = new Float64Array(SLOTS);
+function lattice(x, y) {
+  const slot = (x * 67 + y) & (SLOTS - 1);
+  if (cellX[slot] === x && cellY[slot] === y) return cellV[slot];
+  cellX[slot] = x;
+  cellY[slot] = y;
+  return (cellV[slot] = hash(x, y));
+}
 function noise(x, y) {
   const i = Math.floor(x),
     j = Math.floor(y);
@@ -167,8 +217,8 @@ function noise(x, y) {
     v = y - j;
   u *= u * (3 - 2 * u);
   v *= v * (3 - 2 * v);
-  const top = hash(i, j) * (1 - u) + hash(i + 1, j) * u,
-    low = hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u;
+  const top = lattice(i, j) * (1 - u) + lattice(i + 1, j) * u,
+    low = lattice(i, j + 1) * (1 - u) + lattice(i + 1, j + 1) * u;
   return top * (1 - v) + low * v;
 }
 // Ridged, so the creases are sharp and the panels between them stay broad.
@@ -360,7 +410,10 @@ function dentVisit(job, i, along, y, side, rx, ry, rz) {
   // The vertex is seen again in the next frame. After a swap the panel waits
   // too: its copy goes to the GPU when this frame is drawn and must still be
   // pristine then, or part of the dent shows early with stale normals.
-  if (!job.geometry) return swap(job) ? (job.swapped = true) : (job.heavy = true);
+  if (!job.geometry) {
+    if (!swap(job)) return (job.heavy = true);
+    if (!job.info.sent) return (job.swapped = true);
+  }
   const { attributes } = job.geometry,
     B = job.base,
     C = attributes.crush.array,
@@ -395,9 +448,10 @@ function swap(job) {
   const mesh = job.meshes[job.m],
     source = mesh.geometry,
     spare = owners.get(pools.get(source)?.at(-1)),
-    span = spare ? Math.max(spare.hi, spare.resetHi) - Math.min(spare.lo, spare.resetLo) : source.attributes.position.count;
-  // A new copy is sent whole, a pooled one only where an earlier dent was.
-  if (!afford(Math.max(0, span) * VERTEX)) return false;
+    span = spare ? Math.max(spare.hi, spare.resetHi) - Math.min(spare.lo, spare.resetLo) : 0;
+  // A copy the GPU has not seen is sent whole, others only where an earlier
+  // dent was.
+  if (!afford((spare && !spare.fresh ? Math.max(0, span) : source.attributes.position.count) * VERTEX)) return false;
   const copy = take(source),
     info = owners.get(copy);
   // No vertex travels further than LIMIT, so grow the pristine bounds once.
@@ -410,17 +464,15 @@ function swap(job) {
   }
   job.car.damage.set(mesh, source);
   mesh.geometry = copy;
-  const upload = info.fresh || info.resetHi > info.resetLo;
-  if (!info.fresh && upload)
+  // Already on the GPU and pristine there: the panel can be dented at once.
+  info.sent = !info.fresh && info.resetHi <= info.resetLo;
+  if (!info.fresh && info.resetHi > info.resetLo)
     for (const name of OWN) {
       const attribute = copy.attributes[name];
       if (!attribute) continue;
       attribute.addUpdateRange(info.resetLo * attribute.itemSize, (info.resetHi - info.resetLo) * attribute.itemSize);
       attribute.needsUpdate = true;
     }
-  info.fresh = false;
-  info.resetLo = Infinity;
-  info.resetHi = 0;
   job.geometry = copy;
   job.info = info;
   job.heavy = false;
@@ -657,23 +709,27 @@ const OWN = ['position', 'normal', 'crush'],
   KEEP = 2,
   pools = new WeakMap(),
   owners = new WeakMap();
-function take(source) {
-  const copy = pools.get(source)?.pop();
-  if (copy) {
-    const info = owners.get(copy),
-      { lo, hi } = info;
-    if (hi > lo) {
-      const { position, normal, crush } = copy.attributes;
-      position.array.set(plain(source.attributes.position).subarray(lo * 3, hi * 3), lo * 3);
-      normal?.array.set(plain(source.attributes.normal).subarray(lo * 3, hi * 3), lo * 3);
-      crush.array.fill(0, lo, hi);
+function reset(copy) {
+  const info = owners.get(copy),
+    { source, lo, hi } = info;
+  if (hi > lo) {
+    const { position, normal, crush } = copy.attributes;
+    position.array.set(plain(source.attributes.position).subarray(lo * 3, hi * 3), lo * 3);
+    normal?.array.set(plain(source.attributes.normal).subarray(lo * 3, hi * 3), lo * 3);
+    crush.array.fill(0, lo, hi);
+    // The GPU still shows the old dent there, unless it never saw the copy.
+    if (!info.fresh) {
       info.resetLo = Math.min(info.resetLo, lo);
       info.resetHi = Math.max(info.resetHi, hi);
     }
-    info.lo = Infinity;
-    info.hi = 0;
-    return copy;
   }
+  info.lo = Infinity;
+  info.hi = 0;
+  return copy;
+}
+function take(source) {
+  const copy = pools.get(source)?.pop();
+  if (copy) return reset(copy);
   const geometry = new BufferGeometry();
   geometry.name = source.name;
   for (const [name, attribute] of Object.entries(source.attributes))
@@ -684,7 +740,9 @@ function take(source) {
   geometry.setDrawRange(source.drawRange.start, source.drawRange.count);
   geometry.userData = source.userData;
   geometry.setAttribute('crush', new BufferAttribute(new Float32Array(source.attributes.position.count), 1));
-  owners.set(geometry, { source, lo: Infinity, hi: 0, resetLo: Infinity, resetHi: 0, fresh: true });
+  const info = { source, lo: Infinity, hi: 0, resetLo: Infinity, resetHi: 0, fresh: true };
+  owners.set(geometry, info);
+  geometry.attributes.position.onUpload(() => Object.assign(info, { fresh: false, resetLo: Infinity, resetHi: 0 }));
   if (!pools.has(source)) {
     pools.set(source, []);
     source.addEventListener('dispose', forget);
@@ -734,6 +792,54 @@ function restore(c) {
     mesh.geometry = original;
   }
   c.damage.clear();
+}
+
+// A struck traffic car becomes a driveable one when its driver gets out. Both
+// models show the same cached panels, so the copies move across and the wreck
+// stays a wreck. If they do not match, or a dent is half made, the new model
+// works the hits out again.
+export function handDents(from, to) {
+  const hits = from.appliedHits;
+  if (!hits || to.panelHits !== hits || from.dentJob?.hit || to.damage?.size || !from.hitCount || !from.damage) return false;
+  const twins = new Map(),
+    key = (mesh, geometry) => (PLATE.test(mesh.name) ? mesh.name : geometry.uuid);
+  to.body.traverse((mesh) => {
+    if (!dentable(mesh)) return;
+    const k = key(mesh, mesh.geometry);
+    if (!twins.has(k)) twins.set(k, []);
+    twins.get(k).push(mesh);
+  });
+  // Traversal order pairs meshes that share one geometry.
+  const pairs = [];
+  let whole = true;
+  from.body.traverse((mesh) => {
+    if (!dentable(mesh)) return;
+    const original = from.damage.get(mesh),
+      twin = twins.get(key(mesh, original || mesh.geometry))?.shift();
+    if (!original && !from.damagedMounts?.has(mesh)) return;
+    if (twin) pairs.push([mesh, twin, original]);
+    else whole = false;
+  });
+  if (!whole) return false;
+  to.damage ||= new Map();
+  for (const [mesh, twin, original] of pairs) {
+    if (original) {
+      to.damage.set(twin, original);
+      twin.geometry = mesh.geometry;
+      mesh.geometry = original;
+      from.damage.delete(mesh);
+    }
+    if (!from.damagedMounts?.has(mesh)) continue;
+    (to.damagedMounts ||= new Map()).set(twin, { position: twin.position.clone(), rotation: twin.rotation.clone() });
+    twin.position.copy(mesh.position);
+    twin.rotation.copy(mesh.rotation);
+  }
+  to.appliedHits = hits;
+  to.hitCount = from.hitCount;
+  to.headBroken = from.headBroken;
+  to.tailBroken = from.tailBroken;
+  restore(from);
+  return true;
 }
 
 export function repair(c) {
