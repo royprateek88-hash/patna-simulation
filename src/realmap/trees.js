@@ -6,9 +6,12 @@
 // Species are the same tree shaped and tinted: neem (dense, dark), peepal (broad, lighter), eucalyptus
 // (tall, narrow, grey-green). Shrubs reuse the leaf-cluster cards as small domes.
 import * as THREE from 'three';
+import { WU } from '../env/wet.js';
 import { GROUND } from './data.js';
-import { STREET_W } from './city.js';
-import { loader } from '../assets.js';
+import { streetWidth } from './network.js';
+import { loader } from '../core/assets.js';
+import { leafLight } from './leaf-light.js';
+import { treeImpostor } from './tree-impostor.js';
 import { BOTANY, barkMaterial } from './botany.js';
 
 const ROOT = new URL('../../', import.meta.url).href;
@@ -28,9 +31,9 @@ export function treeTextures() {
 }
 // species: [share, xz scale, y scale, tint]
 const SPECIES = [
-  [0.58, 1, 1, new THREE.Color(0.86, 0.9, 0.8)],        // neem
-  [0.27, 1.22, 0.92, new THREE.Color(0.9, 0.94, 0.78)],  // peepal
-  [0.15, 0.82, 0.95, new THREE.Color(0.84, 0.9, 0.78)],  // young neem (the real eucalyptus is its own tree now, botany.js)
+  [0.58, 1, 1, new THREE.Color(0.78, 0.87, 0.72)],        // neem
+  [0.27, 1.22, 0.92, new THREE.Color(0.81, 0.89, 0.71)],  // peepal
+  [0.15, 0.82, 0.95, new THREE.Color(0.76, 0.85, 0.70)],  // young neem (the real eucalyptus is its own tree now, botany.js)
 ];
 export function pickSpecies(r) { return r < SPECIES[0][0] ? 0 : r < SPECIES[0][0] + SPECIES[1][0] ? 1 : 2; }
 export const speciesTint = (k) => SPECIES[k][3];
@@ -39,6 +42,7 @@ export const speciesTint = (k) => SPECIES[k][3];
 export function impostorMaterial(key, color = 0xffffff, map = null) {
   const im = new THREE.MeshStandardMaterial({ map: map || treeTextures().imp, alphaTest: 0.4, alphaToCoverage: true, roughness: 1, color });
   im.onBeforeCompile = (sh) => {
+    leafLight(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `
       vec3 transformed = vec3(position);
       #ifdef USE_INSTANCING
@@ -88,9 +92,11 @@ function canopyGeometry(clusters, scale, cardMin) {
     n.set(nx, ny, nz).normalize();
     for (let q = 0; q < 2; q++) {
       a.crossVectors(up, n); if (a.lengthSq() < 1e-3) a.set(1, 0, 0); a.normalize();
-      if (q) a.applyAxisAngle(n, Math.PI / 2);
+      // Cross the second spray through the crown instead of rotating it
+      // in the same plane, which leaves a paper-thin profile edge-on.
+      if (q) a.lerp(n, .78).normalize();
       b.crossVectors(n, a).normalize();
-      if (q) b.lerp(up, 0.5).normalize();
+      if (q) b.applyAxisAngle(a, .32 * Math.sin(k * 2.4));
       const base = P.length / 3, u0 = (k + q) % 2 ? 0.5 : 0;
       for (const [s, t] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
         v.set(x, y, z).multiplyScalar(scale).addScaledVector(a, s * sz / 2).addScaledVector(b, t * sz / 2);
@@ -107,28 +113,44 @@ function canopyGeometry(clusters, scale, cardMin) {
   g.setIndex(I); g.computeBoundingSphere();
   return g;
 }
-const windU = { value: 0 };
-// fade: instances carry a `fade` attribute (0..1) and dissolve in through a screen-door pattern
+// World-space wind is projected back into each plant's rotated frame.
+// Colour and depth use the same displacement so leaf shadows follow gusts.
+function leafMotion(sh, wind, fade) {
+  sh.uniforms.plantWind = WU.uWetWind;
+  sh.uniforms.plantTime = WU.uWetT;
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', `#include <common>
+      uniform vec3 plantWind;
+      uniform float plantTime;
+      ${fade ? 'attribute float fade; varying float vFade;' : ''}`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec2 anchor = instanceMatrix[3].xz;
+        vec2 along = vec2(dot(plantWind.xy, normalize(instanceMatrix[0].xz)),
+                          dot(plantWind.xy, normalize(instanceMatrix[2].xz)));
+      #else
+        vec2 anchor = modelMatrix[3].xz;
+        vec2 along = plantWind.xy;
+      #endif
+      float height = max(0., position.y);
+      float phase = dot(anchor, vec2(.21, .17));
+      float gust = .58 + .36 * sin(plantTime * 1.56 + phase + height * .14);
+      float flutter = sin(plantTime * 4.21 + phase + dot(position, vec3(2.7,1.3,2.1)));
+      float flex = min(plantWind.z, 12.) * .004 * ${wind.toFixed(2)};
+      transformed.xz += along * flex * height * (gust + .17 * flutter);
+      ${fade ? 'vFade = fade;' : ''}`);
+  if (fade) sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vFade;')
+    .replace('#include <alphatest_fragment>', 'diffuseColor.a *= vFade;\n#include <alphatest_fragment>');
+}
+
 export function foliageMaterial(key, wind = 1, fade = false) {
-  const m = new THREE.MeshStandardMaterial({ map: treeTextures().cards, alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.92 });
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uWind = windU;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + (fade ? '\nattribute float fade; varying float vFade;' : ''))
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          vec3 wp0 = instanceMatrix[3].xyz;
-        #else
-          vec3 wp0 = vec3(0.);
-        #endif
-        float sway = sin(uWind * 1.3 + wp0.x * .21 + position.y * .35) * .5 + sin(uWind * 2.9 + wp0.z * .17 + position.x) * .25;
-        transformed.xz += vec2(.7, .5) * sway * .012 * ${wind.toFixed(2)} * max(position.y, 0.);${fade ? '\n        vFade = fade;' : ''}`);
-    // leaf cards: keep the bent crown normals on both faces
-    // light passes through a crown: the normal leans toward the sun so the far side is dim, not black
-    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);\n#if NUM_DIR_LIGHTS > 0\nnormal = normalize(normal + directionalLights[0].direction * .8);\n#endif');
-    if (fade) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;')
-      .replace('#include <map_fragment>', 'if (vFade < 1. && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > vFade) discard;\n#include <map_fragment>');
+  const m = new THREE.MeshStandardMaterial({ map: treeTextures().cards, alphaTest: .45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .92 });
+  m.onBeforeCompile = sh => {
+    leafMotion(sh, wind, fade);
+    leafLight(sh);
   };
-  m.customProgramCacheKey = () => 'neemLeaf' + key + (fade ? 'F' : '');
+  m.customProgramCacheKey = () => 'neemLeaf' + key + wind + (fade ? 'F' : '');
   return m;
 }
 export function shrubGeometry(R) {
@@ -140,7 +162,7 @@ export function shrubGeometry(R) {
   }
   return canopyGeometry(cl, 1, 0.75);
 }
-export const tickFoliage = (t) => { windU.value = t; };
+
 
 let woodP = null;
 function loadWood() {
@@ -160,7 +182,7 @@ export function preloadTrees() {
 
 // extra: [x, z, scale, y?] spots from the city side (slope, slope-foot row, gaps between houses);
 // built(x, z): footprint occupancy so no tree grows out of a house
-export function buildTrees({ land, streets, index, R, quality, extra = [], built = null, groundAt = null }) {
+function treeSpots({ land, streets, index, R, quality, extra, built }) {
   const spots = [];
   const max = quality.low ? 9000 : 26000;
   const ok = (x, z) => { const q = index.query(x, z, 26); return !q && !(built && built(x, z)); };
@@ -174,7 +196,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
   // street trees (neem, peepal, ashoka lines) on bigger roads
   for (const s of streets) {
     if (s.cls > 3) continue;
-    const off = STREET_W[s.cls] / 2 + 0.6;
+    const off = streetWidth(s) / 2 + 0.6;
     for (let i = 0; i + 1 < s.pts.length; i++) {
       const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1], L = Math.hypot(bx - ax, bz - az);
       if (index.about((ax + bx) / 2, (az + bz) / 2) > 1500) continue;
@@ -192,6 +214,11 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     for (const s of spots) s[4] = index.about(s[0], s[1]);
     spots.sort((a, b) => a[4] - b[4]); spots.length = cap | 0;
   }
+  return spots;
+}
+
+export function buildTrees({ land, streets, index, R, quality, extra = [], built = null, groundAt = null, streamed = false }) {
+  const spots = streamed ? [] : treeSpots({ land, streets, index, R, quality, extra, built });
   // ---------- species ----------
   // kind 0 = neem (jacaranda-derived impostor + real limbs and leaf-cluster canopy); 1.. = procedural botany.js
   // trees (peepal, ashoka, eucalyptus, palm) with impostors rendered from the same meshes. Street lines lean to
@@ -204,11 +231,12 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     return r < 0.46 ? 0 : r < 0.72 ? 1 : r < 0.86 ? 2 : r < 0.94 ? 3 : 4;
   };
   const n = spots.length;
-  const K = quality.low ? 4 : quality.ultra ? 20 : 14, NEAR = 90;
+  const K = quality.low ? 4 : quality.limited ? 7 : quality.ultra ? 20 : 14, NEAR = 90;
   const group = new THREE.Group(); group.name = 'near trees';
   const zero = new THREE.Matrix4().makeScale(0, 0, 0), cc = new THREE.Color();
   const tl = new THREE.TextureLoader();
   const kinds = KINDS.map((name, k) => ({ name, k, list: [], M: [], tint: [] }));
+  const atlas = streamed ? treeImpostor(kinds, tl.load(ROOT + 'assets/tex/trees/oct-trees.webp')) : null;
   const kindOf = new Uint8Array(n), slotOf = new Int32Array(n), cardOf = new Int32Array(n), meshOf = new Array(n);
   spots.forEach(([x, z, s, y, , street], i) => {
     const k = pickKind(street, land.classAt(x, z) === 4), K_ = kinds[k];
@@ -227,9 +255,10 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
   });
   const meshes = [];
   for (const kd of kinds) {
-    if (!kd.list.length) continue;
+    if (!streamed && !kd.list.length) continue;
     let card, mat;
-    if (kd.k === 0) { card = impostorCard(); mat = impostorMaterial('real', 0xb4c29a); }
+    if (streamed) { card = new THREE.PlaneGeometry(); mat = atlas; }
+    else if (kd.k === 0) { card = impostorCard(); mat = impostorMaterial('real', 0x9aa982); }
     else {
       const meta = SPECIES_IMP[kd.name], tex = tl.load(ROOT + 'assets/tex/trees/imp_' + kd.name + '.webp');
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
@@ -238,7 +267,8 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     }
     // Far cards in spatial chunks, each its own instanced draw with a bounding sphere, so the renderer
     // skips the chunks behind and beside the camera instead of drawing all of the map's trees every frame.
-    card.computeBoundingSphere();
+    kd.card = card; kd.material = mat;
+    if (!card.boundingSphere) card.computeBoundingSphere();
     const reach = card.boundingSphere.center.length() + card.boundingSphere.radius;
     // balanced chunks (median splits along the longer side): few enough draws that the culling pays
     const cells = [], split = (js) => {
@@ -249,7 +279,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       js.sort((a, b) => kd.M[a].elements[c] - kd.M[b].elements[c]);
       const h = js.length >> 1; split(js.slice(0, h)); split(js.slice(h));
     };
-    split(kd.list.map((_, j) => j));
+    if (kd.list.length) split(kd.list.map((_, j) => j));
     for (const js of cells) {
       const mesh = new THREE.InstancedMesh(card, mat, js.length);
       mesh.name = 'tree impostors ' + kd.name;
@@ -270,55 +300,76 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     if (kd.k === 0) {
       const canopy = new THREE.InstancedMesh(canopyGeometry(CLUSTERS, BASE, 2.6), foliageMaterial('tree', 1, true), K);
       canopy.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: treeTextures().cards, alphaTest: 0.45 });
+      canopy.customDepthMaterial.onBeforeCompile = sh => leafMotion(sh, 1, true);
+      canopy.customDepthMaterial.customProgramCacheKey = () => 'neemDepth';
       kd.leaf = canopy;
       loadWood().then((parts) => {
-        for (const p of parts) { const w = new THREE.InstancedMesh(p.geo, p.mat, K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; group.add(w); kd.near.push(w); }
+        for (const p of parts) { const w = new THREE.InstancedMesh(p.geo, p.mat, K); w.count = 0; w.visible = false; w.castShadow = true; w.receiveShadow = true; w.userData.species = kd.name; group.add(w); kd.near.push(w); }
         kd.dirty = true;
       });
     } else {
       const geo = BOTANY[kd.name].build(BOTANY[kd.name].seed);
       kd.leaf = new THREE.InstancedMesh(geo.leaves, cardFoliageMaterial('tree' + kd.name, { vertexColors: true, fade: true, wind: kd.k === 4 ? 1.4 : 1, alphaTest: 0.45 }), K);
-      kd.leaf.customDepthMaterial = cardDepthMaterial(0.45);
-      const w = new THREE.InstancedMesh(geo.wood, barkMaterial(), K); w.count = 0; w.castShadow = true; w.receiveShadow = true; w.frustumCulled = false; group.add(w); kd.near.push(w);
+      kd.leaf.customDepthMaterial = cardDepthMaterial(.45, kd.k === 4 ? 1.4 : 1, true);
+      const w = new THREE.InstancedMesh(geo.wood, barkMaterial(quality.low), K); w.count = 0; w.visible = false; w.castShadow = true; w.receiveShadow = true; w.userData.species = kd.name; group.add(w); kd.near.push(w);
     }
+    kd.leaf.userData.species = kd.name;
     kd.leaf.geometry.setAttribute('fade', kd.fade);
     // The per-instance tint must exist before the first frame. If setColorAt() first creates it between a
     // shadow pass and the next render, three r170 skips that frame's upload (the shadow pass already marked
     // the mesh as updated for the frame number), binds the vertex array without the colour buffer and caches
     // it: the instanceColor attribute then reads its default (0,0,0) forever and the canopies draw black.
     kd.leaf.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(K * 3).fill(1), 3);
-    kd.leaf.count = 0; kd.leaf.castShadow = true; kd.leaf.receiveShadow = false; kd.leaf.frustumCulled = false;
+    kd.leaf.count = 0; kd.leaf.castShadow = true; kd.leaf.receiveShadow = false; kd.leaf.visible = false;
     group.add(kd.leaf);
   }
   const mesh = new THREE.Group(); mesh.name = 'tree impostors'; meshes.forEach((m) => mesh.add(m));
   // 50 m buckets for the nearest search
   const B = new Map(), bk = (x, z) => Math.floor(x / 50) * 100003 + Math.floor(z / 50);
-  spots.forEach(([x, z], i) => { const k = bk(x, z); let a = B.get(k); if (!a) B.set(k, a = []); a.push(i); });
-  const Mi = (i) => kinds[kindOf[i]].M[slotOf[i]];
-  // A tree that becomes one of the nearest gets its real geometry, which dissolves in over the impostor card;
-  // the card is removed once the canopy is solid. Only the instances that change are uploaded.
+  const register = tree => {
+    const e = tree.matrix.elements, cell = bk(e[12], e[14]);
+    let bucket = B.get(cell);
+    if (!bucket) B.set(cell, bucket = new Set());
+    bucket.add(tree); tree.cell = cell;
+  };
+  spots.forEach((_, i) => {
+    const kd = kinds[kindOf[i]], slot = slotOf[i];
+    register({ kd, matrix: kd.M[slot], tint: kd.tint[slot], mesh: meshOf[i], slot: cardOf[i] });
+  });
   const born = new Map(), carded = new Set();
-  const card = (i, matrix) => { const m = meshOf[i], j = cardOf[i]; m.setMatrixAt(j, matrix); m.instanceMatrix.addUpdateRange(j * 16, 16); m.instanceMatrix.needsUpdate = true; };
+  const card = (tree, matrix) => {
+    tree.mesh.setMatrixAt(tree.slot, matrix);
+    tree.mesh.instanceMatrix.addUpdateRange(tree.slot * 16, 16);
+    tree.mesh.instanceMatrix.needsUpdate = true;
+  };
   let last = null, lastF = [1e9, 1e9];
   const place = () => {
     const now = performance.now() / 1000, used = kinds.map(() => 0);
     for (const i of last) {
-      const kd = kinds[kindOf[i]], j = used[kd.k]++;
-      kd.leaf.setMatrixAt(j, Mi(i)); kd.leaf.setColorAt(j, kd.tint[slotOf[i]]);
+      const kd = i.kd, j = used[kd.k]++;
+      kd.leaf.setMatrixAt(j, i.matrix); kd.leaf.setColorAt(j, i.tint);
       kd.fade.array[j] = Math.min(1, (now - born.get(i)) / 0.5); kd.slot = kd.slot || []; kd.slot[j] = i;
-      for (const w of kd.near) w.setMatrixAt(j, Mi(i));
+      for (const w of kd.near) w.setMatrixAt(j, i.matrix);
     }
     for (const kd of kinds) {
       if (!kd.leaf) continue;
       const c = used[kd.k]; kd.used = c;
       kd.leaf.count = c; kd.leaf.instanceMatrix.needsUpdate = true; if (kd.leaf.instanceColor) kd.leaf.instanceColor.needsUpdate = true; kd.fade.needsUpdate = true;
       for (const w of kd.near) { w.count = c; w.instanceMatrix.needsUpdate = true; }
+      // The instance set changes only after a move or a streamed tree
+      // arrives. Rebuild bounds then and leave room for wind displacement.
+      for (const mesh of [kd.leaf, ...kd.near]) {
+        mesh.visible = c > 0;
+        if (!c) continue;
+        mesh.computeBoundingSphere();
+        mesh.boundingSphere.radius += 2;
+      }
       kd.dirty = false;
     }
   };
   const focus = (fx, fz) => {
     const now = performance.now() / 1000;
-    windU.value = now;
+
     if (last) {
       for (const kd of kinds) {
         if (!kd.leaf || !kd.used) continue;
@@ -338,21 +389,52 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     lastF = [fx, fz];
     const cand = [];
     for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (const i of B.get(bk(fx + a * 50, fz + b * 50)) || []) {
-      const e = Mi(i).elements, d = Math.hypot(e[12] - fx, e[14] - fz); if (d < NEAR) cand.push([d - (born.has(i) ? 8 : 0), i]);
+      const e = i.matrix.elements, d = Math.hypot(e[12] - fx, e[14] - fz); if (d < NEAR) cand.push([d - (born.has(i) ? 8 : 0), i]);
     }
     cand.sort((p, q) => p[0] - q[0]);
     // at most K per species (each species has K near slots), K overall
     const per = kinds.map(() => 0), next = [];
-    for (const [, i] of cand) { if (next.length >= K) break; if (per[kindOf[i]] < K) { per[kindOf[i]]++; next.push(i); } }
-    for (const i of last || []) if (!next.includes(i)) { born.delete(i); if (carded.delete(i)) card(i, Mi(i)); }
+    for (const [, i] of cand) { if (next.length >= K) break; if (per[i.kd.k] < K) { per[i.kd.k]++; next.push(i); } }
+    for (const i of last || []) if (!next.includes(i)) { born.delete(i); if (carded.delete(i)) card(i, i.matrix); }
     for (const i of next) if (!born.has(i)) born.set(i, arrived ? -1e9 : now);
     last = next;
     place();
   };
-  return { mesh, group, count: n, focus };
+  function mount(data) {
+    const rows = data.filter(row => row[0] < kinds.length);
+    if (!rows.length) return () => {};
+    const geometry = new THREE.PlaneGeometry();
+    geometry.setAttribute('treeKind',new THREE.InstancedBufferAttribute(Float32Array.from(rows,row=>row[0]),1));
+    // Cards rotate around the baked model centre, which can be above or beside its base.
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(),32);
+    const draw = new THREE.InstancedMesh(geometry,atlas,rows.length);
+    draw.name = 'District tree impostors';
+    const members = rows.map((row,slot) => {
+      const matrix = new THREE.Matrix4().fromArray(row,1), tint = new THREE.Color().fromArray(row,17);
+      if (row[0] === 0) { tint.r *= 0.86; tint.g *= 0.89; tint.b *= 0.84; }
+      else { tint.r *= 0.90; tint.g *= 0.92; tint.b *= 0.88; }
+      const tree = { kd:kinds[row[0]], matrix, tint, mesh:draw, slot };
+      register(tree); draw.setMatrixAt(slot,matrix); draw.setColorAt(slot,tint);
+      return tree;
+    });
+    draw.computeBoundingSphere(); mesh.add(draw);
+    lastF[0] = Infinity;
+    return () => {
+      for (const tree of members) {
+        const bucket = B.get(tree.cell); bucket.delete(tree);
+        if (!bucket.size) B.delete(tree.cell);
+        born.delete(tree); carded.delete(tree);
+      }
+      last = (last || []).filter(tree => born.has(tree));
+      place(); lastF[0] = Infinity;
+      draw.removeFromParent(); draw.dispose(); geometry.dispose();
+    };
+  }
+  const bake = () => kinds.flatMap(kd => kd.M.map((m,i) => [kd.k, ...m.elements, ...kd.tint[i].toArray()]));
+  return { mesh, group, count: n, focus, mount, bake };
 }
 // far impostors of the botany.js species (metres: card width, height, bottom), rendered from their meshes
-const SPECIES_IMP = { peepal: { W: 15.46, H: 12.79, y0: -0.45 }, ashoka: { W: 3.44, H: 12.52, y0: -0.45 }, eucalyptus: { W: 11.23, H: 19.55, y0: -0.45 }, palm: { W: 8.93, H: 11.67, y0: -0.45 } };
+const SPECIES_IMP = { peepal: { W: 16.47, H: 13.73, y0: -0.4 }, ashoka: { W: 8.33, H: 12.72, y0: -0.41 }, eucalyptus: { W: 11.1, H: 19.73, y0: -0.41 }, palm: { W: 8.73, H: 11.94, y0: -0.46 } };
 
 // ---------------------------------------------------------------- plant cards (tools/blender/plant_cards.py)
 // 4 x 2 atlas of 1 m sprays, stem base at the bottom centre: 0 oleander, 1 oleander in flower, 2 bougainvillea,
@@ -375,7 +457,7 @@ const CELL_UV = /* glsl */`
 const KEEP_ALPHA = `
   { vec2 tdx = dFdx(vMapUv * vec2(2048., 1024.)), tdy = dFdy(vMapUv * vec2(2048., 1024.));
     float lod = max(0., .5 * log2(max(dot(tdx, tdx), dot(tdy, tdy))));
-    diffuseColor.a = min(1., diffuseColor.a * (1. + lod * .45)); }`;
+    diffuseColor.a = min(1., diffuseColor.a * (1. + min(lod, 4.) * .29)); }`;
 // One median bush: three crossed spray cards of the instance's species round a core of dense filler cards,
 // stems entering the soil at y = 0 (the base is sunk 6 cm). About 1 m tall and wide before instance scaling.
 // Normals are bent round the crown so the whole bush shades as one mass.
@@ -414,36 +496,32 @@ export function hedgeGeometry() {
 export function cardFoliageMaterial(key, { wind = 1, alphaTest = 0.5, foot = 0.7, vertexColors = false, fade = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ map: plantCards(), alphaTest, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.88, vertexColors });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uWind = windU;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nattribute float cellFix;\nattribute float aCell;\nvarying float vFoot;' + (fade ? '\nattribute float fade; varying float vFade;' : ''))
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\n' + CELL_UV + '\nvMapUv = cellUv;')
+    leafMotion(sh, wind, fade);
+    leafLight(sh);
+    cardUV(sh);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vFoot;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          vec3 wp0 = instanceMatrix[3].xyz;
-        #else
-          vec3 wp0 = vec3(0.);
-        #endif
-        float sway = sin(uWind * 1.7 + wp0.x * .31 + wp0.z * .23 + position.y) * .6 + sin(uWind * 3.3 + wp0.z * .4) * .3;
-        transformed.xz += vec2(.6, .5) * sway * .02 * ${wind.toFixed(2)} * max(position.y, 0.);
-        vFoot = clamp(position.y / ${foot.toFixed(2)}, 0., 1.);${fade ? '\n        vFade = fade;' : ''}`);
+        vFoot = clamp(position.y / ${foot.toFixed(2)}, 0., 1.);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFoot;')
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);\n#if NUM_DIR_LIGHTS > 0\nnormal = normalize(normal + directionalLights[0].direction * .6);\n#endif')
-      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(.42, 1., smoothstep(0., 1., vFoot));' + KEEP_ALPHA)
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(.42, 1., smoothstep(0., 1., vFoot));')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(.35, 1., vFoot);');
-    if (fade) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;')
-      .replace('#include <map_fragment>', 'if (vFade < 1. && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > vFade) discard;\n#include <map_fragment>');
   };
-  m.customProgramCacheKey = () => 'cardLeaf' + key + (fade ? 'F' : '') + (vertexColors ? 'V' : '');
+  m.customProgramCacheKey = () => 'cardLeaf' + key + wind + ':' + foot + (fade ? 'F' : '') + (vertexColors ? 'V' : '');
   return m;
 }
-export function cardDepthMaterial(alphaTest = 0.5) {
+function cardUV(sh) {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float cellFix;\nattribute float aCell;')
+    .replace('#include <uv_vertex>', '#include <uv_vertex>\n' + CELL_UV + '\nvMapUv = cellUv;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + KEEP_ALPHA);
+}
+export function cardDepthMaterial(alphaTest = .5, wind = .6, fade = false) {
   const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: plantCards(), alphaTest });
-  d.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float cellFix;\nattribute float aCell;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\n' + CELL_UV + '\nvMapUv = cellUv;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + KEEP_ALPHA);
+  d.onBeforeCompile = sh => {
+    leafMotion(sh, wind, fade);
+    cardUV(sh);
   };
-  d.customProgramCacheKey = () => 'cardDepth';
+  d.customProgramCacheKey = () => 'cardDepth' + wind + (fade ? 'F' : '');
   return d;
 }
 // planted soil bed: dark, crumbly, damp toward the plants (vertex colour carries the contact shade)

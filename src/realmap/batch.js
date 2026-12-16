@@ -1,4 +1,158 @@
-import * as THREE from 'three';
+import * as THREE from '../../lib/three.module.min.js';
+
+// Opt-in shader modifiers for shared materials. They leave the tile's geometry,
+// texture bindings and disposal path intact. GLSL uses only the existing vertex data.
+function worldShader(material, key, { uniforms = {}, vertex = '', passVertex = '', worldPosition = true, declarations = '', color = '', rough = '', emission = '' }) {
+  const previous = material.onBeforeCompile, previousKey = material.customProgramCacheKey();
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    Object.assign(shader.uniforms, uniforms);
+    const position = worldPosition ? 'varying vec3 vWeatherPosition;' : '';
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + position + vertex)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        ${worldPosition ? `vec4 weatherPoint = vec4(transformed, 1.);
+        #ifdef USE_INSTANCING
+          weatherPoint = instanceMatrix * weatherPoint;
+        #endif
+        vWeatherPosition = (modelMatrix * weatherPoint).xyz;` : ''}
+        ${passVertex}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + position + declarations)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + color)
+      .replace('#include <metalnessmap_fragment>', rough + '\n#include <metalnessmap_fragment>')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + emission);
+  };
+  material.customProgramCacheKey = () => previousKey + '|world-' + key;
+  return material;
+}
+
+export function weatherSurface(material, ground) {
+  return worldShader(material, 'weather', {
+    uniforms: { uWeatherGround: ground },
+    vertex: 'varying vec3 vWeatherNormal;',
+    passVertex: `vec3 wNorm = objectNormal;
+      #ifdef USE_INSTANCING
+        wNorm = mat3(instanceMatrix) * wNorm;
+      #endif
+      vWeatherNormal = normalize(mat3(modelMatrix) * wNorm);`,
+    declarations: `
+      uniform float uWeatherGround;
+      varying vec3 vWeatherNormal;
+      float weatherHash(vec2 p) {
+        vec3 q = fract(p.xyx * .1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+      }
+      float weatherMicro(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+        return mix(mix(weatherHash(i), weatherHash(i + vec2(1., 0.)), f.x),
+                   mix(weatherHash(i + vec2(0., 1.)), weatherHash(i + vec2(1., 1.)), f.x), f.y);
+      }`,
+    color: `
+      float microGrain = .5;
+      float weatherDist = dot(vViewPosition, vViewPosition);
+      if (weatherDist < 180. * 180.) {
+        float fade = 1. - smoothstep(110. * 110., 180. * 180., weatherDist);
+        vec3 wn = abs(normalize(vWeatherNormal));
+        vec2 uvM = wn.y > .65 ? vWeatherPosition.xz : wn.x > wn.z ? vWeatherPosition.zy : vWeatherPosition.xy;
+        float grainFade = 1. - smoothstep(.019, .062, length(fwidth(uvM)));
+        microGrain = mix(.5, weatherMicro(uvM * 18.0), fade * grainFade);
+        float height = vWeatherPosition.y - uWeatherGround;
+        float wallOnly = 1. - smoothstep(.45, .8, wn.y);
+        float baseDust = (1. - smoothstep(0.0, 0.55, height)) * step(-0.2, height) * wallOnly * fade;
+        float runoff = weatherMicro(uvM * vec2(3.4, .24));
+        float stain = smoothstep(.54, .92, runoff) * wallOnly * fade;
+        diffuseColor.rgb *= mix(vec3(1.), vec3(.74, .68, .57), baseDust)
+          * (1. - .14 * stain) * mix(.9, 1.1, microGrain);
+      }`,
+    rough: 'roughnessFactor = clamp(roughnessFactor + (microGrain - .5) * .12, .18, .96);',
+  });
+}
+
+export const WINDOW_GLSL = `
+  float windowHash(vec2 p) {
+    vec3 q = fract(p.xyx * .1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+  vec3 roomEmission(vec2 cell) {
+    float lit = windowHash(cell);
+    float tone = windowHash(cell + vec2(19.13, 7.73));
+    vec3 bulb = tone < .62 ? vec3(1., .47, .20) : vec3(1., .81, .64);
+    return bulb * step(.35, lit) * mix(.5, 1.26, tone);
+  }`;
+
+// Warm spill under the station fascia, including the printed signs.
+// Reuse the shaded albedo so the pools retain lettering and plaster detail.
+export function stationSpill(material, night) {
+  return worldShader(material, 'station-spill', {
+    uniforms: { uStationNight: night },
+    worldPosition: false,
+    vertex: 'varying vec2 vStationXY;',
+    passVertex: 'vStationXY = position.xy;',
+    declarations: 'uniform float uStationNight; varying vec2 vStationXY;',
+    emission: `
+      float down = 5.3 - vStationXY.y;
+      float side = mod(vStationXY.x + 3.3, 6.6) - 3.3;
+      float wash = exp(-.28 * abs(down) - side * side / (1.8 + max(0., down)));
+      vec2 crest = (vStationXY - vec2(-2.,15.6)) / vec2(9.,6.);
+      float uplight = .42 * exp(-dot(crest, crest));
+      totalEmissiveRadiance += uStationNight * diffuseColor.rgb * vec3(1., .89, .76)
+        * (.064 + .24 * wash + uplight);`,
+  });
+}
+
+// Both station LODs share the 5.65–8.45 m window band. Use model height
+// for the transom so it survives district rotation and changes of LOD.
+export function concourseGlass(material) {
+  return worldShader(material, 'concourse', {
+    worldPosition: false,
+    vertex: 'varying float vPaneHeight;',
+    passVertex: 'vPaneHeight = position.y - 5.65;',
+    declarations: 'varying float vPaneHeight;',
+    color: `
+      float panePixel = max(.001, fwidth(vPaneHeight));
+      float rail = clamp((.036 + .5 * panePixel - abs(vPaneHeight - 2.09)) / panePixel, 0., 1.);
+      float sky = smoothstep(.14, 2.7, vPaneHeight);
+      diffuseColor.rgb *= mix(vec3(.22,.29,.35), vec3(.64,.84,1.02), sky) * (1. - .81 * rail);`,
+    emission: 'totalEmissiveRadiance *= (.52 + .33 * sky) * (1. - .94 * rail);',
+  });
+}
+
+export function landmarkWindows(material) {
+  return worldShader(material, 'windows', {
+    worldPosition: false,
+    vertex: 'varying float vWindowID;',
+    passVertex: 'vWindowID = floor(uv.x + .5);',
+    declarations: 'varying float vWindowID;\n' + WINDOW_GLSL,
+    emission: 'totalEmissiveRadiance = vec3(emissive.r) * roomEmission(vec2(vWindowID, 7.));',
+  });
+}
+
+// The existing nearby lamp slots feed the surface shaders too. No extra lights,
+// decals, passes or spatial queries per frame.
+export const ROAD_LAMPS = { value: Array.from({ length: 5 }, () => new THREE.Vector4()) };
+export const ROAD_LAMP_LEVEL = { value: 0 };
+export function lampSurface(material, position = 'vPW') {
+  return worldShader(material, 'lamps-' + position, {
+    worldPosition: false,
+    uniforms: { uRoadLamps: ROAD_LAMPS, uRoadLampLevel: ROAD_LAMP_LEVEL },
+    declarations: 'uniform vec4 uRoadLamps[5]; uniform float uRoadLampLevel;',
+    emission: `
+      if (uRoadLampLevel > .05) {
+        float pool = 0.;
+        for (int i = 0; i < 5; i++) {
+          vec4 light = uRoadLamps[i];
+          if (light.w <= 0.) continue;
+          vec3 d = ${position} - light.xyz;
+          float falloff = max(0., 1. - dot(d.xz, d.xz) / 225.);
+          pool += light.w * falloff * falloff * (1. - smoothstep(.35, 1.35, abs(d.y)));
+        }
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .64, .35) * min(pool * 1.45, 1.45);
+      }`,
+  });
+}
 
 // Geometry accumulator keyed by (tile, material). Quads get a flat normal and are wound to face `want`.
 export class Batch {
@@ -55,6 +209,9 @@ export class Tiles {
       m.matrixAutoUpdate = false; m.name = 'tile ' + k + ' ' + mk;
       out.push(m);
     }
+    // The geometry now owns typed copies of every vertex. Builders keep their Tiles in closures that
+    // outlive the build, so drop the plain JS arrays here (hundreds of MB on the full map).
+    this.map.clear();
     return out;
   }
 }
@@ -67,7 +224,8 @@ export class Tiles {
 export const FADE_MATS = new Set();
 
 export class Streamer {
-  constructor() { this.items = []; this.fadeMats = new Map(); this.last = new THREE.Vector3(1e9, 0, 1e9); }
+  static instances = [];
+  constructor() { Streamer.instances.push(this); this.items = []; this.fadeMats = new Map(); this.last = new THREE.Vector3(1e9, 0, 1e9); }
   _fadeMat(mat, range) {
     let byRange = this.fadeMats.get(mat);
     if (!byRange) this.fadeMats.set(mat, byRange = new Map());
@@ -76,6 +234,7 @@ export class Streamer {
     if (!fade) {
       fade = mat.clone();
       fade.defines = { ...mat.defines, TILE_FADE: key };
+      fade.onBeforeCompile = mat.onBeforeCompile;
       const origKey = mat.customProgramCacheKey?.bind(mat);
       fade.customProgramCacheKey = () => (origKey ? origKey() : '') + '|tf' + key;
       fade.needsUpdate = true;
@@ -98,7 +257,7 @@ export class Streamer {
       const dx = it.c.x - cam.x, dz = it.c.z - cam.z, d2 = dx * dx + dz * dz, R = it.range + it.r;
       // a little slack on the way out, so a tile on the boundary does not flip with every small move
       const far = it.mesh.visible ? R + 25 : R;
-      const vis = d2 < far * far;
+      const vis = d2 < far * far && !it.rec?.cold && !it.mesh.userData.coveredByDetail;
       it.mesh.visible = vis;
       if (vis && it.fadeMat) {
         const th = Math.max(0, it.fadeStart - it.r);

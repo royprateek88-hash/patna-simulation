@@ -1,3 +1,5 @@
+import { joinRajpath } from './ashok-rajpath.js';
+import { isUnifiedCity } from '../locations/geography.js';
 // Loads the baked OSM corridor (assets/osm/, built by tools/osm/build.mjs) and answers spatial
 // questions about the real JP Ganga Path. Frame: x = metres north (Ganga side), z = metres east, y up.
 const BASE = new URL('../../assets/osm/', import.meta.url).href;
@@ -10,7 +12,17 @@ export const CW_IN = -3.9, CW_OUT = 7.1;   // matches the 11 m road texture (u =
 export const LANES = [-1.85, 1.85];         // fast lane by the median, slow lane outside
 export const PARAPET = CW_OUT + 0.35;
 
-async function json(name, base = BASE) { const r = await fetch(base + name); if (!r.ok) throw new Error('missing ' + name); return r.json(); }
+async function mapFetch(url) {
+  try {
+    const response = await fetch(url);
+    if (response.ok || (response.status < 500 && response.status !== 404)) return response;
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+  }
+  await new Promise(resolve => setTimeout(resolve, 350));
+  return fetch(url, { cache: 'reload' });
+}
+async function json(name, base = BASE) { const r = await mapFetch(base + name); if (!r.ok) throw new Error('missing ' + name); return r.json(); }
 async function image(name, base = BASE) {
   const img = new Image(); img.src = base + name; await img.decode();
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
@@ -22,18 +34,95 @@ async function image(name, base = BASE) {
 
 // A gzipped binary bake (tools/osm/), or null when the file has not been built.
 async function packed(name, base = BASE) {
-  const r = await fetch(base + name);
+  const r = await mapFetch(base + name);
   if (!r.ok) return null;
   return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
 // `base` is a location's baked data folder (src/locations/<id>/index.js osm.dir); Marine Drive's by default
-export async function loadOSM(base = BASE) {
-  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways] = await Promise.all([
-    json('road.json', base), json('buildings.json', base), json('streets.json', base), json('poi.json', base), json('bridges.json', base), json('land.json', base), image('land.png', base),
-    packed('streetmesh.bin.gz', base), json('waterways.json', base).catch(() => null),
+export function loadCorridorData(base = BASE) {
+  const q = new URLSearchParams(location.search);
+  return loadOSM(base, q.get('stream') !== '0' && q.get('band') !== 'trim' && q.get('fill') !== '1');
+}
+
+export async function loadOSM(base = BASE, streamStreets = false) {
+  const chunkBase = new URL('chunks/', base).href;
+  const unified = isUnifiedCity(new URLSearchParams(location.search));
+  const districtData = async () => {
+    const [manifest,overlay,station] = await Promise.all([
+      json('index.json', chunkBase),
+      unified && json('city/streets-index.json', base),
+      unified && json('city/buildings/index.json', base),
+    ]);
+    if (unified) {
+      const directory = '../city/buildings/';
+      for(const key of ['overview','city','clusters']) manifest[key]=directory+station[key];
+      const tiles = new Map(manifest.tiles.map(t=>[t.x+':'+t.z,t]));
+      for (const street of overlay.tiles) {
+        const key=street.x+':'+street.z, tile=tiles.get(key) || {x:street.x,z:street.z};
+        tile.file=street.file.startsWith('../') ? street.file.slice(3) : '../city/chunks/'+street.file;
+        tile.bytes=street.bytes;tiles.set(key,tile);
+      }
+      for(const district of station.tiles){
+        const key=district.x+':'+district.z, tile=tiles.get(key) || {x:district.x,z:district.z};
+        tile.buildings=district.buildings && directory+district.buildings;
+        tile.error=district.error;
+        tiles.set(key,tile);
+      }
+      manifest.tiles=[...tiles.values()];
+    }
+    const [bounds, info, clusters] = await Promise.all([packed(manifest.overview, chunkBase), packed(manifest.city, chunkBase), packed(manifest.clusters, chunkBase)]);
+    if (!bounds || !info) throw new Error('Missing district overview');
+    return { manifest, clusters: new Int32Array(clusters), bounds: new Int32Array(bounds), info: JSON.parse(new TextDecoder().decode(info)) };
+  };
+  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district, extra, cityRoutes, replacements,cityBridges, streetWidths, additions, grounds, expansion, localities, cover, frontage] = await Promise.all([
+    json('road.json', base), streamStreets ? null : json('buildings.json', base), json('streets.json', base),
+    json('poi.json', base), json('bridges.json', base), json('land.json', base), image('land.png', base),
+    streamStreets ? null : packed('streetmesh.bin.gz', base), json('waterways.json', base).catch(() => null),
+    streamStreets ? districtData() : null, unified ? json('city/extra-streets.json',base) : [],
+    unified ? json('city/routes.json',base) : null,
+    unified ? json('city/street-replacements.json',base) : {},
+    unified ? json('city/bridges.json',base) : null,
+    unified ? json('city/street-widths.json',base).catch(() => null) : null,
+    unified ? json('city/osm-additions.json',base).catch(() => null) : null,   // main roads the bake missed (tools/osm/osm-additions.py)
+    unified ? json('city/grounds.json',base).catch(() => []) : [],
+    unified ? json('city/patna-streets.json',base) : null,
+    unified ? json('city/localities.json',base) : null,
+    unified ? packed('city/cover.bin.gz',base).catch(()=>null) : null,
+    unified ? packed('city/frontage.bin.gz',base).catch(()=>null) : null,
   ]);
-  return { road, buildings: buildings.b, streets: streets.s, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg }, streetMesh, waterways: waterways?.w || [] };
+  if (localities) {
+    poi.places.push(...localities.places);
+    poi.pois.push(...localities.pois);
+  }
+  if(cityBridges){
+    const local=new Set(cityBridges.stationIds);
+    bridges.bridges=bridges.bridges.filter(b=>!local.has(b.id)).concat(cityBridges.bridges);
+  }
+  if (additions) {
+    const ids = new Set(additions.bridges.map(b => b.id));
+    bridges.bridges = bridges.bridges.filter(b => !ids.has(b.id)).concat(additions.bridges);
+    if (additions.pois) poi.pois.push(...additions.pois);
+  }
+  // OSM labels these two Phase II decks and their Digha approaches only as "Flyover".
+  // The map bake uses 9100000001–4 for the approaches (OSM 1316093394/5 and 1206596815/6).
+  const atalPhaseTwo = new Set([1076754973, 1094674760, 1316093394, 1316093395, 1206596815, 1206596816,
+    9100000001, 9100000002, 9100000003, 9100000004]);
+  for (const way of [...bridges.bridges, ...road.links]) if (atalPhaseTwo.has(way.id)) way.n = 'Atal Path Phase II';
+  const cityStreets = Object.assign(streets.s,replacements).concat(extra, additions?.streets || [], expansion?.streets || []);
+  if (unified) joinRajpath(cityStreets, bridges.bridges);
+  return { road, cityRoutes, grounds,
+    frontage: frontage?.byteLength === land.w*land.h*2 ? new Uint8Array(frontage) : null,
+    buildings: buildings?.b || [], mapBuildings: async () => {
+      if (unified) {
+        const buf = await packed('city/map-footprints.bin.gz', base);
+        if (buf) return new Int16Array(buf);
+      }
+      return (await json('buildings.json', base)).b;
+    },
+    streets: cityStreets, poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg, cover: cover?.byteLength===land.w*land.h ? new Uint8Array(cover) : null },
+    streetMesh, district, chunkBase, waterways: waterways?.w || [], streetWidths: streetWidths?.widths || null };
+
 }
 
 // The baked street export stores endpoints in decimetres. This gives a stable
@@ -42,6 +131,14 @@ export function streetKey(flat) {
   let x = 0, z = 0;
   for (let i = 0; i < flat.length; i += 2) { x += flat[i]; z += flat[i + 1]; }
   return [flat.slice(0, 2).join(','), [x, z].join(',')].sort().join('/');
+}
+
+// Some embankment links were exported before the city added their street rows.
+// The exact endpoints are still shared, and the link owns the grade and asphalt.
+export function linkStreetKey(link) {
+  if (link.streetKey) return link.streetKey;
+  if (!link.embankment) return null;
+  return [link.p.slice(0, 2), link.p.slice(-2)].map(p => p.map(v => Math.round(v * 10)).join(',')).sort().join('/');
 }
 
 // ---------------------------------------------------------------- carriageways
@@ -100,10 +197,22 @@ export class Carriageway {
 export class RoadIndex {
   constructor(cws, cell = 24) {
     this.cws = cws; this.cell = cell; this.map = new Map();
+    this.nearCells = new Set();
     cws.forEach((c, ci) => { for (let i = 0; i < c.n; i++) this._add(c.x[i], c.z[i], ci, i); });
   }
   _key(ix, iz) { return ix * 100003 + iz; }
-  _add(x, z, ci, i) { const k = this._key(Math.floor(x / this.cell), Math.floor(z / this.cell)); let a = this.map.get(k); if (!a) this.map.set(k, a = []); a.push(ci, i); }
+  _add(x, z, ci, i) {
+    const ix = Math.floor(x / this.cell), iz = Math.floor(z / this.cell), key = this._key(ix, iz);
+    let list = this.map.get(key);
+    if (!list) {
+      this.map.set(key, list = []);
+      // Exact negative test for common 23–36 m probes. A point within
+      // two cells must be in this 5x5 neighbourhood, even across zero.
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++)
+        this.nearCells.add(this._key(ix + a, iz + b));
+    }
+    list.push(ci, i);
+  }
   // nearest sample of carriageway `c` to (x, z) (brute force once at load, cheap enough per sample with the grid)
   nearestOn(c, x, z) {
     const ci = this.cws.indexOf(c);
@@ -151,6 +260,7 @@ export class RoadIndex {
       } else if (radius < f.pad - 2 * f.size) return null;
     }
     const cs = this.cell, r = Math.ceil(reach / cs), ix = Math.floor(x / cs), iz = Math.floor(z / cs);
+    if (r <= 2 && !this.nearCells.has(this._key(ix, iz))) return null;
     const skip = inner > cs * 3 ? (inner / cs - 1.5) ** 2 : -1;
     let bd = radius * radius, bc = -1, bi = -1;
     for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {

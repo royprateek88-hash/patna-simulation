@@ -8,7 +8,7 @@
 // Everything is placed on the GPU from the near-field texture: a handful of draw calls, no per-frame
 // instance uploads.
 import * as THREE from 'three';
-import { groundSet } from '../ground-pbr.js';
+import { groundSet } from '../render/ground-pbr.js';
 const toHalfFloat = THREE.DataUtils.toHalfFloat;
 
 const N = 128, CELL = 1, WIN = N * CELL;
@@ -28,6 +28,25 @@ export class NearField {
     this.tex.magFilter = this.tex.minFilter = THREE.LinearFilter; this.tex.generateMipmaps = false;
     this.tex.needsUpdate = true;
     this.cx = Infinity; this.cz = Infinity; this.cursor = 0;
+  }
+  invalidate(x0, z0, x1, z1) {
+    // Resample just the cached cells affected by a road tile publishing or
+    // unloading. Clear their density until the normal update fills them.
+    const reach = N / 2 - 1;
+    let dirty = false;
+    for (let i = Math.max(this.cx - reach, Math.floor(x0 / CELL)); i <= Math.min(this.cx + reach, Math.ceil(x1 / CELL)); i++) {
+      for (let j = Math.max(this.cz - reach, Math.floor(z0 / CELL)); j <= Math.min(this.cz + reach, Math.ceil(z1 / CELL)); j++) {
+        const slot = (i & (N - 1)) * N + (j & (N - 1));
+        if (this.key[slot] !== i * 65537 + j) continue;
+        this.key[slot] = 0x7fffffff;
+        this.data.fill(0, slot * 4 + 1, slot * 4 + 4);
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      this.cursor = 0;
+      this.tex.needsUpdate = true;
+    }
   }
   // texel (a, b) holds world cell (i, j) with i = a mod N (x), j = b mod N (z); texture u = z, v = x
   update(x, z, budget = 900) {

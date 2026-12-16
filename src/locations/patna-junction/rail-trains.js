@@ -388,6 +388,14 @@ export async function buildTrains(root, { tracks, platforms, H, quality, onNight
   }
   return {
     update, list: trains,
+    snapshot: () => mv && ({...st,head:mv.head,speed:mv.speed,aspect:starter?.aspect}),
+    restore(saved) {
+      if(!saved || !mv)return;
+      Object.assign(st,{phase:saved.phase,timer:saved.timer,honked:saved.honked});
+      mv.head=saved.head; mv.speed=saved.speed;
+      if(starter && saved.aspect!==undefined)setAspect(starter,saved.aspect);
+      setVisible(mv,st.phase!=='away');pose(mv);
+    },
     // live state of the timetable train (for audio / HUD / dynamic collision)
     moving: mv ? { get phase() { return st.phase; }, get speed() { return mv.speed; }, headAt: () => mv.path.at(mv.head), length: mv.length } : null,
   };

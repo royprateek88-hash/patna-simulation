@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101113">
+  <title>Patna Simulation · Maintenance</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/anton.woff2" as="font" type="font/woff2" crossorigin>
+  <style>
+    @font-face { font-family: Anton; src: url('/assets/anton.woff2') format('woff2'); font-display: swap }
+    * { box-sizing: border-box }
+    :root { color-scheme: dark; --accent: #ffaf38; --side: clamp(24px,6vw,132px) }
+    body { margin: 0; background: #101113; color: #fffaf1; font-family: Arial, sans-serif }
+    main {
+      position: relative; isolation: isolate; min-height: 100vh; min-height: 100svh;
+      display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto 1fr auto; gap: 32px;
+      padding: max(5vh,env(safe-area-inset-top)) max(var(--side),env(safe-area-inset-right))
+               max(4.5vh,env(safe-area-inset-bottom)) max(var(--side),env(safe-area-inset-left));
+    }
+    .scene, .scene::after, .scene img, video { position: absolute; inset: 0; width: 100%; height: 100% }
+    .scene { z-index: -1; overflow: hidden }
+    .scene img, video { object-fit: cover; object-position: var(--focus,70%) center }
+    .scene::after {
+      content: ''; background: linear-gradient(90deg,#070c12ed, #070c1299 32%,transparent 69%),
+        linear-gradient(180deg,#060a116b, transparent 26%, transparent 56%, #070b10f7);
+    }
+    header, footer, .place, .views, .brand, .time, .status, .retry { display: flex; align-items: center }
+    header, footer { justify-content: space-between }
+    svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+    .brand { gap: 13px; font: 400 28px/1 Anton, Impact, sans-serif; letter-spacing: .025em; transform: skew(-7deg) }
+    .brand svg { width: 51px; height: 41px; fill: var(--accent); stroke: none }
+    .brand small { display: block; color: var(--accent); font: 900 10px/1 Arial,sans-serif; letter-spacing: .135em; margin-top: 5px }
+    .time, .status, .place small { font: bold 11px/1.35 'Courier New',monospace; letter-spacing: .14em }
+    .time { gap: 12px; text-shadow: 0 1px 5px #000; font-size: 13px; letter-spacing: .07em }
+    .time svg { width: 17px }
+    .time span { border-right: 1px solid #ffffff66; padding-right: 13px }
+    section { align-self: center; padding: 1vh 0 0 }
+    .status { gap: 11px; color: var(--accent); font-size: 13px }
+    .status::before { content: ''; width: 8px; height: 8px; background: currentColor; border-radius: 50%; box-shadow: 0 0 0 4px #ffaf3826,0 0 16px #ffaf3866; margin-left: 4px }
+    h1 { margin: .17em 0 0; font: 400 min(12vw,18vh,214px)/.99 Anton, Impact, sans-serif; letter-spacing: -.023em;
+         transform: skew(-7deg); transform-origin: bottom left; width: fit-content }
+    h1 span { display: block; color: var(--accent) }
+    p { margin: 24px 0; max-width: 36ch; color: #f0f0ed; font-size: clamp(16px,1.28vw,21px); line-height: 1.5; text-shadow: 0 1px 6px #000 }
+    button, .retry { color: inherit; cursor: pointer; transition: background .2s, color .2s, outline-color .2s }
+    button { padding: 0; border: 0; background: none }
+    .retry { display: inline-flex; gap: 12px; padding: 0 24px; height: 50px; background: var(--accent); color: #151310; text-decoration: none;
+             font: 900 13px Arial,sans-serif; letter-spacing: .08em; clip-path: polygon(0 0,100% 0,100% calc(100% - 11px),calc(100% - 11px) 100%,0 100%) }
+    .retry svg { stroke-width: 2.5; width: 17px }
+    .retry:hover, .retry:focus-visible { background: #fff }
+    .retry:focus-visible { outline: 3px solid #151310; outline-offset: -6px }
+    footer { border-top: 1px solid #ffffff42; padding-top: clamp(18px,3vh,36px); gap: 18px }
+    .place { gap: 14px }
+    .place svg { width: 25px; height: 28px; color: var(--accent) }
+    .place small { color: #c4c4c4; display: block; margin-bottom: 4px }
+    .place strong { font-size: 18px; letter-spacing: -.02em }
+    .views { gap: 14px }
+    .views button { min-width: 0; position: relative; width: clamp(74px,7.2vw,129px); aspect-ratio: 1.8; border-radius: 3px;
+                    outline: 2px solid transparent; outline-offset: 3px }
+    .views img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: .66 }
+    .views button:hover img, .views [aria-pressed=true] img { opacity: 1 }
+    .views [aria-pressed=true] { outline-color: var(--accent) }
+    .views #motion { width: 44px; aspect-ratio: 1; border: 1px solid #ffffff75; border-radius: 50%; margin-right: 10px }
+    #motion svg { vertical-align: middle; fill: currentColor; stroke: none }
+    #motion:hover { color: var(--accent); background: #15151590 }
+    .views button:focus-visible { outline-color: white }
+    [hidden] { display: none !important }
+    @media (max-aspect-ratio: 1/1) {
+      main { gap: 16px; padding-block: max(28px,env(safe-area-inset-top)) max(28px,env(safe-area-inset-bottom)) }
+      .scene img, video { height: 58%; object-position: var(--mobile,82%) center }
+      .scene::after { background: linear-gradient(#080d158c,transparent 21%,#10111310 31%,#101113 58%) }
+      section { align-self: end; margin-top: 28svh; padding: 0 0 12px }
+      h1 { font-size: min(16vw,12svh); margin-left: -.03em }
+      h1 span { display: inline }
+      p { margin: 16px 0 20px; max-width: 40ch }
+      footer { align-items: start; flex-direction: column; padding-top: 18px }
+      .place { gap: 9px }
+      .place small { font-size: 10px }
+      .place strong { font-size: 16px }
+      .views { width: 100%; gap: 12px; position: relative }
+      .views button { width: min(calc((100% - 36px)/4),128px); min-height: 44px }
+      .views #motion { position: absolute; bottom: calc(100% + 16px); right: 0; margin: 0 }
+    }
+    @media (max-width: 650px) {
+      .brand { font-size: 22px; gap: 8px }
+      .brand svg { width: 39px }
+      .brand small { font-size: 8px; margin-top: 3px }
+      .time { gap: 7px; font-size: 11px }
+      .time span { display: none }
+      .status { font-size: 11px }
+    }
+    @media (max-height: 570px) and (orientation: landscape) {
+      main { gap: 12px; padding-block: 14px }
+      h1 { font-size: min(9vw,17vh) }
+      h1 span { display: inline }
+      p { font-size: 14px; margin: 12px 0 }
+      .retry { height: 40px }
+      footer { padding-top: 10px }
+      .views { gap: 9px }
+      .views button { width: 58px }
+      .place strong { font-size: 14px }
+      .place small { font-size: 9px }
+    }
+    @media (max-height: 710px) and (orientation: portrait) {
+      main { gap: 12px; padding-block: max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-bottom)) }
+      section { margin-top: 20svh; padding-bottom: 4px }
+      .scene img, video { height: 50% }
+      .scene::after { background: linear-gradient(#080d158c,transparent 18%,#10111330 30%,#101113 50%) }
+      footer { gap: 14px; padding-top: 14px }
+      p { margin: 12px 0 14px; font-size: 14px }
+      .retry { height: 44px }
+      .views #motion { bottom: calc(100% + 11px) }
+    }
+    @media (max-height: 360px) and (orientation: landscape) {
+      main { gap: 8px; padding-block: 10px; --side: 20px }
+      .views button { width: 48px }
+      .views #motion { margin-right: 0 }
+      .place { gap: 6px }
+      p { margin: 9px 0 }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="scene" aria-hidden="true">
+      <img id="still" src="/assets/views/kurji.webp" alt="" fetchpriority="high">
+      <video muted playsinline loop hidden></video>
+    </div>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 54 44" aria-hidden="true"><path d="M0 3h44l8 8-7 15H25l4-8h10l3-7H19l-4 8H5l4-8H0zm5 20h18l-9 18H3l5-10H1z"/></svg>
+        <div>PATNA<small>SIMULATION</small></div>
+      </div>
+      <div class="time" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+        <span>PATNA, IN</span><time></time>
+      </div>
+    </header>
+    <section aria-labelledby="status">
+      <div class="status">UNDER MAINTENANCE</div>
+      <h1 id="status">BACK <span>SOON.</span></h1>
+      <p>We’re updating Patna Simulation. Explore a few views of the city while we work.</p>
+      <a class="retry" href="/" aria-label="Try loading Patna Simulation again">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>TRY AGAIN
+      </a>
+    </section>
+    <footer>
+      <div class="place">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg>
+        <div><small>IN-GAME VIEW</small><strong aria-live="polite">Kurji, JP Ganga Path</strong></div>
+      </div>
+      <div class="views" role="group" aria-label="In-game views" hidden>
+        <button id="motion" aria-label="Play driving video" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></button>
+        <button aria-pressed="true" data-mobile="82%"><img src="/assets/views/kurji.webp" alt="Kurji, JP Ganga Path"></button>
+        <button aria-pressed="false" data-mobile="48%"><img src="/assets/views/junction.webp" alt="Patna Junction"></button>
+        <button aria-pressed="false" data-mobile="50%"><img src="/assets/views/sabhyata-dwar.webp" alt="Sabhyata Dwar"></button>
+        <button aria-pressed="false" data-mobile="56%"><img src="/assets/views/ganga-path-dusk.webp" alt="JP Ganga Path at dusk"></button>
+      </div>
+    </footer>
+  </main>
+  <script>
+    const views = document.querySelector('.views');
+    const buttons = [...views.querySelectorAll('[aria-pressed]')];
+    const still = document.querySelector('#still');
+    const video = document.querySelector('video');
+    const motion = document.querySelector('#motion');
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    let playing = !reduce.matches && !navigator.connection?.saveData;
+    let selected = 0;
+
+    function updateControl() {
+      const paused = video.paused;
+      motion.setAttribute('aria-label', paused ? 'Play driving video' : 'Pause driving video');
+      motion.querySelector('path').setAttribute('d', paused ? 'M7 4v16l13-8z' : 'M6 4h4v16H6zM14 4h4v16h-4z');
+    }
+    function syncVideo() {
+      motion.hidden = selected !== 0 || !!video.error;
+      video.hidden = motion.hidden || video.readyState < 2;
+      if (motion.hidden || !playing || document.hidden) {
+        video.pause();
+        return;
+      }
+      if (!video.src) video.src = matchMedia('(max-width: 750px)').matches
+        ? '/assets/views/kurji-mobile.mp4' : '/assets/views/kurji.mp4';
+      video.play().catch(() => { if (!selected && !document.hidden) updateControl(); });
+    }
+    video.onplaying = () => { video.hidden = selected !== 0; updateControl(); };
+    video.onpause = updateControl;
+    video.onerror = () => { video.hidden = motion.hidden = true; };
+    motion.onclick = () => { playing = video.paused; syncVideo(); };
+    document.addEventListener('visibilitychange', syncVideo);
+    reduce.addEventListener('change', () => { if (reduce.matches) { playing = false; syncVideo(); } });
+    buttons.forEach((button,i) => button.onclick = () => {
+      selected = i;
+      buttons.forEach(b => b.setAttribute('aria-pressed', String(b === button)));
+      const image = button.querySelector('img');
+      still.src = image.src;
+      still.style.setProperty('--mobile', button.dataset.mobile);
+      document.querySelector('.place strong').textContent = image.alt;
+      syncVideo();
+    });
+    views.hidden = false;
+    syncVideo();
+
+    const clock = document.querySelector('time');
+    const ist = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+    function tick() { clock.textContent = ist.format(new Date()) + ' IST'; }
+    tick();
+    clock.parentElement.hidden = false;
+    setInterval(tick, 10000);
+  </script>
+</body>
+</html>

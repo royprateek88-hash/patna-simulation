@@ -3,7 +3,7 @@
 // a slow bob. Instances live in a box around the camera and respawn upstream / anywhere wet, so the cost
 // is three instanced meshes whatever the river length. Placement reads the river grid's depth on the CPU.
 import * as THREE from 'three';
-import { paint, merge, rng } from '../geo.js';
+import { paint, merge, rng } from '../core/geo.js';
 
 const R = rng(7713);
 const rr = (a, b) => a + R() * (b - a);
@@ -114,8 +114,13 @@ export function buildRiverLife(scene, { model, waterY, quality = {}, level = () 
       let n = 0;
       for (let i = 0; i < k.items.length; i++) {
         const it = k.items[i];
-        if (refill || !it.live) spawn(k, it, !refill && R() < .7);
-        else {
+        if (refill || !it.live) {
+          // Inland, all 24 depth probes can miss. Spread retries across frames
+          // while still filling immediately on arrival at a new location.
+          if (!refill && t < it.retryAt) continue;
+          spawn(k, it, !refill && R() < .7);
+          it.retryAt = it.live ? 0 : t + .35 + .65 * (i + 1) / k.items.length;
+        } else {
           it.z += it.v * dt; it.x += Math.sin(t * .05 + it.ph) * .05 * dt;
           if (Math.abs(it.x - cam.x) > BOX || Math.abs(it.z - cam.z) > BOX) spawn(k, it, it.z > cam.z);
           else if (depthAt(it.x, it.z) < k.near[0] * .6) it.live = false;   // grounded on a sand bar

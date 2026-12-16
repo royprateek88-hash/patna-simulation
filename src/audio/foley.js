@@ -20,10 +20,10 @@ const events = {
 // Sole contact followed by a quieter toe scuff. Loose surfaces spread
 // the contact over more time and soften the initial tap.
 const footsteps = {
-  step:   { cutoff: 1450, heel: .012, scuff: .019, texture: .24 },
-  pavers: { cutoff: 2200, heel: .009, scuff: .015, texture: .21 },
+  step:   { cutoff: 900, heel: .012, scuff: .019, texture: .24 },
+  pavers: { cutoff: 1050, heel: .009, scuff: .015, texture: .21 },
   sand:   { cutoff: 920,  heel: .021, scuff: .032, texture: .76 },
-  grass:  { cutoff: 1740, heel: .018, scuff: .030, texture: .65 },
+  grass:  { cutoff: 1050, heel: .018, scuff: .030, texture: .65 },
 };
 
 function footstep(surface, context, variation) {
@@ -43,7 +43,7 @@ function footstep(surface, context, variation) {
     const heel = Math.min(1, t / .003) * Math.exp(-t / surface.heel);
     const toe = Math.max(0, t - toeDelay);
     const scuff = Math.min(1, toe / .010) * Math.exp(-toe / surface.scuff);
-    samples[i] = .36 * (filtered - bass) * (heel + surface.texture * scuff)
+    samples[i] = ((.46 * bass + .12 * (filtered - bass)) * heel + .09 * filtered * surface.texture * scuff)
       * Math.min(1, (samples.length - 1 - i) / 120);
   }
   return buffer;

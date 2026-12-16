@@ -1,5 +1,6 @@
 // Use the mapped carriageways and bridge decks as traffic paths in the real-map world.
-import { rng } from '../geo.js';
+import { rng } from '../core/geo.js';
+import { localStreetTraffic, trimCovered } from './bailey-road.js';
 
 export function adoptTraffic(traffic, world) {
   const R = rng(4242);
@@ -30,6 +31,11 @@ export function adoptTraffic(traffic, world) {
     v.active = false; v.plan = null; v.lat = 0; v.sig = 0; v.change = 1;
     v.s = R() * traffic.paths[v.lane].len;
   }
+  const { lanes: local, trimmed } = trimCovered([...(world.baileyRoad?.routes ?? []), ...(world.cityStreetActivity?.routes ?? [])],
+    traffic.paths.concat((world.baileyRoad?.routes ?? []), (world.cityStreetActivity?.routes ?? []).filter(lane => !lane.general)));
+  traffic.stats.trimmedLocal = trimmed;
+  const firstLocal = traffic.paths.length;
+  traffic.paths.push(...local);
   traffic.byLane = traffic.paths.map(() => []);
   traffic.stats.zones = 0;
   traffic.buildZones();
@@ -69,5 +75,6 @@ export function adoptTraffic(traffic, world) {
   for (const v of traffic.vehicles) if (!v.parked) traffic.tryRespawn(v, null, []);
   // the carriageway lanes keep their traffic within sight of the player; side routes stay spread out
   traffic.bubble = { lanes: nMain, reach: 1500, away: 330, near: 330, s: [] };
+  if (local.length && traffic.vehicles.length) traffic.local = localStreetTraffic(traffic, world, local, firstLocal);
   traffic.routeStats = routes.map((r, i) => ({ name: r.name, km: +(r.len / 1000).toFixed(2), vehicles: traffic.vehicles.filter((v) => v.lane === nMain + i).length }));
 }

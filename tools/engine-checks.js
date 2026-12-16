@@ -1,7 +1,7 @@
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const finitePose = (object) => [...object.position.toArray(), ...object.quaternion.toArray()].every(Number.isFinite);
 
-export function runEngineChecks(win, scenario) {
+export async function runEngineChecks(win, scenario) {
   const g = win.__game, { world, walker, traffic, car } = g;
   const step = (n = 1, keys = []) => { for (let i = 0; i < n; i++) win.__step(1 / 60, keys, false); };
   const press = (code) => { win.__press(code); step(); };
@@ -48,6 +48,21 @@ export function runEngineChecks(win, scenario) {
     assert(!g.fullmap.open, 'Escape did not close the map');
     press('KeyR');
     assert(car.speed < 0.2 && Number.isFinite(car.y), 'Reset retained vehicle motion');
+    step(40, ['KeyW', 'KeyS']);
+    assert(!car.reversing && car.speed < .2, 'Opposite pedals moved the stopped vehicle');
+    step(12, ['KeyS']);
+    assert(!car.reversing && car.speed < .2, 'Short brake tap engaged reverse');
+    step(55, ['KeyS']);
+    assert(car.reversing && car.vf < -.45, 'Deliberate reverse hold failed');
+    step(40, ['Space', 'KeyS']);
+    assert(!car.reversing && car.speed < .2, 'Handbrake failed to cancel reverse');
+    step(30, ['KeyA']);
+    const left = car.steer;
+    step(30, ['KeyD']);
+    assert(left * car.steer < -.5, 'Steering direction did not reverse');
+    step(45);
+    assert(Math.abs(car.steer) < .01, 'Steering stuck after release');
+    notes.push('Brake tap, reverse, conflicting pedals, handbrake and steering release');
     notes.push('Six camera modes, wheel rotation, moving shadow at 120 Hz, map pause, reset');
   } else if (scenario === 'simulation-walk') {
     press('KeyF');
@@ -65,12 +80,28 @@ export function runEngineChecks(win, scenario) {
     assert(walker.speed > 2.6 && ['run', 'sprint'].includes(walker.av.cur), 'Sprint did not select a running cycle');
     step(47, ['ControlLeft']);
     assert(walker.av.cur === 'crouch', 'Crouch did not select the crouch pose');
+    walker.group.updateMatrixWorld(true);
+    if (walker.av.sole) {
+      const support = Math.min(walker.av.soleY(0), walker.av.soleY(1)) - walker.y;
+      assert(Math.abs(support) < .04, 'Crouching shoe lost ground contact by '+support+' m');
+    }
     press('Space');
     assert(!walker.ground, 'Jump did not leave the ground');
-    step(72);
+    step(19);
+    const apex = walker.av.act.hop.time;
+    step(13);
+    assert(!walker.ground && walker.vy < 0 && walker.av.act.hop.time > apex + .03, 'Jump froze during descent');
+    step(40);
     assert(walker.ground && finitePose(walker.group), 'Jump did not land on a finite pose');
     for (let i = 0; i < 13; i++) win.__advance(0.045);
     assert(finitePose(walker.group), 'Character pose failed after slow frames');
+    step(60, ['KeyW','KeyS','KeyA','KeyD']);
+    assert(walker.speed < .1, 'Opposite walking inputs caused drift');
+    step(42, ['KeyS']);
+    assert(walker.speed > .6 && walker.speed < 1.2, 'Backpedal speed out of range');
+    step(42, ['KeyW','KeyA']);
+    assert(walker.speed > 1.15 && walker.speed < 1.6, 'Diagonal walking speed out of range');
+    notes.push('Opposing directions, backpedal and diagonal speed');
     notes.push('Real-map exit, distance-based gait, sprint, crouch, jump and slow frames');
   } else if (scenario === 'simulation-weather') {
     const { core, ENV } = win.__env;
@@ -93,6 +124,12 @@ export function runEngineChecks(win, scenario) {
   } else if (scenario === 'simulation-traffic') {
     const road = world.lanePaths[0], q = road.sample(655, {});
     assert(world.trafficSurfaceAt(q.x, q.z, q.y) && !world.trafficSurfaceAt(q.x, q.z, q.y - 8), 'Road obstacle query mixed stacked levels');
+    const urgent = {x:0, z:0, y:0, yaw:0, speed:12, dims:car.dims};
+    const leading = {...urgent, z:25};
+    assert(traffic.shouldYield(leading, urgent), 'Siren did not reach the vehicle ahead');
+    for (const change of [{x:9}, {y:5}, {z:-8}, {yaw:Math.PI}])
+      assert(!traffic.shouldYield({...leading, ...change}, urgent), 'Siren stopped unrelated traffic');
+    assert(!traffic.shouldYield(leading, {...urgent, speed:0}), 'Stationary ambulance held the queue');
     const person = { x: q.x, y: q.y, z: q.z };
     const below = { ...person, y: q.y - 8 };
     const oldUpdate = g.crowd.update, updateTraffic = traffic.update;
@@ -115,7 +152,43 @@ export function runEngineChecks(win, scenario) {
       assert(v.s >= 0 && v.s <= traffic.paths[v.lane].len, 'Car escaped its mapped route');
       assert([v.x, v.y, v.z, v.yaw, v.speed].every(Number.isFinite), 'Traffic produced a non-finite pose');
     }
+    const lane = traffic.paths.findIndex(p => p.name === 'Ganga Path westbound' && p.mainline);
+    const path = traffic.paths[lane], adjacent = traffic.paths[path.adjacent];
+    const position = path.sample(path.len * .62, {});
+    const receiving = adjacent.sample(adjacent.nearest(position.x, position.z, adjacent.len * .62), {});
+    const switching = { ...position, lane, s: path.len * .62, dims: car.dims };
+    const occupied = { ...receiving, dims: car.dims, speed: 2 };
+    assert(!traffic.laneClear(switching, path.adjacent, [occupied], true),
+      'A mapped lane change ignored a vehicle in the receiving lane');
     notes.push('Real-map pedestrian obstacles, stacked road levels, and traffic route bounds');
+  } else if (scenario === 'simulation-bailey') {
+    const source = { x: car.x, y: car.y, z: car.z };
+    const x = -1417, z = -2212;
+    const onBailey = v => traffic.paths[v.lane].localSpeed;
+    g.setSceneryFocus({ x, z, y: world.terrainAt(x, z) });
+    step(120);
+    // walkers only take a pavement slot once its street tile has streamed in (the drawn surface says where the
+    // asphalt is): give the jump a few seconds of real time, as a player would get, then let the crowd fill in
+    const tiles = world.streetTiles, ready = () => !tiles?.readyAt || [-150, 0, 150].every(dx => [-150, 0, 150].every(dz => tiles.readyAt(x + dx, z + dz)));
+    // streaming runs with the drawn frame (__step with draw), as in play
+    for (let t = 0; t < 300 && !ready(); t++) { win.__step(1 / 60, [], true); await new Promise(r => setTimeout(r, 40)); }
+    assert(ready(), 'Bailey Road street tiles did not stream in');
+    step(60);
+    const moving = traffic.vehicles.filter(v => v.active && onBailey(v) && v.speed > 1);
+    const aboveGround = v => v.y > world.terrainAt(v.x, v.z) + 2.5;
+    assert(moving.some(aboveGround) && moving.some(v => !aboveGround(v)), 'Bailey Road did not have traffic on both levels');
+    assert(moving.some(v => v.type === 'bike') && moving.some(v => v.type === 'auto'), 'Bailey Road traffic lost its two- and three-wheelers');
+    assert(!moving.some(v => v.variant === 'Fortuner'), 'A Fortuner was assigned to Bailey Road local traffic');
+    assert(!moving.some(v => world.audioBlockedAt(v.x, v.y + .65, v.z)), 'Bailey Road traffic entered a building');
+    const people = g.crowd.people.filter(p => p.sidewalk);
+    assert(people.length > 0, 'Bailey Road sidewalks were empty');
+    assert(!people.some(p => world.trafficSurfaceAt(p.x, p.z, p.y, .1)), 'Bailey Road sidewalk crowd occupied a travel lane');
+    g.setSceneryFocus(source);
+    step(30);
+    assert(!traffic.vehicles.some(onBailey), 'Bailey Road did not return borrowed vehicles to the main pool');
+    assert(![...g.crowd.people, ...g.crowd.away].some(p => p.sidewalk), 'Bailey Road crowd was retained after leaving');
+    g.setSceneryFocus(null);
+    notes.push('Mixed traffic on both road levels, sidewalk clearance, and pool reuse');
   } else if (scenario === 'simulation-junction') {
     const { bridges } = world;
     assert(!bridges.decks.some(deck => deck.ids.some(id => [315616230, 477642226, 1195991823].includes(id))),
@@ -178,6 +251,78 @@ export function runEngineChecks(win, scenario) {
       }
     }
     notes.push('Both tracks, continuous approaches, full crossing, moving train, and coach cleanup');
+  } else if (scenario === 'simulation-checkpost') {
+    const police = g.police, sites = world.checkpoints;
+    const barrier = g.life.items.find(it => it.kind === 'bar');
+    const probe = { x: barrier.x, y: barrier.y, z: barrier.z, vx: 10, vz: 0, dims: car.dims };
+    for (const offset of [-7, 7]) {
+      probe.y = barrier.y + offset;
+      assert(!g.life.smash(probe) && !barrier.live, 'Barrier hit across stacked roads');
+    }
+    probe.y = barrier.y;
+    assert(g.life.smash(probe) >= 1 && barrier.live, 'Barrier ignored same-level contact');
+    assert(sites?.length >= 4 && world.lanePaths.every(p => p.checks?.length), 'Checkpoint lanes missing');
+    const site = sites[0], yaw = Math.atan2(site.tx, site.tz);
+    const driver = { x: site.x, z: site.z, y: site.y, yaw, speed: 8 };
+    police.checkDriving(driver, sites, 30);
+    assert(!police.level && police.approach === site, 'Legal pass incorrectly penalised');
+    driver.y += 9; driver.speed = 18;
+    police.checkDriving(driver, sites, 30);
+    assert(!police.level && !police.approach, 'Checkpoint affected another road level');
+    driver.y = site.y;
+    police.checkDriving(driver, sites, 30);
+    for (let i = 0; i < 240; i++) {
+      police.checkDriving(driver, sites, 30);
+      police.update(1 / 60, driver, true, [], g.camera);
+    }
+    assert(police.level === 1 && police.active.length === 1, 'Expected exactly one speeding report and a patrol');
+    assert(police.active[0].path.checks && finitePose(police.active[0].model.group), 'Incorrect patrol road');
+    const unit = police.active[0], canvas = win.document.createElement('canvas');
+    canvas.width = canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+    world.drawMinimap(ctx, 180, unit.x + 50, unit.z, 0, traffic, []);
+    const pixels = ctx.getImageData(114, 84, 12, 12).data;
+    assert(pixels.some((r,i) => i%4 === 0 && r === 255 && pixels[i+1] === 73), 'Missing patrol marker');
+    police.report('patrol', 5);
+    step(1);
+    assert(win.document.querySelectorAll('#wantedStars .lit').length === 5, 'HUD did not show five stars');
+    police.clear();
+    step(1);
+    assert(!traffic.patrols.length && !police.level, 'Patrol cleanup failed');
+    const signals = traffic.signals;
+    const stop = signals?.approaches.find(p => p.head && p.s > 40 &&
+      traffic.paths.some(path => path.signals?.includes(p) && path.len - p.s > 65));
+    assert(stop, 'No city signals');
+    const t = 72 - stop.offset;
+    const cross = time => {
+      signals.update(time, stop);
+      const vehicle = { yaw:stop.yaw, speed:6, y:stop.y, dims:{ L:4 } };
+      const at = d => signals.crossing({ ...vehicle, x:stop.x - d * stop.sn, z:stop.z - d * stop.cs });
+      signals.crossing(null);
+      assert(!at(2.2), 'Approaching a line triggered a report');
+      const report = at(1.9);
+      assert(!at(1.8), 'Single crossing reported twice');
+      return report;
+    };
+    assert(!cross(t) && stop.phase === 2, 'Green crossing failed');
+    assert(!cross(t + 15) && stop.phase === 1, 'Amber crossing failed');
+    assert(cross(t + 19) && stop.phase === 0, 'Red crossing not detected');
+    // Isolate one actual driver on the mapped approach through a full red.
+    for (const v of traffic.vehicles) {
+      traffic.hide(v);
+      v.respawn = 60;
+    }
+    const v = traffic.vehicles.find(v => !v.parked);
+    Object.assign(v, { lane:traffic.paths.findIndex(p => p.signals?.includes(stop)),
+      s:stop.s - 18, speed:6, rank:0, active:true, lat:0, latOff:0, latBase:0, accel:0 });
+    traffic.place(v); v.yaw = v.pyaw; traffic.reindex(v);
+    for (let n = 0; n < 720; n++) traffic.update(1/60, [], null);
+    const gap = stop.s - v.s - v.dims.L/2;
+    assert(v.active && v.speed < .1 && gap >= 0 && gap < 3, 'Failed red stop, gap ' + gap + ', speed ' + v.speed);
+    signals.update(t + 36, stop);
+    for (let n = 0; n < 240; n++) traffic.update(1/60, [], null);
+    assert(v.active && v.s > stop.s, 'Driver did not cross the stop line on green');
+    notes.push('Speed report, mapped patrol, minimap, HUD, signal rules and queue restart');
   } else if (scenario === 'simulation-police') {
     const police = g.police;
     assert(police, 'Police system is absent in compact mode');

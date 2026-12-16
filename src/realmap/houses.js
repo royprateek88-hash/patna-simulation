@@ -1,5 +1,7 @@
+import { nearGate } from './maidan-gates.js';
+import { frontageIndex } from './localities.js';
 // Real OSM / Microsoft footprints dressed as Patna houses (the same facade atlas, paints and roof clutter
-// as the compact world's mohalla, src/city-houses.js), streamed by distance:
+// as the compact world's mohalla, src/world/city-houses.js), streamed by distance:
 //  - far LOD (all footprints, built once in city.js): one quad per wall with a repeating facade, inset a
 //    little so the near version covers it without any swap;
 //  - near detail (tiles of TILE m around the camera, built on demand and disposed again): every real wall
@@ -8,10 +10,11 @@
 //    slab bands, corner piers, balconies, parapets, stair rooms, water tanks, rebar, clothes lines and a
 //    soft contact shadow on the ground.
 import * as THREE from 'three';
-import { rng } from '../geo.js';
-import { STREET_WIDTHS, FOOTPATH } from './network.js';
-import { HouseKit, FH, PLINTH, houseMaterials, paintFor } from '../city-houses.js';
-import { CELL, cellUV } from '../city-atlas.js';
+import { inBazaar } from './market.js';
+import { rng } from '../core/geo.js';
+import { streetFootpath, streetWidth } from './network.js';
+import { HouseKit, FH, PLINTH, houseMaterials, paintFor, paintForZone } from '../world/city-houses.js';
+import { CELL, cellUV } from '../world/city-atlas.js';
 import { GROUND } from './data.js';
 
 export const TILE = 160;
@@ -26,29 +29,44 @@ export function pointIn(pts, x, z) {
 }
 const hash2 = (x, z) => { const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return s - Math.floor(s); };
 
+function patnaZone(cx, cz) {
+  if (cx >= -480 && cx <= 380 && cz >= 650 && cz <= 3400) return 'ashok-bazaar';
+  if (cx >= -1950 && cx <= -520 && cz >= -550 && cz <= 450) return 'commercial-core';
+  if (cx >= -1450 && cx <= -120 && cz >= -2850 && cz <= -1250) return 'boring-patliputra';
+  if (cx >= -1650 && cx <= -520 && cz >= -1250 && cz < -550) return 'bailey-secretariat';
+  if (cx <= -1550 && cz >= 250 && cz <= 2700) return 'kankarbagh-rajendra';
+  return null;
+}
+
 // Building spec, decided once per footprint (deterministic from its position) so the far LOD and the
 // near detail agree: storeys, kind, paint, parapet. Heights snap to whole storeys.
 export function specFor(b, landmark) {
   if (b.spec) return b.spec;
   const [cx, cz] = centroid(b.pts);
+  const zone = patnaZone(cx, cz);
   const R = rng((Math.floor(cx * 10) * 73856093) ^ (Math.floor(cz * 10) * 19349663));
   const area = Math.abs(areaOf(b.pts));
   let floors = Math.max(1, Math.min(18, Math.round((b.h - 0.9) / FH)));
   // Microsoft heights are estimates: break up runs of equal heights a little (Patna: 2-5 storeys, mostly 3-4)
-  if (!b.osm || !b.tagged) { const r = R(); if (area < 40) floors = Math.min(floors, 2); else if (r < 0.18) floors = Math.max(1, floors - 1); else if (r > 0.86 && floors < 6) floors++; }
+  if (b.hsrc ? b.hsrc === 'estimated' : (!b.osm || !b.tagged)) { const r = R(); if (area < 40) floors = Math.min(floors, 2); else if (r < 0.18) floors = Math.max(1, floors - 1); else if (r > 0.86 && floors < 6) floors++; }
   let kind = 'plaster';
   const kr = R();
+  const brickCut = zone === 'ashok-bazaar' ? 0.24 : zone === 'bailey-secretariat' ? 0.08 : zone === 'commercial-core' ? 0.07 : 0.14;
+  const cementCut = brickCut + (zone === 'commercial-core' ? 0.14 : zone === 'bailey-secretariat' ? 0.12 : 0.08);
+  const aptMinFloors = zone === 'commercial-core' ? 5 : 6;
   if (b.type === 4 || b.type === 7 || (area < 22 && floors === 1)) kind = 'shed';
   else if (b.type === 5) kind = 'temple';
   else if (b.type === 6 || landmark) kind = 'inst';
-  else if (b.type === 2 || (floors >= 6 && area > 180)) kind = 'apt';
-  else if (kr < 0.14) kind = 'brick';
-  else if (kr < 0.22) kind = 'cement';
+  else if (b.type === 2 || (floors >= aptMinFloors && area > 170)) kind = 'apt';
+  else if (kr < brickCut) kind = 'brick';
+  else if (kr < cementCut) kind = 'cement';
   if (kind === 'shed') floors = 1;
+  const unfinChance = zone === 'bailey-secretariat' || zone === 'commercial-core' ? 0.07 : zone === 'ashok-bazaar' ? 0.22 : 0.15;
+  const SHED_PAINT = [0xc8c2b6, 0xbab4a8, 0xa8a39a, 0xd1cbc0];
   const s = {
-    floors, kind, paint: landmark?.paint ?? (kind === 'temple' ? (R() < 0.5 ? 0xf0e6d2 : 0xe9b26a) : paintFor(R)),
+    floors, kind, zone, paint: landmark?.paint ?? (kind === 'temple' ? (R() < 0.5 ? 0xf0e6d2 : 0xe9b26a) : kind === 'shed' ? SHED_PAINT[(R() * SHED_PAINT.length) | 0] : paintForZone(zone, R)),
     parapet: kind === 'shed' ? 0 : kind === 'apt' || kind === 'inst' ? 1.0 : R() < 0.85 ? 0.85 + R() * 0.25 : 0,
-    unfinished: kind !== 'apt' && kind !== 'inst' && kind !== 'temple' && R() < (kind === 'brick' ? 0.6 : kind === 'cement' ? 0.35 : 0.16),
+    unfinished: kind !== 'apt' && kind !== 'inst' && kind !== 'temple' && R() < (kind === 'brick' ? 0.58 : kind === 'cement' ? 0.30 : unfinChance),
     seed: (R() * 1e9) | 0, area,
   };
   if (s.unfinished) s.parapet = 0;
@@ -62,7 +80,7 @@ export function specFor(b, landmark) {
 class PolyKit extends HouseKit {
   constructor() { super({ ground: GROUND }); this.at(0, 0, 0); this.cx = 0; this.tiles = new Map(); }
   tile() {
-    if (!this.T) this.T = { W: new KBuf(true), D: new KBuf(false), G: new KBuf(true), O: new AOBuf() };
+    if (!this.T) this.T = { W: new KBuf(true), D: new KBuf(false), G: new KBuf(true), E: new KBuf(true), O: new AOBuf() };
     return this.T;
   }
 }
@@ -97,6 +115,7 @@ class AOBuf { constructor() { this.P = []; this.C = []; this.I = []; }
   }
 }
 
+const wireDark = new THREE.Color(0x20282c);
 const col = new THREE.Color(), WHITE = new THREE.Color(1, 1, 1);
 const pick = (R, a) => a[(R() * a.length) | 0];
 
@@ -110,7 +129,7 @@ function polyHouse(K, b, ctx) {
   const [cx, cz] = centroid(pts);
   const wall = new THREE.Color(s.paint), dark = wall.clone().multiplyScalar(0.8);
   const concrete = new THREE.Color(0x9a958b).multiplyScalar(0.85 + R() * 0.25);
-  const kind = s.kind, apt = kind === 'apt' || kind === 'inst', brick = kind === 'brick', cement = kind === 'cement', shed = kind === 'shed';
+  const kind = s.kind, gallery = kind === 'gallery', apt = kind === 'apt' || kind === 'inst' || gallery, brick = kind === 'brick', cement = kind === 'cement', shed = kind === 'shed';
   const tint = brick || cement ? WHITE : wall;
   const floors = s.floors, topY = s.top;
   const winA = pick(R, CELL.win), winB = R() < 0.6 ? winA : pick(R, CELL.win);
@@ -118,9 +137,11 @@ function polyHouse(K, b, ctx) {
   const aptCell = kind === 'inst' ? CELL.apt[R() < 0.5 ? 0 : 2] : CELL.apt[(R() * 4) | 0];
   const halfBrick = kind === 'plaster' && floors > 1 && R() < 0.18;
   const balcony = !shed && !brick && floors > 1 && R() < 0.45, cage = balcony && R() < 0.45;
-  const shopHouse = b.type === 3 || b.shop;
+  const fabricMarket = inBazaar(cx,cz);
+  const local = ctx.frontage(cx,cz);
+  const shopHouse = b.type === 3 || b.shop || fabricMarket || (local && hash2(cx,cz)<.65);
   // lowest ground under the footprint: the plinth reaches down to it
-  let base = 0; for (const [x, z] of pts) base = Math.min(base, ctx.groundAt(x, z) - GROUND);
+  let base = 0; for (const [x, z] of pts) base = Math.min(base, ctx.groundAt(x, z) - K.ground);
   base -= 0.35;
   const exposedEdges = [];
   for (let i = 0; i < n; i++) {
@@ -133,7 +154,8 @@ function polyHouse(K, b, ctx) {
     const Lp = B_, Rp = A_;
     const nb = L < 1.7 ? 1 : Math.max(1, Math.round(L / 3.2));
     const door = (R() * nb) | 0;
-    const shops = role === 'street' && !apt && !brick && !shed && (shopHouse || (ex.cls <= 2 ? R() < 0.7 : ex.cls <= 3 ? R() < 0.35 : R() < 0.12));
+    const comm = s.zone === 'commercial-core' || s.zone === 'ashok-bazaar' || s.zone === 'boring-patliputra';
+    const shops = role === 'street' && !apt && !brick && !shed && (shopHouse || (ex.cls <= 2 ? R() < (comm ? 0.86 : 0.7) : ex.cls <= 3 ? R() < (comm ? 0.52 : 0.32) : R() < 0.10));
     const balc = balcony && role === 'street' && nb >= 2;
     const lane = ex.lane;   // a neighbour close in front (gali): darker, fewer windows
     if (role !== 'party') exposedEdges.push({ A: A_, B: B_, L, ux, uz, nx, nz, role });
@@ -146,9 +168,14 @@ function polyHouse(K, b, ctx) {
         const t0 = k / nb, t1 = (k + 1) / nb;
         const bl = [Lp[0] + (Rp[0] - Lp[0]) * t0, Lp[1] + (Rp[1] - Lp[1]) * t0], br = [Lp[0] + (Rp[0] - Lp[0]) * t1, Lp[1] + (Rp[1] - Lp[1]) * t1];
         let cell, win = false, c = isBrick || cement ? WHITE : wall;
-        if (nb === 1 && L < 1.7) cell = isBrick ? CELL.brickPlain : apt ? CELL.aptBlank : plain;
-        else if (shed) cell = R() < 0.7 ? CELL.cement : (R() < 0.5 ? CELL.tin : CELL.brickPlain);
-        else if (role === 'party') cell = isBrick ? CELL.brickPlain : cement ? CELL.cement : apt ? CELL.aptBlank : (R() < 0.6 ? sideA : sideB);
+        if (gallery) cell = CELL.aptBlank;   // a museum's closed panelled walls (Bihar Museum's corten)
+        else if (nb === 1 && L < 1.7) cell = isBrick ? CELL.brickPlain : apt ? CELL.aptBlank : plain;
+        else if (shed) {
+          if (role === 'street') cell = k === door ? (R() < 0.65 ? CELL.door : pick(R, CELL.shopOpen)) : R() < 0.58 ? pick(R, CELL.shopShut) : R() < 0.8 ? CELL.groundWin : CELL.cementWin;
+          else if (role === 'party') cell = R() < 0.65 ? CELL.cement : CELL.brickPlain;
+          else cell = R() < 0.45 ? CELL.cementWin : (R() < 0.65 ? CELL.cement : (R() < 0.5 ? CELL.tin : CELL.brickPlain));
+          c = cell === CELL.cement || cell === CELL.brickPlain || cell === CELL.tin ? WHITE : wall;
+        } else if (role === 'party') cell = isBrick ? CELL.brickPlain : cement ? CELL.cement : apt ? CELL.aptBlank : (R() < 0.6 ? sideA : sideB);
         else if (role === 'street') {
           if (apt) { cell = f === 0 ? (shops || R() < 0.3 ? CELL.aptShop : CELL.aptStair) : (k === door && kind === 'apt' ? CELL.aptStair : aptCell); win = f > 0 && cell === aptCell; }
           else if (isBrick) { cell = f === 0 ? (k === door ? CELL.brickDoor : CELL.brickGrill) : (R() < 0.5 ? CELL.brickWin : CELL.brickGrill); win = true; }
@@ -167,10 +194,49 @@ function polyHouse(K, b, ctx) {
           else if (f === 0 && lane) cell = r < 0.2 ? CELL.door : r < 0.5 ? CELL.posters : sideA;
           else { cell = r < (lane ? 0.25 : 0.4) ? pick(R, CELL.sideWin) : r < 0.55 ? CELL.bathroom : r < (lane ? 0.62 : 0.8) ? winA : sideA; win = cell === winA; }
         }
+        if (fabricMarket && role === 'street' && f === 0 && k !== door &&
+            !gallery && !isBrick && L/nb > 2 && hash2(cx+k,cz+i) < .8) {
+          cell = CELL.textiles[(s.seed + i + k) & 3];
+          win = false;
+        }
+        if (!fabricMarket && local && role==='street' && f===0 && !isBrick && !gallery &&
+            k!==door && L/nb>2 && hash2(cx+i,cz+k)<.32) {
+          cell = CELL.local[local];
+          win = false;
+        }
+        // Keep notices at pedestrian height. Avoid identical runs of posters
+        // across the same wall without changing the building's random sequence.
+        if (cell===CELL.side[5] || cell===CELL.posters) {
+          const variant=hash2(cx+i*3.7,cz+1.8);
+          if (f>0 || k!==Math.floor(variant*nb)) cell=CELL.side[(Math.abs(s.seed|0)+i+k)%5];
+          else if (variant<.38) cell=CELL.side[5];
+        }
         const v0 = f === 0 ? (PLINTH * 0.6 - PLINTH) / FH : 0;
         K.face(W, bl, br, y0, y1, cell, c, v0, 1);
         // contact AO: darken the plaster tint toward the foot of the ground floor (lanes darker)
         if (f === 0) { const k0 = W.C.length - 12, a = lane || role === 'party' ? 0.62 : 0.78; for (let q = 0; q < 6; q++) W.C[k0 + q] *= a; }
+        // Door reveal, recessed threshold and service hardware. Reuse the
+        // tile detail batch and keep every step outside the carriageway.
+        if (!ctx.low && f===0 && role==='street' && cell===CELL.door && L/nb>2.2) {
+          const x=(bl[0]+br[0])/2, z=(bl[1]+br[1])/2, bay=L/nb;
+          const box=(u,v,h,half,depth,rise,paint)=>K.obox(D,x+ux*u+nx*v,h,z+uz*u+nz*v,ux,uz,half,rise,depth,paint,true);
+          const edge=bay*.23;
+          const frame=wall.clone().multiplyScalar(.78);
+          for (const side of [-1,1]) box(side*edge,.047,1.63,.055,.062,1.12,frame);
+          box(0,.086,2.8,edge+.11,.12,.065,frame);
+          if (!lane && ctx.streetCls(x+nx*.63,z+nz*.63,edge+.15)<0) {
+            for (let j=0;j<3;j++) {
+              const depth=.30-j*.09;
+              box(0,depth-.01,.114+j*.168,edge+.14-j*.035,depth,.084,concrete);
+            }
+          }
+          if (hash2(x,z)>.42) {
+            const u=edge+.29, metal=col.setHex(0x545957).clone();
+            box(u,.075,1.61,.15,.09,.22,metal);
+            box(u,.17,1.65,.098,.018,.065,wireDark);
+            box(u,.047,2.58,.017,.019,.76,metal);
+          }
+        }
         if (!win) continue;
         const mx = (bl[0] + br[0]) / 2, mz = (bl[1] + br[1]) / 2, bw = L / nb;
         const sun = isBrick || cement ? concrete : dark;
@@ -186,8 +252,15 @@ function polyHouse(K, b, ctx) {
       if (f > 0 && role !== 'party' && !shed) {   // floor slab band
         K.obox(D, (Lp[0] + Rp[0]) / 2 + nx * 0.04, PLINTH + f * FH - 0.04, (Lp[1] + Rp[1]) / 2 + nz * 0.04, ux, uz, L / 2 + 0.04, 0.08, 0.06, brick ? concrete : dark, true);
       }
-      // shop sunshade along the street front
-      if (f === 0 && shops) K.obox(D, (Lp[0] + Rp[0]) / 2 + nx * 0.5, 2.85, (Lp[1] + Rp[1]) / 2 + nz * 0.5, ux, uz, L / 2, 0.06, 0.5, dark, true);
+      // shop sunshade & corrugated tin bazaar awnings along commercial street fronts
+      if (f === 0 && shops) {
+        const mx = (Lp[0] + Rp[0]) / 2, mz = (Lp[1] + Rp[1]) / 2;
+        K.obox(D, mx + nx * 0.5, 3.46, mz + nz * 0.5, ux, uz, L / 2, 0.06, 0.5, dark, true);
+        if (!lane && nb >= 2 && R() < 0.45) {
+          const ac = col.setHex([0x2d4b5e, 0x3b5944, 0x734136, 0x5c605e][(R() * 4) | 0]).clone();
+          K.obox(D, mx + nx * 0.42, 2.69, mz + nz * 0.42, ux, uz, L * 0.44, 0.03, 0.44, ac, true);
+        }
+      }
       // balcony slab, parapet and grill cage
       if (balc && f >= 1) {
         const mx = (Lp[0] + Rp[0]) / 2, mz = (Lp[1] + Rp[1]) / 2, half = Math.min(L / 2 - 0.2, 3.2 + R() * 2), dep = 1.05;
@@ -303,8 +376,6 @@ function polyHouse(K, b, ctx) {
     }
     for (const [x, z] of cps) {
       K.box(D, x, topY + colH / 2, z, 0.15, colH / 2, 0.15, concrete);
-      const len = 0.6 + R() * 0.8;
-      for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) K.cyl(D, x + a * 0.09, topY + colH, z + c * 0.09, 0.016, len * (0.85 + R() * 0.3), 3, rust, false);
     }
     if (frame) {   // brick walls half way up between the columns on some sides, a few courses on others
       for (const e of exposedEdges) {
@@ -444,18 +515,33 @@ function shikhara(K, D, x, z, r, y, c) {
 }
 
 // ---------------------------------------------------------------- streaming manager
-export function realHouses(scene, { buildings, groundAt, streets, streetCls, onNight, quality, extraShadow = true }) {
+export function realHouses(scene, { buildings, groundAt, streets, pois, streetCls, clearRoadVolume = () => true, onNight, quality, extraShadow = true }) {
   const low = !!quality.low;
   const RANGE = low ? 230 : 330, DROP = RANGE + 160;
   // materials (one set for every tile)
   const { wallMat, detailMat, grillMat, night } = houseMaterials(GROUND, { low });
   const aoMat = new THREE.MeshBasicMaterial({ color: 0x000000, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  // Rasterize a wider strip, then integrate the actual wire across the pixel footprint.
+  const wireHalfWidth = .24;
+  const wireMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: .85 });
+  // These are single planar ribbons. A second transparent pass for the
+  // back faces cannot contribute to a pixel covered by the front face.
+  wireMat.forceSinglePass = true;
+  wireMat.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWireAcross;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWireAcross = uv.x;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vWireAcross;')
+      .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+        float footprint = max(fwidth(vWireAcross), .001);
+        float lo = max(vWireAcross - footprint * .5, .465);
+        float hi = min(vWireAcross + footprint * .5, .535);
+        diffuseColor.a *= max(hi - lo, 0.) / footprint * (1. - smoothstep(110., 185., length(vViewPosition)));`);
+  };
   onNight(night);
-
   // bucket footprints into tiles; spatial grid for party-wall tests
   const tiles = new Map(), grid = new Map(), G = 24;
   const gk = (i, j) => i * 100003 + j;
-  buildings.forEach((b) => {
+  const insert = (b) => {
     if (b.noDetail) return;
     const [cx, cz] = centroid(b.pts);
     const k = Math.floor(cx / TILE) + ':' + Math.floor(cz / TILE);
@@ -464,7 +550,9 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
     let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     b.bb = [x0, z0, x1, z1];
     for (let i = Math.floor(x0 / G); i <= Math.floor(x1 / G); i++) for (let j = Math.floor(z0 / G); j <= Math.floor(z1 / G); j++) { const q = gk(i, j); let a = grid.get(q); if (!a) grid.set(q, a = []); a.push(b); }
-  });
+    return t;
+  };
+  buildings.forEach(insert);
   const party = (x, z, self) => {
     for (const b of grid.get(gk(Math.floor(x / G), Math.floor(z / G))) || []) {
       if (b === self) continue; const bb = b.bb;
@@ -485,51 +573,102 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
     return { role: 'open', lane };
   };
 
-  // street segments per tile for the electric poles and their sagging wires
-  const segs = new Map();
-  for (const st of streets || []) if (st.cls >= 1 && st.cls <= 4) for (let i = 0; i + 1 < st.pts.length; i++) {
-    const [ax, az] = st.pts[i], [bx, bz] = st.pts[i + 1];
-    const k = Math.floor((ax + bx) / 2 / TILE) + ':' + Math.floor((az + bz) / 2 / TILE);
-    let a = segs.get(k); if (!a) segs.set(k, a = []); a.push([ax, az, bx, bz, st.cls]);
+  // Sample each way continuously so short survey segments do not leave gaps in the pole line.
+  const frontage = frontageIndex(streets, pois);
+  const poleRows = new Map();
+  for (const st of streets || []) {
+    if (st.cls < 1 || st.cls > 4 || st.y || st.br) continue;
+    const off = (st.crossSection?.outside || 1) * (streetWidth(st) / 2 + streetFootpath(st) * .7 + .7);
+    let next = 8, prev = null, index = 0;
+    for (let i = 0; i + 1 < st.pts.length; i++) {
+      const [ax, az] = st.pts[i], [bx, bz] = st.pts[i + 1];
+      const length = Math.hypot(bx - ax, bz - az);
+      if (length < .05) continue;
+      const ux = (bx - ax) / length, uz = (bz - az) / length;
+      for (; next < length; next += 30) {
+        const x = ax + ux * next - uz * off, z = az + uz * next + ux * off;
+        if (streetCls(x, z, .56) !== -1 || Math.hypot(x + 1815, z + 325) < 165) { prev = null; continue; }
+        const pole = { x, z, ux, uz, index: index++, prev };
+        const key = Math.floor(x / TILE) + ':' + Math.floor(z / TILE);
+        if (!poleRows.has(key)) poleRows.set(key, []);
+        poleRows.get(key).push(pole);
+        prev = pole;
+      }
+      next -= length;
+    }
   }
   const poleC = new THREE.Color(0x8e8a82), wireC = new THREE.Color(0x1a1a1a), tfC = new THREE.Color(0x5d625e);
   const poles = (K, k) => {
-    const { D } = K.tile();
-    for (const [ax, az, bx, bz, cls] of segs.get(k) || []) {
-      const L = Math.hypot(bx - ax, bz - az); if (L < 20) continue;
-      const ux = (bx - ax) / L, uz = (bz - az) / L, off = STREET_WIDTHS[cls] / 2 + FOOTPATH[cls] * 0.7 + 0.7, nx = -uz * off, nz = ux * off;
-      let prev = null;
-      for (let t = 6; t < L - 4; t += 30) {
-        const x = ax + ux * t + nx, z = az + uz * t + nz, g = groundAt(x, z) - GROUND;
-        if (party(x, z, null)) { prev = null; continue; }
-        K.box(D, x, g + 4.3, z, 0.1, 4.3, 0.1, poleC);
-        K.obox(D, x, g + 8.1, z, -uz, ux, 0.7, 0.05, 0.05, poleC);   // cross arm
-        if (((t / 30) | 0) % 5 === 2) K.obox(D, x + ux * 0.5, g + 6.2, z + uz * 0.5, ux, uz, 0.45, 0.6, 0.35, tfC, true);   // transformer
-        if (prev) for (const w of [-0.6, 0, 0.6]) {   // three wires sagging in four pieces
-          const sx = prev[0] - uz * w, sz = prev[1] + ux * w, ex = x - uz * w, ez = z + ux * w, y0 = prev[2] + 8.15, y1 = g + 8.15;
-          for (let q = 0; q < 4; q++) {
-            const a0 = q / 4, a1 = (q + 1) / 4, sag = (a) => 4 * a * (1 - a) * 0.9;
-            const pa = [sx + (ex - sx) * a0, y0 + (y1 - y0) * a0 - sag(a0), sz + (ez - sz) * a0], pb = [sx + (ex - sx) * a1, y0 + (y1 - y0) * a1 - sag(a1), sz + (ez - sz) * a1];
-            K.quad(D, [[pa[0], pa[1] - 0.02, pa[2]], [pb[0], pb[1] - 0.02, pb[2]], [pb[0], pb[1] + 0.02, pb[2]], [pa[0], pa[1] + 0.02, pa[2]]], [-uz, 0, ux], null, wireC);
-            K.quad(D, [[pb[0], pb[1] - 0.02, pb[2]], [pa[0], pa[1] - 0.02, pa[2]], [pa[0], pa[1] + 0.02, pa[2]], [pb[0], pb[1] + 0.02, pb[2]]], [uz, 0, -ux], null, wireC);
+    const rows = poleRows.get(k);
+    if (!rows) return;
+    const { D, E } = K.tile();
+    const wires = [-.58, 0, .58];
+    const poleClear = (x, z) => {
+      if (nearGate(x,z)) return false;
+      const ground = groundAt(x, z);
+      return !party(x, z, null) && clearRoadVolume(x, z, .73, ground + .1, ground + 8.45);
+    };
+    for (const { x, z, ux, uz, index, prev } of rows) {
+      if (!poleClear(x, z)) continue;
+      const g = groundAt(x, z) - GROUND;
+      K.box(D, x, g + 4.16, z, .12, 4.28, .12, poleC);
+      K.obox(D, x, g + 8.1, z, -uz, ux, .72, .06, .055, tfC);
+      for (const w of wires) K.box(D, x - uz * w, g + 8.22, z + ux * w, .06, .095, .06, poleC);
+      if (index % 5 === 2) K.obox(D, x + ux * .24, g + 5.9, z + uz * .24, ux, uz, .15, .28, .23, tfC);
+      const service = !low && (!!frontage(x,z) || hash2(x,z)<.58);
+      if (service) {
+        K.obox(D,x,g+6.36,z,ux,uz,.22,.29,.19,tfC);
+        for (let k=0;k<3;k++) K.obox(D,x+ux*.23,g+6.2+k*.11,z+uz*.23,ux,uz,.04,.023,.14,wireC);
+      }
+      if (!prev || !poleClear(prev.x, prev.z)) continue;
+      const fromY = groundAt(prev.x, prev.z) - GROUND + 8.31;
+      const point = (t, offset = 0, drop = 0) => [
+        THREE.MathUtils.lerp(prev.x - prev.uz * offset, x - uz * offset, t),
+        THREE.MathUtils.lerp(fromY, g + 8.31, t) - drop - (3.6 + drop*.85) * t * (1 - t),
+        THREE.MathUtils.lerp(prev.z + prev.ux * offset, z + ux * offset, t),
+      ];
+      const steps = Math.max(1, Math.ceil(Math.hypot(x - prev.x, z - prev.z) / 2));
+      let wireClear = true;
+      for (let i = 0; i <= steps && wireClear; i++) {
+        const [px, py, pz] = point(i / steps);
+        wireClear = clearRoadVolume(px, pz, .8, py + GROUND - .08, py + GROUND + .08);
+      }
+      if (!wireClear) continue;
+      // Lower communication cables follow the kerb, with separate sag and bridge clearance.
+      const bundle = !low && (service || !!frontage(prev.x,prev.z));
+      for (const w of bundle ? [...wires, .11, -.13] : wires) {
+        const drop = w===.11 ? 1.86 : w===-.13 ? 2.11 : 0;
+        if (drop) {
+          let free=true;
+          for(let j=0;j<=steps && free;j++){
+            const [px,py,pz]=point(j/steps,w,drop);
+            free=clearRoadVolume(px,pz,.2,py+GROUND-.1,py+GROUND+.1);
           }
+          if(!free)continue;
         }
-        prev = [x, z, g];
+        const spans = low ? 4 : 8;
+        for (let q = 0; q < spans; q++) {
+          const [ax, ay, az] = point(q / spans, w, drop), [bx, by, bz] = point((q + 1) / spans, w, drop);
+          const a = [ax, ay - wireHalfWidth, az], b = [bx, by - wireHalfWidth, bz];
+          const c = [bx, by + wireHalfWidth, bz], d = [ax, ay + wireHalfWidth, az];
+          K.quad(E, [a, b, c, d], [-uz, 0, ux], [0, 0, 0, 1, 1, 1, 1, 0], wireC);
+        }
       }
     }
   };
   // A tile is built as a job that can stop after any house and carry on next frame: the houses, then the
-  // poles, then one geometry per step. Its meshes join the scene one per frame, so their buffer uploads
-  // are spread out too. The far facade stays visible until the detail is in.
+  // poles, then one geometry per step. Prepare the completed meshes offscreen and publish
+  // the whole tile together so a moving camera never sees walls or roofs partially drawn.
   const K = new PolyKit();
-  const PARTS = ['W', 'D', 'G', 'O'];
+  const PARTS = ['W', 'D', 'G', 'E', 'O'];
   const meshFor = (T, part) => {
     const B = T[part];
     if (B.empty || (part === 'G' && low)) return null;
-    const m = new THREE.Mesh(B.geometry(), part === 'W' ? wallMat : part === 'D' ? detailMat : part === 'G' ? grillMat : aoMat);
+    const m = new THREE.Mesh(B.geometry(), part === 'W' ? wallMat : part === 'D' ? detailMat : part === 'G' ? grillMat : part === 'E' ? wireMat : aoMat);
     if (part === 'W') { m.receiveShadow = true; m.castShadow = !low && extraShadow; }
     else if (part === 'D') { m.receiveShadow = true; m.castShadow = !low; }
     else if (part === 'O') m.renderOrder = 1;
+    m.geometry.computeBoundingBox();
     m.matrixAutoUpdate = false; m.name = 'houses ' + K.job.t.k;
     return m;
   };
@@ -539,7 +678,9 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
     K.T = J.T;
     while (J.i < t.list.length) {
       const b = t.list[J.i++];
-      polyHouse(K, b, { role: role(b), party: (x, z) => party(x, z, b), groundAt });
+      K.ground = GROUND + (b.groundRise || 0);
+      polyHouse(K, b, { low, streetCls, frontage, role: role(b), party: (x, z) => party(x, z, b), groundAt });
+      K.ground = GROUND;
       if (performance.now() > until) { J.T = K.T; K.T = null; return false; }
     }
     if (!J.poles) { poles(K, t.k); J.poles = true; J.T = K.T; if (performance.now() > until) { K.T = null; return false; } }
@@ -551,12 +692,16 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
     }
     return true;
   };
-  const show = [];   // [tile, mesh] waiting to join the scene, one per frame
+  const show = [];   // completed tiles awaiting their offscreen uploads
   const begin = (t) => { K.job = { t, i: 0, poles: false, p: 0, T: null, out: [] }; };
+  const publish = mesh => {
+    scene.tileBounds?.add(mesh);
+    scene.add(mesh);
+  };
   const drop = (t) => {
-    for (const m of t.meshes) { scene.remove(m); m.geometry.dispose(); }
+    for (const m of t.meshes) { scene.tileBounds?.remove(m); scene.remove(m); m.geometry.dispose(); }
     t.meshes = null;
-    for (let i = show.length - 1; i >= 0; i--) if (show[i][0] === t) show.splice(i, 1);
+    for (let i = show.length - 1; i >= 0; i--) if (show[i].tile === t) show.splice(i, 1);
   };
   const list = [...tiles.values()];
   const last = new THREE.Vector3(Infinity, 0, Infinity), pending = [];
@@ -565,6 +710,43 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
   const BUDGET = 2.5;   // ms of house building per frame
   return {
     stats, tiles: list,
+    addBuildings(records) {
+      const touched = new Set(records.map(insert));
+      for (const tile of touched) {
+        if (!tile) continue;
+        if (tile.meshes) { drop(tile); stats.live--; }
+        if (K.job?.t === tile) { for (const m of K.job.out) m.geometry.dispose(); K.job = null; }
+      }
+      list.length = 0;
+      for (const tile of tiles.values()) list.push(tile);
+      last.x = Infinity;
+    },
+    removeBuildings(records) {
+      const removed = new Set(records), affected = new Set();
+      for (const b of records) {
+        if (!b.bb) continue;
+        const [cx, cz] = centroid(b.pts);
+        affected.add(Math.floor(cx / TILE) + ':' + Math.floor(cz / TILE));
+        const [x0,z0,x1,z1] = b.bb;
+        for (let i = Math.floor(x0/G); i <= Math.floor(x1/G); i++) for (let j = Math.floor(z0/G); j <= Math.floor(z1/G); j++) {
+          const k = gk(i,j), cell = grid.get(k);
+          if (!cell) continue;
+          const at = cell.indexOf(b);
+          if (at >= 0) cell.splice(at,1);
+          if (!cell.length) grid.delete(k);
+        }
+      }
+      for (const key of affected) {
+        const tile = tiles.get(key);
+        if (tile.meshes) { drop(tile); stats.live--; }
+        if (K.job?.t === tile) { for (const m of K.job.out) m.geometry.dispose(); K.job = null; }
+        tile.list = tile.list.filter(b => !removed.has(b));
+        if (!tile.list.length) tiles.delete(key);
+      }
+      list.length = 0;
+      for (const tile of tiles.values()) list.push(tile);
+      last.x = Infinity;
+    },
     update(cam, force = false) {
       if (force || (cam.x - last.x) ** 2 + (cam.z - last.z) ** 2 > 9) {
         last.copy(cam); pending.length = 0; cursor = 0;
@@ -578,15 +760,25 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
         if (K.job && Math.hypot(K.job.t.x - cam.x, K.job.t.z - cam.z) > DROP) K.job = null;
       }
       const start = performance.now();
-      if (force) { for (const [, m] of show) scene.add(m); show.length = 0; }
-      else if (show.length) { const [, m] = show.shift(); scene.add(m); }
-      const until = force ? Infinity : start + BUDGET;
+      if (force) {
+        for (const entry of show) for (const mesh of entry.tile.meshes) publish(mesh);
+        show.length = 0;
+      } else if (show.length) {
+        const entry = show[0], meshes = entry.tile.meshes;
+        if (this.prewarm && entry.uploaded < meshes.length) this.prewarm(meshes[entry.uploaded++]);
+        if (!this.prewarm || entry.uploaded === meshes.length) {
+          show.shift();
+          for (const mesh of meshes) publish(mesh);
+        }
+      }
+      const until = force ? Infinity : start + (stats.live < 5 ? 6.0 : BUDGET);
       while (K.job || cursor < pending.length) {
         if (!K.job) begin(pending[cursor++][1]);
         if (!work(until)) break;
         const t = K.job.t, out = K.job.out; K.job = null;
         t.meshes = out; stats.built++; stats.live++;
-        for (const m of out) if (force) scene.add(m); else show.push([t, m]);
+        if (force) for (const m of out) publish(m);
+        else show.push({ tile: t, uploaded: 0 });
         if (performance.now() > until) break;
       }
       if (!force) stats.maxMs = Math.max(stats.maxMs || 0, Math.round(performance.now() - start));

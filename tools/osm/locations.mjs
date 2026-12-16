@@ -28,6 +28,21 @@ export const LOCATIONS = {
     // its smaller box and its frame origin, which src/locations/patna-junction/geo.js uses
     gameBbox: [25.5975, 85.129, 25.6085, 85.145], lat0: 25.6030, lon0: 85.1370,
   },
+  'central-patna': {
+    // Fraser Road, Dak Bunglow and Exhibition Road up to the Ashok Rajpath frontage.
+    bbox: [25.6075, 85.1265, 25.6205, 85.166], centre: [25.614, 85.146],
+    out: 'tools/osm/cache/central-patna', cache: 'tools/osm/cache/central-patna',
+    layers: ['buildings'],
+    lat0: 25.62, lon0: 85.14,
+  },
+  'bailey-road': {
+    // Not a start location: the Bailey Road / Boring Road belt between the Ganga Path band and Patna Junction,
+    // whose footprints tools/osm/corridor-buildings.mjs adds to the streamed city (city frame, 25.62 N 85.14 E)
+    bbox: [25.600, 85.094, 25.6165, 85.1265], centre: [25.608, 85.11],
+    out: 'tools/osm/cache/bailey-road/out', cache: 'tools/osm/cache/bailey-road',
+    layers: ['buildings', 'poi'],
+    gameBbox: [25.600, 85.094, 25.6165, 85.1265], lat0: 25.62, lon0: 85.14,
+  },
 };
 
 // --loc <id> from argv (default marine-drive), with absolute out / cache paths.

@@ -118,6 +118,8 @@ export class Buckets {
       mesh.matrixAutoUpdate = false; mesh.updateMatrix();
       out.push(mesh);
     }
+    // the meshes own typed copies now; release the JS arrays the rail closures would otherwise retain
+    this.map.clear();
     return out;
   }
 }

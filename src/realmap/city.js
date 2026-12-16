@@ -1,16 +1,15 @@
 // Real OSM building footprints (extruded), procedural infill along the real street grid where OSM has
 // no footprints yet, real shop signboards on facades, the street network and rooftop water tanks.
-import { roadFrame, STREET_WIDTHS } from './network.js';
+import { roadFrame, STREET_WIDTHS, streetWidth, cityStreetProfile } from './network.js';
 import { streetKey } from './data.js';
 import * as THREE from 'three';
 import { Tiles } from './batch.js';
 import { GROUND, ring } from './data.js';
-import { rng } from '../geo.js';
+import { rng } from '../core/geo.js';
 
-const STOREY = 3.2, BAY = 3.6;
-const U_PER_M = 1 / (8 * BAY), V_PER_M = 1 / (8 * STOREY);   // facade texture = 8 bays x 8 storeys
-// Patna facades: lime-washed cream and white, pastel pinks/yellows/greens, raw grey concrete, exposed brick
-const PALETTE = [0xe4dcc6, 0xe2d6b4, 0xe2b4a4, 0xe8c3b8, 0xe6cb7c, 0xdcb766, 0xbcd2b0, 0xc8d49c, 0xb0c6d4, 0xcdbcd2, 0xecc6a2, 0xb3aea4, 0xb27a5c, 0xa8a399];
+const STOREY = 3.2;
+// Authentic Patna facades: weathered chalk lime, dusty sandstone, muted ochre, raw cement, terracotta brick
+const PALETTE = [0xd6cfc2, 0xcbbfaa, 0xc2a898, 0xcab6a6, 0xbeb492, 0xb29e7e, 0xaab4a4, 0xb4b89e, 0xa4b0b8, 0xb6aeb2, 0xc4b098, 0xa29d94, 0x9e6a52, 0x948f87];
 const SHOP_COLS = [['#c8102e', '#ffffff'], ['#ffd400', '#1a1a1a'], ['#0b4f9c', '#ffffff'], ['#0f7b3f', '#ffffff'], ['#f26a1b', '#ffffff'], ['#ffffff', '#b0161d'], ['#5a1d7a', '#ffe680'], ['#111111', '#ffcc33']];
 
 export class SpatialGrid {
@@ -42,16 +41,27 @@ export const insideFootprint = (pts, x, z) => {
 
 // ---------------------------------------------------------------- streets
 export const STREET_W = STREET_WIDTHS;
-export function decodeStreets(list, junctionStreets) {
+export function decodeStreets(list, junctionStreets, widths) {
   return list.filter(([, , flat]) => !junctionStreets?.has(streetKey(flat)))
-    .map(([cls, br, flat, name]) => ({ cls, br, pts: ring(flat), name }));
+    .map(([cls, br, flat, name, way, profile]) => {
+      const s = { cls, br, pts: ring(flat), name }, w = cityStreetProfile(s, widths, profile);
+      if (Number.isInteger(way)) s.sourceWay = way;
+      if (w) {
+        s.w = w[0]; s.wsrc = w[1]; if (w[2]) s.ow = w[2];   // one way along (1) or against (-1) pts
+        if (w[3]) {
+          s.crossSection = w[3];
+          if (!s.name) s.name = w[3].kind === 'atal-main' ? 'Atal Path' : 'Atal Path Service Road';
+        }
+      }
+      return s;
+    });
 }
 export function buildStreets(streets, T, groundAt) {
   const col = new THREE.Color();
   for (const s of streets) {
     if (s.br) continue; // Elevated ways are built by the bridge renderer.
-    const w = STREET_W[s.cls] / 2;
-    col.setHex(s.cls <= 1 ? 0x4a4b4e : s.cls <= 3 ? 0x5c5b58 : 0x6d6a63);
+    const w = streetWidth(s) / 2;
+    col.setHex(s.cls <= 1 ? 0x26282e : s.cls <= 3 ? 0x2f3238 : 0x393c43);
     const frames = roadFrame(s.pts);
     const heights = s.pts.map(([x, z]) => groundAt(x, z) + 0.047 - s.cls * 0.004);
     const edge = (i, side) => [s.pts[i][0] + frames[i][0] * w * side,
@@ -65,163 +75,10 @@ export function buildStreets(streets, T, groundAt) {
   }
 }
 
-// The baked street surface (tools/osm/streetmesh.mjs): every way buffered to its width and unioned, so
-// junctions are merged shapes instead of overlapping ribbons. Layers are disjoint and lie in one plane
-// just above the ground; triangles that span a fold in the terrain are split until they follow it.
-const STREET_LAYERS = [0x4a4b4e, 0x5c5b58, 0x6d6a63, 0x8b8272, 0xbbb7a8, 0x9a958b];   // arterial, street, lane, dusty edge, paint, footpath
-const FOOTPATH_LAYER = 5, KERB = 0.1;   // footpaths stand a kerb's height above the carriageway
-// soft(x, z): the ground there is sand, scrub or farmland, where a mapped way is an earth track, not asphalt
-export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift = 0.05) {
-  const view = new DataView(buffer);
-  if (String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3)) !== 'STM1') throw new Error('Unreadable street mesh');
-  const size = view.getUint16(4, true), count = view.getUint32(8, true), colors = STREET_LAYERS.map(hex => new THREE.Color(hex));
-  const track = new THREE.Color(0xa08f70), shade = (i, x, z) => (i > 0 && i !== FOOTPATH_LAYER && soft(x, z) ? track : colors[i]);
-  const kerbFace = new THREE.Color(0x77736b);
-  let o = 12, triangles = 0, kerbs = 0;
-  const walk = new Map();   // tile key -> the source triangles, for liftAt (what a foot stands on)
-  for (let t = 0; t < count; t++) {
-    const x0 = view.getInt16(o, true) * size, z0 = view.getInt16(o + 2, true) * size, n = view.getUint32(o + 4, true), ni = view.getUint32(o + 8, true); o += 12;
-    const batch = T.get(x0 + size / 2, z0 + size / 2, 'street');
-    const X = new Float32Array(n), Z = new Float32Array(n), Y = new Float32Array(n), slot = new Int32Array(n).fill(-1), layer = new Uint8Array(n);
-    for (let i = 0; i < n; i++, o += 6) {
-      X[i] = x0 + (view.getUint16(o, true) - 2) / 10; Z[i] = z0 + (view.getUint16(o + 2, true) - 2) / 10; layer[i] = view.getUint8(o + 4);
-      Y[i] = groundAt(X[i], Z[i]);
-    }
-    const up = (i) => lift + (layer[i] === FOOTPATH_LAYER ? KERB : 0);
-    const wide = n > 65535, corner = (i) => (slot[i] >= 0 ? slot[i] : (slot[i] = batch.vert(X[i], Y[i] + up(i), Z[i], 0, 1, 0, 0, 0, shade(layer[i], X[i], Z[i]))));
-    const emit = (a, b, c) => { batch.idx.push(a, b, c); triangles++; };
-    // split while the ground under an edge midpoint leaves the triangle's plane
-    const drape = (ax, ay, az, ia, bx, by, bz, ib, cx, cy, cz, ic, color, depth, lf) => {
-      const abx = (ax + bx) / 2, abz = (az + bz) / 2, bcx = (bx + cx) / 2, bcz = (bz + cz) / 2, cax = (cx + ax) / 2, caz = (cz + az) / 2;
-      const ab = groundAt(abx, abz), bc = groundAt(bcx, bcz), ca = groundAt(cax, caz);
-      if (depth === 0 || (Math.abs(ab - (ay + by) / 2) < 0.03 && Math.abs(bc - (by + cy) / 2) < 0.03 && Math.abs(ca - (cy + ay) / 2) < 0.03)) {
-        emit(ia < 0 ? batch.vert(ax, ay + lf, az, 0, 1, 0, 0, 0, color) : ia, ib < 0 ? batch.vert(bx, by + lf, bz, 0, 1, 0, 0, 0, color) : ib, ic < 0 ? batch.vert(cx, cy + lf, cz, 0, 1, 0, 0, 0, color) : ic);
-        return;
-      }
-      const iab = batch.vert(abx, ab + lf, abz, 0, 1, 0, 0, 0, color), ibc = batch.vert(bcx, bc + lf, bcz, 0, 1, 0, 0, 0, color), ica = batch.vert(cax, ca + lf, caz, 0, 1, 0, 0, 0, color);
-      drape(ax, ay, az, ia, abx, ab, abz, iab, cax, ca, caz, ica, color, depth - 1, lf);
-      drape(abx, ab, abz, iab, bx, by, bz, ib, bcx, bc, bcz, ibc, color, depth - 1, lf);
-      drape(cax, ca, caz, ica, bcx, bc, bcz, ibc, cx, cy, cz, ic, color, depth - 1, lf);
-      drape(abx, ab, abz, iab, bcx, bc, bcz, ibc, cax, ca, caz, ica, color, depth - 1, lf);
-    };
-    const tris = [];
-    walk.set(Math.floor(x0 / size) + ':' + Math.floor(z0 / size), { x0, z0, X, Z, layer, tris, cells: null });
-    const walkEdges = new Map();   // footpath triangle edges: the ones used once are the kerb line (or a tile cut)
-    for (let k = 0; k < ni; k += 3) {
-      let a = wide ? view.getUint32(o + k * 4, true) : view.getUint16(o + k * 2, true);
-      let b = wide ? view.getUint32(o + k * 4 + 4, true) : view.getUint16(o + k * 2 + 2, true);
-      const c = wide ? view.getUint32(o + k * 4 + 8, true) : view.getUint16(o + k * 2 + 4, true);
-      // wind to face up: ((b - a) x (c - a)).y > 0
-      if ((Z[b] - Z[a]) * (X[c] - X[a]) - (X[b] - X[a]) * (Z[c] - Z[a]) < 0) { const swap = a; a = b; b = swap; }
-      tris.push(a, b, c);
-      if (layer[a] === FOOTPATH_LAYER) for (const [p, q] of [[a, b], [b, c], [c, a]]) { const key = p < q ? p * n + q : q * n + p; walkEdges.set(key, walkEdges.has(key) ? -1 : p * n + q); }
-      const flat = Y[a] === Y[b] && Y[b] === Y[c] && Math.max(Math.abs(X[a] - X[b]), Math.abs(X[b] - X[c]), Math.abs(Z[a] - Z[b]), Math.abs(Z[b] - Z[c])) < 20;
-      if (flat) emit(corner(a), corner(b), corner(c));
-      else drape(X[a], Y[a], Z[a], corner(a), X[b], Y[b], Z[b], corner(b), X[c], Y[c], Z[c], corner(c), shade(layer[a], X[a], Z[a]), 5, up(a));
-    }
-    // kerb faces down from the footpath to the carriageway, skipping the straight tile cuts
-    const onCut = (i) => Math.abs(X[i] - x0) < 0.25 || Math.abs(X[i] - x0 - size) < 0.25 || Math.abs(Z[i] - z0) < 0.25 || Math.abs(Z[i] - z0 - size) < 0.25;
-    for (const e of walkEdges.values()) {
-      if (e < 0) continue;
-      const p = Math.floor(e / n), q = e % n;
-      if (onCut(p) && onCut(q) && (Math.abs(X[p] - X[q]) < 0.05 || Math.abs(Z[p] - Z[q]) < 0.05)) continue;
-      const dx = X[q] - X[p], dz = Z[q] - Z[p], L = Math.hypot(dx, dz) || 1, nx = dz / L, nz = -dx / L;   // outward of a CCW-from-above ring
-      const top = lift + KERB, bot = lift - 0.04;
-      const i0 = batch.vert(X[p], Y[p] + top, Z[p], nx, 0, nz, 0, 0, kerbFace), i1 = batch.vert(X[q], Y[q] + top, Z[q], nx, 0, nz, 0, 0, kerbFace);
-      const i2 = batch.vert(X[q], Y[q] + bot, Z[q], nx, 0, nz, 0, 0, kerbFace), i3 = batch.vert(X[p], Y[p] + bot, Z[p], nx, 0, nz, 0, 0, kerbFace);
-      emit(i0, i2, i1); emit(i0, i3, i2); emit(i0, i1, i2); emit(i0, i2, i3); kerbs++;
-    }
-    o += ni * (wide ? 4 : 2); if (o % 4) o += 4 - o % 4;
-  }
-  // Height of the drawn street surface above the ground at (x, z) (lift, plus the kerb on a footpath), or null
-  // off the streets. Physics stands bodies on the bare ground; feet use this so they land on the visible paving.
-  const CELL = 4;
-  const liftAt = (x, z) => {
-    const t = walk.get(Math.floor(x / size) + ':' + Math.floor(z / size));
-    if (!t) return null;
-    const { X, Z, tris } = t, n = Math.ceil(size / CELL);
-    if (!t.cells) {
-      t.cells = new Map();
-      for (let k = 0; k < tris.length; k += 3) {
-        const a = tris[k], b = tris[k + 1], c = tris[k + 2];
-        const i0 = Math.max(0, Math.floor((Math.min(X[a], X[b], X[c]) - t.x0) / CELL)), i1 = Math.min(n - 1, Math.floor((Math.max(X[a], X[b], X[c]) - t.x0) / CELL));
-        const j0 = Math.max(0, Math.floor((Math.min(Z[a], Z[b], Z[c]) - t.z0) / CELL)), j1 = Math.min(n - 1, Math.floor((Math.max(Z[a], Z[b], Z[c]) - t.z0) / CELL));
-        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const key = i * n + j; let l = t.cells.get(key); if (!l) t.cells.set(key, l = []); l.push(k); }
-      }
-    }
-    const list = t.cells.get(Math.floor((x - t.x0) / CELL) * n + Math.floor((z - t.z0) / CELL));
-    if (!list) return null;
-    for (const k of list) {
-      const a = tris[k], b = tris[k + 1], c = tris[k + 2];
-      const d1 = (x - X[b]) * (Z[a] - Z[b]) - (X[a] - X[b]) * (z - Z[b]);
-      const d2 = (x - X[c]) * (Z[b] - Z[c]) - (X[b] - X[c]) * (z - Z[c]);
-      const d3 = (x - X[a]) * (Z[c] - Z[a]) - (X[c] - X[a]) * (z - Z[a]);
-      if ((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)) continue;
-      return lift + (t.layer[a] === FOOTPATH_LAYER ? KERB : 0);
-    }
-    return null;
-  };
-  return { tiles: count, triangles, kerbs, liftAt };
-}
+export { buildStreetSurface } from './street-surface.js';
 
-// ---------------------------------------------------------------- buildings
-// rec: { pts (CCW), h, type, name, osm }
-// far LOD: one quad per wall, whole bays per wall (no stretching), inset `inset` m so the near detail
-// (src/realmap/houses.js, built at the true footprint) covers it without a swap
-export function insetRing(pts, d) {
-  const n = pts.length; if (!d) return pts;
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const p = pts[(i + n - 1) % n], c = pts[i], q = pts[(i + 1) % n];
-    const l1 = Math.hypot(c[0] - p[0], c[1] - p[1]) || 1, l2 = Math.hypot(q[0] - c[0], q[1] - c[1]) || 1;
-    // outward normals of the two edges (CCW): (dz, -dx)
-    const n1x = (c[1] - p[1]) / l1, n1z = -(c[0] - p[0]) / l1, n2x = (q[1] - c[1]) / l2, n2z = -(q[0] - c[0]) / l2;
-    let mx = n1x + n2x, mz = n1z + n2z; const ml = Math.hypot(mx, mz);
-    if (ml < 1e-3) { out.push(c); continue; }
-    mx /= ml; mz /= ml; const k = Math.min(3, 1 / Math.max(0.35, mx * n1x + mz * n1z));
-    out.push([c[0] - mx * d * k, c[1] - mz * d * k]);
-  }
-  return out;
-}
-function extrude(T, b, col, base = GROUND - 0.4, inset = 0) {
-  const pts = insetRing(b.pts, inset), n = pts.length, top = GROUND + b.h - (inset ? 0.06 : 0);
-  let cx = 0, cz = 0; for (const p of pts) { cx += p[0]; cz += p[1]; } cx /= n; cz /= n;
-  const B = T.get(cx, cz, 'bld');
-  const parapet = b.spec ? Math.max(0, b.spec.parapet - 0.08) : b.type === 4 || b.type === 7 ? 0 : 0.9;
-  for (let i = 0; i < n; i++) {
-    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], L = Math.hypot(bx - ax, bz - az);
-    if (L < 0.05) continue;
-    const bays = Math.max(1, Math.round(L / BAY)), u0 = ((i * 3) % 8) / 8, u1 = u0 + bays / 8;
-    const want = [(bz - az) / L, 0, -(bx - ax) / L];     // outward for CCW (x, z)
-    const v0 = (base - GROUND) * V_PER_M, v1 = (top + parapet - GROUND) * V_PER_M;
-    B.quad([ax, base, az], [bx, base, bz], [bx, top + parapet, bz], [ax, top + parapet, az], want, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], col);
-  }
-  // ground-floor shop fronts (shutters / open shops) on commercial buildings
-  if (b.type === 3 || b.shop) {
-    const S = T.get(cx, cz, 'shop'); let u = 0;
-    for (let i = 0; i < n; i++) {
-      const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], L = Math.hypot(bx - ax, bz - az);
-      if (L < 3) continue;
-      const ox = (bz - az) / L * 0.06, oz = -(bx - ax) / L * 0.06, y0 = GROUND, y1 = GROUND + 3.0;
-      const u0 = u + (b.seed || 0), u1 = u0 + L / 3.6; u = u1;
-      S.quad([ax + ox, y0, az + oz], [bx + ox, y0, bz + oz], [bx + ox, y1, bz + oz], [ax + ox, y1, az + oz], [ox, 0, oz], [[u0 / 4, 0], [u1 / 4, 0], [u1 / 4, 1], [u0 / 4, 1]]);
-    }
-  }
-  // flat roof (slightly darker; uv points at a window-free texel)
-  const contour = pts.map((p) => new THREE.Vector2(p[0], p[1]));
-  let tris;
-  try { tris = THREE.ShapeUtils.triangulateShape(contour, []); } catch { tris = []; }
-  const rc = col.clone().multiplyScalar(b.type === 4 ? 0.7 : 0.82);
-  const i0 = B.count;
-  for (const p of pts) B.vert(p[0], top, p[1], 0, 1, 0, 0.004, 0.992, rc);
-  for (const [a, bb, c] of tris) {
-    const A = pts[a], Bp = pts[bb], Cp = pts[c];
-    const ny = (Bp[1] - A[1]) * (Cp[0] - A[0]) - (Bp[0] - A[0]) * (Cp[1] - A[1]);
-    if (ny > 0) B.idx.push(i0 + a, i0 + bb, i0 + c); else B.idx.push(i0 + a, i0 + c, i0 + bb);
-  }
-  return [cx, cz];
-}
-
+export { insetRing } from './building-surface.js';
+import { extrude } from './building-surface.js';
 export function decodeBuildings(list) {
   return list.map(([type, hdm, tagged, flat, name]) => ({ type, h: hdm / 10, tagged, pts: ring(flat), name, osm: true }));
 }
@@ -329,14 +186,16 @@ export function infill({ buildings, streets, land, road, R, citySide, maxDist = 
   return out;
 }
 
-export function buildBuildings(list, T, R, groundAt = null, inset = 0) {
+export function buildBuildings(list, T, R, groundAt = null, inset = 0, baking = false) {
   const col = new THREE.Color(), tanks = [];
   for (const b of list) {
+    if (b.visualReplacement) continue;
     if (b.spec) col.setHex(b.spec.kind === 'shed' ? 0x9a978f : b.spec.kind === 'brick' ? 0xb27a5c : b.spec.kind === 'cement' ? 0xa9a59d : b.spec.paint);
     else col.setHex(b.type === 5 ? (R() < 0.5 ? 0xf0e6d2 : 0xe6b36a) : b.type === 4 ? 0x9a978f : PALETTE[(R() * PALETTE.length) | 0]);
     col.multiplyScalar(0.9 + R() * 0.14);
     b.seed = Math.floor(R() * 4);
     let base = GROUND - 0.4; if (groundAt) for (const [x, z] of b.pts) base = Math.min(base, groundAt(x, z) - 0.4);
+    if (baking) { b.color = col.toArray(); b.base = base; }
     const [cx, cz] = extrude(T, b, col, base, b.noDetail ? 0 : inset);
     if ((b.noDetail || !inset) && (b.type === 0 || b.type === 1 || b.type === 2) && R() < 0.62 && insideFootprint(b.pts, cx, cz)) tanks.push([cx + (R() - 0.5) * 2, GROUND + b.h, cz + (R() - 0.5) * 2]);
   }
@@ -354,7 +213,7 @@ export function buildTanks(tanks) {
 // ---------------------------------------------------------------- signboards
 // Places a sign with the real OSM name on the facade nearest each POI, facing the closest street.
 // POIs with no footprint nearby get a small two-storey shop building at their real location.
-export function placeSigns(pois, buildings, streetGrid, R) {
+export function placeSigns(pois, buildings, streetGrid, R, { mappedOnly = false } = {}) {
   const grid = new SpatialGrid(40);
   buildings.forEach((b) => { const [x0, z0, x1, z1] = bbox(b.pts); grid.addBox(x0, z0, x1, z1, b); });
   const extra = [], signs = [];
@@ -373,6 +232,10 @@ export function placeSigns(pois, buildings, streetGrid, R) {
     let pick = null, ps = 1e9;
     for (const b of grid.around(p.x, p.z, 30)) {
       const pts = b.pts, n = pts.length;
+      if (mappedOnly && !insideFootprint(pts, p.x, p.z)) {
+        const match = b.name && b.name.toLowerCase() === p.n.toLowerCase();
+        if (!match) continue;
+      }
       for (let i = 0; i < n; i++) {
         const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], L = Math.hypot(bx - ax, bz - az);
         if (L < 3.2) continue;
@@ -386,6 +249,7 @@ export function placeSigns(pois, buildings, streetGrid, R) {
       }
     }
     if (!pick) {
+      if (mappedOnly) continue;
       // no mapped footprint: a small shop at the real spot, front to the street
       let fx = 1, fz = 0;
       if (st && st[2] > 0.5) { fx = st[0] / st[2]; fz = st[1] / st[2]; }
@@ -406,9 +270,9 @@ export function placeSigns(pois, buildings, streetGrid, R) {
     const width = Math.min(pick.L - 0.6, Math.max(3.2, 2 + p.n.length * 0.46), 11);
     let t = Math.max(width / 2 + 0.2, Math.min(pick.L - width / 2 - 0.2, pick.t));
     const x = pick.ax + pick.ux * t + pick.nx * 0.18, z = pick.az + pick.uz * t + pick.nz * 0.18;
-    const yBase = GROUND + 3.1 + slot * 1.7;
-    if (yBase + 1.2 > GROUND + pick.b.h) continue;
-    signs.push({ p, x, z, y: yBase, w: width, h: 1.5, nx: pick.nx, nz: pick.nz, col: colourFor(p, R) });
+    const yBase = GROUND + (mappedOnly ? 2.4 : 3.1) + slot * 1.7;
+    if (yBase + (mappedOnly ? .65 : 1.2) > GROUND + pick.b.h) continue;
+    signs.push({ p, x, z, y: yBase, w: width, h: mappedOnly ? .8 : 1.5, nx: pick.nx, nz: pick.nz, col: colourFor(p, R) });
   }
   return { signs, extra };
 }
@@ -447,7 +311,7 @@ export function buildSignMeshes(signs) {
         fit(hi, 480, 38, 'bold', '"Kohinoor Devanagari", "Noto Sans Devanagari", sans-serif'); g.fillText(hi, X + 256, Y + 96);
       } else { fit(name, 480, 64); g.fillText(name, X + 256, Y + 66); }
       // geometry: quad facing (nx, nz)
-      const ux = -s.nz, uz = s.nx;   // left-to-right when facing the sign
+      const ux = s.nz, uz = -s.nx;   // left-to-right for a viewer facing the sign (looking along -n)
       const hw = s.w / 2, y0 = s.y, y1 = s.y + s.h;
       const i0 = pos.length / 3;
       pos.push(s.x - ux * hw, y0, s.z - uz * hw, s.x + ux * hw, y0, s.z + uz * hw, s.x + ux * hw, y1, s.z + uz * hw, s.x - ux * hw, y1, s.z - uz * hw);
@@ -472,26 +336,57 @@ export function buildSignMeshes(signs) {
   return meshes;
 }
 
-// Shop-front strip texture: 4 bays per repeat, a mix of rolling shutters and lit open shops.
+// Shop-front strip texture: 4 bays per repeat, a mix of weathered shutters and recessed Indian market interiors.
 export function shopTextures() {
   const W = 1024, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
   const e = document.createElement('canvas'); e.width = W; e.height = H;
   const g = c.getContext('2d'), ge = e.getContext('2d');
   ge.fillStyle = '#000'; ge.fillRect(0, 0, W, H);
-  const goods = ['#c43b2c', '#e0b03a', '#2f6db0', '#3c8f4a', '#d77a2a', '#8e3d8e', '#f2efe6'];
+  const goods = ['#8a7860', '#6d583d', '#968f80', '#743e35', '#445a47', '#384c5e', '#a18248', '#5e4d41'];
+  const signs = [['#962b2b', '#f2ece0'], ['#244d7a', '#f2ece0'], ['#265c3e', '#f2ece0'], ['#b9932f', '#221810']];
+  const names = ['पटना साइकिल स्टोर', 'मगध लिट्टी चोखा', 'गंगा मेडिकल हॉल', 'बिहार चाय भंडार'];
   for (let k = 0; k < 4; k++) {
     const X = k * 256;
-    g.fillStyle = '#5a5650'; g.fillRect(X, 0, 256, H);              // pillars / lintel
-    g.fillStyle = '#3e3b37'; g.fillRect(X, 0, 256, 30);
+    g.fillStyle = '#756f64'; g.fillRect(X, 0, 256, H);              // pillars / lintel
+    g.fillStyle = '#4c4740'; g.fillRect(X, 0, 256, 30);
+    const [bg, fg] = signs[k];
+    g.fillStyle = bg; g.fillRect(X + 10, 4, 236, 22);
+    g.fillStyle = fg;
+    g.font = 'bold 17px "Kohinoor Devanagari", "Noto Sans Devanagari", sans-serif';
+    g.textAlign = 'center';
+    g.fillText(names[k], X + 128, 21, 218);
+    for (const x of [16, 237]) g.fillRect(X + x, 9, 3, 12);
+    g.fillStyle = 'rgba(70,58,42,.24)'; g.fillRect(X + 10, 21, 236, 5);
     const open = k === 1 || k === 3;
     if (!open) {
-      for (let y = 34; y < H - 6; y += 6) { g.fillStyle = y % 12 ? '#8c8f92' : '#73767a'; g.fillRect(X + 12, y, 232, 6); }
-      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(X + 12, H - 14, 232, 8);
+      const base = k === 0 ? '#6e726e' : '#526258';
+      g.fillStyle = base; g.fillRect(X + 12, 34, 232, H - 38);
+      for (let y = 34; y < H - 6; y += 6) { g.fillStyle = y % 12 ? '#7b7f7b' : '#616562'; g.fillRect(X + 12, y, 232, 5); }
+      g.fillStyle = 'rgba(42,36,28,.35)'; g.fillRect(X + 12, H - 22, 232, 18);
     } else {
-      g.fillStyle = '#2a2420'; g.fillRect(X + 12, 34, 232, H - 40);
-      for (let r = 0; r < 4; r++) for (let q = 0; q < 9; q++) { g.fillStyle = goods[(r * 3 + q * 5 + k) % goods.length]; g.fillRect(X + 18 + q * 25, 44 + r * 46, 20, 34); }
-      ge.fillStyle = '#ffd9a0'; ge.globalAlpha = 0.75; ge.fillRect(X + 12, 34, 232, H - 40); ge.globalAlpha = 1;
-      g.fillStyle = 'rgba(255,240,200,.15)'; g.fillRect(X + 12, 34, 232, 10);
+      const dg = g.createLinearGradient(0, 34, 0, H - 6);
+      dg.addColorStop(0, '#0c0b09'); dg.addColorStop(0.55, '#191511'); dg.addColorStop(1, '#26201a');
+      g.fillStyle = dg; g.fillRect(X + 12, 34, 232, H - 40);
+      for (let r = 0; r < 3; r++) {
+        g.fillStyle = '#47392b'; g.fillRect(X + 16, 78 + r * 34, 224, 4);
+        for (let q = 0; q < 9; q++) { g.fillStyle = goods[(r * 3 + q * 5 + k) % goods.length]; g.fillRect(X + 20 + q * 24, 56 + r * 34, 16, 22); }
+      }
+      g.fillStyle = '#4c3e30'; g.fillRect(X + 12, 186, 232, 64);
+      g.fillStyle = '#2e383b'; g.fillRect(X + 16, 198, 224, 24);
+      g.fillStyle = '#756654'; g.fillRect(X + 12, 184, 232, 6);
+      g.fillStyle = '#6f7370'; g.fillRect(X + 12, 34, 232, 22);
+      // Brass tea urn or a steel griddle, with terracotta cups along the ledge.
+      g.fillStyle = '#292623'; g.fillRect(X + 28, 177, 72, 7);
+      g.fillStyle = k === 3 ? '#b68a54' : '#79736d';
+      g.fillRect(X + 36, k === 3 ? 135 : 168, 55, k === 3 ? 42 : 9);
+      g.fillStyle = '#e3d2b0'; g.fillRect(X + 39, k === 3 ? 135 : 168, 4, k === 3 ? 40 : 8);
+      for (let j = 0; j < 7; j++) {
+        const x = X + 124 + j * 15;
+        g.fillStyle = '#b86539'; g.fillRect(x, 173, 9, 11);
+        g.fillStyle = '#eda878'; g.fillRect(x - 1, 172, 11, 2);
+      }
+      ge.fillStyle = '#3b2d1c'; ge.fillRect(X + 16, 56, 224, 128);
+      ge.fillStyle = '#ffdfb0'; ge.fillRect(X + 34, 58, 188, 7);
     }
   }
   const mk = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return t; };

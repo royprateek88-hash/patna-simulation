@@ -4,6 +4,7 @@
 // weather.rain / fog) stands in, so the old keys keep working. ?envtest makes ENV authoritative for headless tests.
 import * as THREE from 'three';
 import { ENV } from './env.js';
+import { WINDOW_GLSL } from '../realmap/batch.js';
 
 // ---------------------------------------------------------------- lights
 // One shared uniform: the lamp level the world was last set to (world.setNight). Each lamp / bulb / window
@@ -19,7 +20,7 @@ const GATE = /* glsl */`
     return smoothstep(th, th + 0.1, uLampLevel);
   }`;
 const patched = new WeakSet();
-export function waveMaterial(mat, { thela = false } = {}) {
+export function waveMaterial(mat, { thela = false, windows = false } = {}) {
   if (!mat || patched.has(mat)) return mat;
   patched.add(mat);
   const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey?.bind(mat);
@@ -35,11 +36,21 @@ export function waveMaterial(mat, { thela = false } = {}) {
           vWavePos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWaveCell = 5.0;
         #endif`);
     const open = thela ? ' * uThelaOpen' : '';
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GATE);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GATE + (windows ? WINDOW_GLSL : ''));
     if (basic) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight *= waveGate()${open};\n#include <opaque_fragment>`);
-    else sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance *= waveGate()${open};`);
+    else sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      ${windows ? `
+        float windowLight = max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b));
+        if (uLampLevel > .01 && windowLight > .001) {
+          vec2 along = vec2(vWavePos.x * vWN.z - vWavePos.z * vWN.x, vWavePos.y);
+          vec2 withinBay = fract(vEmissiveMapUv * 8.);
+          vec2 cell = floor(along / vec2(3.6, 3.2) - withinBay + .5);
+          vec3 room = roomEmission(cell + floor(vWavePos.xz / 52.) * vec2(5.0, 3.0));
+          totalEmissiveRadiance = windowLight * room;
+        }` : ''}
+      totalEmissiveRadiance *= waveGate()${open};`);
   };
-  mat.customProgramCacheKey = () => (prevKey ? prevKey() : '') + (thela ? '|waveT' : '|wave');
+  mat.customProgramCacheKey = () => (prevKey ? prevKey() : '') + (windows ? '|waveW' : thela ? '|waveT' : '|wave');
   mat.needsUpdate = true;
   return mat;
 }
@@ -138,6 +149,8 @@ export function createCityLife({ world, traffic, crowd, weather, envtest = false
       // monsoon: bikers pull over under flyover / bridge decks and wait it out
       E.rainPark = sm(L.rain, 0.25, 0.6);
       E.overhead ||= (x, z, y = -1e9) => { const d = world.overheadAt?.(x, z); return d != null && d > y + 3; };
+      if (world.trafficSurfaceAt) E.canShelter ||= (x, z, y, radius) =>
+        !world.trafficSurfaceAt(x, z, y, radius) && !world.bounds(x, z, radius, false, x, y);
       E.fogLamp = L.fogLamp;
       traffic.lights = L.head;
     }

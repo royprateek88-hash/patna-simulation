@@ -5,17 +5,18 @@
 // Heights live in a 10 m grid (river-model.js) that replaces the 20 m Terrain in the river region, so
 // everything here is walkable through terrain.at / groundAt.
 import * as THREE from 'three';
-import { A, pbrTop } from '../assets.js';
-import * as TX from '../tex.js';
-import { countryBoat, naavMaterial, naavBoatman, NAAV_DRAFT } from '../patna.js';   // [rx-water]
+import { A, pbrTop } from '../core/assets.js';
+import * as TX from '../core/tex.js';
+import { countryBoat, naavMaterial, naavBoatman, NAAV_DRAFT } from '../world/patna-props.js';   // [rx-water]
+import { createBoatman } from './boatman.js';
 import { buildRiverLife } from './river-life.js';   // [rx-water]
-import { tintPatch } from '../geo.js';   // [rx-water]
-import { WET, WU, waterY as liveWaterY } from '../env/wet.js';   // [wet] seasonal level, rain-soaked sand
-import { box, cyl, paint, merge, rng } from '../geo.js';
+import { tintPatch } from '../core/geo.js';   // [rx-water]
+import { WET, WU, LEVEL_MAX, waterY as liveWaterY } from '../env/wet.js';   // [wet] seasonal level, rain-soaked sand
+import { box, cyl, paint, merge, rng } from '../core/geo.js';
 import { Tiles } from './batch.js';
 import { GROUND, WATER_Y, CW_OUT, PARAPET } from './data.js';
 import { RiverModel, G2 } from './river-model.js';
-import { splatMaterial, pitchingMaterial as stonePitching, NOISE_GLSL } from '../ground-pbr.js';   // [rx-ground]
+import { splatMaterial, pitchingMaterial as stonePitching, NOISE_GLSL } from '../render/ground-pbr.js';   // [rx-ground]
 import { impostorCard, impostorMaterial, treeMatrix, pickSpecies, speciesTint } from './trees.js';   // [rx-ground]
 import { promenadeAt, PU1 as PROM_U1, PY as PROM_Y, BANK_TOP, LEDGE as PROM_LEDGE } from './promenade.js';   // real-life
 
@@ -80,6 +81,9 @@ export function ghatSites(poiGhats, eb, blocked = () => false) {
         if (best >= 0) break;
       }
       if (best >= 0) i = best;
+      // nowhere near has room for a flight: no ghat there (a gate onto steps that cannot fit would open the
+      // parapet onto a sheer drop or leave an opening with nothing behind it)
+      if (eb.b[i] !== 1 && !fits(i)) return;
     }
     const uMax = firstBlock(i);
     if (i < 30 || i > eb.n - 30) return;                     // beyond the road ends (turnaround pads)
@@ -120,10 +124,53 @@ export function riverRoadOptions(sites) {
 }
 
 // ------------------------------------------------------------------------------------------------
-export function buildRiverside(scene, { land, terrain, eb, sites, stream, quality = {}, R = rng(20251205), band = {} }) {
+// The far-bank raster used to put every settlement at sandbar height,
+// which submerged even inland blocks in the seasonal building mask.
+// Estimate a low terrace only along mapped village streets. Taper the
+// land back into the floodplain before reaching the channel.
+function settleFarBank(M, streets, terrain) {
+  const { x0, z0, NX, NZ, R, H, D, main } = M;
+  const { nx, nz, G } = terrain;
+  const distance = new Uint8Array(nx*nz).fill(255);
+  const tiles = new Set();
+  for (const road of streets) {
+    if (road.br || road.cls>4 || road.pts[0][0]<500) continue;
+    for (let i=1; i<road.pts.length; i++) {
+      const [x,z]=road.pts[i-1], [a,b]=road.pts[i];
+      const n=Math.max(1, Math.ceil(Math.hypot(a-x,b-z)/G));
+      for (let j=0; j<=n; j++) {
+        const u=x+(a-x)*j/n-x0, v=z+(b-z)*j/n-z0;
+        const ci=Math.round(u/G), cj=Math.round(v/G);
+        if (ci<0 || ci>=nx || cj<0 || cj>=nz) continue;
+        const k=ci*2*NZ+cj*2;
+        if (!R[k] || main[k]) continue;
+        for (let p=Math.max(0,ci-9); p<=Math.min(nx-1,ci+9); p++) {
+          for (let q=Math.max(0,cj-9); q<=Math.min(nz-1,cj+9); q++) {
+            const d=Math.sqrt((p*G-u)**2+(q*G-v)**2);
+            if (d<distance[p*nz+q]) distance[p*nz+q]=d;
+          }
+        }
+      }
+    }
+  }
+  for (let i=0; i<NX; i++) for (let j=0; j<NZ; j++) {
+    const k=i*NZ+j;
+    if (!R[k] || main[k]) continue;
+    const a=i>>1, b=j>>1, c=Math.min(nx-1,a+(i&1)), d=Math.min(nz-1,b+(j&1));
+    const dist=(distance[a*nz+b]+distance[a*nz+d]+distance[c*nz+b]+distance[c*nz+d])*.25;
+    if (dist>=200) continue;
+    tiles.add(Math.floor(i*G2/1000)+':'+Math.floor(j*G2/1000));
+    const w=smooth(180,85,Math.min(180,dist))*smooth(-15,-110,D[k]);
+    H[k]+=(WATER_Y+LEVEL_MAX+.45-H[k])*w;
+  }
+  return {tiles, near:(x,z)=>distance[Math.round((x-x0)/G)*nz+Math.round((z-z0)/G)]<100};
+}
+
+export function buildRiverside(scene, { land, terrain, eb, streets, sites, stream, quality = {}, R = rng(20251205), band = {} }) {
   const t0 = performance.now();
-  const M = new RiverModel(land, eb);
+  const M = new RiverModel(land, eb, streets, terrain);
   const { NX, NZ, H, D } = M;
+  const settlements = settleFarBank(M, streets || [], terrain);
   const add = (m, range) => { scene.add(m); if (range) stream.add(m, range); return m; };
   const rr = (a, b) => a + R() * (b - a);
   const local = (g, x, z) => ({ u: (x - g.ox) * g.nx + (z - g.oz) * g.nz, w: (x - g.ox) * g.tx + (z - g.oz) * g.tz });
@@ -201,11 +248,16 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
   // ---------- floodplain / diara / channel bed mesh (1 km tiles, 10 m grid) ----------
   const fieldMat = floodplainMaterial();
   // [rx-ground] per-vertex layer weights for the PBR splat: (sand, wet sand / silt, grass, channel mud)
+  // Planted diara around the curved channel opposite the convention centre.
+  // Blend into the regional mask beyond the sampled bend.
+  const diara = (x,z) => x<390 || x>1100 || z<0 || z>1000 ? 0 :
+    smooth(390,480,x)*smooth(1100,900,x)*smooth(0,150,z)*smooth(1000,800,z);
   const gwAt = (x, z, d, dr, mainK) => {
     const s = d - M.beach(x, z);
     const n2 = 0.5 + 0.5 * Math.sin(x * 0.0093 + z * 0.0051 + Math.sin(z * 0.0031) * 2) * Math.sin(z * 0.0079 - x * 0.0047);
     let grass = smooth(0.55, 0.85, n2) * smooth(30, 60, dr) * smooth(-20, -60, s) * 0.6;
     grass = Math.max(grass, (mainK ? 0.25 * smooth(700, 1600, dr) : 0.8) * smooth(-30, -160, s));
+    grass = Math.max(grass,diara(x,z)*smooth(-5,-32,s)*.92);
     const wet = smooth(-16, -1, s), mud = smooth(1, 8, s);
     return [Math.max(0.05, 1 - grass - wet), wet, grass, mud];
   };
@@ -224,16 +276,33 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
   };
   const PER = 50;   // 20 m cells per 1 km tile
   const FP_KEEP = band.floodplain ?? 3200, FP_FINE = band.floodplainFine ?? 1400;   // metres from the road (location band)
-  let fpTris = 0;
+  const floodTiles = [];
   for (let TI = 0; TI * PER < TNX - 1; TI++) for (let TJ = 0; TJ * PER < TNZ - 1; TJ++) {
     const I0 = TI * PER, J0 = TJ * PER, I1 = Math.min(TNX - 1, I0 + PER), J1 = Math.min(TNZ - 1, J0 + PER);
-    // only tiles near the road corridor (the far bank beyond ~3.5 km is lost in the haze anyway)
-    // trim: a tile whose nearest sample is over FP_FINE from the road is built on the 20 m grid (a quarter of the
-    // vertices; at that distance the 10 m relief is below a pixel), and tiles past FP_KEEP are not built at all
+    // Use the 20 m grid for distant tiles and omit terrain beyond the floodplain band.
     let dNear = Infinity;
-    for (const [a, b] of [[I0, J0], [I1, J0], [I0, J1], [I1, J1], [(I0 + I1) >> 1, (J0 + J1) >> 1], [I0, (J0 + J1) >> 1], [I1, (J0 + J1) >> 1], [(I0 + I1) >> 1, J0], [(I0 + I1) >> 1, J1]]) dNear = Math.min(dNear, M.dRoad[Math.min(NX - 1, 2 * a) * NZ + Math.min(NZ - 1, 2 * b)]);
-    if (dNear >= FP_KEEP) continue;
-    const coarse = dNear > FP_FINE;
+    for (const a of [I0, (I0 + I1) >> 1, I1]) for (const b of [J0, (J0 + J1) >> 1, J1]) {
+      dNear = Math.min(dNear, M.dRoad[Math.min(NX - 1, 2 * a) * NZ + Math.min(NZ - 1, 2 * b)]);
+    }
+    if (dNear < FP_KEEP || settlements.tiles.has(TI+':'+TJ)) floodTiles.push({ TI, TJ, I0, J0, I1, J1, coarse: dNear > FP_FINE });
+  }
+  const averageEdge = (a, mid, b) => { H[mid] = (H[a] + H[b]) / 2; };
+  for (const { I0, J0, I1, J1, coarse } of floodTiles) {
+    if (!coarse) continue;
+    // Match the entire coarse tile to its two rendered triangles per cell.
+    // The fine tiles share these samples at their edges.
+    for (let I = I0; I < I1; I++) for (let J = J0; J < J1; J++) {
+      if (!mine[I * TNZ + J]) continue;
+      const p = 2 * I * NZ + 2 * J, q = p + 2 * NZ, r = p + 2, t = q + 2;
+      averageEdge(p, p + 1, r);
+      averageEdge(q, q + 1, t);
+      averageEdge(p, p + NZ, q);
+      averageEdge(r, r + NZ, t);
+      averageEdge(q, p + NZ + 1, r);
+    }
+  }
+  let fpTris = 0;
+  for (const { TI, TJ, I0, J0, I1, J1, coarse } of floodTiles) {
     const i0 = 2 * I0, j0 = 2 * J0, i1 = Math.min(NX - 1, 2 * I1), j1 = Math.min(NZ - 1, 2 * J1), Wd = j1 - j0 + 1;
     const remap = new Int32Array((i1 - i0 + 1) * Wd).fill(-1), pos = [], col = [], fld = [], idx = [];
     const vert = (i, j) => {
@@ -242,7 +311,8 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       pos.push(x, h, z);
       col.push(...gwAt(x, z, d, dr, M.main[k]));   // [rx-ground]
       const patch = smooth(-0.2, 0.25, Math.sin(x * 0.0041 - z * 0.0023 + 0.6) * Math.sin(z * 0.0029 + x * 0.0011) + 0.15);
-      const fm = smooth(-70, -150, d) * smooth(34, 60, dr) * patch;
+      const fm = Math.max(smooth(-70, -150, d) * smooth(34, 60, dr) * patch,
+        diara(x,z)*smooth(-15,-65,d)*smooth(35,80,dr));
       const [dx, dz] = fm > 0.01 ? gradDir(x, z) : [1, 0];
       fld.push(fm, dx, dz);
       return (remap[l] = pos.length / 3 - 1);
@@ -653,6 +723,29 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       kansItems.push([im, cx, cz]);
       kansCount += list.length;
     }
+    // The city bank lies outside the river flood-fill. Share the existing
+    // kans mesh and material, without advancing the river's placement RNG.
+    const reed = rng(75041), bank = [];
+    for (let z=210; z<585; z+=quality.low ? 5 : 2) {
+      for (let x=265; x<349; x+=3) {
+        const h = groundY(x,z)-WATER_Y;
+        if (h < -.12 || h > .14 || reed()>.57) continue;
+        const s = .52+reed()*.5;
+        o.position.set(x,groundY(x,z)-.06,z);
+        o.rotation.set(0,reed()*Math.PI*2,0);
+        o.scale.set(s,s*.87,s);
+        o.updateMatrix(); bank.push(o.matrix.clone());
+      }
+    }
+    if (bank.length) {
+      const im = new THREE.InstancedMesh(clump,mat,bank.length);
+      bank.forEach((m,i)=>im.setMatrixAt(i,m));
+      im.name = 'Sabhyata channel reeds'; im.receiveShadow = true;
+      im.computeBoundingSphere();
+      scene.add(im);
+      stream.items.push({mesh:im,range:320,c:im.boundingSphere.center,r:im.boundingSphere.radius});
+      kansCount += bank.length;
+    }
   }
 
   // ---------- the far bank and diara islands: tree line and village groves (impostor cards) ----------
@@ -663,7 +756,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       const k = i * NZ + j; if (!M.R[k]) continue;
       const dr = M.dRoad[k]; if (dr < 450 || dr > 3700) continue;
       const x = M.x0 + i * G2 + rr(-9, 9), z = M.z0 + j * G2 + rr(-9, 9), d = D[k], s = d - M.beach(x, z);
-      if (s > -25 || M.main[k]) continue;   // trees on the islands and the far bank, the floodplain below the road stays open
+      if (s > -25 || M.main[k] || settlements.near(x,z)) continue;   // trees on the islands and the far bank, the floodplain below the road stays open
       const vn = 0.5 + 0.5 * Math.sin(x * 0.0061 + z * 0.0043 + 1.1) * Math.sin(z * 0.0057 - x * 0.0031);
       const line = smooth(-30, -60, s) * (1 - smooth(-200, -320, s)) * 0.3;
       const grove = smooth(-260, -400, s) * smooth(0.62, 0.8, vn) * 0.55;
@@ -708,6 +801,26 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
   boatMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(boatMesh);
   const moving = boats.filter((b) => !b.beached), sitters = boats.filter((b) => b.beached && R() < 0.4);
+  // One real country boat carries the opening shot’s practical lantern.
+  let cinemaBoat = null;
+  let boatDistance = Infinity;
+  for (const b of moving) {
+    const distance = Math.hypot(b.ox - 2407, b.oz + 1146);
+    if (distance < boatDistance) { boatDistance = distance; cinemaBoat = b; }
+  }
+  const lantern = new THREE.Group();
+  const lanternFrame = new THREE.MeshBasicMaterial({ color: 0x33201a });
+  const lanternGlass = new THREE.Mesh(
+    new THREE.CylinderGeometry(.12, .12, .26, 8).translate(0, 1.28, 1.45),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .51, .16).multiplyScalar(7), toneMapped: false }),
+  );
+  lantern.add(lanternGlass,
+    new THREE.Mesh(new THREE.CylinderGeometry(.15, .13, .07, 8).translate(0, 1.43, 1.45), lanternFrame),
+    new THREE.Mesh(new THREE.CylinderGeometry(.06, .09, .58, 8).translate(0, .87, 1.45), lanternFrame));
+  lantern.name = 'Cinematic boat lantern';
+  lantern.visible = false;
+  scene.add(lantern);
+
   const shirts = [0xe9e4d6, 0x8e9aa6, 0x6d4f3a, 0xc9b27a, 0x7c8c6a, 0xb8b0a2, 0x9b5a3c];
   const crewMat = tintPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), 'naav-crew');
   const crew = [[naavBoatman(true), moving], [naavBoatman(false), sitters]].map(([geo, list], k) => {
@@ -743,7 +856,10 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       mesh.instanceColor.needsUpdate = true;
     }
   };
+  const rowers = [];
   const placeBoats = (t, dt, camera = null) => {
+    let activeRowers = 0;
+    for (const rower of rowers) rower.group.visible = false;
     let bi = 0, wi = 0;
     const ci = [0, 0];
     if (camera) {
@@ -772,7 +888,15 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
       const roll = afloat ? Math.sin(t * 1.1 + b.ph) * (b.beached ? 0.015 : 0.035) * chop : 0.03;
       bo.rotation.set(afloat ? Math.sin(t * 0.9 + b.ph) * 0.02 : -0.04, b.beached ? b.yaw : Math.atan2(b.dx, b.dz), roll);
       bo.updateMatrix(); boatMesh.setMatrixAt(bi++, bo.matrix);
-      if (b.crewKind !== undefined) {
+      if (lantern.visible && b === cinemaBoat) {
+        lantern.position.copy(bo.position);
+        lantern.rotation.copy(bo.rotation);
+      }
+      if (!b.beached && camera && activeRowers < (quality.low ? 2 : 5) &&
+          Math.hypot(camX - b.x, camZ - b.z) < 95 && A.people?.[1]) {
+        const rower = rowers[activeRowers++] ??= createBoatman(scene, A.people[1]);
+        rower.pose(bo.matrix, t * (1.66 + b.v * .29) + b.ph);
+      } else if (b.crewKind !== undefined) {
         const ck = b.crewKind, idx = ci[ck]++;
         crew[ck].setMatrixAt(idx, bo.matrix);
         const arr = crew[ck].instanceColor.array, cc = b.crewColor;
@@ -829,7 +953,7 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
     const [sd, , gr] = gwAt(x, z, D[k], M.dRoad[k], M.main[k]);
     return gr / (sd + gr + 1e-3);
   };
-  return { model: M, zones, paintMinimap, buildPitching, skipCell: (i, j) => mine[i * TNZ + j] === 1, ghatAt, gateAt, update, stats, wet, grassAt };
+  return { model: M, zones, cinematicBoat: () => cinemaBoat, cinemaLantern: visible => { lantern.visible = visible && !!cinemaBoat; }, paintMinimap, buildPitching, cellMask: mine, skipCell: (i, j) => mine[i * TNZ + j] === 1, ghatAt, gateAt, update, stats, wet, grassAt };
 }
 
 // [polish3] Ghat steps and walls: old plastered concrete and brick, sun-bleached and stained, the nosings worn

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { circleOBB } from '../collision.js';
+import { circleOBB } from '../core/collision.js';
 import { EngineDSP } from './engine-dsp.js';
 import { clamp, powertrain, DrivetrainSound } from './powertrains.js';
 
@@ -77,10 +77,10 @@ export class EngineVoice {
     this.drivetrain = new DrivetrainSound();
     this.since = time;
     this.distance = null;
-    if (this.sampleFamily !== this.profile.recording) this.setSample(null);
-    this.sampleFamily = this.profile.recording;
     if (this.kernel) this.kernel.profile(this.profile);
     else this.node.port.postMessage({ profile: this.profile });
+    if (this.sampleFamily !== this.profile.recording) this.setSample(null);
+    this.sampleFamily = this.profile.recording;
   }
   setSample(buffer) {
     if (this.sample === buffer) return;

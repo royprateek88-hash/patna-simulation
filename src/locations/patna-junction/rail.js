@@ -11,12 +11,14 @@
 //        update(dt, t), lampPos: [[x, y, z, gain]], trains, onHorn(fn), heights }
 //
 // Frame: x = metres north, z = metres east, y up; the ground under the railway is y = 0 (flat).
-// OBB convention matches src/collision.js: hl runs along (sin yaw, cos yaw), hw across.
+// OBB convention matches src/core/collision.js: hl runs along (sin yaw, cos yaw), hw across.
 import * as THREE from 'three';
 import { Buckets, Geo, norm } from './rail-geo.js';
 import * as TX from './rail-tex.js';
+import { platformIndex } from './platform-index.js';
 import { buildTrains } from './rail-trains.js';
-import { rng } from '../../geo.js';
+import { rng } from '../../core/geo.js';
+import { FOOTBRIDGE_AO } from '../../realmap/structure-ao.js';
 
 // ---- vertical datum (metres above the flat ground) ----
 export const H = {
@@ -134,6 +136,14 @@ export async function buildRail(scene, ctx = {}) {
   const addOBB = (x, z, hw, hl, yaw = 0, top) => colliders.push({ x, z, hw, hl, yaw, top });
   const R = rng(1309);
 
+  // The district is assembled off-scene. Give the active game frames between
+  // CPU-heavy track, platform and mast batches during an approach.
+  let sliceStart=performance.now();
+  async function yieldBuild(){
+    if(!ctx.externalCamera || performance.now()-sliceStart<4)return;
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    sliceStart=performance.now();
+  }
   const tracks = data.tracks.map((t, i) => new Track(t, i));
   const index = new TrackIndex(tracks);
 
@@ -148,7 +158,7 @@ export async function buildRail(scene, ctx = {}) {
     tactile: new THREE.MeshStandardMaterial({ map: tactT, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     steel: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.45, roughness: 0.55 }),
-    roof: new THREE.MeshStandardMaterial({ map: roofT.map, normalMap: roofT.normal, normalScale: new THREE.Vector2(1.2, 1.2), vertexColors: true, metalness: 0.35, roughness: 0.55, side: THREE.DoubleSide }),
+    roof: new THREE.MeshStandardMaterial({ map: roofT.map, normalMap: roofT.normal, normalScale: new THREE.Vector2(1.2, 1.2), vertexColors: true, metalness: 0.55, roughness: 0.42, envMapIntensity: 1.05, side: THREE.DoubleSide }),
     signs: new THREE.MeshStandardMaterial({ map: atlas.map, emissiveMap: atlas.map, emissive: 0xffffff, emissiveIntensity: 0.05, roughness: 0.6 }),
     led: new THREE.MeshBasicMaterial({ map: atlas.map, toneMapped: false }),
     glow: new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xfff4e0, emissiveIntensity: 0.15, roughness: 0.4 }),
@@ -168,6 +178,7 @@ export async function buildRail(scene, ctx = {}) {
   const tileKey = (x, z) => Math.floor(x / TILE) + ',' + Math.floor(z / TILE);
   const P = {};
   for (const t of tracks) {
+    await yieldBuild();
     // simplified run for the rails/ballast: keep a point every ~10 m or when the heading turns > 0.35 deg
     const keep = [0];
     let lastHead = Math.atan2(t.x[1] - t.x[0], t.z[1] - t.z[0]);
@@ -284,6 +295,7 @@ export async function buildRail(scene, ctx = {}) {
   // ---------------------------------------------------------------------------------------------------
   const platforms = [];
   for (const raw of data.platforms) {
+    await yieldBuild();
     const ring = [];
     for (let k = 0; k < raw.p.length; k += 2) ring.push([raw.p[k], raw.p[k + 1]]);
     // subdivide, then snap track-facing points to the coping line
@@ -316,12 +328,14 @@ export async function buildRail(scene, ctx = {}) {
   }
   // platform faces sorted by length; each face = (track, side) with s range
   for (const plat of platforms) {
+    await yieldBuild();
     plat.faceList = [...plat.faces.values()].filter((f) => f.n > 6 && f.s1 - f.s0 > 40).sort((a, b) => (b.s1 - b.s0) - (a.s1 - a.s0));
     for (const f of plat.faceList) f.side = Math.sign(f.sg) || 1;
   }
-  const platAt = (x, z) => { for (const p of platforms) { const b = p.bb; if (x < b[0] || x > b[1] || z < b[2] || z > b[3]) continue; if (inPoly(x, z, p.poly)) return p; } return null; };
+  const platAt = platformIndex(platforms);
 
   for (const plat of platforms) {
+    await yieldBuild();
     const { poly } = plat;
     // top (earcut), paved, world UV 2.4 m
     const contour = poly.map(([x, z]) => new THREE.Vector2(x, z));
@@ -404,6 +418,7 @@ export async function buildRail(scene, ctx = {}) {
     return best;
   };
   for (const plat of platforms) {
+    await yieldBuild();
     const f = plat.faceList[0]; plat.sections = [];
     if (!f) continue;
     const t = tracks[f.t];
@@ -437,6 +452,7 @@ export async function buildRail(scene, ctx = {}) {
   };
   const furnitureColl = (x, z, hw, hl, yaw, top) => addOBB(x, z, hw, hl, yaw, top);
   for (const plat of platforms) {
+    await yieldBuild();
     const S = plat.sections; if (S.length < 10) continue;
     const ref = plat.refs[0];
     let lastCol = -Infinity, prev = null;
@@ -649,8 +665,9 @@ export async function buildRail(scene, ctx = {}) {
       gp.quad(q[0], q[3], q[2], q[1], 0xd8d2c4, [uv(q[0]), uv(q[3]), uv(q[2]), uv(q[1])], [0, 1, 0]);
       // steel plate girders under the deck edges
       const gs = B.get('steel', cx, cz);
+      const girder = new THREE.Color(0x6e665c).multiplyScalar(FOOTBRIDGE_AO);
       for (const side of [-1, 1]) {
-        gs.box(cx + nx * side * (FOB_W / 2 - 0.4), cz + nz * side * (FOB_W / 2 - 0.4), H.DECK - 1.45, H.DECK - 0.35, L2 / 2, 0.12, tx, tz, 0x6e665c, []);
+        gs.box(cx + nx * side * (FOB_W / 2 - 0.4), cz + nz * side * (FOB_W / 2 - 0.4), H.DECK - 1.45, H.DECK - 0.35, L2 / 2, 0.12, tx, tz, girder, []);
         // parapet (concrete) + mesh panel + roof posts
         gc.box(cx + nx * side * (FOB_W / 2 - 0.1), cz + nz * side * (FOB_W / 2 - 0.1), H.DECK, H.DECK + 1.15, L2 / 2, 0.1, tx, tz, 0xb7ae9e, []);
         for (let s = 1; s < L2; s += 4) {
@@ -659,12 +676,12 @@ export async function buildRail(scene, ctx = {}) {
         }
         gs.box(cx + nx * side * (FOB_W / 2 - 0.1), cz + nz * side * (FOB_W / 2 - 0.1), H.DECK + 1.9, H.DECK + 1.95, L2 / 2, 0.03, tx, tz, 0x7a6f62, []);
       }
-      // roof: shallow gable, brown-beige sheets (as seen from above)
+      // Shallow gabled footbridge roof in the red station livery.
       const gr = B.get('roof', cx, cz);
       for (const side of [-1, 1]) {
         const r0 = [cx - tx * L2 / 2, H.DECK + 3.9, cz - tz * L2 / 2], r1 = [cx + tx * L2 / 2, H.DECK + 3.9, cz + tz * L2 / 2];
         const e0 = [r0[0] + nx * side * (FOB_W / 2 + 0.3), H.DECK + 3.35, r0[2] + nz * side * (FOB_W / 2 + 0.3)], e1 = [r1[0] + nx * side * (FOB_W / 2 + 0.3), H.DECK + 3.35, r1[2] + nz * side * (FOB_W / 2 + 0.3)];
-        const col = new THREE.Color(0xc9a988);
+        const col = new THREE.Color(0xc15337);
         gr.quadN(r0, r1, e1, e0, [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], col, col, col, col, [[0, 0], [0, L2], [FOB_W / 2, L2], [FOB_W / 2, 0]]);
         gs.beam([r0[0], H.DECK + 3.85, r0[2]], [r1[0], H.DECK + 3.85, r1[2]], 0.1, 0.1, 0x6a6058);
       }
@@ -698,6 +715,7 @@ export async function buildRail(scene, ctx = {}) {
   // stairs
   const stairs = [];
   for (const st of data.steps) {
+    await yieldBuild();
     const pts = []; for (let k = 0; k < st.p.length; k += 2) pts.push([st.p[k], st.p[k + 1]]);
     const dA = distToFob(...pts[0]), dB = distToFob(...pts[pts.length - 1]);
     if (Math.min(dA, dB) > 9) continue;
@@ -758,7 +776,7 @@ export async function buildRail(scene, ctx = {}) {
       }
       // stair roof (follows the slope)
       const h0 = y0 + rise * Math.min(1, cum[i - 1] / run) + 3.3, h1 = y0 + rise * Math.min(1, cum[i] / run) + 3.3;
-      const gr = B.get('roof', ax, az), col = new THREE.Color(0xc9a988);
+      const gr = B.get('roof', ax, az), col = new THREE.Color(0xc15337);
       const r = [[ax - nx * (W / 2 + 0.4), h0, az - nz * (W / 2 + 0.4)], [bx - nx * (W / 2 + 0.4), h1, bz - nz * (W / 2 + 0.4)], [bx + nx * (W / 2 + 0.4), h1, bz + nz * (W / 2 + 0.4)], [ax + nx * (W / 2 + 0.4), h0, az + nz * (W / 2 + 0.4)]];
       gr.quadN(r[0], r[1], r[2], r[3], [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], col, col, col, col, [[0, 0], [0, len], [W, len], [W, 0]]);
       // stair side colliders on the platform (the low end is open)
@@ -787,6 +805,7 @@ export async function buildRail(scene, ctx = {}) {
   const mastNear = (x, z) => masts.find((m) => Math.hypot(m.x - x, m.z - z) < 1.6);
   const SPAN = 45, MAST_OFF = 2.8;
   for (const t of tracks) {
+    await yieldBuild();
     if (!t.el) continue;
     const supports = [];
     const phase = (t.i * 13) % SPAN;
@@ -841,6 +860,7 @@ export async function buildRail(scene, ctx = {}) {
   }
   // the masts themselves: broad-flange H-beam on a concrete foundation, galvanised grey
   for (const m of masts) {
+    await yieldBuild();
     const g = B.get('steel', m.x, m.z), top = H.MESSENGER + 1.3;
     g.box(m.x, m.z, m.y0, top, 0.11, 0.012, m.tx, m.tz, 0x9fa4a6);
     g.box(m.x + m.tx * 0.1, m.z + m.tz * 0.1, m.y0, top, 0.012, 0.11, m.tx, m.tz, 0x9fa4a6);
@@ -928,33 +948,37 @@ export async function buildRail(scene, ctx = {}) {
   // ---------------------------------------------------------------------------------------------------
   const lodList = root.children.filter((o) => o.userData.lodFar);
   for (const o of lodList) { o.geometry.computeBoundingSphere(); o.userData.c = (o.isInstancedMesh ? (o.computeBoundingSphere(), o.boundingSphere) : o.geometry.boundingSphere).clone(); }
-  const prevBR = scene.onBeforeRender;
-  scene.onBeforeRender = function (renderer, sc, camera, ...rest) {
-    if (prevBR) prevBR.call(this, renderer, sc, camera, ...rest);
-    const cp = camera.position;
-    for (const o of lodList) { const c = o.userData.c, d = c.center.distanceTo(cp) - c.radius; o.visible = d < o.userData.lodFar && !(d < (o.userData.lodNear ?? -Infinity)); }
-  };
+  function updateLod(cp) {
+    for (const o of lodList) {
+      const c = o.userData.c, d = c.center.distanceTo(cp) - c.radius;
+      o.visible = d < o.userData.lodFar && d >= (o.userData.lodNear ?? -Infinity);
+    }
+  }
+  if (!ctx.externalCamera) {
+    const previous = scene.onBeforeRender;
+    scene.onBeforeRender = function(renderer, sc, camera, ...rest) {
+      previous?.call(this, renderer, sc, camera, ...rest);
+      updateLod(camera.position);
+    };
+  }
 
   // ---------------------------------------------------------------------------------------------------
   // walk surfaces
   // ---------------------------------------------------------------------------------------------------
   function heightAt(x, z, y) {
-    const cand = [];
-    if (onDeck(x, z)) cand.push(H.DECK);
-    const sh = stairHeight(x, z, y); if (sh !== null) cand.push(sh);
-    if (platAt(x, z)) cand.push(H.PLAT);
-    if (!cand.length) return null;
-    if (y === undefined) return Math.max(...cand);
-    // the highest surface at or below the feet (+0.6 m step-up), else the lowest one
-    let best = null;
-    for (const h of cand) if (h <= y + 0.6 && (best === null || h > best)) best = h;
+    // Keep the highest reachable surface, including the 60 cm step allowance.
+    const limit = y === undefined ? Infinity : y + .6;
+    if (H.DECK <= limit && onDeck(x, z)) return H.DECK;
+    let best = stairHeight(x, z, y);
+    if (best !== null && best > limit) best = null;
+    if (H.PLAT <= limit && (best === null || best < H.PLAT) && platAt(x, z)) return H.PLAT;
     return best;
   }
 
   const update = (dt, t) => { trains.update(dt, t); };
   console.log(`[rail] tracks ${tracks.length} (${(tracks.reduce((a, t) => a + t.len, 0) / 1000).toFixed(1)} km), platforms ${platforms.length}, masts ${masts.length}, signals ${signals.length}, stairs ${stairs.length}, meshes ${meshes.length}, colliders ${colliders.length}, lamps ${lampPos.length}`);
   return {
-    colliders, walkSurfaces: heightAt, update, lampPos, trains, heights: H, root,
+    colliders, walkSurfaces: heightAt, updateLod, update, lampPos, trains, heights: H, root,
     onHorn: (fn) => hornFns.push(fn),
     platforms: platforms.map((p) => ({ ref: p.ref, poly: p.poly, sections: p.sections.filter((_, i) => i % 10 === 0).map((q) => ({ x: q.cx, z: q.cz, w: q.w, tx: q.tx, tz: q.tz })) })),
     stationCentre: { x: stationC[0], z: stationC[1] },
