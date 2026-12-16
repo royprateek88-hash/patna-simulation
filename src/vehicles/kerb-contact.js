@@ -135,6 +135,17 @@ const lowAt = (e, x, z) => e.low + (x - e.x) * e.road.x + (z - e.z) * e.road.z,
   topAt = (e, x, z) => e.top + (x - e.x) * e.bank.x + (z - e.z) * e.bank.z;
 const planeAt = (g, x, z) => g.y + (x - g.x) * g.gx + (z - g.z) * g.gz;
 const beyond = (e, x, z) => (x - e.x) * e.nx + (z - e.z) * e.nz;
+// An edge serves a wheel at (x, z) only if the ground there lies in one of its planes. A ledge further up a bank
+// has to wait until the wheel is up there.
+function reach(height, x, z, h0, dx, dz, ground = h0, wx = x, wz = z) {
+  const e = findEdge(height, x, z, h0, dx, dz);
+  if (!e) return null;
+  const d = beyond(e, wx, wz),
+    road = Math.abs(ground - lowAt(e, wx, wz)) < 2 * MIN,
+    bank = Math.abs(ground - topAt(e, wx, wz)) < 2 * MIN;
+  // Right at the line the sample may be from either side.
+  return (d > -0.15 && road) || (d < 0.15 && bank) ? e : null;
+}
 
 // Once a tick, before the solver steps: keep, drop or find the edge each wheel deals with, and give a wheel that
 // can reach one its own motion. Returns true while any wheel or sill is near an edge.
@@ -176,26 +187,26 @@ export function watchKerbs(c, b, height, dt) {
         // Follow the kerb: look again across the line, level with the wheel.
         const ax = x + (0.3 - d) * e.nx,
           az = z + (0.3 - d) * e.nz;
-        e = findEdge(height, ax, az, height(ax, az), -0.6 * e.nx, -0.6 * e.nz);
+        e = reach(height, ax, az, height(ax, az), -0.6 * e.nx, -0.6 * e.nz, p.ground, x, z);
       }
     }
     if (moving && (!e || beyond(e, x, z) < -0.02)) {
       const far = p.front === (u >= 0) && nose > near + 0.15;
       e =
-        findEdge(height, x, z, p.ground, fx * s * near, fz * s * near) ||
-        findEdge(height, x, z, p.ground, fz * wide, -fx * wide) ||
-        (both && (findEdge(height, x, z, p.ground, -fx * s * near, -fz * s * near) || findEdge(height, x, z, p.ground, -fz * wide, fx * wide))) ||
-        (far && findEdge(height, x, z, p.ground, fx * s * nose, fz * s * nose)) ||
+        reach(height, x, z, p.ground, fx * s * near, fz * s * near) ||
+        reach(height, x, z, p.ground, fz * wide, -fx * wide) ||
+        (both && (reach(height, x, z, p.ground, -fx * s * near, -fz * s * near) || reach(height, x, z, p.ground, -fz * wide, fx * wide))) ||
+        (far && reach(height, x, z, p.ground, fx * s * nose, fz * s * nose)) ||
         e;
     }
     if (e && e !== p.edge) e.over = beyond(e, x, z) < 0;
     p.edge = e || null;
-    // Open ground under a live wheel: a plane through this tick's sample. A live tyre cannot follow a jump it
-    // did not roll over, so there the massless wheel takes it back.
+    // Open ground under a live wheel: a plane through this tick's sample. Where the ground jumps by more than the
+    // tyre rolled over, as at the side of a stair, it starts unbent like a new one.
     const g = p.plane;
     p.plane = null;
+    if (p.live && g && Math.abs(p.ground - planeAt(g, x, z)) > (e ? MAX : 2 * MIN)) p.live.fresh = true;
     if (p.live && !e) {
-      if (g && Math.abs(p.ground - planeAt(g, x, z)) > 2 * MIN) p.live.done = true;
       const gx = (height(x + 0.15, z) - height(x - 0.15, z)) / 0.3,
         gz = (height(x, z + 0.15) - height(x, z - 0.15)) / 0.3,
         steep = Math.hypot(gx, gz) > 1;
@@ -209,8 +220,6 @@ export function watchKerbs(c, b, height, dt) {
     busy = true;
     if (!p.live && Math.abs(beyond(e, x, z)) < r + 0.1 + Math.hypot(u, w) * dt) wake(c, b, p);
   }
-  for (const p of b.points) if (p.live?.done) (p.live = null), p.partner?.live && (p.partner.live = null);
-  for (const p of b.points) if (!p.live) p.torque = 1;
   for (const p of b.points) if (p.live) (busy = true), p.partner && !p.partner.live && wake(c, b, p.partner);
   return busy;
 }
@@ -219,7 +228,7 @@ export function cornerKerb(c, b, p, height, x, z) {
   tmp.copy(p.near.anchor).applyQuaternion(b.q);
   const wx = c.x + tmp.x,
     wz = c.z + tmp.z;
-  const e = findEdge(height, wx, wz, p.near.ground, x - wx, z - wz);
+  const e = reach(height, wx, wz, p.near.ground, x - wx, z - wz);
   if (!e) return;
   e.over = beyond(e, wx, wz) < 0;
   p.near.edge = b.edge = e;
