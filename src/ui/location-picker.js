@@ -13,8 +13,6 @@ export function createLocationPicker({ current, query, remember }) {
     remember(entry.id);
     const next = new URL(location.href);
     // the URL carries the choice too, so it holds without site storage (private mode)
-    const car = start.querySelector('#starterCar')?.value;
-    if (car) next.searchParams.set('car', car);
     next.searchParams.delete('map');
     next.searchParams.set('loc', entry.id);
     next.searchParams.set('autostart', '1');
@@ -48,7 +46,7 @@ export function createLocationPicker({ current, query, remember }) {
 
   // keyboard: arrows move focus between the cards; Enter / Space on another place switches to it
   addEventListener('keydown', (e) => {
-    if (start.classList.contains('hidden') || document.activeElement === start.querySelector('#starterCar')) return;
+    if (start.classList.contains('hidden')) return;
     const at = cards.indexOf(document.activeElement);
     if (/^Arrow(Left|Right|Up|Down)$/.test(e.code)) {
       const step = e.code === 'ArrowLeft' || e.code === 'ArrowUp' ? -1 : 1;

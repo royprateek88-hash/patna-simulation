@@ -57,7 +57,7 @@ try {
       assert.equal(data.reason, 'complete');
       assert.equal(stats.length, 12);
       assert.equal(errors.length + legacyFetches.length + data.tileFailures + stats.reduce((sum, shot) => sum + shot.unpublishedGround, 0), 0);
-      assert.equal(game.mode, 'car');
+      assert.equal(game.mode, 'foot');
       assert.equal(game.seen, '1');
       if (!output) {
         assert.deepEqual(data.stalls, [], 'Playback paused to wait for scenery');

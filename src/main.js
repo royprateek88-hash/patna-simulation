@@ -54,7 +54,7 @@ import { remember, blendIn, blendOut } from './core/interp.js';
 import { chooseLocation, loadLocation, COMPACT } from './locations/index.js';
 import { buildPlayerHome } from './gameplay/player-home.js';
 import { createLocationPicker } from './ui/location-picker.js';
-import { fillCarPicker, isStarterCar, starterCarName, starterCarType } from './ui/car-picker.js';
+import { vehicleName, vehicleType } from './vehicles/catalog.js';
 import { createLoadingBar, startupFailed } from './ui/loading.js';
 import { sunTransmittance } from './env/sunlight.js';
 import { ChunkManager } from './stream/chunks.js';
@@ -62,7 +62,7 @@ import { StateStore } from './stream/state.js';
 import { ColdStore } from './stream/cold.js';
 
 const Q = new URLSearchParams(location.search);
-const requestedCar = Q.get('car') ?? (isStarterCar(settings.car) ? settings.car : MY_CAR);
+const requestedCar = (Q.has('capture') || Q.get('start') === 'drive' ? Q.get('car') : null) ?? MY_CAR;
 // The location for this visit (src/locations/): ?loc=<id>, else the title-screen choice saved last time,
 // else Marine Drive (the compact 3 km world on iPhone/iPad). ?map=compact still opens the compact world.
 const unified = isUnifiedCity(Q);
@@ -496,10 +496,10 @@ window.__env.apply = applyNight;
 const parked = [];   // vehicles the player owns (driven one included)
 let captureFocus = null;   // set only by the headless scenery camera
 
-let startingCar = Object.hasOwn(A.veh, requestedCar) ? requestedCar : MY_CAR;
+const startingCar = Object.hasOwn(A.veh, requestedCar) ? requestedCar : MY_CAR;
 const carProbe = !quality.high || Q.get('probe') === '0' ? null : new CarReflections(renderer, quality.ultra ? 256 : 128);
 function makeStartingCar(variant, service) {
-  const type = starterCarType(variant)
+  const type = vehicleType(variant)
     ?? Object.keys(VARIANTS).find(kind => VARIANTS[kind].includes(variant))
     ?? 'suv';
   const playerCar = new PlayerVehicle(scene, type, variant, { detailed: !quality.low, paint: service === 'police' ? new THREE.Color(0xe3e6e6) : variant === MY_CAR ? Z_BLACK : undefined });
@@ -514,31 +514,38 @@ car.z = Number.isFinite(requestedZ) ? requestedZ : defaultZ;
 car.yaw = 0;
 world.playerHome = buildPlayerHome(scene, world, LOC.id);
 const shortcut = Q.get('start') === 'drive' || Q.has('at') || Q.has('s') || Q.has('z') || Q.get('cam') === 'drone';
-const startHome = !shortcut && (LOC.id !== 'marine-drive' || Q.get('start') === 'home') ? world.playerHome : null;
+const startHome = !shortcut && Q.get('start') === 'home' ? world.playerHome : null;
 let spawnPose = REAL ? world.spawn(Q) : null;
 const walker = new Walker(scene);
 let mode = 'car';
 async function placePlayer(id) {
-  world.playerParking = null;
+  let landmark = null;
   let pose = spawnPose;
   if (unified && id === 'patna-junction') {
     await world.prepareStationSpawn().catch(startupFailed);
     const { cityTransform } = await import('./locations/patna-junction/geo.js');
-    const { stationParkingPose, forecourtAt, landmarkStart } = await import('./locations/patna-junction/forecourt.js');
+    const { stationParkingPose, landmarkStart } = await import('./locations/patna-junction/forecourt.js');
     const parking = cityTransform.toCity(stationParkingPose.x, stationParkingPose.z);
     world.playerParking = { ...parking, y: world.terrainAt(parking.x, parking.z), yaw: stationParkingPose.yaw };
     const start = landmarkStart(Q.get('at'));
-    pose = start ? { ...cityTransform.toCity(start.x, start.z), yaw: start.yaw }
-      : { ...cityTransform.toCity(...forecourtAt(64, 31)), yaw: stationParkingPose.yaw };
+    if (start) landmark = { ...cityTransform.toCity(start.x, start.z), yaw: start.yaw };
   }
-  const onFoot = Boolean(startHome || world.playerParking);
+  // Preserve explicit driving and camera fixtures. Play starts outside entry range.
+  const drivingFixture = shortcut || (Q.has('capture') && !Q.has('start') && id === 'marine-drive');
+  const onFoot = !drivingFixture || Boolean(startHome || world.playerParking);
   mode = onFoot ? 'foot' : 'car';
   Object.assign(car, startHome?.parking || world.playerParking || pose);
   car.groundVisuals(world, true);
   car.setDriven(!onFoot);
   car.render(0, traffic.lights ?? traffic.night);
   if (onFoot) {
-    Object.assign(walker, startHome?.foot || pose);
+    // Walk straight down the driver's side, leaving room to open the door.
+    const s = Math.sin(car.yaw), c = Math.cos(car.yaw);
+    const side = .65, behind = 5.6;
+    Object.assign(walker, startHome?.foot || landmark || {
+      x: car.x - behind * s - side * c, z: car.z - behind * c + side * s,
+      y: car.y, yaw: car.yaw - Math.atan2(car.dims.W / 2 + .75 - side, behind),
+    });
     walker.y = world.walkAt(walker.x, walker.z, walker.y);
     walker.group.position.set(walker.x, walker.y, walker.z);
     walker.group.rotation.y = walker.yaw;
@@ -560,25 +567,9 @@ function applySettings(s) {
   sound.volume = s.volume;
   if (started && s.sound !== sound.on) sound.toggle(); else sound.wake();
 }
-function rememberCar(variant) {
-  if (isStarterCar(variant)) {
-    settings.car = variant;
-    saveSettings();
-  }
-}
-function restartWithCar(variant) {
-  if (!Object.hasOwn(A.veh, variant)) return;
-  rememberCar(variant);
-  const next = new URL(location.href);
-  next.searchParams.set('car', variant);
-  next.searchParams.set('autostart', '1');
-  next.searchParams.set('loc', spawnId);
-  location.href = next.href;
-}
 const menu = createMenu({ settings, save: saveSettings, apply: applySettings, quality: qualityName, automaticQuality, laptop,
-  getStarterCar: () => startingCar,
   actions: {
-    reset: () => resetCar(), restart: () => location.reload(), restartWithCar,
+    reset: () => resetCar(), restart: () => location.reload(),
     // the saved choice applies after the reload; without storage (private mode, blocked cookies) the URL carries it
     reload: (chosePreset) => {
       const next = new URL(location.href);
@@ -699,7 +690,7 @@ function nearestEnterable() {
 // What the F prompt calls the vehicle: the model for cars, the kind for two- and three-wheelers.
 const MODEL_NAMES = { ScorpioS11: 'Scorpio S11', Roxx: 'Thar Roxx', Motorbike_02: 'scooter', Motorbike_03: 'motorbike', Auto: 'auto', Erick: 'e-rickshaw' };
 const takeLabel = (n) => {
-  const name = MODEL_NAMES[n.v.variant] || starterCarName(n.v.variant) || (n.v.type === 'bike' ? 'bike' : n.v.type === 'auto' ? 'auto' : n.v.variant);
+  const name = MODEL_NAMES[n.v.variant] || vehicleName(n.v.variant) || (n.v.type === 'bike' ? 'bike' : n.v.type === 'auto' ? 'auto' : n.v.variant);
   if (n.kind === 'own') return n.v.type === 'bike' ? 'F  Get on the ' + name : 'F  Get in the ' + name;
   return 'F  Take the ' + name;
 };
@@ -1234,7 +1225,7 @@ function step(dt, draw = true, present = true) {
   hud.speedo(mode === 'car');
   if (mode === 'car') {
     hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6,
-      starterCarName(car.variant) || carName(car.type));
+      vehicleName(car.variant) || carName(car.type));
     hud.prompt(police.detained || touch.state.active || interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
   } else {
     const n = nearestEnterable();
@@ -1473,8 +1464,6 @@ function playFrame(now) {
 
 // ---------- start screen ----------
 const startEl = document.getElementById('start');
-const starterPicker = document.getElementById('starterCar');
-fillCarPicker(starterPicker, startingCar);
 new ResizeObserver(() => {
   const { width, height } = viewportSize();
   if (width === 0 || height === 0 || (width === viewWidth && height === viewHeight)) return;
@@ -1503,16 +1492,12 @@ function begin(event) {
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
   if (event?.isTrusted && settings.sound && !sound.on && !Q.has('capture')) sound.toggle();
   if (!Q.has('capture') && !Q.has('autostart')) {
-    const controls = mode === 'foot' ? 'WASD walk · F enter vehicle · C camera · M map' : 'W/S drive · F get out · C camera · M map · Esc menu';
-    const touchHelp = mode === 'foot' ? 'Left thumb moves · drag to look around' : 'Hold wheel to drive · turn to steer · release to coast';
+    const controls = mode === 'foot' ? 'WASD walk to the car · F get in · C camera · M map' : 'W/S drive · F get out · C camera · M map · Esc menu';
+    const touchHelp = mode === 'foot' ? 'Walk to the car with the left stick · Tap Get in' : 'Hold wheel to drive · turn to steer · release to coast';
     hud.toast(touch.state.active ? touchHelp : controls, 4);
   }
 }
-function beginLegacy(event) {
-  if (starterPicker.value !== startingCar) restartWithCar(starterPicker.value);
-  else begin(event);
-}
-startEl.addEventListener('click', event => { if (!showTitle && event.target.closest('.go, .place.here')) beginLegacy(event); });
+startEl.addEventListener('click', event => { if (!showTitle && event.target.closest('.go, .place.here')) begin(event); });
 if ((unified || Q.has('autostart')) && !Q.has('capture')) {
   // Audio may start after any user gesture. The Play click or Enter on the title screen already counts in
   // browsers with sticky activation, so sound starts with the drive. WebKit only resumes a context inside a
@@ -1528,7 +1513,7 @@ if ((unified || Q.has('autostart')) && !Q.has('capture')) {
 }
 
 applySettings(settings);
-addEventListener('keydown', (e) => { if (!showTitle && !started && boot.ready && !e.target.closest?.('#start button, #start select') && (e.code === 'Enter' || e.code === 'Space')) { beginLegacy(e); keys.clear(); once.clear(); } });
+addEventListener('keydown', (e) => { if (!showTitle && !started && boot.ready && !e.target.closest?.('#start button') && (e.code === 'Enter' || e.code === 'Space')) { begin(e); keys.clear(); once.clear(); } });
 
 
 if (Q.get('cam')) camS.mode = Math.max(0, MODES.findIndex((m) => m.toLowerCase().startsWith(Q.get('cam'))));
@@ -1851,36 +1836,16 @@ async function runOpening() {
   await new Promise(resolve => {
     playCity.addEventListener('click', () => {
       if (settings.sound) { if (!sound.on) sound.toggle(); else sound.wake(); }
-      resolve(starterPicker.value);
+      resolve();
     }, { once: true });
     playCity.focus({ preventScroll: true });
-  }).then(async variant => {
+  }).then(async () => {
     cinema?.end();
     cinematicActive = false;
     startEl.classList.add('hidden');
     delete loading.dataset.choosing;
     bootMark('chosen');
     loading.dataset.entering = 'true';
-    const changeCar = variant !== startingCar && Object.hasOwn(A.veh, variant);
-    if (changeCar) {
-      loadProgress(.98, 'Preparing ' + starterCarName(variant));
-      if (!quality.low) await loadHi(variant);
-      const previous = car;
-      car = makeStartingCar(variant);
-      parked[parked.indexOf(previous)] = car;
-      previous.dispose();
-      startingCar = variant;
-      rememberCar(startingCar);
-      if (Q.has('car') || !canSave()) {
-        const next = new URL(location.href);
-        next.searchParams.set('car', startingCar);
-        history.replaceState(null, '', next.href);
-      }
-    }
-    if (changeCar) {
-      await placePlayer(spawnId);
-      walker.group.visible = mode === 'foot';
-    }
     const actor = mode === 'foot' ? walker : car;
     for (const vehicle of traffic.near(actor.x, actor.z, 30)) traffic.hide(vehicle);
     camS.init = false;
@@ -1895,7 +1860,7 @@ async function runOpening() {
 await runOpening();
 readyDents(car, renderer);   // a crash in the first second of play costs no more than a later one
 if (!Q.has('capture')) {
-  loadProgress(.985, 'Starting the engine');
+  loadProgress(.985, mode === 'foot' ? 'Entering Patna' : 'Starting the engine');
   step(1 / 60);
   await new Promise(resolve => requestAnimationFrame(resolve));
   last = performance.now();

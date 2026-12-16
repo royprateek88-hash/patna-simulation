@@ -150,10 +150,6 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #places button.place{background:rgba(10,18,22,.46);border:1px solid rgba(255,255,255,.22);border-radius:4px;backdrop-filter:blur(10px) saturate(1.2);-webkit-backdrop-filter:blur(10px) saturate(1.2)}
 #places button.here{background:rgba(143,227,214,.12);border-color:rgba(143,227,214,.75);box-shadow:inset 3px 0 var(--acc)}
 #places .place:hover,#places .place:focus-visible{background:rgba(255,255,255,.14);outline:2px solid #f5f2ea;outline-offset:1px}
-.starter-car{display:grid;gap:8px;width:min(340px,100%);margin:0 0 18px}
-#start .starter-car label{font:700 11.5px/1.4 var(--body);letter-spacing:.26em;text-transform:uppercase;color:#dfe6e4}
-.starter-car select{width:100%;min-height:44px;padding:9px 12px;border:1px solid #657073;border-radius:4px;background:#142126;color:#f5f2ea;color-scheme:dark;font:650 15px var(--body)}
-.starter-car select:focus-visible{outline:2px solid #f5f2ea;outline-offset:2px}
 #start .go{background:var(--ink);color:#0b1114}
 @media (max-height:520px){#loadTip{display:none}}
 
@@ -395,10 +391,6 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
 <div id="start">
   <h1>Patna <span>Simulation</span></h1>
   <div class="menu">
-    <div class="starter-car">
-      <label for="starterCar">Your car</label>
-      <select id="starterCar"></select>
-    </div>
     <button id="playCity" type="button" class="go" hidden>Play</button>
     <h2 id="locationLabel" hidden>Choose your starting point</h2>
     <div id="places" role="group" aria-labelledby="locationLabel" hidden></div>

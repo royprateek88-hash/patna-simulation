@@ -5,7 +5,6 @@
 //   apply(settings)  pushes the live settings (bloom, grain, volume, ...) into the running game
 //   quality          the preset running now ('low' | 'balanced' | 'high' | 'ultra'); a different
 //                    choice needs a reload, which the menu offers
-import { fillCarPicker } from './car-picker.js';
 
 const PRESETS = [['auto', 'Auto'], ['low', 'Low'], ['balanced', 'Balanced'], ['high', 'High'], ['ultra', 'Ultra']];
 const NOTES = {
@@ -16,7 +15,7 @@ const NOTES = {
   ultra: 'Sharpest shadows, most people and trees; resolution adapts to hold the frame rate.',
 };
 
-export function createMenu({ settings, save, apply, quality, automaticQuality = quality, laptop = false, actions, getStarterCar, onToggle }) {
+export function createMenu({ settings, save, apply, quality, automaticQuality = quality, laptop = false, actions, onToggle }) {
   const root = document.createElement('div');
   root.id = 'pause'; root.className = 'hidden';
   root.innerHTML = `
@@ -27,8 +26,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
           <button data-act="resume" class="main">Resume</button>
           <button data-act="reset">Reset to road</button>
           <button data-act="controls">Controls</button>
-          <button data-act="car">Change car</button>
-          <button data-act="restart">Restart drive</button>
+          <button data-act="restart">Restart game</button>
         </nav>
         <section class="pane" data-pane="settings">
           <h3>Graphics</h3>
@@ -46,13 +44,6 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
           <label class="row"><span>Volume</span><input type="range" min="0" max="1" step="0.02" data-key="volume"></label>
         </section>
         <section class="pane hidden" data-pane="controls"></section>
-        <section class="pane hidden" data-pane="car">
-          <div class="starter-car">
-            <label for="pauseStarterCar">Your car</label>
-            <select id="pauseStarterCar"></select>
-          </div>
-          <button data-act="apply-car" class="main">Restart with this car</button>
-        </section>
       </div>
     </div>`;
   document.body.append(root);
@@ -62,7 +53,6 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
   let open = false;
 
   let chosePreset = false, requestedLaptop = laptop;
-  const carPicker = root.querySelector('#pauseStarterCar');
   function sync() {
     for (const input of root.querySelectorAll('input[data-key]')) {
       if (input.type === 'checkbox') input.checked = !!settings[input.dataset.key]; else input.value = settings[input.dataset.key];
@@ -106,11 +96,6 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     else if (act === 'restart') actions.restart();
     else if (act === 'reload') actions.reload(chosePreset);
     else if (act === 'controls') show(panes[1].classList.contains('hidden') ? 'controls' : 'settings');
-    else if (act === 'car') {
-      fillCarPicker(carPicker, getStarterCar());
-      show('car');
-      carPicker.focus();
-    } else if (act === 'apply-car') actions.restartWithCar(carPicker.value);
     else if (event.target === root && downOnBackdrop) toggle(false);
   });
   // keys typed in the menu stay in the menu; Escape resumes

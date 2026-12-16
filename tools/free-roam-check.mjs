@@ -9,12 +9,10 @@ try {
   await page.waitForFunction(() => window.__game?.world?.streets, null, { timeout: 120000 });
   const fleet = await page.evaluate(async () => {
     const { A, VARIANTS } = await import('/src/core/assets.js');
-    const { starterCarType, fillCarPicker } = await import('/src/ui/car-picker.js');
+    const { vehicleType, vehicleVariants } = await import('/src/vehicles/catalog.js');
     const { PlayerVehicle } = await import('/src/gameplay/player.js');
     const { scene, world: w } = __game;
-    const picker = document.createElement('select');
-    fillCarPicker(picker, 'Fortuner');
-    const names = new Set([...Array.from(picker.options, (o) => o.value), ...Object.keys(A.veh)]);
+    const names = new Set([...vehicleVariants(), ...Object.keys(A.veh)]);
     const errors = [],
       tested = [];
     const pose = w.spawn(new URLSearchParams('s=810'));
@@ -23,7 +21,7 @@ try {
       let v;
       try {
         const type =
-          starterCarType(name) ?? Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(name)) ?? 'suv';
+          vehicleType(name) ?? Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(name)) ?? 'suv';
         v = new PlayerVehicle(scene, type, name, { detailed: false });
         Object.assign(v, pose);
         v.setDriven(true);
