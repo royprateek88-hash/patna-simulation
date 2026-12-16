@@ -9,39 +9,10 @@ registerHooks({ resolve: (id, ctx, next) => (id === 'three' ? { url: lib, shortC
 const { dynamicsFor } = await import('../src/vehicles/vehicle-dynamics.js');
 const { advanceRigid } = await import('../src/vehicles/rigid-body.js');
 const { layoutCar } = await import('./vehicle-layouts.mjs');
+const { energy, energyWatch } = await import('./vehicle-energy.mjs');
 const G = 9.81,
-  HUB = 0.035,
-  STROKE = 0.16,
-  STOP = 2800,
-  flat = { heightAt: () => 0 },
-  clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  flat = { heightAt: () => 0 };
 export const coast = { drive: 0, brake: 0, hand: false, delta: 0, resist: 0.68, grip: 1, grade: 0 };
-
-// Motion, height and everything springs, tyres, rims and hull contacts hold, per kg. The solver keeps no
-// spring energy for a wheel without its own motion (massless) that hangs free, so those count while the spring is
-// bent, also when the damper cancels its load for a moment.
-export function energy(c) {
-  const b = c.rigid,
-    ks = G / b.droop;
-  let e = 0.5 * (c.vx ** 2 + c.vz ** 2 + b.vy ** 2) + 0.5 * b.omega.dot(b.momentum) + G * (c.y + b.h);
-  for (const p of b.points) {
-    if (p.live) {
-      const t = clamp(p.travel, -b.droop, STROKE),
-        over = Math.max(0, p.travel - STROKE),
-        under = Math.min(0, p.travel + b.droop),
-        bump = clamp((t - 0.09) / 0.07, 0, 1);
-      e += 0.5 * HUB * p.live.w ** 2 + p.live.strain;
-      e += p.weight * (0.5 * ks * (t + b.droop) ** 2 + (22 * 0.07 * bump ** 3) / 3 + (G + ks * STROKE + 22) * over + 0.5 * STOP * (over ** 2 + under ** 2));
-      if (p.partner && p.anchor.x > 0) e += 0.5 * p.bar * (p.travel - p.partner.travel) ** 2;
-    } else if (p.spring > 0) e += p.weight * 0.5 * ks * (p.travel + b.droop) ** 2 * Math.max(0.45, b.up);
-  }
-  for (const p of b.hull) {
-    const depth = p.ground - (c.y + b.h + p.local.clone().applyQuaternion(b.q).y);
-    e += 270 * (clamp(depth, 0, 0.09) ** 2 + (p.face ? p.give ** 2 : 0));
-  }
-  for (const l of b.belly) e += 270 * (l.give || 0) ** 2;
-  return e;
-}
 
 // One run. `wheel` overrides the wheel radius, `T` the time watched in s.
 export function strike(model, deg, v, hk, { wheel = 0, T = 4, hz = 240, dt = 1 / 60 } = {}) {
@@ -57,10 +28,9 @@ export function strike(model, deg, v, hk, { wheel = 0, T = 4, hz = 240, dt = 1 /
   c.vx = v * Math.sin(a) * s;
   c.vz = s ? v * Math.cos(a) : v;
   const r = { start: energy(c), peak: 0, hop: 0, up: 1, gain: -Infinity, crossed: false, exit: 0 };
-  let last = r.start;
+  const made = energyWatch(c);
   for (let i = 0; i < T / dt; i++) {
-    const [vx, vz] = [c.vx, c.vz],
-      was = c.rigid.points.map((p) => p.live);
+    const [vx, vz] = [c.vx, c.vz];
     advanceRigid(c, world, dt, coast, hz);
     const b = c.rigid;
     c.x += c.vx * dt;
@@ -68,14 +38,10 @@ export function strike(model, deg, v, hk, { wheel = 0, T = 4, hz = 240, dt = 1 /
     r.peak = Math.max(r.peak, Math.hypot(c.vx - vx, c.vz - vz) / dt / G);
     r.hop = Math.max(r.hop, c.y);
     r.up = Math.min(r.up, b.up);
-    // A hub that has just been given its own mass brings its motion into the books.
-    b.points.forEach((p, k) => p.live && !was[k] && (last += 0.5 * HUB * p.live.w ** 2));
-    const e = energy(c);
-    r.gain = Math.max(r.gain, e - last);
-    last = e;
+    r.gain = Math.max(r.gain, made());
     if (!r.crossed && b.points.every((p) => c.z + p.anchor.clone().applyQuaternion(b.q).z > 0)) (r.crossed = true), (r.exit = Math.hypot(c.vx, c.vz));
   }
-  r.end = last;
+  r.end = energy(c);
   return r;
 }
 

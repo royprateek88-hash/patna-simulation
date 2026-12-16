@@ -8,6 +8,7 @@ try {
   );
   await page.waitForFunction('window.__step', null, { timeout: 120000 });
   const results = await page.evaluate(async () => {
+    const { energyWatch } = await import('./tools/vehicle-energy.mjs');
     const g = __game,
       c = g.car,
       tick = () => __step(1 / 60, [], false);
@@ -28,18 +29,15 @@ try {
         hit = 0,
         air = 0,
         gain = 0,
-        last = Infinity;
-      // Kinetic and gravity energy per kg. Springs and contacts hold a little more.
-      const energy = (b) => 0.5 * (c.vx ** 2 + c.vz ** 2 + b.vy ** 2) + 0.5 * b.omega.dot(b.momentum) + 9.81 * (c.y + b.h);
+        made = null;
       for (let i = 0; i < 270; i++) {
         tick();
         max = Math.max(max, c.y);
         min = Math.min(min, c.rigid.up);
         hit = Math.max(hit, c.impact);
         air = Math.max(air, c.rigid.airTime);
-        const e = energy(c.rigid);
-        gain = Math.max(gain, e - last);
-        last = e;
+        if (made) gain = Math.max(gain, made());
+        else made = energyWatch(c);
       }
       out.push([x, speed, hit, min, max, air, c.rigid.up, gain].map((x) => +x.toFixed(2)));
     }
@@ -113,11 +111,11 @@ try {
     // The kerb takes part of the speed. The rest carries the car over it. Height and airtime follow
     // from the trip impulse; they were limited to 1.2 m and 0.65 s while the solver capped upward
     // speed in contact, and that cap hid single ticks that gained up to 118 J/kg. Now no tick may
-    // add energy: 1 J/kg covers spring and contact energy the sum leaves out (measured 0.27 at most).
+    // add energy. Tyres, struts and rims hold up to 5 J/kg in a trip, so the sum counts them.
     assert.ok(hit > 6 && gain < 1, 'Rollover energy at ' + speed + ' m/s');
-    // Past 7.13 m/s at the kerb the rigid-body solution turns a Fortuner over (tools/contact-test.mjs,
-    // trip). A slower slide may stay on its wheels.
-    assert.ok(hit <= 7.13 || min < 0, 'Trip outcome at ' + speed + ' m/s');
+    // Past 8.25 m/s a Fortuner goes over on this kerb (tools/contact-test.mjs, kerb). A rigid one would past
+    // 6.83 m/s, but springs, rims and sill take part of the push. A slower slide may stay on its wheels.
+    assert.ok(hit <= 8.25 || min < 0, 'Trip outcome at ' + speed + ' m/s');
   }
   const [suv, hatch, plateTravel, hop] = results.out.at(-1);
   assert.ok(suv > 0.1 && hatch > suv && plateTravel > 0.15 && plateTravel <= suv + 0.01 && hop < 0.15);
