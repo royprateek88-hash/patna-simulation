@@ -1,4 +1,4 @@
-// Rigid-body car handling (default, ?physics=v1 restores legacy handling). The car is a 2D body (position, heading, velocity, yaw rate) on
+// Shared tyre model and the planar ?physics=v2 fallback. The latter is a 2D body on
 // two axles with tyres that build sideways force from slip angle, peak and then fall away, and share one
 // grip budget between braking or drive and cornering. The sprung body's pitch and roll are a spring-damper
 // that lags the tyre forces, and the axle loads come from that body state: braking loads the nose and
@@ -11,9 +11,11 @@
 // steer turns the car, matching the v1 model in player.js).
 
 const G = 9.81;
-export const PHYSICS_V2 = new URLSearchParams(globalThis.location?.search).get('physics') !== 'v1';
+const options = new URLSearchParams(globalThis.location?.search);
+export const PHYSICS_V2 = options.get('physics') !== 'v1';
+export const PHYSICS_3D = PHYSICS_V2 && options.get('physics') !== 'v2';
 // counter-steer help for keyboard and touch (0 off .. 1 strong); ?assist=0..1
-const assistParam = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('assist') ?? NaN) : NaN;
+const assistParam = Number(options.get('assist') ?? NaN);
 export const ASSIST = Number.isFinite(assistParam) && assistParam >= 0 ? Math.min(1, assistParam) : 0.55;
 
 // rear: rear tyre grip over front (above 1 keeps the car stable; lower is more tail-happy), mass kg,
@@ -159,4 +161,9 @@ export function driverControls(P, m, s) {
   const help = forward > 4 && !s.hand ? ASSIST * .85 * excess : 0;
   const delta = Math.min(P.steer, Math.max(-P.steer, s.steer * maxTurn + help));
   return { drive, brake, hand: s.hand, delta, resist, grip: 1, grade: 0 };
+}
+
+// Use the same combined-slip curves for each loaded wheel in the 3D solver.
+export function tyreForce(out, demand, grip, lateral, forward, abs, lock, front) {
+  axleForce(out, demand, grip, lateral, forward, abs, lock, front ? tyreF : tyreR);
 }

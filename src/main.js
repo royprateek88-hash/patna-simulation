@@ -1,3 +1,4 @@
+import { dent, repair } from './vehicles/damage.js';
 import { createCareer } from './ui/career.js';
 import { isUnifiedCity } from './locations/geography.js';
 import * as THREE from 'three';
@@ -684,7 +685,20 @@ function easeCameraObstruction(subject, focus, desired, dt) {
   camS.arm = THREE.MathUtils.damp(arm,usable,usable < arm ? 26 : 7,dt);
   desired.lerp(focus,1-camS.arm);
 }
+// The eye and hood follow the interpolated chassis, including inverted poses.
+// Keep the external chase camera level for a clear view of a rollover.
+const mountedQ = new THREE.Quaternion();
+function mountCamera(car, side, height, ahead, heading, pitch) {
+  const h = car.rigid.h;
+  mountedQ.multiplyQuaternions(car.group.quaternion, car.chassis.quaternion);
+  camera.position.set(side, height - h, ahead).applyQuaternion(mountedQ).add(car.group.position);
+  camera.position.y += h;
+  look.set(Math.sin(heading), pitch, Math.cos(heading)).applyQuaternion(mountedQ).add(camera.position);
+  camera.up.set(0, 1, 0).applyQuaternion(mountedQ);
+}
+
 function updateCamera(dt) {
+  camera.up.set(0, 1, 0);
   const interaction=interactions.active;
   const inTransfer=interaction && ['transfer','recover','close'].includes(interaction.phase);
   const tgt = mode === 'car' ? car : walker;
@@ -749,6 +763,7 @@ function updateCamera(dt) {
       py + height + sway, pz + Math.cos(heading)*ahead - Math.sin(heading)*side);
     const pitch = -camS.uPitch;
     look.set(camera.position.x + fx * 12, camera.position.y + Math.tan(pitch) * 12, camera.position.z + fz * 12);
+    if (mode === 'car' && car.rigid && !inTransfer) mountCamera(car, side, height + sway, ahead, yaw - heading, Math.tan(pitch));
     camera.lookAt(look);
     fov = 67 + motionAmount * Math.min(8,spd*.18);
   } else if (m === 0 || m === 1) {
@@ -805,6 +820,7 @@ function updateCamera(dt) {
     const hoodY = exteriorOnly ? Math.max(py, car.y) + car.dims.H + .13 : py + car.dims.H * (car.type === 'bike' ? 1 : 0.88);
     camera.position.set(px + hx * hood, hoodY, pz + hz * hood);
     look.set(camera.position.x + Math.sin(cy) * 10, camera.position.y - 0.6 + camS.uPitch * -8, camera.position.z + Math.cos(cy) * 10);
+    if (car.rigid) mountCamera(car, 0, hoodY - py, hood, camS.uYaw, -.06 - camS.uPitch * .8);
     camera.lookAt(look);
     fov = 68 + motionAmount * Math.min(12, spd * 0.2);
   } else if (m === 3) {
@@ -1156,6 +1172,11 @@ function resetCar() {
     rollV: 0,
     aqua: 0,
   });
+  repair(car);
+  car.rigid = null;
+  car.yawRate = 0;
+  car.y = world.heightAt(car.x,car.z,car.y);
+  car.groundVisuals(world,true);
   camS.init = false;
   hud.toast('Back on the road');
 }
@@ -1286,7 +1307,8 @@ function step(dt, draw = true, present = true) {
   if (interactEdge) interactions.lastInput=t;
   if (interactEdge && interactQuiet && started && !interactions.active && !wasted) {
     if (mode === 'car') {
-      if (car.speed < .9) interactions.start({kind:'own',v:car},true);
+      if (car.rigid && (car.rigid.up < .6 || car.rigid.airTime > .1)) hud.toast('Use Reset to return to the road');
+      else if (car.speed < .9) interactions.start({kind:'own',v:car},true);
       else hud.toast('Stop before getting out');
     } else {
       const nearby = nearestEnterable();
@@ -1324,9 +1346,17 @@ function step(dt, draw = true, present = true) {
   restoreVehicles(focus);
   weather.splash(dt, { car, carActive: mode === 'car', walker, traffic, renderer });   // [wet] tyre spray
   for (const p of parked) p.update(dt, inputCache, world, traffic, solidCars, traffic.lights ?? traffic.night);
+  if (car.rigid && mode === 'car') {
+    if (car.rigid.up < .4 && car.rigid.hullTouch && !car.rigid.warned) {
+      hud.toast('Vehicle tipped • Reset from the menu or press R');
+      car.rigid.warned = true;
+    } else if (car.rigid.up > .8) car.rigid.warned = false;
+  }
   // one crash per hit: a car scraping along a wall reports an impact every tick
   if (car.impact > 3 && (t - crashAt > .22 || car.impact > crashPeak * 1.6)) {
     sound.crash(car.impact, car.impactContact ? { ...car.impactContact, y: car.y + .55 } : car);
+    dent(car);
+    if (car.impactVehicle?.rigid && car.impactVehicle.impactVehicle === car) dent(car.impactVehicle);
     fragments.burst(car, ENV.wetness);
     crashAt = t; crashPeak = car.impact;
   } else if (car.impact < 1) crashPeak = 0;
@@ -1450,7 +1480,7 @@ let cameraInStep = Q.has('capture');
 const walkerShift = { x: 0, y: 0, z: 0, yaw: 0, on: false };
 function blendSubjects(alpha) {
   const lights = traffic.lights ?? traffic.night;
-  for (const p of parked) { blendIn(p, alpha); p.render(0, lights); }
+  for (const p of parked) { blendIn(p, alpha); p.render(0, lights, alpha); }
   if (blendIn(walker, alpha)) {
     const now = walker._now, g = walker.group, d = walkerShift;
     d.x = walker.x - now.x; d.y = walker.y - now.y; d.z = walker.z - now.z; d.yaw = walker.yaw - now.yaw; d.on = true;
