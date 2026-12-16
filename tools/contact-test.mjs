@@ -255,7 +255,36 @@ function wallRun(variant, deg, speed) {
   assert.ok(worstPoint <= 0.3 && worstCom <= 0.3, 'wall restitution within 0.3');
 }
 
-// 5. Events: one crash is one impact, whichever body resolves it, and near
+// 5. The kerb trip against the rigid-body solution. Its two impulses pass through the point level
+// with the middle of the kerb face under the edge, hk/2 high and a from the centre line, so angular
+// momentum about that point is kept: w = v (h - hk/2) / Ip, Ip = kx² + a² + (h - hk/2)². The car goes
+// over if ½ Ip w² lifts the centre of mass over that point, at v = sqrt(2 g rise Ip) / (h - hk/2).
+{
+  const { LAYOUTS, layoutCar } = await import('./vehicle-layouts.mjs');
+  const hk = 0.26,
+    n = { x: 1, y: 0, z: 0 };
+  out.trip = {};
+  for (const variant of Object.keys(LAYOUTS)) {
+    const c = layoutCar(variant, dynamicsFor),
+      ctl = free(c);
+    for (let i = 0; i < 120; i++) advanceRigid(c, flat, dt, ctl);
+    const a = shellWidth(c) + 0.03,
+      b = c.rigid,
+      z = c.y + b.h - hk / 2,
+      Ip = b.inertia.z + a * a + z * z;
+    c.vx = -12;
+    c.vz = b.vy = 0;
+    spinUp(c, 0, 0, 0);
+    trip(c, { x: c.x - a, y: hk, z: c.z }, n, 1, hk - c.y);
+    const w = (12 * z) / Ip;
+    out.trip[variant] = Math.sqrt(2 * 9.81 * (Math.hypot(a, z) - z) * Ip) / z;
+    // The car stands on its springs with at most 0.002 rad of lean, hence 0.1%.
+    assert.ok(Math.abs(b.omega.z / w - 1) < 0.001, variant + ' trip spin ' + b.omega.z + ' rad/s, rigid solution ' + w);
+    assert.ok(out.trip[variant] < 12, variant + ' critical trip speed');
+  }
+}
+
+// 6. Events: one crash is one impact, whichever body resolves it, and near
 // misses are rate limited per pair.
 {
   const physics = new PhysicsEvents(),

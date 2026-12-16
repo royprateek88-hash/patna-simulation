@@ -114,59 +114,26 @@ function create(c) {
   };
 }
 
-function angularVelocity(b, q = b.q, out = b.omega) {
-  inv.copy(q).invert();
-  out.copy(b.momentum).applyQuaternion(inv).divide(b.inertia).applyQuaternion(q);
+// Spin that angular momentum L (per kg) gives the body at attitude q.
+export function spinOf(b, L, out, q = b.q) {
+  return out.copy(L).applyQuaternion(inv.copy(q).invert()).divide(b.inertia).applyQuaternion(q);
 }
+const angularVelocity = (b, q = b.q, out = b.omega) => spinOf(b, b.momentum, out, q);
 
 function turn(q, w, t) {
   const spin = w.length();
   if (spin > 1e-8) q.premultiply(dq.setFromAxisAngle(tmp.copy(w).divideScalar(spin), spin * t)).normalize();
 }
 
-// A lateral strike below the centre of gravity can trip a sliding vehicle.
-// The map collision solver has already changed the velocity by (dx, dz).
-// Add the spin of that same impulse acting `height` above the road.
-export function strike(c, dx, dz, along, height) {
-  const b = c.rigid,
-    dv = Math.hypot(dx, dz);
-  if (!b || dv < 1e-6) return;
-  // A broadside hit against a long divider spans both axles. Do not
-  // give the first sample at the rear bumper the entire yaw impulse.
-  const arm = Math.abs(dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw)) < 0.2 * dv ? along * 0.2 : along;
-  r.set(arm * Math.sin(c.yaw), b.floor + height - c.y - b.h, arm * Math.cos(c.yaw));
-  f.set(dx / dv, 0, dz / dv);
-  // The contact may leave no faster than it arrived, so the impulse never
-  // adds energy. That bounds the spin the given push can carry.
-  const now = f.x * c.vx + f.z * c.vz + f.dot(v.crossVectors(b.omega, r));
-  normal.crossVectors(r, f).multiplyScalar(dv);
-  inv.copy(b.q).invert();
-  tmp.copy(normal).applyQuaternion(inv).divide(b.inertia).applyQuaternion(b.q);
-  const turn = f.dot(v.crossVectors(tmp, r)),
-    room = dv - now - now;
-  b.momentum.addScaledVector(normal, turn > room ? Math.max(0, room / turn) : 1);
-  angularVelocity(b);
-}
-
-// Apply impulse j (N·s per kg) along unit n at offset rr from the centre of mass.
-export function pushAt(c, rr, n, j) {
+// The one way a contact reaches the body: impulse j, scaled by s to N·s per kg,
+// at offset rr from the centre of mass.
+export function pushAt(c, rr, j, s = 1) {
   const b = c.rigid;
-  c.vx += n.x * j;
-  c.vz += n.z * j;
-  b.vy += n.y * j;
-  b.momentum.addScaledVector(tmp.crossVectors(rr, n), j);
+  c.vx += j.x * s;
+  c.vz += j.z * s;
+  b.vy += j.y * s;
+  b.momentum.addScaledVector(tmp.crossVectors(rr, j), s);
   angularVelocity(b);
-}
-
-// Impulse per kg that stops motion along unit n at offset rr: an inelastic
-// contact such as a tyre wall meeting a kerb face. Zero when separating.
-export function stopAt(c, rr, n) {
-  const b = c.rigid;
-  const vn = n.x * c.vx + n.y * b.vy + n.z * c.vz + n.dot(v.crossVectors(b.omega, rr));
-  if (vn >= 0) return 0;
-  tmp.crossVectors(rr, n).applyQuaternion(inv.copy(b.q).invert());
-  const k = 1 + tmp.x ** 2 / b.inertia.x + tmp.y ** 2 / b.inertia.y + tmp.z ** 2 / b.inertia.z;
-  return -vn / k;
 }
 
 function sample(c, b, world) {

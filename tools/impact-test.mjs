@@ -114,7 +114,10 @@ try {
     // from the trip impulse; they were limited to 1.2 m and 0.65 s while the solver capped upward
     // speed in contact, and that cap hid single ticks that gained up to 118 J/kg. Now no tick may
     // add energy: 1 J/kg covers spring and contact energy the sum leaves out (measured 0.27 at most).
-    assert.ok(hit > 6 && min < 0 && gain < 1, 'Rollover energy at ' + speed + ' m/s');
+    assert.ok(hit > 6 && gain < 1, 'Rollover energy at ' + speed + ' m/s');
+    // Past 7.13 m/s at the kerb the rigid-body solution turns a Fortuner over (tools/contact-test.mjs,
+    // trip). A slower slide may stay on its wheels.
+    assert.ok(hit <= 7.13 || min < 0, 'Trip outcome at ' + speed + ' m/s');
   }
   const [suv, hatch, plateTravel, hop] = results.out.at(-1);
   assert.ok(suv > 0.1 && hatch > suv && plateTravel > 0.15 && plateTravel <= suv + 0.01 && hop < 0.15);

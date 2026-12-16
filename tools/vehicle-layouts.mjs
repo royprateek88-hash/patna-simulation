@@ -36,13 +36,14 @@ export function layoutCar(variant, dynamicsFor, extra = {}) {
 // top that reaches the face is stopped there (inelastic, frictionless). Call after each solver step.
 const { Vector3 } = await import('three');
 const at = new Vector3(), along = new Vector3(1, 0, 0);
-export function kerbFace(c, face, hk, { pushAt, stopAt }) {
+export function kerbFace(c, face, hk, { pushAt, inverseMass }) {
   const b = c.rigid;
   for (const p of b.points) {
     at.copy(p.anchor).applyQuaternion(b.q);
     at.y += hk;
     // once the tyre bottom is above the kerb top it has cleared the face
     if (c.x + at.x > face || c.y + b.h + at.y - hk > hk) continue;
-    pushAt(c, at, along, stopAt(c, at, along));
+    const vn = c.vx + b.omega.y * at.z - b.omega.z * at.y;
+    if (vn < 0) pushAt(c, at, along, -vn / inverseMass(c, at, along, 1));
   }
 }

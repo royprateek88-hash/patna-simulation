@@ -4,10 +4,10 @@ import { registerHooks } from 'node:module';
 const url = new URL('../lib/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, ctx, next) => (id === 'three' ? { url, shortCircuit: true } : next(id, ctx)) });
 const { dynamicsFor, driverControls } = await import('../src/vehicles/vehicle-dynamics.js');
-const rigid = await import('../src/vehicles/rigid-body.js');
-const { advanceRigid } = rigid;
+const { advanceRigid } = await import('../src/vehicles/rigid-body.js');
+const { resolveVehicles, trip, shellWidth } = await import('../src/vehicles/vehicle-contact.js');
 const { TYPES } = await import('../src/vehicles/vehicles.js');
-const { layoutCar, kerbFace } = await import('./vehicle-layouts.mjs');
+const { layoutCar } = await import('./vehicle-layouts.mjs');
 const flat = { heightAt: () => 0 },
   dt = 1 / 60;
 // Every case stands on the wheel positions of its GLB, three-wheelers on three.
@@ -61,20 +61,21 @@ for (const spec of cases) {
     min = Math.min(min, b.up);
     wheels = Math.min(wheels, b.grounded);
   }
-  // Sliding sideways at 12 m/s into a 0.26 m kerb that stops the tyres. Every case's critical
-  // speed for that trip is below 12 m/s (tools/rollover-physics-test.mjs), so each goes over.
+  // Sliding sideways at 12 m/s into a 0.26 m kerb, through the kerb contact the game uses. Every
+  // case's critical speed for that trip is below 12 m/s (tools/contact-test.mjs), so each goes over.
   const flip = car(spec);
   tick(flip);
-  const face = Math.min(...flip.rigid.points.map((p) => p.anchor.clone().applyQuaternion(flip.rigid.q).x)) - 0.02;
+  const rad = shellWidth(flip) + 0.03,
+    kerb = { x: -rad, y: 0.26, z: 0 };
   flip.vx = -12;
   let up = 1;
   for (let i = 0; i < 360; i++) {
-    for (let k = 0; k < 4; k++) {
-      advanceRigid(flip, flat, dt / 4, still);
-      flip.x += (flip.vx * dt) / 4;
-      flip.z += (flip.vz * dt) / 4;
-      kerbFace(flip, face, 0.26, rigid);
-    }
+    advanceRigid(flip, flat, dt, still);
+    flip.x += flip.vx * dt;
+    flip.z += flip.vz * dt;
+    // The edge holds while the body reaches it and stands no higher (PlayerVehicle.collide).
+    kerb.z = flip.z;
+    if (flip.x < 0 && flip.x > -rad && flip.y + flip.rigid.profile.bottom < 0.2) trip(flip, kerb, { x: 1, z: 0 }, 1, 0.26 - flip.y);
     up = Math.min(up, flip.rigid.up);
   }
   assert.ok(speed > 3 && Math.abs(stopped) < 0.05, c.variant + ' acceleration and braking');
@@ -86,7 +87,6 @@ for (const spec of cases) {
   );
 }
 
-const { resolveVehicles, shellWidth } = await import('../src/vehicles/vehicle-contact.js');
 const close = (a, b, eps = 0.0001) => assert.ok(Math.abs(a - b) < eps, a + ' != ' + b);
 function pair(offset = 0) {
   const a = car(cases[2]),

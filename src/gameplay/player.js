@@ -709,8 +709,7 @@ export class PlayerVehicle {
       if (b && !(this.rigid && b.kerb !== undefined && kerb(b, b, off))) apply(b, off);
     }
     if (this.rigid) {
-      // Once the edge lets go, the body rests on the kerb or rides over it.
-      if (this.tripping && !edge.n) this.onKerb = true;
+      // The edge holds the body every tick until it has risen clear or moved away.
       this.tripping = edge.n > 0;
       if (edge.n) {
         const off = edge.off / edge.n;

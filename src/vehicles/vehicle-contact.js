@@ -4,6 +4,7 @@ import { Vector3, Quaternion } from 'three';
 import { queueDent, crushDepth } from './damage.js';
 import { hitPole } from '../world/streetlight-impact.js';
 import { dynamicsFor } from './vehicle-dynamics.js';
+import { pushAt, spinOf } from './rigid-body.js';
 import { TYPES } from './vehicles.js';
 
 const axes = () => [new Vector3(), new Vector3(), new Vector3()];
@@ -22,7 +23,6 @@ const pt = new Vector3(),
   tangent = new Vector3(),
   moment = new Vector3();
 const spin = new Vector3(),
-  inv = new Quaternion(),
   yaw = new Quaternion(),
   vertical = new Vector3(0, 1, 0);
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -99,28 +99,18 @@ function velocity(c, r, out) {
 // car still under its driver moves only along its heading: the tyres hold it
 // across the lane.
 const planar = (c) => 12 / (c.dims.L ** 2 + c.dims.W ** 2);
-function inverseMass(c, r, axis, mass) {
+export function inverseMass(c, r, axis, mass) {
   if (!c.rigid && !c.wreck) {
     const along = axis.x * Math.sin(c.yaw) + axis.z * Math.cos(c.yaw);
     return (along * along) / mass;
   }
   moment.crossVectors(r, axis);
   if (!c.rigid) return (1 + moment.y ** 2 * planar(c)) / mass;
-  spin.copy(moment).applyQuaternion(inv.copy(c.rigid.q).invert());
-  return (1 + spin.dot(moment.copy(spin).divide(c.rigid.inertia))) / mass;
+  return (1 + moment.dot(spinOf(c.rigid, moment, spin))) / mass;
 }
 function apply(c, r, scale) {
-  const body = c.rigid;
-  if (body) {
-    c.vx += impulse.x * scale;
-    c.vz += impulse.z * scale;
-    body.vy += impulse.y * scale;
-    body.momentum.addScaledVector(moment.crossVectors(r, impulse), scale);
-    body.omega
-      .copy(body.momentum)
-      .applyQuaternion(inv.copy(body.q).invert())
-      .divide(body.inertia)
-      .applyQuaternion(body.q);
+  if (c.rigid) {
+    pushAt(c, r, impulse, scale);
   } else if (c.wreck) {
     c.wreck.vx += impulse.x * scale;
     c.wreck.vz += impulse.z * scale;
@@ -234,8 +224,7 @@ function arrest(c, m) {
   const knn = inverseMass(c, face, normal, m),
     kuu = inverseMass(c, ra, up, m);
   moment.crossVectors(face, normal);
-  spin.copy(moment).applyQuaternion(inv.copy(c.rigid.q).invert()).divide(c.rigid.inertia).applyQuaternion(c.rigid.q);
-  const knu = spin.dot(lift.crossVectors(ra, up)) / m,
+  const knu = spinOf(c.rigid, moment, spin).dot(lift.crossVectors(ra, up)) / m,
     det = knn * kuu - knu * knu;
   let jn = (-vn * kuu + vu * knu) / det,
     ju = (-vu * knn + vn * knu) / det;

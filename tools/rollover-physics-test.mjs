@@ -15,9 +15,9 @@ import { registerHooks } from 'node:module';
 const url = new URL('../lib/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, ctx, next) => (id === 'three' ? { url, shortCircuit: true } : next(id, ctx)) });
 const { dynamicsFor } = await import('../src/vehicles/vehicle-dynamics.js');
-const rigid = await import('../src/vehicles/rigid-body.js');
+const { advanceRigid, pushAt } = await import('../src/vehicles/rigid-body.js');
+const { inverseMass } = await import('../src/vehicles/vehicle-contact.js');
 const { LAYOUTS, layoutCar, kerbFace } = await import('./vehicle-layouts.mjs');
-const { advanceRigid } = rigid;
 
 const G = 9.81,
   HZ = +(process.argv[2] || 240),
@@ -83,7 +83,7 @@ function trip(variant, v, hk, hz = HZ) {
   let max = 0;
   for (let i = 0; i < hz * 4; i++) {
     step(c, 1 / hz, idle, hz);
-    kerbFace(c, face, hk, rigid);
+    kerbFace(c, face, hk, { pushAt, inverseMass });
     max = Math.max(max, deg(c));
   }
   return max;
