@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { randomPlate } from './plates.js';
 
 // Coordinates are in the source atlas, normalized to a 512px square. Body and
 // window islands share the albedo atlas, so they need separate surface responses.
@@ -63,7 +62,7 @@ function copyUV(texture, source) {
   return texture;
 }
 
-// Draw a fictional private HSRP in the existing model's front/rear UV island.
+// The traffic mesh and the detailed cabin share a registration across takeovers.
 function registration(ctx, atlas, scaleX, scaleY) {
   const [x, y, width, height] = atlas.plate;
   const ev = atlas === ATLASES.ev;
@@ -85,11 +84,26 @@ function registration(ctx, atlas, scaleX, scaleY) {
   ctx.font = `bold ${h * .15}px Arial, sans-serif`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
-  ctx.fillText('IND', w * .179, h * .56, w * .078);
-  ctx.fillStyle = ev ? '#f1f7ee' : '#1a1d1e';
-  ctx.font = `bold ${h * .43}px Arial, sans-serif`;
-  ctx.fillText(randomPlate(), w * .551, h * .51, w * .63);
+  ctx.fillText('SIM', w * .179, h * .56, w * .078);
   ctx.restore();
+}
+
+// Repaint the shared atlas once on load, never per frame or per traffic instance.
+const printed = new WeakSet();
+export function printTrafficPlate(material) {
+  const atlas = atlasFor(material.name);
+  const texture = material.map;
+  if (!atlas || !texture?.image || texture.isCompressedTexture) return;
+  material.userData.plateIsland = atlas.plate;
+  if (printed.has(texture.source)) return;
+  const { width, height } = texture.image;
+  const canvas = makeCanvas(width, height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(texture.image, 0, 0);
+  registration(ctx, atlas, width / 512, height / 512);
+  texture.image = canvas;
+  texture.needsUpdate = true;
+  printed.add(texture.source);
 }
 
 function bodyTextures(source, atlas) {
@@ -148,6 +162,7 @@ export function detailTrafficBody(material) {
       roughness: 1, roughnessMap: pbr, metalness: 1, metalnessMap: pbr,
       clearcoat: 1, clearcoatMap: pbr, clearcoatRoughness: .18, envMapIntensity: 1.28,
     }));
+    materials.get(material).userData.plateIsland = atlas.plate;
   }
   return materials.get(material);
 }

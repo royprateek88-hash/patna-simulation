@@ -1,3 +1,4 @@
+import { assignPlates, issuePlate } from '../vehicles/registration.js';
 import * as THREE from 'three';
 import { waveMaterial } from '../env/city-life.js';
 import * as C from '../core/config.js';
@@ -114,6 +115,7 @@ export class LifeFX {
     if (vd) jeeps.forEach((j) => {
       const g = vd.node.clone(true); g.position.set(j.x, j.y, j.z); g.rotation.set(0, j.yaw, 0);
       g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      assignPlates(g, issuePlate());
       const bar = new THREE.Group();
       const red = new THREE.MeshBasicMaterial({ color: 0xff2020, toneMapped: false }), blue = new THREE.MeshBasicMaterial({ color: 0x2050ff, toneMapped: false });
       const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.22), red), b1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.22), blue);
@@ -242,7 +244,7 @@ export class LifeFX {
         k.loading = true;
         loadHi(d.car).then(() => {
           if (!A.veh[d.car].hi) return;
-          const next = new PlayerVehicle(this.scene, 'suv', d.car);
+          const next = new PlayerVehicle(this.scene, 'suv', d.car, { plateId: v.plateId });
           next.beam.removeFromParent();
           next.setDriven(true);
           for (const key of ['x', 'y', 'z', 'yaw', 'vx', 'vz', 'vf', 'steerAngle', 'travel', 'pitch', 'roll']) next[key] = v[key];

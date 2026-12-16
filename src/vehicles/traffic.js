@@ -1,3 +1,4 @@
+import { plateBatch, vehiclePlate } from './registration.js';
 import { LanePath, bridgeRoutes } from './lane-paths.js';
 import { stepWreck } from './wreck-motion.js';
 import { ObstacleGrid } from '../core/obstacle-grid.js';
@@ -149,6 +150,7 @@ export class Traffic {
       const vd = A.veh[variant];
       const near = this.batch(scene, vd, list.length, true);
       list.forEach((v) => {
+        vehiclePlate(v);
         v.renderNear = near;
         v.pcol = vd.paint ? vd.paint.clone() : v.type === 'bike' ? paintColor(SCOOTER_PAINTS, SCOOTER_SUM) : paintColor();
         v.wr = vd.parts.find((q) => q.r)?.r || 0.32;
@@ -227,7 +229,7 @@ export class Traffic {
   }
 
   batch(scene, vd, capacity, detailed) {
-    const parts = [], paint = [], wheels = [];
+    const parts = [], paint = [], wheels = [], registrations = [];
     const add = (geo, mat) => {
       const mesh = new THREE.InstancedMesh(geo, mat, capacity);
       mesh.frustumCulled = false; mesh.count = 0; mesh.matrixAutoUpdate = false;
@@ -250,6 +252,8 @@ export class Traffic {
         mat = wheelMat(mat);
       }
       const mesh = add(geo, mat);
+      const ids = plateBatch(mesh);
+      if (ids) registrations.push(ids);
       // Shadows from the main opaque shell are enough. Window, decal and
       // animated wheel meshes must never write an unanimated shadow.
       mesh.userData.shadowAllowed = detailed && !part.wheel && !mat.transparent;
@@ -274,7 +278,7 @@ export class Traffic {
     if (caster) scene.add(caster);
     const aux = detailed && vd.aux?.attributes.position.count ? add(vd.aux, this.auxMat) : null;
     aux?.setColorAt(0, black);
-    const group = { n: 0, parts, paint, wheels, head, tail, aux, synth: vd.synthLamp, caster };
+    const group = { n: 0, parts, paint, registrations, wheels, head, tail, aux, synth: vd.synthLamp, caster };
     this.groups.push(group);
     return group;
   }
@@ -1160,7 +1164,7 @@ export class Traffic {
       if (this.detailLoads.has(v.variant)) continue;
       let model = this.detailPool.get(v.variant)?.pop();
       if (!model) {
-        model = new PlayerVehicle(this.scene, v.type, v.variant, { traffic: true });
+        model = new PlayerVehicle(this.scene, v.type, v.variant, { traffic: true, plateId: v.plateId });
         if (this.warmModel) {
           model.group.visible = false;
           this.warmModel(model.group).then(() => { model._warmed = true; }).catch(() => { model._warmed = true; });
@@ -1168,6 +1172,7 @@ export class Traffic {
       } else model._warmed = true;
       if (!model.group.parent) this.scene.add(model.group);
       model.group.visible = !!model._warmed;
+      model.setPlate(v.plateId);
       this.details.set(v, model);
     }
   }
@@ -1268,6 +1273,7 @@ export class Traffic {
         if (group.caster && d < 70) group.caster.setMatrixAt(group.caster.count++, carTransform);
         group.parts[0].setMatrixAt(slot, carTransform);
         group.paint[0]?.setColorAt(slot, v.pcol);
+        for (const ids of group.registrations) ids.setX(slot, v.plateId);
         group.wheels[0]?.geometry.attributes.wspin.setXY(slot, v.wrot || 0, v.steer || 0);
         // lamps glow from the lens surface: unlit by day, low beam + tail at dusk / night / rain / fog,
         // brake lamps over the tail lamps (lens colour comes from the emissive: head warm white, tail red)
@@ -1329,7 +1335,7 @@ export class Traffic {
       group.caster.visible = group.caster.count > 0;
       upload(group.caster.instanceMatrix, group.caster.count);
     }
-    for (const { parts, n, nearShadow, caster, paint, wheels, head, tail, aux } of this.groups) {
+    for (const { parts, n, nearShadow, caster, paint, registrations, wheels, head, tail, aux } of this.groups) {
       for (const mesh of parts) {
         mesh.count = n;
         mesh.visible = n > 0;
@@ -1339,6 +1345,7 @@ export class Traffic {
       upload(parts[0].instanceMatrix, n);
       upload(wheels[0]?.geometry.attributes.wspin, n);
       upload(paint[0]?.instanceColor, n);
+      for (const ids of registrations) upload(ids, n);
       upload(head?.instanceColor, n);
       upload(tail?.instanceColor, n);
       upload(aux?.instanceColor, n);

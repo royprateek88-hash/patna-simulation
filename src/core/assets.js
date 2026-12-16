@@ -19,8 +19,9 @@ import { checkpointOfficer } from '../pedestrians/constable.js';
 import { loadPedestrianCast } from '../pedestrians/cast.js';
 import { loadScanReview } from '../pedestrians/scan-review.js';
 import { waterNormal } from './tex.js';
-import { SCORPIO_S11, Z_BLACK, finishScorpioS11 } from '../vehicles/scorpio-s11.js';
-import { repaintModelPlate } from '../vehicles/plates.js';
+import { SCORPIO_S11, Z_BLACK } from '../vehicles/scorpio-s11.js';
+import { printTrafficPlate } from '../vehicles/traffic-car-detail.js';
+import { fitRegistrations, repaintModelPlate } from '../vehicles/plates.js';
 import { loadFacadePBR } from '../render/house-pbr.js';   // rx-houses: PBR facade scans (texture arrays)
 import { initPBRTextures } from '../realmap/pbr-textures.js';
 import { lampKind, movingPart, buildAux, paintedLamps } from '../vehicles/vehicle-lamps.js';   // lights4
@@ -225,7 +226,7 @@ function prepVehicle(node, fix = {}) {
     }
     let mat = o.material;
     if (mat === GLASS || mat === HI_GLASS || mat === FORTUNER_GLASS || isGlass(mat)) mat = GLASS;
-    else if ((tiny(mat) || !keepTex.has(mat)) && !mat.userData.paint && !mat.transparent && !mat.alphaTest) {
+    else if (!mat.userData.registration && (tiny(mat) || !keepTex.has(mat)) && !mat.userData.paint && !mat.transparent && !mat.alphaTest) {
       const c = mat.color.clone(); if (mat.map?.image) c.multiply(avgColor(mat.map.image));
       const n = g.attributes.position.count, col = new Float32Array(n * 3), rm = new Float32Array(n * 2);
       const rough = THREE.MathUtils.clamp(mat.roughness ?? 0.6, 0.04, 1), metal = mat.metalnessMap ? 0.3 : (mat.metalness ?? 0);
@@ -537,7 +538,7 @@ async function finishHighModel(name, pending) {
     });
     h.updateMatrixWorld(true);
     polishCar(h, true);
-    if (name === SCORPIO_S11) finishScorpioS11(h);
+    fitRegistrations(h, name);
     A.veh[name].hi = h;
   } catch (e) { delete _hiLoading[name]; console.warn('hi', name, e); }
 }
@@ -558,6 +559,7 @@ async function loadVehicles(quality, requested) {
     const name = ch.name.replace(/^veh_/, '');
     // The bundled Defender is excluded from the playable fleet.
     if (name === 'SUV_03') continue;
+    ch.traverse(o => { if (o.isMesh) printTrafficPlate(o.material); });
     A.veh[name] = prepVehicle(ch);
     // These shells have opaque windows baked into the body texture and no cockpit.
     A.veh[name].exteriorOnly = /^(EV|Hatchback|Luxury|SUV)_/.test(name);
@@ -565,7 +567,7 @@ async function loadVehicles(quality, requested) {
   carGroups.flat().forEach((g, i) => {
     const node = g.scene.getObjectByName('veh_' + CARS[i]) || g.scene;
     polishCar(node);
-    if (CARS[i] === SCORPIO_S11) finishScorpioS11(node);
+    fitRegistrations(node, CARS[i]);
     A.veh[CARS[i]] = prepVehicle(node, CAR_FIX[CARS[i]]);
     if (CARS[i] === SCORPIO_S11) A.veh[SCORPIO_S11].paint = Z_BLACK;
   });

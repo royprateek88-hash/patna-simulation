@@ -1,3 +1,4 @@
+import { plateBatch } from '../../vehicles/registration.js';
 import { registerPoles } from '../streetlight-impact.js';
 import * as THREE from 'three';
 import * as C from '../../core/config.js';
@@ -632,16 +633,17 @@ export function buildWorld(scene, quality, sky) {
     for (const z of spots) (byVar[pick(VARIANTS.bike)] ||= []).push(z);
     const o = new THREE.Object3D();
     for (const vn in byVar) {
-      const list = byVar[vn], meshes = [];
+      const list = byVar[vn], meshes = [], bikes = list.map(() => ({}));
       for (const part of A.veh[vn].parts) {
         if (part.rider) continue;
         const tint = /body/i.test(part.mat.name) && !part.wheel;
         // an untextured paint material is tinted per instance: start from white, not the authored red
         const mat = tint && part.mat.userData.paint && !part.mat.map ? part.mat.clone().setValues({ color: 0xffffff }) : part.mat;
         const im = new THREE.InstancedMesh(part.geo, part.wheel && part.geo.attributes.wc ? tyreMat(mat) : mat, list.length);
+        const numbered = plateBatch(im, bikes);
         list.forEach((z, i) => {
           const r = rng(Math.round(z * 100))();
-          if (tint) im.setColorAt(i, new THREE.Color([0x3a3a3c, 0x2a2a2e, 0xb02020, 0x2a50b0, 0x7a1a2a, 0x9a9ea2, 0xffffff, 0xffffff][(r * 8) | 0]));
+          if (tint && !numbered) im.setColorAt(i, new THREE.Color([0x3a3a3c, 0x2a2a2e, 0xb02020, 0x2a50b0, 0x7a1a2a, 0x9a9ea2, 0xffffff, 0xffffff][(r * 8) | 0]));
           o.position.set(14.2 + r * 0.3, 0.18, z); o.rotation.set(0, Math.PI / 2 + 0.5 + (r - 0.5) * 0.3, -0.08); o.updateMatrix();
           im.setMatrixAt(i, o.matrix);
         });

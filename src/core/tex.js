@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { rng } from './geo.js';
 import { FONT_DEVA, FONT_HWY, weatherSign } from '../realmap/highway-signs.js';   // [rx-road]
-import { randomPlate } from '../vehicles/plates.js';
 
 const rnd = Math.random;
 function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
@@ -259,18 +258,6 @@ export function signTexture(lines, { w = 512, h = 128, bg = '#0b4f9c', fg = '#ff
   });
   if (hwy) weatherSign(g, w, h);   // [rx-road]
   const t = tex(c, { repeat: false }); return t;
-}
-
-// Reflective plate for the empty rear plate mount on the authored Thar.
-export function tharPlate() {
-  const [canvas, g] = cv(512, 112);
-  g.fillStyle = '#d8dbd3'; g.fillRect(0,0,512,112);
-  g.strokeStyle = '#474944'; g.lineWidth = 5; g.strokeRect(4,4,504,104);
-  g.fillStyle = '#284f82'; g.fillRect(12,12,47,88);
-  g.fillStyle = '#e0e7e9'; g.textAlign = 'center'; g.font = 'bold 18px system-ui'; g.fillText('IND',35,86);
-  g.fillStyle = '#1d252b'; g.font = 'bold 60px Helvetica, Arial, sans-serif'; g.fillText(randomPlate(),282,77,414);
-  for (const x of [78,487]) { g.beginPath(); g.arc(x,17,4,0,Math.PI*2); g.fill(); }
-  return tex(canvas,{ repeat:false });
 }
 
 export function wakeTexture() {

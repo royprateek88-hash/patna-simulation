@@ -695,23 +695,19 @@ export function commuterBike(rider, id, far = false, kitOnly = false) {
 }
 
 export function addPlates(root, pivot, fit, tailY, tailZ) {
-  // A small, two-line Bihar registration on the rear mudguard.
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#efece1';
   ctx.fillRect(0, 0, 256, 128);
-  ctx.fillStyle = '#191a20';
-  ctx.textAlign = 'center';
-  ctx.font = 'bold 58px Arial';
-  ctx.fillText('BR 01', 128, 58);
-  ctx.fillText(fit.plate, 128, 116);
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
   const plate = new T.Mesh(new T.PlaneGeometry(0.19, 0.1), new T.MeshStandardMaterial({ map, roughness: 0.44 }));
   plate.position.set(0, tailY - 0.097, tailZ - 0.087);
   plate.rotation.set(0.22, Math.PI, 0);
+  plate.material.userData.registration = true;
+  plate.material.userData.plateBack = true;
   plate.name = 'registrationBack';
   root.add(plate);
   const frontPlate = document.createElement('canvas');
@@ -720,14 +716,11 @@ export function addPlates(root, pivot, fit, tailY, tailZ) {
   const font = frontPlate.getContext('2d');
   font.fillStyle = '#efefea';
   font.fillRect(0, 0, 512, 104);
-  font.fillStyle = '#1c2027';
-  font.font = 'bold 68px Arial';
-  font.textAlign = 'center';
-  font.fillText('BR 01 ' + fit.plate, 256, 77, 480);
   const print = new T.CanvasTexture(frontPlate);
   print.colorSpace = T.SRGBColorSpace;
   const registration = new T.Mesh(new T.PlaneGeometry(0.221, 0.05), new T.MeshStandardMaterial({ map: print }));
   registration.position.set(0, 0.789, 0.163);
+  registration.material.userData.registration = true;
   registration.name = 'registrationFront';
   pivot.add(registration);
 }

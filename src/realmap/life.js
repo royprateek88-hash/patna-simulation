@@ -1,3 +1,4 @@
+import { plateBatch } from '../vehicles/registration.js';
 import { streetBoards } from './street-boards.js';
 // People and riverfront life on the real-scale map (agent real-life).
 // realLife(scene, world, quality) -> { crowd, life } replaces realmap.noCrowd / noLife in main.js.
@@ -374,7 +375,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
         for (const part of A.veh[vn].parts) {
           if (part.rider) continue;
           const im = new THREE.InstancedMesh(part.geo, part.wheel && part.geo.attributes.wc ? tyreMat(part.mat) : part.mat, l.length);
-          const tint = /body/i.test(part.mat.name) && !part.wheel && !/^(auto|erk)_body$/i.test(part.mat.name);
+          const tint = !plateBatch(im, l) && /body/i.test(part.mat.name) && !part.wheel && !/^(auto|erk)_body$/i.test(part.mat.name);
           l.forEach((v, k) => {
             const r = v.seed ?? ((k * 0.618) % 1);
             if (tint) im.setColorAt(k, v.pcol ||= new THREE.Color([0x3a3a3c, 0x2a2a2e, 0xb02020, 0x2a50b0, 0x7a1a2a, 0x9a9ea2, 0xffffff, 0xffffff][(r * 8) | 0]));

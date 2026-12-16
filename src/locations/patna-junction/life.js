@@ -1,3 +1,4 @@
+import { plateBatch } from '../../vehicles/registration.js';
 // Life at Patna Junction: passengers with luggage streaming between Station Road and the entrance, coolies in
 // red with a suitcase on the head, chai and snack thelas with their vendors, people waiting on the platforms,
 // devotees at Mahavir Mandir, the prepaid auto stand and the taxi rank full of parked vehicles.
@@ -70,7 +71,7 @@ function vehicleRows(scene, W, list) {
     for (const part of A.veh[vn].parts) {
       if (part.rider) continue;
       const im = new THREE.InstancedMesh(part.geo, part.wheel && part.geo.attributes.wc ? tyreMat(part.mat) : part.mat, l.length);
-      const tint = /body/i.test(part.mat.name) && !part.wheel;
+      const tint = !plateBatch(im, l) && /body/i.test(part.mat.name) && !part.wheel;
       l.forEach((v, k) => {
         if (tint && v.col !== undefined) im.setColorAt(k, new THREE.Color(v.col));
         o.position.set(v.x, v.y + 0.02, v.z); o.rotation.set(0, v.yaw, 0); o.updateMatrix(); im.setMatrixAt(k, o.matrix);

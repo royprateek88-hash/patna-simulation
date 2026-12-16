@@ -1,3 +1,4 @@
+import { assignPlates, issuePlate } from '../vehicles/registration.js';
 import { bikes } from '../vehicles/bike-specs.js';
 import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
@@ -6,7 +7,6 @@ import { TYPES } from '../vehicles/vehicles.js';
 import { A, occupants, seatedPerson, HERO, wearHelmet, bikeRider, lampGlowMat, vehiclePartName } from '../core/assets.js';
 import { Avatar, advanceGait, bakePose } from '../people/people.js';
 import { contactMaterial, vehicleCaster } from '../vehicles/vehicle-shadows.js';
-import { tharPlate } from '../core/tex.js';
 import { lampKind, movingPart, collectLamps, buildAux, auxLampMat, beamMaterial, beamGeometry } from '../vehicles/vehicle-lamps.js';
 import { VehicleDoor } from '../vehicles/door.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
@@ -18,7 +18,6 @@ import { advanceRigid, poseRigid } from '../vehicles/rigid-body.js';
 import { PHYSICS_3D, PHYSICS_V2, dynamicsFor, stepDynamics, driverControls } from '../vehicles/vehicle-dynamics.js';
 
 const trafficHip = new THREE.Vector3();
-let plateMesh;
 // The modelled steering wheel (int_wheel_* meshes) goes under a pivot on its column axis so it can turn.
 function steeringPivot(src) {
   const parts = [];
@@ -47,16 +46,6 @@ function steeringPivot(src) {
   }
   src.add(pivot);
   return pivot;
-}
-
-function rearPlate() {
-  if (!plateMesh) {
-    const material = new THREE.MeshStandardMaterial({ map: tharPlate(), roughness: .38, metalness: .19 });
-    plateMesh = new THREE.Mesh(new THREE.PlaneGeometry(.51,.112), material);
-    plateMesh.rotation.y = Math.PI;
-    plateMesh.position.set(0,.585,-1.748);
-  }
-  return plateMesh.clone();
 }
 
 import { circleOBB, vehicleBox, boxesOverlap, sameLevel, separatePedestrian } from '../core/collision.js';
@@ -281,7 +270,8 @@ export class PlayerVehicle {
       p.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere();
     });
     this.body.add(src);
-    if ((variant === 'Thar' || variant === 'Roxx') && !this.trafficOnly) this.body.add(rearPlate());
+    this.plateId = options.plateId ?? issuePlate();
+    this.registration = assignPlates(src, this.plateId);
     if (silhouette) this.body.add(vehicleCaster(silhouette));
     if (!this.trafficOnly) {
       const geometry = new THREE.PlaneGeometry(vd.W * 1.55, vd.L * 1.30).rotateX(-Math.PI / 2);
@@ -386,14 +376,18 @@ export class PlayerVehicle {
   }
   get r() { return this.dims.W / 2 + 0.3; }
   getDoor(side) { return this.doors.get(side); }
+  setPlate(id) {
+    if (id === this.plateId) return;
+    this.plateId = id;
+    this.registration.set(id);
+  }
   setDriven(d) {
-    // Custom plates are fitted after construction.
     if (d && !this.plateLamp) {
       // The rear registration lamp shares the printed map so the lettering
       // stays dark. Only this car's rear plate responds to its running lights.
       const rear = this.body.getObjectByName('plate_rear');
       if (rear?.material?.name === 'hsrp_plate') {
-        const plate = this.plateLamp = rear.material = rear.material.clone();
+        const plate = this.plateLamp = rear.material;
         plate.emissiveMap = plate.map;
         plate.emissive.setHex(0xfff4df);
         plate.emissiveIntensity = 0;
@@ -416,7 +410,7 @@ export class PlayerVehicle {
     for (const geometry of this.ownedGeometry) geometry.dispose();
     this.interior?.dispose();
     for (const material of this.tyreMaterials) material.dispose();
-    this.plateLamp?.dispose();
+    this.registration.dispose();
     this.headMat.dispose(); this.tailMat.dispose(); this.centerStopMat?.dispose(); this.beamMat.dispose(); this.auxMat?.dispose();
     this.contact?.geometry.dispose(); this.beam.geometry.dispose();
     if (this.headlight?.owner === this) { this.headlight.spot.intensity = 0; this.headlight.owner = null; }

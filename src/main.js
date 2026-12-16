@@ -1,3 +1,4 @@
+import { issuePlate, vehiclePlate } from './vehicles/registration.js';
 import { createCameraRig, angleDelta as ad } from './render/camera-rig.js';
 import { frameBudget } from './core/frame-budget.js';
 import { updatePoles, poleAt } from './world/streetlight-impact.js';
@@ -40,9 +41,9 @@ import { Arrest } from './gameplay/arrest.js';
 import { LivingWorld } from './sim/living-world.js';
 import { attachInspector } from './sim/inspector.js';
 import { Police } from './gameplay/police.js';
-import { Z_BLACK, addPlates } from './vehicles/scorpio-s11.js';
-import { randomPlate } from './vehicles/plates.js';
-const MY_CAR = 'Fortuner', MY_PLATE = randomPlate();   // the player's own black Fortuner, a fresh fictional number each visit
+import { Z_BLACK } from './vehicles/scorpio-s11.js';
+const MY_CAR = 'Fortuner';
+
 import { supportsInteraction, VehicleInteractions, AI_TAKE_SPEED } from './gameplay/interactions.js';
 import { createInspector } from './gameplay/inspection.js';
 import { Sound } from './audio/index.js';
@@ -503,7 +504,6 @@ function makeStartingCar(variant, service) {
     ?? Object.keys(VARIANTS).find(kind => VARIANTS[kind].includes(variant))
     ?? 'suv';
   const playerCar = new PlayerVehicle(scene, type, variant, { detailed: !quality.low, paint: service === 'police' ? new THREE.Color(0xe3e6e6) : variant === MY_CAR ? Z_BLACK : undefined });
-  if (variant === MY_CAR) addPlates(playerCar.body, MY_PLATE, { front: .6, frontIn: -.04, rear: 1.12, rearIn: .08 });
   return playerCar;
 }
 let car = makeStartingCar(startingCar);
@@ -705,7 +705,7 @@ function adoptParked(v) {
     for (const cell of world.grid.values()) { const i = cell.indexOf(v.obb); if (i >= 0) cell.splice(i, 1); }
   }
   if (v.loc) { v.loc.set(0, -1e6, 0); world.refreshScenery?.(); }
-  const pv = new PlayerVehicle(scene, v.type, v.variant, { paint: v.pcol, detailed: !quality.low });
+  const pv = new PlayerVehicle(scene, v.type, v.variant, { plateId: vehiclePlate(v), paint: v.pcol, detailed: !quality.low });
   Object.assign(pv, { x: v.x, z: v.z, y: v.y, yaw: v.yaw });
   pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear;
   pv.taken = true;   // somebody else's car: stealing it is reported like a carjacking
@@ -731,7 +731,7 @@ const VEH_RESTORE = 140;
 let vehSeq = 0, vehScan = 0;
 function rememberVehicle(v) {
   if (!world.state || v.npc || !v.variant || v.wrecked) return;
-  world.state.set('veh:' + (vehSeq++), { type: v.type, variant: v.variant, x: v.x, y: v.y, z: v.z, yaw: v.yaw, paint: v.paintColor?.getHex?.() ?? null, taken: !!v.taken, panelHits: v.panelHits, crush: v.crush, wear: v.wear }, v);
+  world.state.set('veh:' + (vehSeq++), { type: v.type, variant: v.variant, plateId: v.plateId, x: v.x, y: v.y, z: v.z, yaw: v.yaw, paint: v.paintColor?.getHex?.() ?? null, taken: !!v.taken, panelHits: v.panelHits, crush: v.crush, wear: v.wear }, v);
 }
 function restoreVehicles(focus) {
   if (!world.state || (vehScan -= 1) > 0) return;
@@ -742,7 +742,7 @@ function restoreVehicles(focus) {
     const dx = s.x - camera.position.x, dz = s.z - camera.position.z, d = Math.hypot(dx, dz), f = camera.getWorldDirection(vehDir);
     if (d > 25 && (dx * f.x + dz * f.z) > d * 0.3) continue;   // in front of the camera: wait until it is not looked at
     world.state.delete(key);
-    const pv = new PlayerVehicle(scene, s.type, s.variant, { paint: s.paint == null ? undefined : new THREE.Color(s.paint), detailed: !quality.low });
+    const pv = new PlayerVehicle(scene, s.type, s.variant, { plateId: s.plateId, paint: s.paint == null ? undefined : new THREE.Color(s.paint), detailed: !quality.low });
     Object.assign(pv, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, taken: s.taken, panelHits: s.panelHits, crush: s.crush, wear: s.wear });
     parked.push(pv); pv.render(0, traffic.night);
   }
@@ -750,7 +750,7 @@ function restoreVehicles(focus) {
 const vehDir = new THREE.Vector3();
 
 function promoteTraffic(v) {
-  const pv = new PlayerVehicle(scene,v.type,v.variant,{paint:v.pcol,detailed:!quality.low});
+  const pv = new PlayerVehicle(scene,v.type,v.variant,{plateId:vehiclePlate(v),paint:v.pcol,detailed:!quality.low});
   Object.assign(pv,{x:v.x,z:v.z,y:v.y,yaw:v.yaw});
   pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear;
   if (traffic.details.has(v)) handDents(traffic.details.get(v), pv);
@@ -784,6 +784,7 @@ function promoteTraffic(v) {
     pv.body.add(g); return g;
   });
   traffic.hide(v);
+  v.plateId = issuePlate(); // the replacement driver must not reuse the taken registration
   trimParked(pv);
   return pv;
 }
