@@ -400,6 +400,9 @@ function dentMesh(c, job) {
   }
   if (!job.n) return true;
   if (job.geometry.attributes.normal && !relight(job)) return false;
+  // Sorting the moved vertices into ranges runs in one go, at about 5 ns per
+  // vertex of the span. Start it only if it fits.
+  if (performance.now() - started > 0.1 && performance.now() + (job.hi - job.lo) * 5e-6 > deadline) return false;
   finish(job, mesh);
   return true;
 }
@@ -712,6 +715,8 @@ const OWN = ['position', 'normal', 'crush'],
 function reset(copy) {
   const info = owners.get(copy),
     { source, lo, hi } = info;
+  // A first upload sends everything but leaves old ranges to be sent again.
+  if (info.fresh) for (const name of OWN) copy.attributes[name]?.clearUpdateRanges();
   if (hi > lo) {
     const { position, normal, crush } = copy.attributes;
     position.array.set(plain(source.attributes.position).subarray(lo * 3, hi * 3), lo * 3);
