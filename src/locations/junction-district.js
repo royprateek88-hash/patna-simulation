@@ -84,6 +84,7 @@ export function junctionDistrict(scene, quality, world, materials) {
           for(const p of locations)p.set(origin.x+p.x,frame.position.y+p.y,origin.z+p.z*scaleZ);
           const remove=world.sceneryRow(meshes,locations,distance);
           if(remove)unregister.push(remove);
+          return remove;
         },
       };
       const stalls=stationProps(root,local);
@@ -98,6 +99,7 @@ export function junctionDistrict(scene, quality, world, materials) {
       world.stationHome={indoors:inHome,pavedAt:onLot};
       for(const v of local.parked){
         [v.x,v.z]=project(v.x,v.z); v.y+=frame.position.y; v.rl=false;
+        if(v.row){v.row.wx=v.x;v.row.wz=v.z;v.row.sz=scaleZ;}
       }
       world.parked.push(...local.parked);
       landmarks.setNight(night);frame.add(root);scene.add(frame);

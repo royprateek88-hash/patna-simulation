@@ -104,7 +104,10 @@ export function ensureSceneryRows(W) {
     rows.push(row);
     for (const b of batches) { b.mesh.count = 0; b.mesh.visible = false; }
     last.set(Infinity, 0, Infinity);
-    return () => { const i = rows.indexOf(row); if (i >= 0) rows.splice(i, 1); };
+    const remove = () => { const i = rows.indexOf(row); if (i >= 0) rows.splice(i, 1); };
+    // Move one instance, for a parked car knocked loose (vehicle-contact.js).
+    remove.place = (i, matrix) => { for (const b of batches) matrix.toArray(b.matrices, i * 16); last.set(Infinity, 0, Infinity); };
+    return remove;
   };
   const up0 = W.updateScenery;
   W.updateScenery = (camera, dt, actor) => {

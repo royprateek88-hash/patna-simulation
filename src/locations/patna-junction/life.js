@@ -79,7 +79,17 @@ function vehicleRows(scene, W, list) {
       const tris = (part.geo.index ? part.geo.index.count : part.geo.attributes.position.count) / 3;
       im.castShadow = !caster && !part.wheel && !part.mat.transparent && tris > 400; im.receiveShadow = true; scene.add(im); meshes.push(im);
     }
-    W.sceneryRow(meshes, l.map((v) => (v.loc = new THREE.Vector3(v.x, v.y + 1, v.z))), 260);
+    const row = W.sceneryRow(meshes, l.map((v) => (v.loc = new THREE.Vector3(v.x, v.y + 1, v.z))), 260);
+    // A car knocked loose (vehicle-contact.js) moves its own instance. The
+    // district moves the records into city space: wx, wz and sz map them back.
+    if (row?.place) l.forEach((v, k) => {
+      const x = v.x, y = v.y, z = v.z;
+      v.row = { wx: x, wz: z, sz: 1, draw() {
+        v.loc.set(v.x, v.loc.y, v.z);
+        o.position.set(x + v.x - this.wx, y + 0.02, z + (v.z - this.wz) / this.sz); o.rotation.set(0, v.yaw, 0); o.updateMatrix();
+        row.place(k, o.matrix);
+      } };
+    });
   }
 }
 

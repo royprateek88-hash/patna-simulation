@@ -13,8 +13,8 @@ import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
 import { buildInterior } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
 import { repair, queueDent } from '../vehicles/damage.js';
-import { resolveVehicles, resolvePole, shellWidth } from '../vehicles/vehicle-contact.js';
-import { advanceRigid, strike, poseRigid } from '../vehicles/rigid-body.js';
+import { resolveVehicles, resolvePole, resolveStatic, trip, shellWidth } from '../vehicles/vehicle-contact.js';
+import { advanceRigid, poseRigid } from '../vehicles/rigid-body.js';
 import { PHYSICS_3D, PHYSICS_V2, dynamicsFor, stepDynamics, driverControls } from '../vehicles/vehicle-dynamics.js';
 
 const trafficHip = new THREE.Vector3();
@@ -512,7 +512,11 @@ export class PlayerVehicle {
       if (!throttle && !reversing && Math.hypot(this.vx, this.vz) < 0.02) this.vx = this.vz = 0;
     }
     this.braking = Boolean(hand || (stopping && Math.abs(forward) > .15));
-    this.impact = (this.rigid?.landing || 0) > 4 ? this.rigid.landing : 0; this.impactVehicle = null; this.impactContact = null;
+    // Another car may already have struck this one during the same physics tick.
+    const now = traffic?.physics?.t;
+    if (now === undefined || this.impactT !== now) { this.impact = 0; this.impactVehicle = null; this.impactContact = null; this.impactT = now; }
+    const landing = this.rigid?.landing || 0;
+    if (landing > 4 && landing > this.impact) { this.impact = landing; this.impactVehicle = null; this.impactContact = null; }
     const steps = Math.max(1, Math.ceil(Math.hypot(this.vx, this.vz) * dt / 0.32));
     for (let i = 0; i < steps; i++) {
       this.x += this.vx * dt / steps; this.z += this.vz * dt / steps;
@@ -616,12 +620,27 @@ export class PlayerVehicle {
     // takes it all (the car bounces back a touch, harder hits crumple more and bounce less), while a lighter
     // auto or bike is shoved away and the car carries on with what momentum is left. An off-centre hit spins
     // the car, the body jolts on its springs, and a car struck hard enough is knocked off its line (traffic.js wreck).
-    const m1 = this.P.mass || 1;
+    const m1 = this.P.mass || 1, physics = traffic?.physics;
+    const point = this._point ||= { x: 0, y: 0, z: 0 }, wall = this._wall ||= { x: 0, y: 0, z: 0 };
     const apply = (push, off = 0, other) => {
       this.x += push.x; this.z += push.z;
       const d = Math.hypot(push.x, push.z);
       if (d < 1e-6) return;
       const nx = push.x / d, nz = push.z / d;
+      if (this.rigid && !other) {
+        // The rigid body takes the wall's impulse where its side or bumper touched,
+        // at about bumper height, so the same impulse slows, turns and rolls it.
+        const at = THREE.MathUtils.clamp(off, -L/2 + rad, L/2 - rad);
+        point.x = this.x + at*fx - nx*rad; point.y = bottom + Math.min(.55, height*.4); point.z = this.z + at*fz - nz*rad;
+        wall.x = nx; wall.z = nz;
+        const hit = resolveStatic(this, point, wall, physics);
+        if (hit > 3.5) {
+          // Crush the panel that reached the wall, then let the car settle into its own dent.
+          const gave = Math.min(queueDent(this, point, wall, hit), d + hit / 50);
+          this.x -= nx*gave; this.z -= nz*gave;
+        }
+        return;
+      }
       const ovx = other?.wreck?.vx ?? other?.vx ?? (other ? (other.speed || 0) * Math.sin(other.yaw) : 0);
       const ovz = other?.wreck?.vz ?? other?.vz ?? (other ? (other.speed || 0) * Math.cos(other.yaw) : 0);
       const vn = (this.vx - ovx) * nx + (this.vz - ovz) * nz;
@@ -643,15 +662,8 @@ export class PlayerVehicle {
         this.impact = hit; this.impactVehicle = other ?? null; this.impactN = { x: nx, z: nz };
         this.impactContact = { x:this.x + off*fx - nx*rad, y:bottom + Math.min(.55, height*.4), z:this.z + off*fz - nz*rad };
       }
-      if (this.rigid && !other && hit > 3.5) {
-        // Crush the panel that reached the wall, then let the car settle into its own dent.
-        const point = { x:this.x + off*fx - nx*rad, y:bottom + Math.min(.55, height*.4), z:this.z + off*fz - nz*rad };
-        const gave = Math.min(queueDent(this, point, {x:nx,y:0,z:nz}, hit), d + hit / 50);
-        this.x -= nx*gave; this.z -= nz*gave;
-      }
-      // A wall meets the bumper squarely, but catches the sill of a car sliding sideways.
-      if (this.rigid) strike(this, nx*dv, nz*dv, off, .28 + .3 * Math.abs(nx * fx + nz * fz));
-      else this.spin += off * (nx * fz - nz * fx) * hit * 0.11 * share;
+      physics?.contact(this, other ?? null, this.impactContact || this, { x: nx, y: 0, z: nz }, hit, m1 * dv, m1, m2, 0, 0, 0, e, other ? 'vehicle' : 'static');
+      this.spin += off * (nx * fz - nz * fx) * hit * 0.11 * share;
       // the body pitches and rolls with the blow (nose dips on a frontal hit, the cabin rocks on a side hit)
       const jolt = Math.min(hit, 14) * share;
       this.pitchV = (this.pitchV || 0) - (nx * fx + nz * fz) * jolt * 0.09;
@@ -667,23 +679,19 @@ export class PlayerVehicle {
       }
     };
     let onKerb = false;
-    // A raised median stops a slow tyre. A fast car trips on it, loses part of
-    // its speed and rides over, so whatever stands on the median is in reach.
+    const edge = this._edge ||= { n: 0, off: 0, x: 0, z: 0, top: 0 };
+    edge.n = edge.off = 0;
+    // A raised median stops a slow tyre. A fast car trips on its edge and rides
+    // over, so whatever stands on the median is in reach. Every sample on the
+    // edge is collected, then the edge acts once at their middle.
     const kerb = (o, p, off) => {
       onKerb = true;
-      if (this.onKerb || bottom > o.kerb - .06) return true;
+      if (bottom > o.kerb - .06 || this.onKerb) return true;
       const d = Math.hypot(p.x, p.z) || 1, nx = p.x / d, nz = p.z / d;
       const hit = -(this.vx * nx + this.vz * nz);
       if (d > rad) { this.onKerb = true; return true; }   // set down on top of it
-      if (hit < 4.2) return false;
-      this.onKerb = true;
-      const side = Math.abs(nx * fz - nz * fx), dv = Math.min(hit * .42, 8);
-      this.vx += nx * dv; this.vz += nz * dv;
-      strike(this, nx * dv * (.12 + .88 * side), nz * dv * (.12 + .88 * side), off, .22);
-      if (hit * .7 > this.impact) {
-        this.impact = hit * .7; this.impactVehicle = null; this.impactN = { x: nx, z: nz };
-        this.impactContact = { x:this.x + off*fx - nx*rad, y:this.y + .2, z:this.z + off*fz - nz*rad };
-      }
+      if (hit < 4.2 && !this.tripping) return false;
+      edge.n++; edge.off += off; edge.x = nx; edge.z = nz; edge.top = o.kerb;
       return true;
     };
     for (let k = 0; k < n; k++) {
@@ -701,10 +709,19 @@ export class PlayerVehicle {
       if (b && !(this.rigid && b.kerb !== undefined && kerb(b, b, off))) apply(b, off);
     }
     if (this.rigid) {
+      // Once the edge lets go, the body rests on the kerb or rides over it.
+      if (this.tripping && !edge.n) this.onKerb = true;
+      this.tripping = edge.n > 0;
+      if (edge.n) {
+        const off = edge.off / edge.n;
+        point.x = this.x + off*fx - edge.x*rad; point.y = edge.top; point.z = this.z + off*fz - edge.z*rad;
+        wall.x = edge.x; wall.z = edge.z;
+        trip(this, point, wall, Math.abs(edge.x * fz - edge.z * fx), edge.top - this.y, physics);
+      }
       this.onKerb = onKerb && this.onKerb;
-      for (const o of world.near(this.z)) if (o.pole) resolvePole(this, world, o.pole);
-      for (const v of traffic.near(this.x, this.z, 16)) resolveVehicles(this,v);
-      for (const v of others) resolveVehicles(this,v);
+      for (const o of world.near(this.z)) if (o.pole) resolvePole(this, world, o.pole, physics);
+      for (const v of traffic.near(this.x, this.z, 16)) resolveVehicles(this,v,physics);
+      for (const v of others) resolveVehicles(this,v,physics);
       return;
     }
     const a = vehicleBox(this), b = {};

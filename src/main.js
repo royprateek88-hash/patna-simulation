@@ -1,4 +1,5 @@
 import { updatePoles, poleAt } from './world/streetlight-impact.js';
+import { PhysicsEvents } from './physics/events.js';
 import { repair, syncDents } from './vehicles/damage.js';
 import { createCareer } from './ui/career.js';
 import { isUnifiedCity } from './locations/geography.js';
@@ -270,8 +271,10 @@ function updateLampLights(fx, fz, dt) {
   }
 }
 const traffic = new Traffic(scene, perLane, quality, world.parked, REAL);
-// a car knocked off its line slides until it meets a kerb, a parapet or a building
-traffic.wreckHits = (x, z, v) => !!world.bounds?.(x, z, v.dims.W / 2, false, undefined, v.y) || poleAt(world, x, z, v);
+// One record of contacts per game. The Living World listens through physics.mind.
+traffic.physics = new PhysicsEvents();
+// a car knocked off its line slides until it meets a kerb, a parapet or a building: the push out of it, or true at a standing mast
+traffic.wreckHits = (x, z, v) => world.bounds?.(x, z, v.dims.W / 2, false, undefined, v.y) || poleAt(world, x, z, v, traffic.physics);
 // the location hands traffic its lanes and builds its crowd (src/locations/<id>/index.js attach); a
 // location without attach() gets the shared ones: its lane paths and src/realmap/life.js
 async function attachLocation() {
@@ -1224,6 +1227,7 @@ function step(dt, draw = true, present = true) {
   if (fullmap.step(once, keys)) return;   // pause map open: the sim waits
   if (menu.open || career?.open) return;
   t += dt;
+  traffic.physics.begin(t); traffic.physics.mind = traffic.living || null;
   if (career?.scriptedSky && (once.has('KeyT') || once.has('KeyG') || once.has('KeyY'))) {
     once.delete('KeyT'); once.delete('KeyG'); once.delete('KeyY');
     hud.toast('Mission time and weather are fixed');
