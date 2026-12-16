@@ -1,10 +1,10 @@
 // Ordinary browser loop. Only Playwright keyboard inputs. No capture mode,
 // simulation stepping, clock overrides, camera or actor position writes.
 import {launch,openPage} from './headless.mjs';
-import {hook,install,stacks,identifyPrograms} from './stall-probe.mjs';
+import {hook,install,stacks,identifyPrograms} from './benchmarks/stall-probe.mjs';
 const deep=process.env.PROFILE==='deep';
 import os from 'node:os';
-import {fullResolution} from './drive-full-resolution.mjs';
+import {fullResolution} from './benchmarks/drive-full-resolution.mjs';
 const locked=process.env.LOCK_FULL==='1';
 import assert from 'node:assert/strict';
 const [mode='stationary',seconds='120',seed='77',density='48',weather='clear',hour='18']=process.argv.slice(2);

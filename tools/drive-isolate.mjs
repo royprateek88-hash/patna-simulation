@@ -2,7 +2,7 @@
 // vehicle and camera transforms in every condition. Never served in gameplay.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {identifyPrograms} from './stall-probe.mjs';
+import {identifyPrograms} from './benchmarks/stall-probe.mjs';
 import {launch,openPage} from './headless.mjs';
 const file=process.env.TAPE;
 assert.ok(file,'Set TAPE to a writable file');

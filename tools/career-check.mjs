@@ -1,7 +1,7 @@
 // Browser integration with deterministic physics ticks. Move between checkpoints
 // directly to cover the whole campaign without a real-time cross-city drive.
 import { launch, openPage } from './headless.mjs';
-import { driveEscort } from './drive-escort.mjs';
+import { driveEscort } from './fixtures/drive-escort.mjs';
 import assert from 'node:assert/strict';
 const mobile = process.argv.includes('--mobile');
 const { browser, context } = await launch(mobile ? { mobile, width: 844, height: 390 } : {});

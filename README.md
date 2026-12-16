@@ -11,6 +11,10 @@ The browser runs the simulation locally using Three.js and ES modules. Serve the
 | Task | First file to open |
 | --- | --- |
 | Follow startup, input and the simulation tick | [src/main.js](src/main.js) |
+| Change chase, cockpit or arrest camera behaviour | [Camera rig](src/render/camera-rig.js) |
+| Change how people move or appear | [Avatar](src/people/avatar.js), [pool](src/people/avatar-pool.js) and [weather reactions](src/people/crowd-weather.js) |
+| Understand a vehicle route or its passengers | [Lane paths](src/vehicles/lane-paths.js) and [occupants](src/core/occupants.js) |
+| Find the right regression test | [Development tools](tools/README.md) |
 | Understand an NPC decision or a police dispatch | [src/sim/living-world.js](src/sim/living-world.js) |
 | Trace an impact from contact to recovery | [Simulation guide](docs/simulation-guide.md) |
 | Change a district or its streaming boundaries | [Location registry](src/locations/index.js) and [streaming API](src/stream/api.js) |
@@ -45,7 +49,7 @@ python3 -m http.server 5330
 
 Then open <http://localhost:5330/>. Opening `index.html` directly from disk does not work: browsers block module imports and workers from `file://` pages.
 
-The game itself has no dependencies to install. Only the offline tools in `tools/` use npm (see [Testing and benchmarks](#testing-and-benchmarks)).
+The game itself has no dependencies to install. Development checks and offline tools use npm (see [Testing and benchmarks](#testing-and-benchmarks)).
 
 ---
 
@@ -144,7 +148,7 @@ The road network between the two areas follows real OSM connectivity, so one-way
 4. **Build the world** (`src/locations/marine-drive/world.js`): terrain, river, road, bridges, the city side, trees and streamed scenery. In the unified city it also registers the **junction district** (`src/locations/junction-district.js`).
 5. **Attach life**: traffic lanes, the crowd and roadside life (`src/realmap/life.js`).
 6. **Spawn**: Marine Drive puts you in the car on Ganga Path. Patna Junction first loads the station district and the street tiles under the spawn, then places you on foot.
-7. **Prewarm** (`main.js` `prewarm()`): compiles every shader and uploads geometry before the first frame, so the first seconds of play don't stutter.
+7. **Prewarm** (`main.js` `prewarm()`): warms shaders and geometry for the initial view. Streaming can introduce more materials later.
 8. **Play**: the frame loop starts, and the loading screen fades out after the first gameplay frame has rendered.
 
 ### The frame loop
@@ -287,13 +291,16 @@ Gandhi Maidan, Golghar, Atal Path and Boring Road were planned with this in mind
 
 ## Testing and benchmarks
 
-Install the tool dependencies once:
+Use Node 22.13+ or Node 24+ for development. Run these commands from the repository root. The [tools guide](tools/README.md) lists focused checks.
 
 ```sh
-cd tools && npm install && npx playwright-core install chromium
+npm ci
+npm --prefix tools ci
+(cd tools && npx playwright-core install chromium)
+npm run verify
 ```
 
-The tools serve the checkout from disk to a headless GPU-backed Chromium, so no local server is needed.
+The browser suites serve the checkout to Chromium. The module check reads the browser import map and links modules without executing the game. Run `npm run format -- path/to/file.js` to format a specific source file.
 
 | Command | What it checks |
 |---|---|
@@ -302,7 +309,7 @@ The tools serve the checkout from disk to a headless GPU-backed Chromium, so no 
 | `node tools/garage-memory-check.mjs` | Alternates Swift and Fortuner 30 times through the garage and checks plate geometry reuse and renderer counts. |
 | `node tools/mobile-endurance.mjs` | Samples touch Chromium frame times with normal and throttled CPU, then simulates 30 minutes with sparse rendering and checks memory after garbage collection. |
 | `node tools/free-roam-check.mjs` | Exercises every loaded vehicle on a clear straight, then checks city and flyover resets, detention and mixed keyboard inputs with traffic enabled. |
-| `node tools/checks.mjs` | The 21 gameplay scenarios on the [simulator test page](tools/interaction-test.html): doors, takeover, Fortuner, bikes, rickshaw, walking, weather, traffic, rail, junction, police |
+| `node tools/checks.mjs` | The gameplay scenarios on the [simulator test page](tools/interaction-test.html): doors, takeover, Fortuner, bikes, rickshaw, walking, weather, traffic, rail, junction, police |
 | `node tools/city-roundtrip.mjs [--fast] [low balanced high ultra] [--drive\|--walk]` | Travels between Marine Drive and Patna Junction in both directions with traffic, crowds and rain. Checks route completion and reports deviations. `--fast` samples rendering every 120 ticks and uses sprint on foot |
 | `node tools/city-surface-check.mjs` | Scans every route and both 21 km carriageways for missing road, height steps and steep grades |
 | `node tools/city-spawn-check.mjs [--slow]` | Both start-menu choices enter the shared world in one click, with no page navigation. `--slow` delays street downloads by 5 s |

@@ -8,7 +8,7 @@ try {
   );
   await page.waitForFunction('window.__step', null, { timeout: 120000 });
   const results = await page.evaluate(async () => {
-    const { energyWatch } = await import('./tools/vehicle-energy.mjs');
+    const { energyWatch } = await import('./tools/fixtures/vehicle-energy.mjs');
     const g = __game,
       c = g.car,
       tick = () => __step(1 / 60, [], false);

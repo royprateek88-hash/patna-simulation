@@ -51,4 +51,4 @@ STRICT_HOST=1 ORDER=BAABBA LOCK_FULL=1 node tools/living-pacing.mjs drive 18 77 
 node tools/living-summary.mjs "$PATNA_BASE/full.jsonl"
 ```
 
-`LOCK_FULL` holds Balanced at its startup resolution and quality budget in the local benchmark response only. It leaves the actual clock, driving inputs, half-rate policy and frame counting in place. The normal loop, including automatic quality adjustment, is still the acceptance test. The new diagnostics are in `tools/stall-probe.mjs`, `tools/living-realtime.mjs`, `tools/drive-isolate.mjs`, `tools/drive-full-resolution.mjs`, `tools/drive-warm-check.mjs` and `tools/drive-visual-check.mjs`.
+`LOCK_FULL` holds Balanced at its startup resolution and quality budget in the local benchmark response only. It leaves the actual clock, driving inputs, half-rate policy and frame counting in place. The normal loop, including automatic quality adjustment, is still the acceptance test. The new diagnostics are in `tools/benchmarks/stall-probe.mjs`, `tools/living-realtime.mjs`, `tools/drive-isolate.mjs`, `tools/benchmarks/drive-full-resolution.mjs`, `tools/drive-warm-check.mjs` and `tools/drive-visual-check.mjs`.

@@ -26,7 +26,7 @@ The production site currently serves only the `maintenance/` directory. Use the 
 | Marine Drive and Compact | [Marine Drive](src/locations/marine-drive/world.js), [real-map builders](src/realmap), [Compact](src/world/compact/world.js) | Road seams, bridges, river, signs, trees, houses, footpaths. Check walkers and cars at the same elevation. |
 | Patna Junction | [Station modules](src/locations/patna-junction) | Forecourt, landmarks, crowd, rail geometry and textures, trains and platform collisions. Marine Drive's J.P. Setu train lives in `src/realmap/jp-rail.js`. |
 | Vehicle and player | [Player](src/gameplay/player.js), [traffic](src/vehicles/traffic.js), [interactions](src/gameplay/interactions.js), [home](src/gameplay/player-home.js) | Vehicle physics, player spawn, AI traffic, door access and seat transfers. Door hinges, interiors, lamps, reflections and shadows have separate vehicle modules. See `src/gameplay/police.js` for police dispatch and pursuits. |
-| People and motion | [Motion notes](tools/MOTION.md), `src/people/people.js`, `people-far.js`, `crowd.js`, `rig.js`, `retarget.js` | Near and far avatars, gait, hand and foot placement. Verify rider or driver identity when an occupant transfers to the crowd. |
+| People and motion | [Motion notes](tools/MOTION.md), [avatar](src/people/avatar.js), [pool](src/people/avatar-pool.js), [crowd](src/people/crowd.js), `rig.js`, `retarget.js` | Near and far avatars, gait, hand and foot placement. Verify rider or driver identity when an occupant transfers to the crowd. |
 | Graphics and assets | [Asset cache](src/core/asset-cache.js), [model preparation](src/core/assets.js), [screen effects](src/render/screen-effects.js) | Shared loads and disposal, model variants, level of detail, terrain/building materials, sky, water, shadows, bloom and ambient occlusion. KTX2 is an existing texture path with a manifest and image fallback. |
 | Environment and audio | [Environment](src/env), [weather](src/env/weather.js), [audio entry](src/audio/index.js), [engine and foley modules](src/audio) | Live versus custom weather, sun, wetness, spatial audio and engine synthesis. Compare at a fixed time/weather; check mute, pause and resume. |
 | Interface and devices | [Page shell](index.html), [touch](src/ui/touch.js), [viewport](src/core/game-viewport.js), [settings](src/core/settings.js) | Safe touch coordinates, stored quality, picker, HUD, map and menus. Test keyboard and touch entry and exit. |
@@ -59,13 +59,13 @@ The profiler measures intervals between completed game render calls, including w
 
 ## Install and run development checks
 
-Use Node and npm for the test tools. From the repository root:
+Use Node 22.13+ or Node 24+ and npm. See the [tools guide](tools/README.md) for the suites and their coverage. Run from the repository root.
 
 ```sh
-cd tools
 npm ci
-npx playwright-core install chromium
-cd ..
+npm --prefix tools ci
+(cd tools && npx playwright-core install chromium)
+npm run verify
 node tools/checks.mjs door
 ```
 

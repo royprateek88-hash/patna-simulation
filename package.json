@@ -1,0 +1,21 @@
+{
+  "name": "patna-simulation",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint src tools",
+    "test": "npm --prefix tools test",
+    "test:driving": "npm --prefix tools run test:driving",
+    "test:city": "npm --prefix tools run test:city",
+    "verify": "npm run lint && npm run check:modules && npm test",
+    "format": "prettier --write",
+    "check:modules": "node --experimental-vm-modules tools/checks/module-links.mjs",
+    "test:interactions": "node tools/checks.mjs",
+    "test:browser": "npm run test:driving && npm run test:city && npm run test:interactions"
+  },
+  "devDependencies": {
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.3"
+  }
+}

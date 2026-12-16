@@ -1,4 +1,4 @@
-import { driveEscort } from './drive-escort.mjs';
+import { driveEscort } from './fixtures/drive-escort.mjs';
 // Resume at Gandhi Maidan, drive the loop and take Exhibition Road to the drop.
 import { launch, openPage } from './headless.mjs';
 import assert from 'node:assert/strict';

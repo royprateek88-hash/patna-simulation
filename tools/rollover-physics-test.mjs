@@ -17,7 +17,7 @@ registerHooks({ resolve: (id, ctx, next) => (id === 'three' ? { url, shortCircui
 const { dynamicsFor } = await import('../src/vehicles/vehicle-dynamics.js');
 const { advanceRigid, pushAt } = await import('../src/vehicles/rigid-body.js');
 const { inverseMass } = await import('../src/vehicles/vehicle-contact.js');
-const { LAYOUTS, layoutCar, kerbFace } = await import('./vehicle-layouts.mjs');
+const { LAYOUTS, layoutCar, kerbFace } = await import('./fixtures/vehicle-layouts.mjs');
 
 const G = 9.81,
   HZ = +(process.argv[2] || 240),

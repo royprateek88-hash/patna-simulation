@@ -1,7 +1,7 @@
 // Handling drives for the default 6-DOF solver (src/vehicles/rigid-body.js), run in Node without the game:
 // 0-50 km/h, top speed, braking 80-0, a full-lock circle at 60 km/h (lateral grip), a step steer at
 // 80 km/h, a lift-off mid-corner, a handbrake turn and a wet circle. Every car stands on the wheel
-// positions of its GLB (tools/vehicle-layouts.mjs).
+// positions of its GLB (tools/fixtures/vehicle-layouts.mjs).
 //   node tools/handling-test.mjs [variant ...]      e.g. node tools/handling-test.mjs Fortuner Swift
 // It makes the advanceRigid call PlayerVehicle.update makes, with the same engine, brake and steering
 // numbers, so the figures match the game on a flat road (no collisions, slopes or puddles).
@@ -13,7 +13,7 @@ registerHooks({ resolve: (spec, ctx, next) => spec === 'three' ? { url: THREE_UR
 const { TYPES } = await import('../src/vehicles/vehicles.js');
 const { dynamicsFor, sideslip, driverControls } = await import('../src/vehicles/vehicle-dynamics.js');
 const { advanceRigid } = await import('../src/vehicles/rigid-body.js');
-const { LAYOUTS, layoutCar } = await import('./vehicle-layouts.mjs');
+const { LAYOUTS, layoutCar } = await import('./fixtures/vehicle-layouts.mjs');
 
 const dt = 1 / 60, flat = { heightAt: () => 0 };
 const makeCar = (variant) => layoutCar(variant, dynamicsFor, { P: TYPES[LAYOUTS[variant][0]], steer: 0, pedal: 0, reverseTime: 0, driven: true });

@@ -258,7 +258,7 @@ function wallRun(variant, deg, speed) {
 // at which speed, only how the outcomes must be ordered and what energy they can have.
 {
   const { strike, coast } = await import('./kerb-bench.mjs');
-  const { LAYOUTS, layoutCar } = await import('./vehicle-layouts.mjs');
+  const { LAYOUTS, layoutCar } = await import('./fixtures/vehicle-layouts.mjs');
   const { tyreOf } = await import('../src/vehicles/kerb-contact.js');
   const g = 9.81,
     kerb = (out.kerb = { gain: -Infinity, exits: {}, critical: {}, wheels: {} });

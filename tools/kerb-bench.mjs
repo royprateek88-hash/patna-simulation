@@ -8,8 +8,8 @@ const lib = new URL('../lib/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, ctx, next) => (id === 'three' ? { url: lib, shortCircuit: true } : next(id, ctx)) });
 const { dynamicsFor } = await import('../src/vehicles/vehicle-dynamics.js');
 const { advanceRigid } = await import('../src/vehicles/rigid-body.js');
-const { layoutCar } = await import('./vehicle-layouts.mjs');
-const { energy, energyWatch } = await import('./vehicle-energy.mjs');
+const { layoutCar } = await import('./fixtures/vehicle-layouts.mjs');
+const { energy, energyWatch } = await import('./fixtures/vehicle-energy.mjs');
 const G = 9.81,
   flat = { heightAt: () => 0 };
 export const coast = { drive: 0, brake: 0, hand: false, delta: 0, resist: 0.68, grip: 1, grade: 0 };

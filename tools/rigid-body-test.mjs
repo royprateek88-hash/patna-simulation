@@ -7,7 +7,7 @@ const { dynamicsFor, driverControls } = await import('../src/vehicles/vehicle-dy
 const { advanceRigid } = await import('../src/vehicles/rigid-body.js');
 const { resolveVehicles, shellWidth } = await import('../src/vehicles/vehicle-contact.js');
 const { TYPES } = await import('../src/vehicles/vehicles.js');
-const { layoutCar } = await import('./vehicle-layouts.mjs');
+const { layoutCar } = await import('./fixtures/vehicle-layouts.mjs');
 const flat = { heightAt: () => 0 },
   dt = 1 / 60;
 // Every case stands on the wheel positions of its GLB, three-wheelers on three.

@@ -3,10 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { gzipSync } from 'node:zlib';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { launch, openPage, ROOT } from '../headless.mjs';
 import { partitionStreets } from './partition-streets.mjs';
-import { gunzipSync } from 'node:zlib';
 
 const out = path.join(ROOT, 'assets/osm/chunks');
 const manifest = partitionStreets(gunzipSync(fs.readFileSync(path.join(out, '../streetmesh.bin.gz'))), out);
