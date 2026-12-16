@@ -359,7 +359,7 @@ async function inPage({ which, ref, shape, cold }) {
   g.draw();
   // GL time and bytes spent on buffers that belong to a dented copy.
   const gl = g.renderer.getContext(),
-    up = (window.dentUpload = { ms: 0, bytes: 0, live: 0 });
+    up = (window.dentUpload = { ms: 0, bytes: 0, live: 0, early: 0 });
   const own = (array) => {
     for (const [mesh, original] of c.damage || []) {
       const mine = [...Object.values(mesh.geometry.attributes), mesh.geometry.index],
@@ -376,6 +376,16 @@ async function inPage({ which, ref, shape, cold }) {
       const ms = performance.now() - t,
         array = name === 'bufferData' ? a[1] : a[2];
       if (!ArrayBuffer.isView(array) || !own(array)) return;
+      // A dent shows whole or not at all: nothing moved may reach the GPU
+      // before it is published.
+      if (D.dentsPending(c))
+        for (const [mesh, original] of c.damage)
+          if (mesh.geometry.attributes.position.array === array) {
+            const O = original.attributes.position.array,
+              from = name === 'bufferData' ? 0 : a[3] || 0,
+              to = name === 'bufferData' || !a[4] ? array.length : from + a[4];
+            for (let i = from; i < to; i++) if (Math.abs(array[i] - O[i]) > 1e-6) up.early++;
+          }
       up.ms += ms;
       up.bytes += name === 'bufferSubData' && a[4] ? a[4] * array.BYTES_PER_ELEMENT : array.byteLength;
     };
@@ -424,7 +434,8 @@ async function inPage({ which, ref, shape, cold }) {
   // Frames until the dent shows, each with the default budget.
   const frames = (panelHits) => {
     D.syncDents(c, { panelHits });
-    const out = { frames: 0, worst: 0, work: 0, upload: 0, mb: 0 };
+    const out = { frames: 0, worst: 0, work: 0, upload: 0, mb: 0, early: 0 };
+    up.early = 0;
     do {
       up.ms = up.bytes = 0;
       D.flushDents(g.camera.position);
@@ -435,9 +446,11 @@ async function inPage({ which, ref, shape, cold }) {
       out.upload += up.ms;
       out.mb += up.bytes / 1e6;
     } while ((panelHits ? D.dentsPending(c) : D.dentClock.busy) && out.frames < 2000);
+    out.early = up.early;
     return out;
   };
-  // A crash in the first frame after spawn: no grid, no compiled code.
+  // A crash in the first frame of play. The starting car's grids and the
+  // rehearsal dent are made under the loading screen (readyDents in main.js).
   if (cold) return { verts, cold: frames(front) };
   // The grids and the rehearsal dent, as they run from spawn before any crash.
   const index = frames(null);
@@ -562,6 +575,7 @@ const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 const pick = (samples, key) => {
   const out = {};
   for (const field of ['frames', 'worst', 'work', 'upload', 'mb']) out[field] = median(samples.map((s) => s[key][field]));
+  out.early = Math.max(...samples.map((s) => s[key].early));
   return out;
 };
 const ms = (x) => x.toFixed(2).padStart(6);
@@ -574,7 +588,7 @@ const check = (ok, message) => {
   }
 };
 console.log('Worst frame in ms (dent work + its GL uploads) and frames until the dent shows, median of runs.');
-console.log('cold: crash in the first frame after spawn. index: grids and rehearsal before any crash. first: first dent');
+console.log('cold: crash in the first frame of play. index: grids and rehearsal before any crash. first: first dent');
 console.log('after them. warm: the same dent again. fresh: a dent on other panels. MB: uploaded by the first front dent.');
 console.log(
   'car            verts | before: cold   warm  fresh | after: cold   fr  index  fr  first  fr   warm  fr  fresh  fr |   MB b/a | mm     deg  | geometries buffers heapMB',
@@ -631,6 +645,8 @@ try {
       leak.late.geometries === leak.early.geometries && leak.late.buffers === leak.early.buffers && leak.heap < 1,
       car + ' leak between 50 and 100 crash and repair cycles',
     );
+    for (const key of ['cold', 'first', 'warm', 'fresh'])
+      check(after[key].early === 0, `${car} ${key}: ${after[key].early} moved floats uploaded before the dent was published`);
     for (const key of ['cold', 'index', 'first', 'warm', 'fresh'])
       check(after[key].worst <= FRAME, `${car} ${key}: worst frame ${after[key].worst.toFixed(2)} ms`);
   }

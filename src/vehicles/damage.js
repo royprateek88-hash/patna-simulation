@@ -90,6 +90,14 @@ function rehearse() {
 // The last flush, for tools/dent-cost-test.mjs: milliseconds spent, and
 // whether work remains.
 export const dentClock = { ms: 0, busy: false };
+
+// Builds a car's grids and runs the rehearsal dent at once, for a car made
+// under the loading screen, so a crash in the first frames of play does not
+// wait for them or pay for compiling the dent code.
+export function readyDents(c) {
+  syncDents(c);
+  for (let i = 0; i < 400 && (i === 0 || dentClock.busy); i++) flushDents(null, Infinity);
+}
 // Uploads count against the same budget, at about 0.3 ms per MB of vertex
 // data (glBufferSubData time measured in headless Chrome on Metal).
 const UPLOAD = 0.3e-6, // ms per byte
@@ -104,9 +112,11 @@ function afford(bytes) {
   deadline -= bytes * UPLOAD;
   return true;
 }
+let flushes = 0;
 // Spends up to `budget` ms: dents on the nearest shown cars first, then
 // indexes for cars that have not crashed yet.
 export function flushDents(eye, budget = BUDGET) {
+  flushes++;
   const begun = (started = performance.now());
   deadline = begun + budget;
   if (active.size) {
@@ -227,7 +237,7 @@ function outOfReach(mesh, hit, reach, tall) {
 
 // One hit at a time per car, mesh by mesh, resumable at any vertex.
 const newJob = () => ({
-  car: null, hit: null, ready: false, heavy: false, pole: false, first: 0.7, meshes: [], mats: new Float64Array(0), m: 0, open: false, staged: [],
+  car: null, hit: null, ready: false, heavy: false, pole: false, first: 0.7, meshes: [], mats: new Float64Array(0), m: 0, open: false, staged: [], later: [], held: -1, swapped: false, second: false,
   index: null, rows: new Uint32Array(64), rowN: 0, r: 0, k: 0, limit: 0, from: 0, to: 0,
   P: null, base: null, geometry: null, info: null, moved: new Uint32Array(4096), n: 0, lo: 0, hi: 0, lit: 0,
 });
@@ -251,7 +261,7 @@ function work(c) {
     if ((c.hitCount || 0) >= hits.length) return void active.delete(c);
     begin(c, job, hits[c.hitCount || 0]);
   }
-  while (job.m < job.meshes.length) {
+  while (!job.second && job.m < job.meshes.length) {
     if (!(job.pole ? poleMesh(c, job) : dentMesh(c, job))) return;
     job.m++;
     job.open = false;
@@ -268,6 +278,15 @@ function work(c) {
       job.m = 0;
     }
   }
+  // Panels that got their copy in this pass are dented once it is drawn.
+  job.second = true;
+  while (job.later.length) {
+    if (job.held === flushes) return;
+    job.m = job.later[0];
+    if (!dentMesh(c, job)) return;
+    job.later.shift();
+    job.open = false;
+  }
   // Shown at the start of the next flush, in a frame of its own.
   job.ready = true;
 }
@@ -279,8 +298,8 @@ function begin(c, job, stored) {
   job.pole = stored.kind === 'pole';
   job.first = 0.7;
   job.m = 0;
-  job.open = false;
-  job.staged.length = job.meshes.length = 0;
+  job.open = job.second = false;
+  job.staged.length = job.meshes.length = job.later.length = 0;
   c.group.updateWorldMatrix(true, true);
   inverse.copy(c.chassis.matrixWorld).invert();
   c.body.traverse((mesh) => dentable(mesh) && job.meshes.push(mesh));
@@ -320,7 +339,15 @@ function dentMesh(c, job) {
     job.base = plain((c.damage?.get(mesh) || mesh.geometry).attributes.position);
     if (job.geometry) job.info = owners.get(job.geometry);
   }
-  if (!scan(job, dentVisit)) return false;
+  if (!scan(job, dentVisit)) {
+    if (!job.swapped) return false;
+    // A copy went on this panel. The panel is scanned again once the copy
+    // is on the GPU, and the panels after it go on in the meantime.
+    job.swapped = false;
+    job.later.push(job.m);
+    job.held = flushes;
+    return true;
+  }
   if (!job.n) return true;
   if (job.geometry.attributes.normal && !relight(job)) return false;
   finish(job, mesh);
@@ -330,8 +357,10 @@ function dentVisit(job, i, along, y, side, rx, ry, rz) {
   const { hit } = job;
   p.set(rx + hit.x, ry + hit.y, rz + hit.z);
   if (!crumple(p, hit, d)) return false;
-  // The vertex is seen again in the next frame.
-  if (!job.geometry && !swap(job)) return (job.heavy = true);
+  // The vertex is seen again in the next frame. After a swap the panel waits
+  // too: its copy goes to the GPU when this frame is drawn and must still be
+  // pristine then, or part of the dent shows early with stale normals.
+  if (!job.geometry) return swap(job) ? (job.swapped = true) : (job.heavy = true);
   const { attributes } = job.geometry,
     B = job.base,
     C = attributes.crush.array,
@@ -686,8 +715,8 @@ function restore(c) {
   if (job?.hit) {
     job.hit = job.geometry = job.info = null;
     job.ready = job.heavy = false;
-    job.staged.length = job.meshes.length = 0;
-    job.open = false;
+    job.staged.length = job.meshes.length = job.later.length = 0;
+    job.open = job.second = false;
   }
   c.appliedHits = null;
   c.hitCount = 0;

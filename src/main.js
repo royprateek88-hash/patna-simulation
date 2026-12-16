@@ -1,5 +1,5 @@
 import { updatePoles, poleAt } from './world/streetlight-impact.js';
-import { repair, syncDents, flushDents } from './vehicles/damage.js';
+import { repair, syncDents, flushDents, readyDents } from './vehicles/damage.js';
 import { createCareer } from './ui/career.js';
 import { isUnifiedCity } from './locations/geography.js';
 import * as THREE from 'three';
@@ -538,6 +538,7 @@ async function placePlayer(id) {
 }
 await placePlayer(spawnId);
 parked.push(car);
+readyDents(car);   // dent grids and the rehearsal dent while the loading screen is up
 const startOnFoot = mode === 'foot';
 const sourceOverlay = createSourceOverlay(scene, world);
 const fullmap = createFullMap({ real: REAL, world, scene, hud, getFocus: () => mode === 'car' ? car : walker, getPolice: () => police?.active ?? [],
