@@ -364,7 +364,7 @@ export class PlayerVehicle {
     this.steerAngle = 0; this.pedal = 0; this.reverseTime = 0; this.travel = 0; this.yawTravel = 0;
     this.indicator = { side: 0, since: 0 };
     this.hazard = false;
-    // ?physics=v2: rigid-body tyre model (src/vehicles/vehicle-dynamics.js) for the cars the player can drive
+    // Player cars use rigid-body handling unless ?physics=v1 is requested.
     this.v2 = PHYSICS_V2 && type !== 'bike' && !this.trafficOnly;
     this.dyn = dynamicsFor(type, variant); this.yawRate = 0;
   }

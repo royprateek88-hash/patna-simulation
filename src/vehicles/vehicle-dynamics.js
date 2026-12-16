@@ -1,4 +1,4 @@
-// Rigid-body car handling (?physics=v2). The car is a 2D body (position, heading, velocity, yaw rate) on
+// Rigid-body car handling (default, ?physics=v1 restores legacy handling). The car is a 2D body (position, heading, velocity, yaw rate) on
 // two axles with tyres that build sideways force from slip angle, peak and then fall away, and share one
 // grip budget between braking or drive and cornering. The sprung body's pitch and roll are a spring-damper
 // that lags the tyre forces, and the axle loads come from that body state: braking loads the nose and
@@ -11,7 +11,7 @@
 // steer turns the car, matching the v1 model in player.js).
 
 const G = 9.81;
-export const PHYSICS_V2 = typeof location !== 'undefined' && new URLSearchParams(location.search).get('physics') === 'v2';
+export const PHYSICS_V2 = new URLSearchParams(globalThis.location?.search).get('physics') !== 'v1';
 // counter-steer help for keyboard and touch (0 off .. 1 strong); ?assist=0..1
 const assistParam = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('assist') ?? NaN) : NaN;
 export const ASSIST = Number.isFinite(assistParam) && assistParam >= 0 ? Math.min(1, assistParam) : 0.55;
