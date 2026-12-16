@@ -15,7 +15,7 @@ export async function loadPedestrianCast(root, loader, loadMotion, { adults = fa
   ]);
   const sharedTextures = new Map();
   return models.flatMap((result, i) => {
-    const { id, role, gender, palettes, card } = entries[i];
+    const { id, role, gender, palettes } = entries[i];
     if (result.status !== 'fulfilled' || !motion[id]?.clips?.idle || !motion[id]?.gaits?.walk) {
       console.warn('[pedestrians] skipped incomplete asset', id);
       return [];
@@ -42,7 +42,7 @@ export async function loadPedestrianCast(root, loader, loadMotion, { adults = fa
       if (material.alphaTest > 0) material.alphaToCoverage = true;
       if (material.name === 'NPC_Skin') configureSkin(material);
     });
-    return [{ name: id, root: model, role, gender, palettes, card, pedestrian: true, adults, ...motion[id] }];
+    return [{ name: id, root: model, role, gender, palettes, pedestrian: true, adults, ...motion[id] }];
   });
 }
 
@@ -91,7 +91,6 @@ export function selectAppearance(person, cast, legacyCount, roll) {
   person.role = model.role;
   person.palette = model.palettes[index];
   person.appearance = model.name + '-' + (index + 1);
-  person.itpl = model.card;
   if (model.role === 'elder') person.v = Math.min(person.v, 1.12);
 }
 

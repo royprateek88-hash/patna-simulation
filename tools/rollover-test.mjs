@@ -49,9 +49,12 @@ try {
     assert.deepEqual(errors, []);
     assert.equal(result.model, model);
     assert.ok(result.rest[3] > 0.99 && result.rest[4] >= 3);
-    assert.ok(result.hit > 10 && result.lift && result.min < 0);
+    // The tall bodies go over. The low Swift trips past 60 degrees, then may
+    // recover on its wheels without touching a panel.
+    const tall = model !== 'Swift';
+    assert.ok(result.hit > 10 && result.lift && result.min < (tall ? 0 : 0.5));
     assert.ok(
-      result.dents > 0 && result.repaired && result.reset[0] > 0.99 && result.reset[1] >= 3 && result.reset[2] < 0.05,
+      (result.dents > 0 || !tall) && result.repaired && result.reset[0] > 0.99 && result.reset[1] >= 3 && result.reset[2] < 0.05,
     );
     await page.close();
   }

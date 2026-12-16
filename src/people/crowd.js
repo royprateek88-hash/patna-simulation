@@ -3,6 +3,7 @@ import { selectAppearance } from '../pedestrians/cast.js';
 import * as C from '../core/config.js';
 import { rng } from '../core/geo.js';
 import { A, wearHelmet } from '../core/assets.js';
+import { PeopleCards } from './people-cards.js';
 import { AvatarPool, PUNCH_CONTACT, PUNCH_LENGTH, advanceGait } from './people.js';
 import { circleOBB, sameLevel, vehicleBox, PavementGrid, separatePedestrian } from '../core/collision.js';
 
@@ -193,41 +194,16 @@ export class Crowd {
     this.clamp?.(p); p.tpl = p.tpl ?? ((R() * A.people.length) | 0); p.ph = R(); p.s = p.s || rr(0.94, 1.04); p.y = p.y ?? (this.layout ? this.layout.standY(p) : world.heightAt(p.x, p.z)); p.look = p.look ?? p.yaw; p.act = p.act || 'idle'; p.gait = WOMEN.includes(p.tpl) || R() < 0.45 ? 'walk' : R() < 0.7 ? 'walk2' : 'walkF'; p.gait0 = undefined; p.head = 0;
     // nobody idles in lockstep: two idle loops, each person at their own tempo
     p.idle = R() < 0.4 ? 'idle2' : 'idle'; p.tempo = rr(0.86, 1.14);
-    this.dress(p);
+    this.dress(p, true);   // nobody has seen them yet
   }
 
   buildRender(scene, quality, capacity) {
-    // far people: camera-facing cards cut from the real avatars (near ones are swapped for animated avatars)
-    const geo = new THREE.PlaneGeometry(1, 2); geo.translate(0, 1, 0);
-    this.tpl = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('iTpl', this.tpl);
-    this.pose = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1); this.pose.setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('iPose', this.pose);
-    const mat = new THREE.MeshStandardMaterial({ map: A.peopleAtlas.tex, alphaTest: .34, alphaToCoverage: true, side: THREE.FrontSide, roughness: 0.9 });
-    const NA = A.peopleAtlas.n;
-    mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', `#include <common>
-          attribute float iTpl; attribute float iPose;`)
-        .replace('#include <uv_vertex>', `#include <uv_vertex>
-          float bands = ${A.peopleAtlas.rows.toFixed(1)};
-          vMapUv.x = (mix(.008, .992, vMapUv.x) + iTpl + floor(iPose / bands) * ${NA.toFixed(1)}) / ${(NA * 2).toFixed(1)};
-          vMapUv.y = (mix(.004, .996, vMapUv.y) + mod(iPose, bands)) / bands;`)
-        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 0.4, 1.0);')
-        .replace('#include <begin_vertex>', `
-          vec3 ip = instanceMatrix[3].xyz; vec2 d = normalize(cameraPosition.xz - ip.xz);
-          float ang = atan(d.x, d.y), sc = length(instanceMatrix[1].xyz);
-          vec3 transformed = vec3(position.x * cos(ang), position.y, -position.x * sin(ang)) * sc;`)
-        .replace('#include <project_vertex>', `
-          vec4 mvPosition = viewMatrix * modelMatrix * vec4(ip + transformed, 1.0);
-          gl_Position = projectionMatrix * mvPosition;`);
-    };
-    mat.customProgramCacheKey = () => 'crowdCard';
-    this.mesh = new THREE.InstancedMesh(geo, mat, capacity); this.capacity = capacity;
-    this.mesh.frustumCulled = false;
-    this.mesh.count = 0; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    scene.add(this.mesh);
+    // far people: camera-facing cards cut from each person's own rig (near ones are swapped for animated avatars)
+    this.capacity = capacity;
     this.pool = new AvatarPool(scene, quality.ultra ? 84 : quality.high ? 58 : quality.low ? 22 : 44, { far: !!(quality.ultra || quality.high) });
+    this.cards = new PeopleCards(scene, this.pool.templates, capacity, { low: quality.low });
+    const before = scene.onBeforeRender;
+    scene.onBeforeRender = (renderer, ...rest) => { before.call(scene, renderer, ...rest); this.beforeRender(renderer); };
     // env-life: people sent home by the hour / weather wait here (not updated, not drawn) until they are wanted back
     this.away = [];
     // low-poly umbrellas (shaft + canopy), instanced; the canopy opens and closes by scale
@@ -1077,6 +1053,8 @@ export class Crowd {
         this.events.push({ type: 'hitPlayer', from: p, dmg: rr(5, 10) });
       }
     }
+    this._ticks = (this._ticks || 0) + 1;
+    this.dressWaiting();
     this.write(camera);
     return this.events;
   }
@@ -1153,8 +1131,35 @@ export class Crowd {
     return m;
   }
   // A cast appearance for a person on one of the legacy rigs (district rigs such as the coolie keep their own).
-  dress(p) {
-    if (A.pedestrians?.length && p.visualTpl == null && p.tpl < A.people.length) selectAppearance(p, A.pedestrians, A.castBase, this.hashOf(p, 29));
+  // Given once, and never while the person is on screen: someone already in view when the cast arrives keeps
+  // the look they have until they leave the view (dressWaiting).
+  dress(p, unseen = !this.presented) {
+    if (p.dressed || p.visualTpl != null || p.tpl >= A.people.length || !A.pedestrians?.length) return;
+    for (let k = 0; k < A.pedestrians.length; k++) if (!this.cards.isReady(A.castBase + k)) return;
+    if (!unseen && (p.av || p.vat || this.inView(p))) return;
+    if (p.av) this.pool.release(p);
+    p.dressed = true;
+    selectAppearance(p, A.pedestrians, A.castBase, this.hashOf(p, 29));
+  }
+  // Within the frame of the last update, with room for a moving camera and for the person's shadow.
+  inView(p) {
+    const { sphere, s, frustum } = this.pool.lod;
+    return frustum.intersectsSphere(sphere.set(s.set(p.x, p.y + .9, p.z), 5));
+  }
+  dressWaiting() {
+    if (A.pedestrians?.length) for (const p of this.people) if (!p.dressed) this.dress(p);
+  }
+  // The card atlas is drawn ahead of a frame. Everything known is baked under the loading screen; what arrives
+  // during play (the cast on a slow link, a district rig) takes a small slice of each frame.
+  beforeRender(renderer) {
+    const ticks = this._ticks || 0;
+    this.bootTicks ??= ticks;
+    if (ticks > this.bootTicks) this.presented = true;
+    if (this.presented && this._bakedTick === ticks) return;   // one slice per update, not per reflection pass
+    this._bakedTick = ticks;
+    if (this.cards.bake(renderer, this.presented ? 2 : Infinity) && !this.presented) {
+      for (const p of this.people.concat(this.away)) this.dress(p);
+    }
   }
   hashOf(p, salt = 0) { p.seed ??= (p.x * 12.9898 + p.z * 78.233) % 1000; const v = Math.sin(p.seed + salt * 17.13) * 43758.5453; return v - Math.floor(v); }
   areaKey(p) {
@@ -1180,9 +1185,12 @@ export class Crowd {
   }
   leavePath(p, cx, cz) {
     if (p.cityWalk) return this.layout.cityWalkers.exitRoute(p, cx, cz);
-    let dx, dz;
-    if (this.layout) { const y = this.layout.roadYaw(this.layout.F.near(p.x, p.z, p.fi ?? -1, {}).s); dx = Math.sin(y); dz = Math.cos(y); }
-    else { dx = 0; dz = 1; }
+    // A district far from the shared road frame (the station) has its own; a spot outside every frame has no road
+    // direction, and the person leaves the way they face.
+    const own = p.districtLayout?.roadYaw && p.districtLayout.F ? p.districtLayout : this.layout;
+    let y = own ? own.roadYaw(own.F.near(p.x, p.z, p.fi ?? -1, {}).s) : 0;
+    if (!Number.isFinite(y)) y = p.yaw;
+    let dx = Math.sin(y), dz = Math.cos(y);
     if ((p.x - cx) * dx + (p.z - cz) * dz < 0) { dx = -dx; dz = -dz; }
     return [{ x: p.x + dx * 30, z: p.z + dz * 30 }, { x: p.x + dx * 70, z: p.z + dz * 70 }, { x: p.x + dx * 120, z: p.z + dz * 120 }];
   }
@@ -1372,21 +1380,15 @@ export class Crowd {
       if (Math.abs(dx) > limit || Math.abs(dz) > limit) continue;
       const dist = Math.hypot(dx, dz);
       if (dist > limit || (dist > 22 && flat > 0.25 && dx * dir.x + dz * dir.z < dist * flat * 0.18)) continue;
-      o.position.set(p.x, p.y - (p.mode === 'sit' && p.act === 'sitG' ? 0.3 : 0), p.z);
-      o.scale.setScalar(p.s);
-      o.updateMatrix(); this.mesh.setMatrixAt(n, o.matrix);
-      this.tpl.array[n] = p.itpl ?? p.tpl;   // itpl: impostor row for templates added at runtime
-      const frames = A.peopleAtlas.walkFrames;
-      this.pose.array[n] = p.mode === 'sit' ? 1 : p.animSpeed > 0.095
-        ? 2 + (p.animSpeed > 2.55 ? frames : 0) + Math.floor((p.phase ?? p.ph) * frames) : 0;
+      const id = p.visualTpl ?? p.tpl;
+      if (!this.cards.has(id)) continue;
+      o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.yaw, 0);
+      o.scale.setScalar(p.s * this.cards.rows[id].tall);
+      o.updateMatrix();
+      this.cards.set(n, o.matrix, id, PeopleCards.pose(p), p.palette);
       n++;
     }
-    this.mesh.count = n;
+    this.cards.commit(n);
     this.writeUmbrellas(px, pz);
-    if (n) {
-      uploadInstances(this.mesh.instanceMatrix, n);
-      uploadInstances(this.pose, n);
-      uploadInstances(this.tpl, n);
-    }
   }
 }

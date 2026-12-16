@@ -620,14 +620,18 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const c = s.c, i = s.i, gap = c.gap[i];
     const hi = (foot ? PARAPET - 0.05 : CW_OUT - 0.15) - r;
     const lo = gap > MEDIAN_MAX ? CW_IN - (foot ? 0.1 : -0.25) + r : foot ? -gap : (gap > -CW_IN + 0.25 ? CW_IN + 0.25 + r : -1e9);
-    let du = 0;
-    if (s.u > hi) du = hi - s.u; else if (s.u < lo) du = lo - s.u;
+    let du = 0, kerb;
+    if (s.u > hi) du = hi - s.u; else if (s.u < lo) {
+      du = lo - s.u;
+      // The median is a raised kerb, not a wall: a fast car trips on it and rides over.
+      if (!foot && gap <= MEDIAN_MAX) kerb = c.elevation(i, s.along) + 0.22;
+    }
     if (du < 0 && foot && river.gateAt(x, z)) du = 0;   // [real-river] walk through a ghat's parapet gap
     let px = c.nx[i] * du, pz = c.nz[i] * du;
     const atEnd = (i === 0 && s.along < 0) || (i === c.n - 1 && s.along > 0);
-    if (atEnd) { px -= c.tx[i] * s.along; pz -= c.tz[i] * s.along; }
+    if (atEnd) { px -= c.tx[i] * s.along; pz -= c.tz[i] * s.along; kerb = undefined; }
     if (!px && !pz) return null;
-    return { x: px, z: pz };
+    return { x: px, z: pz, kerb };
   };
   // The river: a walker wades in until the water is about waist deep, a car until it reaches the sills. Past that
   // the bed holds them at that depth, pushed back up its slope only by the overshoot of this step. (It used to

@@ -523,7 +523,7 @@ export class Traffic {
   }
 
   hide(v) {
-    v.panelHits = null;
+    v.panelHits = v.crush = null;
     v.active = false; v.respawn = 6; this.unindex(v);
     v.plan = null; v.sig = 0; v.stuck = 0; v.ghost = 0; v.wait = 0;
     const detail = this.details.get(v);

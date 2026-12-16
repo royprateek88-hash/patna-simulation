@@ -84,7 +84,7 @@ for (const spec of cases) {
   }
   const flip = car(spec);
   tick(flip);
-  strike(flip, 12, 0, 0, false);
+  strike(flip, 12, 0, 0, 0.24);
   let up = 1;
   for (let i = 0; i < 360; i++) up = Math.min(up, tick(flip).up);
   assert.ok(speed > 3 && Math.abs(stopped) < 0.05, c.variant + ' acceleration and braking');
@@ -96,7 +96,7 @@ for (const spec of cases) {
   );
 }
 
-const { resolveVehicles } = await import('../src/vehicles/vehicle-contact.js');
+const { resolveVehicles, shellWidth } = await import('../src/vehicles/vehicle-contact.js');
 const close = (a, b, eps = 0.0001) => assert.ok(Math.abs(a - b) < eps, a + ' != ' + b);
 function pair(offset = 0) {
   const a = car(cases[2]),
@@ -194,7 +194,7 @@ console.log(
 {
   const [a, b] = pair();
   b.z = 0.7;
-  b.x = (a.dims.W + b.dims.W) * 0.49 - 0.03;
+  b.x = shellWidth(a) + shellWidth(b) - 0.03;
   a.vx = 4;
   b.vz = 8;
   resolveVehicles(a, b);

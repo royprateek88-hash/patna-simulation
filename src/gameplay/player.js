@@ -1,4 +1,3 @@
-import { hitPole } from '../world/streetlight-impact.js';
 import { bikes } from '../vehicles/bike-specs.js';
 import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
@@ -13,8 +12,8 @@ import { VehicleDoor } from '../vehicles/door.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
 import { buildInterior } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
-import { repair } from '../vehicles/damage.js';
-import { resolveVehicles } from '../vehicles/vehicle-contact.js';
+import { repair, queueDent } from '../vehicles/damage.js';
+import { resolveVehicles, resolvePole, shellWidth } from '../vehicles/vehicle-contact.js';
 import { advanceRigid, strike, poseRigid } from '../vehicles/rigid-body.js';
 import { PHYSICS_3D, PHYSICS_V2, dynamicsFor, stepDynamics, driverControls } from '../vehicles/vehicle-dynamics.js';
 
@@ -607,7 +606,8 @@ export class PlayerVehicle {
   }
 
   collide(world, traffic, others) {
-    const L = this.dims.L, rad = this.dims.W / 2 + 0.05, n = this.type === 'bike' ? 2 : 3;
+    const L = this.dims.L, rad = this.rigid ? shellWidth(this) + 0.03 : this.dims.W / 2 + 0.05, n = this.type === 'bike' ? 2 : 3;
+    const crush = this.rigid && this.crush;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), tmp = {};
     const profile = this.rigid?.profile;
     const bottom = profile ? this.y + profile.bottom : this.y;
@@ -617,7 +617,7 @@ export class PlayerVehicle {
     // auto or bike is shoved away and the car carries on with what momentum is left. An off-centre hit spins
     // the car, the body jolts on its springs, and a car struck hard enough is knocked off its line (traffic.js wreck).
     const m1 = this.P.mass || 1;
-    const apply = (push, off = 0, other, pole) => {
+    const apply = (push, off = 0, other) => {
       this.x += push.x; this.z += push.z;
       const d = Math.hypot(push.x, push.z);
       if (d < 1e-6) return;
@@ -631,8 +631,7 @@ export class PlayerVehicle {
       const hit = -vn, e = THREE.MathUtils.lerp(0.3, 0.12, THREE.MathUtils.smoothstep(hit, 3, 16)) * THREE.MathUtils.smoothstep(hit, 0.6, 2.2);
       const m2 = other ? (TYPES[other.type]?.mass || 1) * (other.parked ? 1.6 : 1) : Infinity;
       const share = m2 === Infinity ? 1 : m2 / (m1 + m2);   // the part of the impulse this car takes
-      const resistance = pole && this.rigid ? hitPole(world,pole,this,nx,nz,hit) : 1;
-      const dv = (1 + e) * hit * share * resistance;
+      const dv = (1 + e) * hit * share;
       // scraping along a wall or a car keeps most of the sliding speed; a hard hit scrubs some of it
       const keep = 1 - 0.18 * THREE.MathUtils.smoothstep(hit, 2, 12);
       const tx = this.vx - (this.vx * nx + this.vz * nz) * nx, tz = this.vz - (this.vx * nx + this.vz * nz) * nz;
@@ -642,9 +641,16 @@ export class PlayerVehicle {
       off = THREE.MathUtils.clamp(off, -L/2 + rad, L/2 - rad);
       if (hit > this.impact) {
         this.impact = hit; this.impactVehicle = other ?? null; this.impactN = { x: nx, z: nz };
-        this.impactContact = { x:this.x + off*fx - nx*rad, z:this.z + off*fz - nz*rad };
+        this.impactContact = { x:this.x + off*fx - nx*rad, y:bottom + Math.min(.55, height*.4), z:this.z + off*fz - nz*rad };
       }
-      if (this.rigid) strike(this, nx*dv, nz*dv, off, other);
+      if (this.rigid && !other && hit > 3.5) {
+        // Crush the panel that reached the wall, then let the car settle into its own dent.
+        const point = { x:this.x + off*fx - nx*rad, y:bottom + Math.min(.55, height*.4), z:this.z + off*fz - nz*rad };
+        const gave = Math.min(queueDent(this, point, {x:nx,y:0,z:nz}, hit), d + hit / 50);
+        this.x -= nx*gave; this.z -= nz*gave;
+      }
+      // A wall meets the bumper squarely, but catches the sill of a car sliding sideways.
+      if (this.rigid) strike(this, nx*dv, nz*dv, off, .28 + .3 * Math.abs(nx * fx + nz * fz));
       else this.spin += off * (nx * fz - nz * fx) * hit * 0.11 * share;
       // the body pitches and rolls with the blow (nose dips on a frontal hit, the cabin rocks on a side hit)
       const jolt = Math.min(hit, 14) * share;
@@ -660,19 +666,43 @@ export class PlayerVehicle {
         } else other.speed = along > 0.35 ? Math.max(other.speed * 0.9, Math.min(j, 16) * along) : other.speed * (hit > 3 ? 0.35 : 0.6);
       }
     };
+    let onKerb = false;
+    // A raised median stops a slow tyre. A fast car trips on it, loses part of
+    // its speed and rides over, so whatever stands on the median is in reach.
+    const kerb = (o, p, off) => {
+      onKerb = true;
+      if (this.onKerb || bottom > o.kerb - .06) return true;
+      const d = Math.hypot(p.x, p.z) || 1, nx = p.x / d, nz = p.z / d;
+      const hit = -(this.vx * nx + this.vz * nz);
+      if (d > rad) { this.onKerb = true; return true; }   // set down on top of it
+      if (hit < 4.2) return false;
+      this.onKerb = true;
+      const side = Math.abs(nx * fz - nz * fx), dv = Math.min(hit * .42, 8);
+      this.vx += nx * dv; this.vz += nz * dv;
+      strike(this, nx * dv * (.12 + .88 * side), nz * dv * (.12 + .88 * side), off, .22);
+      if (hit * .7 > this.impact) {
+        this.impact = hit * .7; this.impactVehicle = null; this.impactN = { x: nx, z: nz };
+        this.impactContact = { x:this.x + off*fx - nx*rad, y:this.y + .2, z:this.z + off*fz - nz*rad };
+      }
+      return true;
+    };
     for (let k = 0; k < n; k++) {
-      const off = (k / (n - 1) * 2 - 1) * (L / 2 - rad);
+      let off = (k / (n - 1) * 2 - 1) * (L / 2 - rad);
+      if (crush) off += k === 0 ? Math.min(crush.rear, L / 2 - rad) : k === n - 1 ? -Math.min(crush.front, L / 2 - rad) : 0;
       let cx = this.x + fx * off, cz = this.z + fz * off;
       for (const o of world.near(cz)) {
         // Let the vehicle contact pass below handle both bumpers.
-        if (this.rigid && o.parkedCar) continue;
+        if (this.rigid && (o.parkedCar || o.pole)) continue;
         const p = circleOBB(cx, cz, rad, o, tmp, bottom, height);
-        if (p) { apply(p, off, null, o.pole); cx += p.x; cz += p.z; }
+        if (!p || this.rigid && o.kerb && kerb(o, p, off)) continue;
+        apply(p, off); cx += p.x; cz += p.z;
       }
       const b = bounds(cx, cz, rad, world, false, undefined, this.y);
-      if (b) apply(b, off);
+      if (b && !(this.rigid && b.kerb !== undefined && kerb(b, b, off))) apply(b, off);
     }
     if (this.rigid) {
+      this.onKerb = onKerb && this.onKerb;
+      for (const o of world.near(this.z)) if (o.pole) resolvePole(this, world, o.pole);
       for (const v of traffic.near(this.x, this.z, 16)) resolveVehicles(this,v);
       for (const v of others) resolveVehicles(this,v);
       return;
@@ -734,10 +764,10 @@ export class PlayerVehicle {
     if (this.plateLamp) this.plateLamp.emissiveIntensity = .19 * night * on;
     const head = this.synth ? night * 9 * on : 0.28 + on * (0.4 + night * 9);
     if (this.synth) this.headMat.color.setRGB(head, head * .95, head * .82);
-    else this.headMat.emissiveIntensity = night * on * 9;
+    else this.headMat.emissiveIntensity = this.headBroken ? 0 : night * on * 9;
     const tl = this.synth ? night * 3 * on + (this.braking ? 1.2 + night * 3.5 : 0) : (0.16 + (0.18 + night * 2.8) * on) + (this.braking ? 1.6 + night * 3.5 : 0);
     if (this.synth) this.tailMat.color.setRGB(tl, tl * .08, tl * .04);
-    else this.tailMat.emissiveIntensity = night * on * 2.6 + (this.braking ? 1.65 + night * 3.5 : .018);
+    else this.tailMat.emissiveIntensity = this.tailBroken ? 0 : night * on * 2.6 + (this.braking ? 1.65 + night * 3.5 : .018);
     if (this.centerStopMat) this.centerStopMat.emissiveIntensity = this.braking ? 2.1 + night * 4 : 0;
     const lamp = this.headlight;
     if (lamp && this.driven) {
@@ -746,9 +776,9 @@ export class PlayerVehicle {
       if (this.rigid) lamp.rig.quaternion.copy(g.quaternion).multiply(this.chassis.quaternion);
       lamp.spot.position.set(0, this.lift + 0.9, this.dims.L / 2);
       lamp.spot.target.position.set(0, this.lift - 0.4, this.dims.L / 2 + 22);
-      lamp.spot.intensity = night * 70;
+      lamp.spot.intensity = this.headBroken ? 0 : night * 70;
     }
-    this.beamMat.opacity = Math.min(1, night * on * 1.2);
+    this.beamMat.opacity = this.headBroken ? 0 : Math.min(1, night * on * 1.2);
     // signal lamps: traffic copies its own state (lampSig); a driven car indicates through its turns,
     // reverse lamps when backing up, fog lamps in dense fog
     if (this.aux) {

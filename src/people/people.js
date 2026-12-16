@@ -900,7 +900,19 @@ export class AvatarPool {
 
   adopt(person, avatar) {
     this.scene.attach(avatar.root);
+    avatar.poolId = this.templates.indexOf(avatar.tpl);
     person.av = avatar; this.active.add(person); this.count++;
+  }
+
+  // Back to the list of the template it was made from, whatever its person looks like by now.
+  release(p) {
+    const a = p.av;
+    a.root.visible = false;
+    a.root.removeFromParent();
+    if (a.poolId < 0) { a.dispose(); this.count--; }
+    else (this.free[a.poolId] ??= []).push(a);
+    p.av = null;
+    this.active.delete(p);
   }
 
   // Animation LOD. Near people (and anyone fighting, falling, punched, hit or holding an umbrella) are
@@ -921,6 +933,10 @@ export class AvatarPool {
       if (p.pin) {
         const e = candPool[cIdx] || (candPool[cIdx] = { score: 0, p: null });
         e.score = -1e3; e.p = p; candidates.push(e); cIdx++;
+      } else if ((p.fall > .5 || (p.fall > 0 && p.av)) && d2 < 185 ** 2 && visible(p)) {
+        // no card shows somebody lying down, so a fallen person keeps a rig as far out as cards are drawn
+        const e = candPool[cIdx] || (candPool[cIdx] = { score: 0, p: null });
+        e.score = -500; e.p = p; candidates.push(e); cIdx++;
       } else if (d2 < (rIn + (p.av ? 5 : 0)) ** 2 && visible(p)) {
         const e = candPool[cIdx] || (candPool[cIdx] = { score: 0, p: null });
         e.score = Math.sqrt(d2) - (p.av ? 4 : 0); e.p = p; candidates.push(e); cIdx++;
@@ -950,10 +966,7 @@ export class AvatarPool {
     }
     for (const p of this.active) {
       if (selected.has(p) && !farSet.has(p)) continue;
-      p.av.root.visible = false;
-      p.av.root.removeFromParent();
-      this.free[p.visualTpl ?? p.tpl].push(p.av); p.av = null;
-      this.active.delete(p);
+      this.release(p);
     }
     this._groundAt = groundAt;
     for (const p of selected) {
@@ -970,7 +983,7 @@ export class AvatarPool {
               this.count--;
             }
           }
-          a = new Avatar(this.templates[id]); a.root.userData.noReflect = true; this.count++;
+          a = new Avatar(this.templates[id]); a.poolId = id; a.root.userData.noReflect = true; this.count++;
           boundCrowdRig(a);
         }
         this.scene.add(a.root);

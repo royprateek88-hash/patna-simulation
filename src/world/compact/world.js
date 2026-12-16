@@ -238,7 +238,7 @@ export function buildWorld(scene, quality, sky) {
     }
     add(im);
     for (let z = -ME + 6; z < -1040; z += 22) pools.push(decal(0, z, 0.3, 3.2, 6, 0, 0x6bc97c, 0.13));
-    W.addOBB(0, 0, 1.6, ME + 0.4);
+    W.addOBB(0, 0, 1.6, ME + 0.4).kerb = 0.26;
   }
 
   // ---------- median lamp poles ----------

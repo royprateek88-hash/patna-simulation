@@ -2,6 +2,7 @@
 // divided by mass. Integrate angular momentum in world space, not Euler angles.
 import { Vector3, Quaternion, Euler } from 'three';
 import { tyreForce } from './vehicle-dynamics.js';
+import { queueDent } from './damage.js';
 
 const G = 9.81,
   clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -92,10 +93,10 @@ function angularVelocity(b) {
 
 // A lateral strike below the centre of gravity can trip a sliding vehicle.
 // The existing map collision solver supplies the change in velocity.
-export function strike(c, dx, dz, along, vehicle) {
+export function strike(c, dx, dz, along, height) {
   const b = c.rigid;
   if (!b) return;
-  const lever = b.h - (vehicle ? 0.46 : 0.24);
+  const lever = b.h - height;
   // A broadside hit against a long divider spans both axles. Do not
   // give the first sample at the rear bumper the entire yaw impulse.
   const arm = Math.abs(dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw)) < 0.2 * Math.hypot(dx, dz) ? along * 0.2 : along;
@@ -180,12 +181,24 @@ function contact(c, b, ctl, p, step) {
 function hullContact(c, b, p) {
   r.copy(p.local).applyQuaternion(b.q);
   const depth = p.ground - (c.y + b.h + r.y);
-  if (depth <= 0) return;
+  if (depth <= 0) {
+    if (depth < -0.06) p.down = false;
+    return;
+  }
   b.hullTouch = true;
   v.crossVectors(b.omega, r);
   v.x += c.vx;
   v.y += b.vy;
   v.z += c.vz;
+  // Roof rails, pillars and wings fold where they land. Count each landing once.
+  if (!p.down) {
+    p.down = true;
+    if (p.local.y > 0 && v.y < -1.2 && (b.lastDent ?? -1) < b.clock - 0.12) {
+      b.lastDent = b.clock;
+      const fall = 2.5 - v.y * 1.9;
+      queueDent(c, { x: c.x + r.x, y: c.y + b.h + r.y, z: c.z + r.z }, up, fall, 1, 'ground');
+    }
+  }
   // The sill and roof are dissipative contacts, not extra suspension.
   const load = clamp(540 * Math.min(depth, 0.09) - 29 * v.y, 0, 110);
   const friction = Math.min(load * 0.57, Math.hypot(v.x, v.z) * 9) / Math.max(0.001, Math.hypot(v.x, v.z));
@@ -231,6 +244,7 @@ export function advanceRigid(c, world, dt, ctl) {
     torque.set(0, 0, 0);
     b.grounded = 0;
     b.hullTouch = false;
+    b.clock = (b.clock || 0) + step;
     for (const p of b.points) contact(c, b, ctl, p, step);
     if (b.checkHull) for (const p of b.hull) hullContact(c, b, p);
     if (b.grounded || b.hullTouch) {
@@ -244,7 +258,7 @@ export function advanceRigid(c, world, dt, ctl) {
     // rebound while in contact, leaving free flight entirely ballistic.
     if (b.hullTouch || b.grounded) {
       const climb = Math.max(0, c.vx * b.gradeX + c.vz * b.gradeZ);
-      const limit = climb + (b.up > 0.4 ? 3.45 : 1.45);
+      const limit = climb + (c.onKerb ? 2.5 : b.up > 0.4 ? 3.45 : 1.45);
       if (b.vy > limit) b.vy = limit;
     }
     c.y += b.vy * step;

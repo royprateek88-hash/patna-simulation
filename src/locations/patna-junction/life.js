@@ -328,7 +328,7 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
       // the forecourt crowd thickens toward the entrance: most arrivals and waiting families are within 20 m of it
       const [x, z] = a.kind === 'fore' ? concourse() : randIn(a), r = R();
       if (a.kind === 'fore') {
-        if (r < 0.13) add('coolie', x, z, { tpl: coolie, itpl: 5, v: rr(1.25, 1.6) });
+        if (r < 0.13) add('coolie', x, z, { tpl: coolie, v: rr(1.25, 1.6) });
         else if (r < 0.55) add('pass', x, z, { mode: R() < 0.6 ? 'walk' : 'stand' });
         else if (r < 0.75) add('wait', x, z, { look: stationYaw + rr(-2, 2) });
         else {   // a family or friends standing together with their bags, facing each other
@@ -339,7 +339,7 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
           }
         }
       } else if (a.kind === 'plat') {
-        if (r < 0.1) add('coolie', x, z, { tpl: coolie, itpl: 5, zone: 'wait', look: rr(-3, 3) });
+        if (r < 0.1) add('coolie', x, z, { tpl: coolie, zone: 'wait', look: rr(-3, 3) });
         else if (r < 0.3) add('wait', x, z, { mode: 'sit', act: 'sitG', timer: 1e9, y: standAt(x, z, (ctx.baseY || 0)+2) - 0.46 + 0.42 });
         else if (r < 0.75) add('wait', x, z, { look: rr(-3, 3) });
         else add('pass', x, z, { mode: 'walk' });

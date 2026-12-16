@@ -2,6 +2,7 @@
 // substantial impulse puts one into its existing free-moving wreck state.
 import { Vector3, Quaternion } from 'three';
 import { queueDent } from './damage.js';
+import { hitPole } from '../world/streetlight-impact.js';
 import { dynamicsFor } from './vehicle-dynamics.js';
 
 const axes = () => [new Vector3(), new Vector3(), new Vector3()];
@@ -25,19 +26,34 @@ const spin = new Vector3(),
   vertical = new Vector3(0, 1, 0);
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
+// Overall width includes the mirrors. Contacts use the body sides instead,
+// which are about level with the outer face of the tyres.
+export function shellWidth(c) {
+  if (!c.shellHalf) {
+    const track = c.type !== 'bike' && c.wheels ? Math.max(0, ...c.wheels.map((w) => Math.abs(w.base.x))) : 0;
+    c.shellHalf = track ? Math.min(c.dims.W * 0.49, track + 0.13) : c.dims.W * 0.46;
+  }
+  return c.shellHalf;
+}
 function orient(out, c) {
-  const { W, H, L } = c.dims,
-    body = c.rigid;
+  const { H, L } = c.dims,
+    body = c.rigid,
+    crush = c.crush;
   const q = body?.q ?? yaw.setFromAxisAngle(vertical, c.yaw);
   out.axes[0].set(1, 0, 0).applyQuaternion(q);
   out.axes[1].set(0, 1, 0).applyQuaternion(q);
   out.axes[2].set(0, 0, 1).applyQuaternion(q);
-  out.size[0] = W * 0.49;
+  out.size[0] = shellWidth(c) - (crush ? (crush.left + crush.right) * 0.5 : 0);
   out.size[1] = H * 0.45;
-  out.size[2] = L * 0.5;
+  out.size[2] = L * 0.5 - (crush ? (crush.front + crush.rear) * 0.5 : 0);
   const h = body?.h ?? H * 0.41;
   out.com.set(c.x, c.y + h, c.z);
   out.center.copy(out.com).addScaledVector(out.axes[1], H * 0.53 - h);
+  if (crush) {
+    out.center
+      .addScaledVector(out.axes[0], (crush.right - crush.left) * 0.5)
+      .addScaledVector(out.axes[2], (crush.rear - crush.front) * 0.5);
+  }
 }
 function extent(o, axis) {
   let sum = 0;
@@ -109,20 +125,77 @@ function record(c, other, speed, sign) {
   c.impactContact = { x: pt.x, y: pt.y, z: pt.z };
 }
 
+function overlapping() {
+  delta.subVectors(a.center, b.center);
+  depth = Infinity;
+  for (let i = 0; i < 3; i++) if (!test(a.axes[i]) || !test(b.axes[i])) return false;
+  for (const u of a.axes)
+    for (const v of b.axes) {
+      cross.crossVectors(u, v);
+      if (cross.lengthSq() > 1e-8 && !test(cross.normalize())) return false;
+    }
+  return true;
+}
+
+// A streetlight against the real attitude of the body, so a car on its side or
+// roof strikes the mast with whichever panel reaches it.
+export function resolvePole(c, world, pole) {
+  const o = pole.obstacle,
+    reach = c.dims.L * 0.5 + c.dims.H;
+  if (o.broken || Math.abs(c.x - o.x) > reach || Math.abs(c.z - o.z) > reach) return;
+  if (c.y > o.top || c.y + c.dims.L < o.bottom) return;
+  orient(a, c);
+  b.axes[0].set(1, 0, 0);
+  b.axes[1].set(0, 1, 0);
+  b.axes[2].set(0, 0, 1);
+  b.size[0] = b.size[2] = 0.13;
+  b.size[1] = (o.top - o.bottom) / 2;
+  b.center.set(o.x, o.bottom + b.size[1], o.z);
+  if (!overlapping()) return;
+  // Height of the contact: the part of the mast inside the body.
+  let low = o.bottom,
+    high = o.top;
+  cross.set(o.x, 0, o.z).sub(a.center);
+  for (let i = 0; i < 3; i++) {
+    const rate = a.axes[i].y,
+      start = cross.dot(a.axes[i]),
+      half = a.size[i] + 0.2;
+    if (Math.abs(rate) < 1e-4) continue;
+    const s = (-half - start) / rate,
+      e = (half - start) / rate;
+    low = Math.max(low, Math.min(s, e));
+    high = Math.min(high, Math.max(s, e));
+  }
+  pt.set(o.x, a.axes[1].y > 0.85 ? Math.max(o.bottom + 0.1, c.y + 0.55) : (low + Math.max(low, high)) / 2, o.z);
+  pt.addScaledVector(normal, 0.13 - depth);
+  ra.subVectors(pt, a.com);
+  velocity(c, ra, va);
+  const closing = -va.dot(normal),
+    level = Math.hypot(normal.x, normal.z);
+  if (closing > 0) {
+    const part = level > 0.3 ? hitPole(world, pole, c, normal.x / level, normal.z / level, closing * level) : 1;
+    const j = ((1.04 * closing) / inverseMass(c, ra, normal, c.dyn.mass)) * part;
+    impulse.copy(normal).multiplyScalar(j);
+    tangent.copy(va).addScaledVector(normal, closing);
+    const slip = tangent.length();
+    if (slip > 0.001) impulse.addScaledVector(tangent, -Math.min((0.3 * j) / slip, c.dyn.mass * 0.4));
+    apply(c, ra, 1 / c.dyn.mass);
+    queueDent(c, pt, normal, closing * 0.85, 1, 'pole');
+    record(c, null, closing, 1);
+  }
+  if (o.broken) return;
+  c.x += normal.x * depth;
+  c.y += Math.max(0, normal.y) * depth;
+  c.z += normal.z * depth;
+}
+
 export function resolveVehicles(c, other) {
   if (c === other || !other.dims) return;
   const range = (c.dims.L + other.dims.L) * 0.7;
   if (Math.abs(c.x - other.x) > range || Math.abs(c.z - other.z) > range) return;
   orient(a, c);
   orient(b, other);
-  delta.subVectors(a.center, b.center);
-  depth = Infinity;
-  for (let i = 0; i < 3; i++) if (!test(a.axes[i]) || !test(b.axes[i])) return;
-  for (const u of a.axes)
-    for (const v of b.axes) {
-      cross.crossVectors(u, v);
-      if (cross.lengthSq() > 1e-8 && !test(cross.normalize())) return;
-    }
+  if (!overlapping()) return;
   closest(a, b.center, ra);
   closest(b, a.center, rb);
   pt.lerpVectors(ra, rb, 0.5);
@@ -143,7 +216,17 @@ export function resolveVehicles(c, other) {
     mb = other.dyn?.mass ?? (other.type === 'bike' ? 220 : dynamicsFor(other.type, other.variant).mass);
   const movable = other.rigid || other.wreck || (other.lane !== undefined && !other.parked && closing > 3.5);
   const share = movable ? mb / (ma + mb) : 1;
-  const correction = depth + 0.001;
+  // Both bodies fold before they are pushed apart. The lighter car gives way
+  // further, but the heavier one is never left unmarked.
+  let gave = 0;
+  if (closing > 0) {
+    const face = (sign) => cross.copy(pt).addScaledVector(normal, (-sign * depth) / 2);
+    gave =
+      queueDent(c, face(1), normal, closing * clamp((2 * mb) / (ma + mb), 0.88, 1.3)) +
+      queueDent(other, face(-1), normal, closing * clamp((2 * ma) / (ma + mb), 0.88, 1.3), -1);
+  }
+  // A fast hit also travels on through the fold, up to about a frame's motion.
+  const correction = Math.max(-closing / 50, depth - gave) + 0.001;
   c.x += normal.x * correction * share;
   c.y += normal.y * correction * share;
   c.z += normal.z * correction * share;
@@ -154,7 +237,7 @@ export function resolveVehicles(c, other) {
   }
   if (closing <= 0) return;
   if (movable && !other.rigid && !other.wreck) other.wreck = { vx: vb.x, vz: vb.z, w: 0, t: 0 };
-  const restitution = Math.min(0.11, closing * 0.045, 1.1 / closing);
+  const restitution = Math.min(0.08, closing * 0.04, 0.55 / closing);
   const j =
     ((1 + restitution) * closing) /
     (inverseMass(c, ra, normal, ma) + (movable ? inverseMass(other, rb, normal, mb) : 0));
@@ -168,9 +251,6 @@ export function resolveVehicles(c, other) {
   }
   apply(c, ra, 1 / ma);
   if (movable || !other.parked) apply(other, rb, -1 / mb);
-  // The lighter car takes a larger share of the crushing at the same closing speed.
-  queueDent(c, pt, normal, closing * clamp((2 * mb) / (ma + mb), 0.7, 1.35));
-  queueDent(other, pt, normal, closing * clamp((2 * ma) / (ma + mb), 0.7, 1.35), -1);
   record(c, other, closing, 1);
   if (other.rigid) record(other, c, closing, -1);
 }

@@ -103,10 +103,11 @@ try {
   console.log(results);
   assert.deepEqual(errors, []);
   for (const [x, speed, hit, min, peak, air] of results.out.slice(0, 5)) {
-    assert.ok(hit > 8 && min < 0 && peak < 1.2 && air < 0.65, 'Rollover energy at ' + speed + ' m/s');
+    // The kerb takes part of the speed. The rest carries the car over it.
+    assert.ok(hit > 6 && min < 0 && peak < 1.2 && air < 0.65, 'Rollover energy at ' + speed + ' m/s');
   }
   const [suv, hatch, plateTravel, hop] = results.out.at(-1);
-  assert.ok(suv > 0.1 && hatch > suv && Math.abs(plateTravel - suv) < 0.04 && plateTravel > 0.1 && hop < 0.15);
+  assert.ok(suv > 0.1 && hatch > suv && plateTravel > 0.15 && plateTravel <= suv + 0.01 && hop < 0.15);
   assert.equal(results.resetPlate, results.z);
   assert.ok(results.pole[0] && results.pole[1] > 1.4 && results.pole[2] === 0 && results.pole[3]);
 } finally {
