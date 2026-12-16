@@ -1,5 +1,6 @@
 // First integrated district layer. Landmarks own their loaded GLTF instances;
 // the decoder and renderer remain shared with the rest of the session.
+import { registerPoles } from '../world/streetlight-impact.js';
 import * as THREE from 'three';
 import {buildPlayerHome} from '../gameplay/player-home.js';
 import {ensureSceneryRows} from '../realmap/promenade.js';
@@ -68,7 +69,7 @@ export function junctionDistrict(scene, quality, world, materials) {
       const contacts=stationContacts(new SpatialGrid(40),(x,z)=>entrance.inCorridor(x,z));
       const entrance=stationEntrance(landmarks.placement.station,contacts.addCollider);
       const forecourt=buildForecourt(root,{quality,onNight:fn=>lighting.push(fn)});
-      for(const c of [...landmarks.colliders,...forecourt.colliders]) contacts.addCollider(c);
+      for(const c of [...landmarks.colliders,...forecourt.colliders]) if(!c.streetlight) contacts.addCollider(c);
       for(const c of rail.colliders) contacts.addCollider(c,c.top>rail.heights.DECK?rail.heights.DECK-.5:-1);
       ensureSceneryRows(world);
       const boxes=[];
@@ -106,6 +107,11 @@ export function junctionDistrict(scene, quality, world, materials) {
       const lamps=[...(landmarks.lampPos||[]),...rail.lampPos,...forecourt.lampPos,...(flyoverLamps||[]),...local.lampPos]
         .map(([x,y,z,k,s])=>[origin.x+x,frame.position.y+y,origin.z+scaleZ*z,k,s!==undefined?frame.position.y+s:undefined]);
       world.lampPos.push(...lamps);
+      const forecourtEnd=(landmarks.lampPos?.length||0)+rail.lampPos.length+forecourt.lampPos.length;
+      const poles=forecourt.group.getObjectByName('plaza streetlamp poles');
+      if(poles) unregister.push(registerPoles(world,poles,forecourt.group.getObjectByName('plaza streetlamp heads'),
+        8.6,lamps.slice(forecourtEnd-poles.count,forecourtEnd)));
+      if(lampMeshes?.length) unregister.push(registerPoles(world,...lampMeshes,7.6,lamps.slice(forecourtEnd)));
       active={landmarks,root,rail,local,unregister,lighting,contacts,entrance,deckAt,lamps:new Set(lamps)};
       for(const fn of lighting)fn(night);
     } catch(error){for(const fn of unregister)fn();release(root);retry=performance.now()+5000;console.warn('Junction landmark load failed',error)}

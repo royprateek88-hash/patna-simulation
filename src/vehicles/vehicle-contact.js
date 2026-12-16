@@ -1,6 +1,7 @@
 // Oriented body contacts. The traffic controller owns lane cars until a
 // substantial impulse puts one into its existing free-moving wreck state.
 import { Vector3, Quaternion } from 'three';
+import { queueDent } from './damage.js';
 import { dynamicsFor } from './vehicle-dynamics.js';
 
 const axes = () => [new Vector3(), new Vector3(), new Vector3()];
@@ -127,6 +128,11 @@ export function resolveVehicles(c, other) {
   pt.lerpVectors(ra, rb, 0.5);
   const plane = (a.center.dot(normal) - extent(a, normal) + b.center.dot(normal) + extent(b, normal)) * 0.5;
   pt.addScaledVector(normal, plane - pt.dot(normal));
+  // Upright cars exchange horizontal loads through the bumper beams.
+  // The geometric midpoint of two cabins can be well above a hatchback's CG.
+  if (Math.abs(normal.y) < 0.12 && a.axes[1].y > 0.85 && b.axes[1].y > 0.85) {
+    pt.y = Math.max(c.y, other.y) + Math.min(0.64, Math.min(c.dims.H, other.dims.H) * 0.39);
+  }
   ra.subVectors(pt, a.com);
   rb.subVectors(pt, b.com);
   velocity(c, ra, va);
@@ -148,7 +154,7 @@ export function resolveVehicles(c, other) {
   }
   if (closing <= 0) return;
   if (movable && !other.rigid && !other.wreck) other.wreck = { vx: vb.x, vz: vb.z, w: 0, t: 0 };
-  const restitution = Math.min(0.22, closing * 0.06, 2.3 / closing);
+  const restitution = Math.min(0.11, closing * 0.045, 1.1 / closing);
   const j =
     ((1 + restitution) * closing) /
     (inverseMass(c, ra, normal, ma) + (movable ? inverseMass(other, rb, normal, mb) : 0));
@@ -162,6 +168,9 @@ export function resolveVehicles(c, other) {
   }
   apply(c, ra, 1 / ma);
   if (movable || !other.parked) apply(other, rb, -1 / mb);
+  // The lighter car takes a larger share of the crushing at the same closing speed.
+  queueDent(c, pt, normal, closing * clamp((2 * mb) / (ma + mb), 0.7, 1.35));
+  queueDent(other, pt, normal, closing * clamp((2 * ma) / (ma + mb), 0.7, 1.35), -1);
   record(c, other, closing, 1);
   if (other.rigid) record(other, c, closing, -1);
 }

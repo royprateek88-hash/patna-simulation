@@ -1,3 +1,4 @@
+import { repair, syncDents } from './damage.js';
 import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import { WET } from '../env/wet.js';
@@ -276,6 +277,7 @@ export class Traffic {
       for (const v of list) v.s = v.s > p.len && p.wrap(p.len + 1) === p.len ? R() * p.len : p.wrap(v.s);   // open bridge routes clamp: don't stack cars at the end
     }
     for (const v of this.parking) {
+      if (v.obb) v.obb.parkedCar = true;
       v.seats = []; v.active = true; v.lift = A.veh[v.variant].lift;
       (byVar[v.variant] ||= []).push(v);
     }
@@ -521,6 +523,7 @@ export class Traffic {
   }
 
   hide(v) {
+    v.panelHits = null;
     v.active = false; v.respawn = 6; this.unindex(v);
     v.plan = null; v.sig = 0; v.stuck = 0; v.ghost = 0; v.wait = 0;
     const detail = this.details.get(v);
@@ -1161,15 +1164,17 @@ export class Traffic {
   }
 
   selectDetails(candidates) {
-    if (!this.quality.high || this.age < this.nextDetailScan) return;
+    if (this.age < this.nextDetailScan) return;
     this.nextDetailScan = this.age + 0.17;
     const focalPixels = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov * .5)));
     const minPx = this.quality.ultra ? 64 : 104;
-    const maxN = this.quality.ultra ? 8 : Math.max(0, 5 - (this.quality.budget || 0));
+    const maxN = this.quality.ultra ? 8 : Math.max(1, 5 - (this.quality.budget || 0));
     const scored = (this._detailScored ||= []);
     scored.length = 0;
     for (let i = 0; i < candidates.length; i++) {
       const c = candidates[i], v = c.v;
+      if (v.panelHits && c.d < 55) { scored.push({v,pixels:10000-c.d}); continue; }
+      if (!this.quality.high) continue;
       const span = Math.max(v.dims.H, .73 * v.dims.L);
       const radius = this.details.has(v) ? 1.22 : 1;
       const pixels = focalPixels * span * radius / Math.max(1, c.d);
@@ -1182,6 +1187,7 @@ export class Traffic {
     for (const [v, model] of this.details) {
       if (selected.has(v)) continue;
       model.group.visible = false;
+      repair(model);
       model.group.removeFromParent();
       let list = this.detailPool.get(v.variant);
       if (!list) this.detailPool.set(v.variant, list = []);
@@ -1191,7 +1197,7 @@ export class Traffic {
     for (const v of selected) {
       if (this.details.has(v)) continue;
       const vd = A.veh[v.variant];
-      if (hasHighModel(v.variant) && (!vd.hi || !vd.hiReady)) {
+      if (this.quality.high && hasHighModel(v.variant) && (!vd.hi || !vd.hiReady)) {
         if (this.detailLoads.size < 1 && !this.detailLoads.has(v.variant)) {
           this.detailLoads.add(v.variant);
           loadHi(v.variant).then(async () => {
@@ -1295,7 +1301,7 @@ export class Traffic {
       const shadowOnly = candidates[ci].shadowOnly && group.caster && !useDetail;
       if (shadowOnly) {
         group.caster.setMatrixAt(group.caster.count++, carTransform);
-      } else if (useDetail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night, this.age); }
+      } else if (useDetail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night, this.age); syncDents(detail,v); }
       else {
         const slot = group.n++;
         group.nearShadow ||= d < 52;

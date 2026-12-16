@@ -1,3 +1,4 @@
+import { registerPoles } from '../../world/streetlight-impact.js';
 import { deckStrips, deckClearance } from '../../realmap/deck-clearance.js';
 import { circleFootprint, circleOBB } from '../../core/collision.js';
 import { cityMedians } from '../../realmap/city-medians.js';
@@ -376,6 +377,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const im = new THREE.InstancedMesh(g, m, heads.length), o = new THREE.Object3D();
     heads.forEach(([x, y, z, yaw], i) => { o.position.set(x, y + 0.06, z); o.rotation.set(0, yaw, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
     im.frustumCulled = false; im.renderOrder = 2; add(im);
+    let slot=0;
+    const poolStart=lamps.map(l=>{const first=slot;slot+=l.double?2:1;return first;});
+    L.darken=(i,hidden)=>{
+      im.setMatrixAt(poolStart[i],hidden);
+      if(lamps[i].double) im.setMatrixAt(poolStart[i]+1,hidden);
+      im.instanceMatrix.needsUpdate=true;
+    };
     // the lamps switch on around sunset, but their pools only read on the asphalt once the sky has dimmed
     onNight((n) => { const k = Math.min(1, Math.max(0, (n - .55) / .45)); m.opacity = k * k * .9; im.visible = k > .03; });
     waveMaterial(m);
@@ -734,6 +742,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     for (let k = Math.floor((z - r) / 20); k <= Math.floor((z + r) / 20); k++) { if (!W.grid.has(k)) W.grid.set(k, []); W.grid.get(k).push(o); }
     W.obbs.push(o); return o;
   };
+  registerPoles(W,...L.meshes,10,L.lampPos,1,L.darken);
+  if (RB.streetlights) registerPoles(W,...RB.streetlights,9,RB.lampPos.slice(-RB.streetlights[0].count));
   const maidanRing = maidanOutline(land);
   if (W.streetTiles) {
     const forecourtTrees = new Map();
@@ -891,6 +901,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         add(mesh);
       }
       W.lampPos.push(...lighting.lampPos);
+      registerPoles(W,...lighting.meshes,10,lighting.lampPos);
     }
   }
   Object.assign(stats, cityLandmarks(scene, W, { allB, index, land, terrain, courtModel, golgharModel, stupaModel, low:quality.low }));   // real-city

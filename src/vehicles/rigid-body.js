@@ -96,9 +96,15 @@ export function strike(c, dx, dz, along, vehicle) {
   const b = c.rigid;
   if (!b) return;
   const lever = b.h - (vehicle ? 0.46 : 0.24);
-  r.set(along * Math.sin(c.yaw), -lever, along * Math.cos(c.yaw));
+  // A broadside hit against a long divider spans both axles. Do not
+  // give the first sample at the rear bumper the entire yaw impulse.
+  const arm = Math.abs(dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw)) < 0.2 * Math.hypot(dx, dz) ? along * 0.2 : along;
+  r.set(arm * Math.sin(c.yaw), -lever, arm * Math.cos(c.yaw));
   f.set(dx, 0, dz);
-  b.momentum.add(tmp.crossVectors(r, f));
+  // Crushing and tyre scrub consume part of the impulse. A faster slide
+  // cannot keep winding the body up after the outside tyres have unloaded.
+  const speed = Math.hypot(dx, dz);
+  b.momentum.addScaledVector(tmp.crossVectors(r, f), 1 / Math.hypot(1, speed / 23));
 }
 
 function sample(c, b, world) {
@@ -129,12 +135,16 @@ function contact(c, b, ctl, p, step) {
   const compression = error / Math.max(0.45, normal.y);
   p.travel = clamp(compression, -droop, 0.16);
   p.load = 0;
-  if (normal.y < 0.36 || compression <= -droop) return;
+  if (normal.y < 0.64 || compression <= -droop) return;
   const d = c.dyn,
     k = G / droop;
   const rate = v.y - v.x * b.gradeX - v.z * b.gradeZ;
-  const spring = G + k * compression + 650 * Math.max(0, compression - 0.105);
-  const load = p.weight * clamp(spring - 2 * Math.sqrt(k) * d.damp * rate, 0, 95);
+  // A bump stop absorbs the last part of the stroke. Never store spring
+  // energy beyond physical travel, even on a roof-to-wheel transition.
+  const bump = clamp((compression - 0.09) / 0.07, 0, 1);
+  const spring = G + k * p.travel + 22 * bump * bump;
+  const damping = 2 * Math.sqrt(k) * (d.damp + (rate > 0 ? 0.48 : 0.16)) + 24 * bump;
+  const load = p.weight * clamp(spring - damping * rate, 0, 88);
   if (!load) return;
   p.load = load * d.mass;
   b.grounded++;
@@ -176,7 +186,8 @@ function hullContact(c, b, p) {
   v.x += c.vx;
   v.y += b.vy;
   v.z += c.vz;
-  const load = clamp(620 * depth - 15 * v.y, 0, 110);
+  // The sill and roof are dissipative contacts, not extra suspension.
+  const load = clamp(540 * Math.min(depth, 0.09) - 29 * v.y, 0, 110);
   const friction = Math.min(load * 0.57, Math.hypot(v.x, v.z) * 9) / Math.max(0.001, Math.hypot(v.x, v.z));
   f.set(-friction * v.x, load, -friction * v.z);
   force.add(f);
@@ -229,6 +240,13 @@ export function advanceRigid(c, world, dt, ctl) {
     c.vx += force.x * step;
     c.vz += force.z * step;
     b.vy += force.y * step;
+    // Keep the vertical component carried up a ramp. Limit only excess
+    // rebound while in contact, leaving free flight entirely ballistic.
+    if (b.hullTouch || b.grounded) {
+      const climb = Math.max(0, c.vx * b.gradeX + c.vz * b.gradeZ);
+      const limit = climb + (b.up > 0.4 ? 3.45 : 1.45);
+      if (b.vy > limit) b.vy = limit;
+    }
     c.y += b.vy * step;
     b.momentum.addScaledVector(torque, step);
     angularVelocity(b);

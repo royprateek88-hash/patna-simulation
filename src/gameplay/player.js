@@ -1,3 +1,4 @@
+import { hitPole } from '../world/streetlight-impact.js';
 import { bikes } from '../vehicles/bike-specs.js';
 import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
@@ -616,7 +617,7 @@ export class PlayerVehicle {
     // auto or bike is shoved away and the car carries on with what momentum is left. An off-centre hit spins
     // the car, the body jolts on its springs, and a car struck hard enough is knocked off its line (traffic.js wreck).
     const m1 = this.P.mass || 1;
-    const apply = (push, off = 0, other) => {
+    const apply = (push, off = 0, other, pole) => {
       this.x += push.x; this.z += push.z;
       const d = Math.hypot(push.x, push.z);
       if (d < 1e-6) return;
@@ -630,7 +631,8 @@ export class PlayerVehicle {
       const hit = -vn, e = THREE.MathUtils.lerp(0.3, 0.12, THREE.MathUtils.smoothstep(hit, 3, 16)) * THREE.MathUtils.smoothstep(hit, 0.6, 2.2);
       const m2 = other ? (TYPES[other.type]?.mass || 1) * (other.parked ? 1.6 : 1) : Infinity;
       const share = m2 === Infinity ? 1 : m2 / (m1 + m2);   // the part of the impulse this car takes
-      const dv = (1 + e) * hit * share;
+      const resistance = pole && this.rigid ? hitPole(world,pole,this,nx,nz,hit) : 1;
+      const dv = (1 + e) * hit * share * resistance;
       // scraping along a wall or a car keeps most of the sliding speed; a hard hit scrubs some of it
       const keep = 1 - 0.18 * THREE.MathUtils.smoothstep(hit, 2, 12);
       const tx = this.vx - (this.vx * nx + this.vz * nz) * nx, tz = this.vz - (this.vx * nx + this.vz * nz) * nz;
@@ -662,8 +664,10 @@ export class PlayerVehicle {
       const off = (k / (n - 1) * 2 - 1) * (L / 2 - rad);
       let cx = this.x + fx * off, cz = this.z + fz * off;
       for (const o of world.near(cz)) {
+        // Let the vehicle contact pass below handle both bumpers.
+        if (this.rigid && o.parkedCar) continue;
         const p = circleOBB(cx, cz, rad, o, tmp, bottom, height);
-        if (p) { apply(p, off); cx += p.x; cz += p.z; }
+        if (p) { apply(p, off, null, o.pole); cx += p.x; cz += p.z; }
       }
       const b = bounds(cx, cz, rad, world, false, undefined, this.y);
       if (b) apply(b, off);

@@ -1,4 +1,5 @@
-import { dent, repair } from './vehicles/damage.js';
+import { updatePoles } from './world/streetlight-impact.js';
+import { dent, repair, syncDents } from './vehicles/damage.js';
 import { createCareer } from './ui/career.js';
 import { isUnifiedCity } from './locations/geography.js';
 import * as THREE from 'three';
@@ -237,6 +238,7 @@ function updateLampLights(fx, fz, dt) {
   ROAD_LAMP_LEVEL.value = lampN;
   nearLamps.length = nearLampD.length = 0;
   if (lampN >= 0.05) for (const p of world.lampPos) {
+    if (!p[3]) continue;
     const dz = p[2] - fz; if (dz > 120 || dz < -120) continue;
     const dx = p[0] - fx; if (dx > 120 || dx < -120) continue;
     const d = dx * dx + dz * dz;
@@ -958,6 +960,7 @@ function adoptParked(v) {
   if (v.loc) { v.loc.set(0, -1e6, 0); world.refreshScenery?.(); }
   const pv = new PlayerVehicle(scene, v.type, v.variant, { paint: v.pcol, detailed: !quality.low });
   Object.assign(pv, { x: v.x, z: v.z, y: v.y, yaw: v.yaw });
+  pv.panelHits = v.panelHits;
   pv.taken = true;   // somebody else's car: stealing it is reported like a carjacking
   parked.push(pv);
   pv.render(0, traffic.night);
@@ -1002,6 +1005,7 @@ const vehDir = new THREE.Vector3();
 function promoteTraffic(v) {
   const pv = new PlayerVehicle(scene,v.type,v.variant,{paint:v.pcol,detailed:!quality.low});
   Object.assign(pv,{x:v.x,z:v.z,y:v.y,yaw:v.yaw});
+  pv.panelHits = v.panelHits;
   parked.push(pv);
   pv.render(0,traffic.night);
   // the person who gets off is the one who was riding / driving: the bike's own rider (its modelled
@@ -1347,6 +1351,7 @@ function step(dt, draw = true, present = true) {
   restoreVehicles(focus);
   weather.splash(dt, { car, carActive: mode === 'car', walker, traffic, renderer });   // [wet] tyre spray
   for (const p of parked) p.update(dt, inputCache, world, traffic, solidCars, traffic.lights ?? traffic.night);
+  for (const p of parked) if (p.panelHits) syncDents(p);
   if (car.rigid && mode === 'car') {
     if (car.rigid.up < .4 && car.rigid.hullTouch && !car.rigid.warned) {
       hud.toast('Vehicle tipped • Reset from the menu or press R');
@@ -1356,12 +1361,12 @@ function step(dt, draw = true, present = true) {
   // one crash per hit: a car scraping along a wall reports an impact every tick
   if (car.impact > 3 && (t - crashAt > .22 || car.impact > crashPeak * 1.6)) {
     sound.crash(car.impact, car.impactContact ? { ...car.impactContact, y: car.y + .55 } : car);
-    dent(car);
-    if (car.impactVehicle?.rigid && car.impactVehicle.impactVehicle === car) dent(car.impactVehicle);
+    if (car.rigid && !car.impactVehicle) dent(car);
     fragments.burst(car, ENV.wetness);
     crashAt = t; crashPeak = car.impact;
   } else if (car.impact < 1) crashPeak = 0;
   fragments.update(dt);
+  updatePoles(world,dt);
   const driving = mode === 'car' && !captureFocus && !police.detained;
   if (traffic.signals?.crossing(driving ? car : null)) police.report('red');
   if (driving) {

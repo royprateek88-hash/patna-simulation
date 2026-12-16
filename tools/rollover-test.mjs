@@ -16,7 +16,9 @@ try {
       const tick = () => window.__step(1 / 60, [], false);
       for (let i = 0; i < 60; i++) tick();
       const rest = [c.x, c.y, c.z, c.rigid.up, c.rigid.grounded, c.wheels.map((w) => w.base.x)];
-      Object.assign(c, { x: 5, vx: -17, vz: 1 });
+      // Reproduce the high-speed skid from the stage recording. The lower
+      // Swift can recover on its wheels in the shorter 17 m/s slide.
+      Object.assign(c, { x: 10, vx: -20, vz: 3 });
       let min = 1,
         hit = 0,
         lift = false;
