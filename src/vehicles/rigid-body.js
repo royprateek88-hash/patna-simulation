@@ -196,7 +196,8 @@ function velocityAt(c, b) {
   v.z += c.vz;
 }
 
-// Spring and damper load of one wheel, in N per kg of vehicle.
+// Spring and damper load of one wheel, in N per kg of vehicle. The spring
+// part depends on position only; antiRoll() moves it between a pair.
 function suspend(c, b, p) {
   r.copy(p.anchor).applyQuaternion(b.q);
   velocityAt(c, b);
@@ -204,7 +205,7 @@ function suspend(c, b, p) {
   const droop = b.droop;
   const compression = error / Math.max(0.45, normal.y);
   p.travel = clamp(compression, -droop, 0.16);
-  p.force = 0;
+  p.force = p.spring = 0;
   if (normal.y < 0.45 || compression <= -droop) return;
   const d = c.dyn,
     k = G / droop;
@@ -212,21 +213,43 @@ function suspend(c, b, p) {
   // A bump stop absorbs the last part of the stroke. Never store spring
   // energy beyond physical travel, even on a roof-to-wheel transition.
   const bump = clamp((compression - 0.09) / 0.07, 0, 1);
-  const spring = G + k * p.travel + 22 * bump * bump;
-  const damping = 2 * Math.sqrt(k) * (d.damp + (rate > 0 ? 0.48 : 0.16)) + 24 * bump;
+  p.spring = p.weight * (G + k * p.travel + 22 * bump * bump);
+  p.damper = p.weight * (2 * Math.sqrt(k) * (d.damp + (rate > 0 ? 0.48 : 0.16)) + 24 * bump) * rate;
   // Past 50 degrees of roll the tyre wall hands the load to the sill over
   // the next 13 degrees, without a step that would store or free energy.
-  p.force = p.weight * clamp(spring - damping * rate, 0, 88) * Math.min(1, (normal.y - 0.45) / 0.19);
+  p.fade = Math.min(1, (normal.y - 0.45) / 0.19);
 }
 
-// An anti-roll bar moves load to the more compressed wheel of a pair while
-// both touch the road. It cannot pull a lifted wheel down.
-function antiRoll(p) {
+// An anti-roll bar of rate p.bar (per m of travel difference) between the
+// wheels of an axle. While both tyres carry load it moves bar x difference
+// from the lighter spring to the heavier. When that would pull the lighter
+// tyre into the road, the tyre leaves it: its wheel hangs where its own
+// spring balances the bar and puts no load on the body, while the heavier
+// wheel keeps the bar's share of that position. Both cases come from one
+// spring energy minimised over the hanging wheel, so the bar stores and
+// returns energy and never makes it.
+function antiRoll(c, b, p) {
   const q = p.partner;
-  if (!q || p.anchor.x > 0 || !p.force || !q.force) return;
-  const move = clamp(p.bar * (p.travel - q.travel), -p.force, q.force);
-  p.force += move;
-  q.force -= move;
+  if (!q || p.anchor.x > 0 || (!p.spring && !q.spring)) return;
+  const [heavy, light] = p.travel >= q.travel ? [p, q] : [q, p];
+  if (!heavy.spring) return;
+  const load = p.bar * (heavy.travel - light.travel);
+  if (light.spring >= load) {
+    heavy.spring += load;
+    light.spring -= load;
+    return;
+  }
+  // The lifted wheel hangs where k (hang + droop) = bar (heavy travel - hang),
+  // above its road since the lighter spring was short of the bar's pull.
+  const k = light.weight * (G / b.droop),
+    hang = (p.bar * heavy.travel - light.weight * G) / (k + p.bar);
+  heavy.spring += p.bar * (heavy.travel - hang);
+  light.spring = 0;
+}
+
+// Tyre load: spring, bar and damper, never pulling on the road.
+function load(p) {
+  if (p.spring) p.force = p.fade * clamp(p.spring - p.damper, 0, 88 * p.weight);
 }
 
 function contact(c, b, ctl, p, step) {
@@ -336,7 +359,8 @@ export function advanceRigid(c, world, dt, ctl, hz = 240) {
     b.hullTouch = false;
     b.clock = (b.clock || 0) + step;
     for (const p of b.points) suspend(c, b, p);
-    for (const p of b.points) antiRoll(p);
+    for (const p of b.points) antiRoll(c, b, p);
+    for (const p of b.points) load(p);
     for (const p of b.points) contact(c, b, ctl, p, step);
     if (b.checkHull) for (const p of b.hull) hullContact(c, b, p);
     if (b.grounded || b.hullTouch) {
