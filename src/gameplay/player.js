@@ -12,6 +12,7 @@ import { VehicleDoor } from '../vehicles/door.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
 import { buildInterior } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
+import { PHYSICS_V2, dynamicsFor, stepDynamics, driverControls } from '../vehicles/vehicle-dynamics.js';
 
 const trafficHip = new THREE.Vector3();
 let beamMap, plateMesh;
@@ -363,6 +364,9 @@ export class PlayerVehicle {
     this.steerAngle = 0; this.pedal = 0; this.reverseTime = 0; this.travel = 0; this.yawTravel = 0;
     this.indicator = { side: 0, since: 0 };
     this.hazard = false;
+    // Player cars use rigid-body handling unless ?physics=v1 is requested.
+    this.v2 = PHYSICS_V2 && type !== 'bike' && !this.trafficOnly;
+    this.dyn = dynamicsFor(type, variant); this.yawRate = 0;
   }
   // Q / E: indicate left / right (pressing the same side again cancels), X: hazards
   signal(side) {
@@ -431,7 +435,7 @@ export class PlayerVehicle {
     const mass = P.mass || 1;
     this.pedal = THREE.MathUtils.damp(this.pedal, pedal, pedal ? 6.8 / Math.sqrt(mass) : 16, dt);
     const steerRate = THREE.MathUtils.lerp(8.2, 4.5, THREE.MathUtils.smoothstep(Math.abs(forward), 3, 25));
-    this.steer = THREE.MathUtils.damp(this.steer, steer, steer ? steerRate : 9.6, dt);
+    this.steer = THREE.MathUtils.damp(this.steer, steer, this.v2 ? (steer ? 4.4 / (1 + Math.abs(forward) / 30) : 7) : (steer ? steerRate : 9.6), dt);
     // On a shared brake/reverse control, reversing engages after a deliberate
     // hold at a standstill. Both pedals pressed still act as a brake.
     this.reverseTime = brake && !throttle && !hand && forward < .08 ? this.reverseTime + dt : 0;
@@ -447,43 +451,60 @@ export class PlayerVehicle {
     }
     this.aqua = Math.max(0, (this.aqua || 0) - dt); this.aquaCd = Math.max(0, (this.aquaCd || 0) - dt);
     const aquaK = this.aqua > 0 ? 0.3 : 1;
-    let accel = 0;
     const stopping = hand || (brake && !reversing) || (throttle && forward < -.08);
-    if (stopping) {
-      const brakeInput = hand ? 1 : brake || throttle;
-      const gripBrake = hand ? 6.8 : offRoad ? 5.6 : 9.4 * tr;
-      const strength = Math.min(P.brake, gripBrake) * (brakeInput * (1.3 - .3 * brakeInput)) * aquaK;
-      accel = -Math.sign(forward) * Math.min(Math.abs(forward) / dt, strength);
-    } else if (reversing) {
-      const reverseLimit = offRoad ? 3.8 : 5.5;
-      accel = -brake * P.accel * .32 * THREE.MathUtils.clamp(1 + forward / reverseLimit, 0, 1);
-    } else {
-      const drag = (drive ? .27 : 2.8) + forward * forward * .0014;
-      const ratio = Math.max(0, forward) / vmax;
-      const engine = this.driveForce * THREE.MathUtils.clamp(1 - ratio * ratio, 0, 1);
-      accel = this.pedal * engine - Math.sign(forward) * Math.min(Math.abs(forward) / dt, drag);
-    }
     const grade = drive && !stopping && !reversing ? Math.sin(this.slope || 0) * 9.81 : 0;
-    const speed = forward + (accel + grade) * dt;
-    const grip = (offRoad ? .65 : this.envGrip !== undefined ? .4 + .6 * tr : 1 - wet * .17) * aquaK;
-    const latLimit = 8.0 * grip * Math.min(1.05, P.grip / 11);
-    // Scale the full steering range with available tyre grip. The first part of
-    // a steering press still makes a small correction at motorway speeds.
-    const parkingCurvature = Math.tan(P.steer) / this.wheelbase;
-    const cornerLoad = speed * speed * parkingCurvature / latLimit;
-    const maxTurn = Math.atan(this.wheelbase * parkingCurvature / Math.hypot(1, cornerLoad));
-    this.steerAngle = this.steer * maxTurn;
-    const yawRate = speed * Math.tan(this.steerAngle) / this.wheelbase;
-    const midYaw = this.yaw + (yawRate + this.spin) * dt * .5;
-    this.yaw += (yawRate + this.spin) * dt;
-    this.spin *= Math.exp(-dt * 5.5);
-    const slip = lateral * Math.exp(-dt * P.grip * (hand ? 0.38 : grip));
-    this.slip = Math.abs(slip);
-    const sin = Math.sin(midYaw), cos = Math.cos(midYaw);
-    this.vx = sin * speed + cos * slip; this.vz = cos * speed - sin * slip;
-    // Heavy vehicles gain less than 0.02 m/s per tick from rest. Only
-    // settle passive motion, otherwise throttle and reverse never engage.
-    if (!throttle && !reversing && Math.hypot(this.vx, this.vz) < 0.02) this.vx = this.vz = 0;
+    let speed, yawRate, sin, cos, dyn = null;
+    if (this.v2) {
+      // rigid-body model: forces at the tyres, weight carried by the sprung body (src/vehicles/vehicle-dynamics.js)
+      const D = this.dyn, m = D.mass;
+      if (!this.vx && !this.vz) this.yawRate = 0;   // stopped from outside (reset, police): no leftover rotation
+      this.yawRate += this.spin; this.spin = 0;     // aquaplane kicks land on the yaw rate
+      const ctl = driverControls(P, m, { throttle, brake, hand, reversing, forward, lateral, pedal: this.pedal, steer: this.steer, vmax, offRoad, aquaK, driven: drive });
+      this.steerAngle = ctl.delta;
+      ctl.grip = (offRoad ? .68 : this.envGrip !== undefined ? 0.4 + 0.6 * tr : 1 - wet * .17) * aquaK;
+      ctl.grade = grade;
+      dyn = stepDynamics(this, dt, ctl);
+      speed = dyn.u; yawRate = dyn.r;
+      this.slip = dyn.rearSlip + dyn.slide * 3;
+      const midYaw = oldYaw + (this.yaw - oldYaw) * .5;
+      sin = Math.sin(midYaw); cos = Math.cos(midYaw);
+    } else {
+      let accel = 0;
+      if (stopping) {
+        const brakeInput = hand ? 1 : brake || throttle;
+        const gripBrake = hand ? 6.8 : offRoad ? 5.6 : 9.4 * tr;
+        const strength = Math.min(P.brake, gripBrake) * (brakeInput * (1.3 - .3 * brakeInput)) * aquaK;
+        accel = -Math.sign(forward) * Math.min(Math.abs(forward) / dt, strength);
+      } else if (reversing) {
+        const reverseLimit = offRoad ? 3.8 : 5.5;
+        accel = -brake * P.accel * .32 * THREE.MathUtils.clamp(1 + forward / reverseLimit, 0, 1);
+      } else {
+        const drag = (drive ? .27 : 2.8) + forward * forward * .0014;
+        const ratio = Math.max(0, forward) / vmax;
+        const engine = this.driveForce * THREE.MathUtils.clamp(1 - ratio * ratio, 0, 1);
+        accel = this.pedal * engine - Math.sign(forward) * Math.min(Math.abs(forward) / dt, drag);
+      }
+      speed = forward + (accel + grade) * dt;
+      const grip = (offRoad ? .65 : this.envGrip !== undefined ? .4 + .6 * tr : 1 - wet * .17) * aquaK;
+      const latLimit = 8.0 * grip * Math.min(1.05, P.grip / 11);
+      // Scale the full steering range with available tyre grip. The first part of
+      // a steering press still makes a small correction at motorway speeds.
+      const parkingCurvature = Math.tan(P.steer) / this.wheelbase;
+      const cornerLoad = speed * speed * parkingCurvature / latLimit;
+      const maxTurn = Math.atan(this.wheelbase * parkingCurvature / Math.hypot(1, cornerLoad));
+      this.steerAngle = this.steer * maxTurn;
+      yawRate = speed * Math.tan(this.steerAngle) / this.wheelbase;
+      const midYaw = this.yaw + (yawRate + this.spin) * dt * .5;
+      this.yaw += (yawRate + this.spin) * dt;
+      this.spin *= Math.exp(-dt * 5.5);
+      const slip = lateral * Math.exp(-dt * P.grip * (hand ? 0.38 : grip));
+      this.slip = Math.abs(slip);
+      sin = Math.sin(midYaw); cos = Math.cos(midYaw);
+      this.vx = sin * speed + cos * slip; this.vz = cos * speed - sin * slip;
+      // Heavy vehicles gain less than 0.02 m/s per tick from rest. Only
+      // settle passive motion, otherwise throttle and reverse never engage.
+      if (!throttle && !reversing && Math.hypot(this.vx, this.vz) < 0.02) this.vx = this.vz = 0;
+    }
     this.braking = Boolean(hand || (stopping && Math.abs(forward) > .15));
     this.impact = 0; this.impactVehicle = null; this.impactContact = null;
     const steps = Math.max(1, Math.ceil(Math.hypot(this.vx, this.vz) * dt / 0.32));
@@ -507,10 +528,18 @@ export class PlayerVehicle {
     const aLong = THREE.MathUtils.clamp((this.vf - forward) / dt, -11, 8);
     const aLat = THREE.MathUtils.clamp(yawRate * this.vf, -10, 10);
     this.accelLong=THREE.MathUtils.damp(this.accelLong||0,aLong,9,dt);
-    const k = S.w * S.w, c = 2 * S.z * S.w;
-    this.pitchV = (this.pitchV || 0) + ((-aLong * S.p - this.pitch) * k - (this.pitchV || 0) * c) * h;
-    this.rollV = (this.rollV || 0) + ((-aLat * S.r - this.roll) * k - (this.rollV || 0) * c) * h;
-    this.pitch += this.pitchV * h; this.roll += this.rollV * h;
+    if (dyn) {
+      // v2: the body angles are the sprung state that already moved the axle loads; a knock from a
+      // collision (a speed change the tyres did not make) shoves the body too
+      const knock = THREE.MathUtils.clamp((this.vf - dyn.u) / dt, -40, 40);
+      if (Math.abs(knock) > 1) this.dynAxV = (this.dynAxV || 0) + knock * .35;
+      this.pitch = -dyn.ax * this.dyn.pitch; this.roll = -dyn.ay * this.dyn.roll;
+    } else {
+      const k = S.w * S.w, c = 2 * S.z * S.w;
+      this.pitchV = (this.pitchV || 0) + ((-aLong * S.p - this.pitch) * k - (this.pitchV || 0) * c) * h;
+      this.rollV = (this.rollV || 0) + ((-aLat * S.r - this.roll) * k - (this.rollV || 0) * c) * h;
+      this.pitch += this.pitchV * h; this.roll += this.rollV * h;
+    }
     if (isBike) {
       if (this.impact > 2.8 && !drive && !this.interaction) this.tipped = Math.sign(this.roll || this.lean || 1);
       const support = this.interaction?.support ?? (drive ? 1 : 0);
@@ -645,7 +674,8 @@ export class PlayerVehicle {
     this.chassis.position.y = this.lift;
     this.chassis.rotation.x = this.slope || 0;
     if (this.contact) this.contact.rotation.x = this.chassis.rotation.x;
-    this.body.rotation.set(cl(this.pitch, 0.035), 0, this.type === 'bike' ? this.lean : cl(this.roll, 0.055));
+    // v2 lets the body really lean and dive (soft springs carry the weight); v1 keeps its stiff limits
+    this.body.rotation.set(cl(this.pitch, this.v2 ? 0.085 : 0.035), 0, this.type === 'bike' ? this.lean : cl(this.roll, this.v2 ? 0.15 : 0.055));
     // about 14:1 steering ratio; the pivot z axis points away from the driver, so a left turn is a negative (anticlockwise) angle
     if (this.bars) this.bars.rotation.y = this.steerAngle;
     if (this.steerWheel) this.steerWheel.rotation.z = THREE.MathUtils.clamp(-this.steerAngle * 14, -8.8, 8.8);

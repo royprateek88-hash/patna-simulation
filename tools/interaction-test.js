@@ -16,6 +16,8 @@ async function fixture(name) {
   const density = name === 'simulation-checkpost' ? 8 : name === 'simulation-bailey' ? 44 : name === 'simulation-traffic' ? 28 : ['takeover', 'baleno', 'bolero'].includes(name) ? 24 : 0;
   const url = new URL('../?capture=1&map='+(real?'real':'compact')+'&mode=custom&time=day&q=low&traffic='+density+'&z=-946&car='+vehicle, location.href);
   url.searchParams.set('fixture', String(performance.now()));
+  const params = new URLSearchParams(location.search);
+  for (const key of ['physics', 'assist']) if (params.has(key)) url.searchParams.set(key, params.get(key));
   game.src = url.href;
   await new Promise((resolve,reject)=>{
     const start=performance.now();
