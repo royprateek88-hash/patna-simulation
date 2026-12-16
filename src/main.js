@@ -1,5 +1,5 @@
 import { updatePoles, poleAt } from './world/streetlight-impact.js';
-import { repair, syncDents } from './vehicles/damage.js';
+import { repair, syncDents, flushDents } from './vehicles/damage.js';
 import { createCareer } from './ui/career.js';
 import { isUnifiedCity } from './locations/geography.js';
 import * as THREE from 'three';
@@ -1351,7 +1351,8 @@ function step(dt, draw = true, present = true) {
   restoreVehicles(focus);
   weather.splash(dt, { car, carActive: mode === 'car', walker, traffic, renderer });   // [wet] tyre spray
   for (const p of parked) p.update(dt, inputCache, world, traffic, solidCars, traffic.lights ?? traffic.night);
-  for (const p of parked) if (p.panelHits) syncDents(p);
+  for (const p of parked) syncDents(p);
+  if (present) flushDents(camera.position);
   if (car.rigid && mode === 'car') {
     if (car.rigid.up < .4 && car.rigid.hullTouch && !car.rigid.warned) {
       hud.toast('Vehicle tipped • Reset from the menu or press R');
