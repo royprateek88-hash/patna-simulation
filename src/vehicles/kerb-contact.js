@@ -77,31 +77,48 @@ function cross(height, x, z, dx, dz, h0, o) {
   o.b = b;
   return true;
 }
+// The edge met on the way from (x, z) to (x + dx, z + dz). Where the step crosses a small circle around that
+// point gives the direction of the kerb line. The normal points from the high side to the low one.
 const c1 = {},
-  c2 = {};
+  RING = 0.12;
 function findEdge(height, x, z, h0, dx, dz) {
   if (!cross(height, x, z, dx, dz, h0, c1)) return null;
-  // A second crossing 0.15 m to one side gives the direction of the kerb line.
-  const d = Math.hypot(dx, dz),
-    sx = -dz / d,
-    sz = dx / d;
-  let nx = -dx / d,
-    nz = -dz / d;
-  for (const s of [0.15, -0.15]) {
-    const x2 = x + sx * s,
-      z2 = z + sz * s;
-    if (!cross(height, x2, z2, dx * 1.4, dz * 1.4, height(x2, z2), c2) || Math.abs(c2.b - c1.b) > 0.03) continue;
-    const ex = c2.x - c1.x,
-      ez = c2.z - c1.z,
-      l = Math.hypot(ex, ez),
-      k = -ez * dx + ex * dz > 0 ? -1 : 1;
-    nx = (-ez / l) * k;
-    nz = (ex / l) * k;
-    break;
+  const low = Math.min(c1.a, c1.b),
+    top = Math.max(c1.a, c1.b),
+    high = (a) => height(c1.x + RING * Math.cos(a), c1.z + RING * Math.sin(a)) > (low + top) / 2,
+    ends = [],
+    N = 12;
+  let nx = 0,
+    nz = 0,
+    was = high(0);
+  for (let i = 1; i <= N; i++) {
+    let a = ((i - 1) * 2 * Math.PI) / N,
+      b = (i * 2 * Math.PI) / N;
+    const is = high(b);
+    nx += (is ? -1 : 1) * Math.cos(b);
+    nz += (is ? -1 : 1) * Math.sin(b);
+    if (is !== was) {
+      for (let k = 0; k < 6; k++) {
+        const m = (a + b) / 2;
+        if (high(m) === was) a = m;
+        else b = m;
+      }
+      ends.push(a);
+    }
+    was = is;
   }
-  // (nx, nz) points back at the probe's start. The normal points from the high side to the low one.
-  const rise = c1.b > c1.a ? 1 : -1;
-  return { x: c1.x, z: c1.z, nx: nx * rise, nz: nz * rise, low: Math.min(c1.a, c1.b), top: Math.max(c1.a, c1.b), at: (x * nz - z * nx) * rise, over: false };
+  if (ends.length === 2) {
+    const ex = Math.sin(ends[1]) - Math.sin(ends[0]),
+      ez = Math.cos(ends[0]) - Math.cos(ends[1]),
+      k = ex * nx + ez * nz < 0 ? -1 : 1;
+    nx = ex * k;
+    nz = ez * k;
+  }
+  const l = Math.hypot(nx, nz);
+  if (l < 1e-3) return null;
+  nx /= l;
+  nz /= l;
+  return { x: c1.x, z: c1.z, nx, nz, low, top, at: x * nz - z * nx, over: false };
 }
 const beyond = (e, x, z) => (x - e.x) * e.nx + (z - e.z) * e.nz;
 
@@ -137,7 +154,7 @@ export function watchKerbs(c, b, height, dt) {
       if (d > 0.02 && Math.abs(p.ground - e.low) < MIN) e.low = p.ground;
       if (d < -0.02 && Math.abs(p.ground - e.top) < MIN) e.top = p.ground;
       const shift = Math.abs(x * e.nz - z * e.nx - e.at);
-      if (Math.abs(d) > Math.max(nose, c.dims.H) + 0.3 || e.top - e.low < MIN) e = null;
+      if (Math.abs(d) > c.dims.L + 0.3 || e.top - e.low < MIN) e = null;
       else if (shift > 0.6) {
         // Follow the kerb: look again across the line, level with the wheel.
         const ax = x + (0.3 - d) * e.nx,
@@ -181,7 +198,7 @@ function wake(c, b, p) {
   rh.copy(p.anchor).applyQuaternion(b.q);
   vel.crossVectors(b.omega, rh);
   const strut = vel.x * nb.x + vel.y * nb.y + vel.z * nb.z + c.vx * nb.x + b.vy * nb.y + c.vz * nb.z;
-  p.live = { w: p.load ? 0 : strut, set: 0, hit: false, strain: 0, rest: 0, fade: nb.y > 0.9 ? 1 : 0, pinch: undefined, fold: 0.1, base: 0, sink: 0, fresh: true };
+  p.live = { w: p.load ? 0 : strut, set: 0, hit: false, strain: 0, rest: 0, fade: nb.y > 0.9 ? 1 : 0, pinch: undefined, fold: 0.1, base: 0, sink: 0, bite: 1, fresh: true };
 }
 
 // ---- contacts
@@ -362,6 +379,7 @@ export function stepWheel(c, b, p, ctl, h) {
     L.set = 0;
     L.pinch = undefined;
     L.hit = false;
+    L.bite = 1;
     return;
   }
   m.set(e.nx * Math.cos(a), Math.sin(a), e.nz * Math.cos(a));
@@ -379,7 +397,10 @@ export function stepWheel(c, b, p, ctl, h) {
     L.pinch = 0.3 * r * share + 0.03 * (1 - share);
     L.fold = 0.05 + 0.05 * share;
   }
-  const j = press(depth, L.pinch, flat ? L.fade : 1);
+  // Standing on the top the tyre fades with roll as on the road, against the face it does not.
+  const bite = L.fade + (1 - L.fade) * Math.cos(a) ** 2;
+  L.bite = again ? bite : Math.min(L.bite, bite);
+  const j = press(depth, L.pinch, L.bite);
   if (flat) {
     p.force += j / h;
     return;

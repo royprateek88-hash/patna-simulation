@@ -9,7 +9,7 @@ registerHooks({ resolve: (id, ctx, next) => (id === 'three' ? { url, shortCircui
 const { dynamicsFor, driverControls } = await import('../src/vehicles/vehicle-dynamics.js');
 const { advanceRigid } = await import('../src/vehicles/rigid-body.js');
 const { TYPES } = await import('../src/vehicles/vehicles.js');
-const { resolveVehicles, resolveStatic, trip, kinetic, massOf, shellWidth } = await import('../src/vehicles/vehicle-contact.js');
+const { resolveVehicles, resolveStatic, kinetic, massOf, shellWidth } = await import('../src/vehicles/vehicle-contact.js');
 const { PhysicsEvents } = await import('../src/physics/events.js');
 const flat = { heightAt: () => 0 },
   dt = 1 / 60;
@@ -154,12 +154,11 @@ function clone(c) {
       n = { x: Math.cos(a), y: 0, z: Math.sin(a) },
       p = { x: (rand() - 0.5) * c.dims.W, y: rand() * c.dims.H, z: (rand() - 0.5) * c.dims.L };
     const e0 = kinetic(c);
-    if (i % 3) resolveStatic(c, p, n);
-    else trip(c, p, n, rand(), rand() * 0.3);
+    resolveStatic(c, p, n);
     worst = Math.max(worst, (kinetic(c) - e0) / e0);
   }
   out.staticEnergyGain = worst;
-  assert.ok(worst <= 1e-9, 'a wall or kerb never adds kinetic energy');
+  assert.ok(worst <= 1e-9, 'a wall never adds kinetic energy');
 }
 
 // 4. Wall hits from 15 to 90 degrees and 5 to 25 m/s, sampled the way
@@ -255,32 +254,80 @@ function wallRun(variant, deg, speed) {
   assert.ok(worstPoint <= 0.3 && worstCom <= 0.3, 'wall restitution within 0.3');
 }
 
-// 5. The kerb trip against the rigid-body solution. Its two impulses pass through the point level
-// with the middle of the kerb face under the edge, hk/2 high and a from the centre line, so angular
-// momentum about that point is kept: w = v (h - hk/2) / Ip, Ip = kx² + a² + (h - hk/2)². The car goes
-// over if ½ Ip w² lifts the centre of mass over that point, at v = sqrt(2 g rise Ip) / (h - hk/2).
+// 5. Kerbs, coasting (tools/kerb-bench.mjs prints the full table). Nothing says which car must climb or roll
+// at which speed, only how the outcomes must be ordered and what energy they can have.
 {
+  const { strike } = await import('./kerb-bench.mjs');
   const { LAYOUTS, layoutCar } = await import('./vehicle-layouts.mjs');
-  const hk = 0.26,
-    n = { x: 1, y: 0, z: 0 };
-  out.trip = {};
-  for (const variant of Object.keys(LAYOUTS)) {
-    const c = layoutCar(variant, dynamicsFor),
-      ctl = free(c);
-    for (let i = 0; i < 120; i++) advanceRigid(c, flat, dt, ctl);
-    const a = shellWidth(c) + 0.03,
-      b = c.rigid,
-      z = c.y + b.h - hk / 2,
-      Ip = b.inertia.z + a * a + z * z;
-    c.vx = -12;
-    c.vz = b.vy = 0;
-    spinUp(c, 0, 0, 0);
-    trip(c, { x: c.x - a, y: hk, z: c.z }, n, 1, hk - c.y);
-    const w = (12 * z) / Ip;
-    out.trip[variant] = Math.sqrt(2 * 9.81 * (Math.hypot(a, z) - z) * Ip) / z;
-    // The car stands on its springs with at most 0.002 rad of lean, hence 0.1%.
-    assert.ok(Math.abs(b.omega.z / w - 1) < 0.001, variant + ' trip spin ' + b.omega.z + ' rad/s, rigid solution ' + w);
-    assert.ok(out.trip[variant] < 12, variant + ' critical trip speed');
+  const { tyreOf } = await import('../src/vehicles/kerb-contact.js');
+  const g = 9.81,
+    kerb = (out.kerb = { gain: -Infinity, exits: {}, critical: {}, wheels: {} });
+  const go = (...a) => {
+    const r = strike(...a),
+      [, deg, v, hk] = a;
+    kerb.gain = Math.max(kerb.gain, r.gain);
+    // Tyres, springs and rims give back at most what they took. 0.5 J/kg in a tick is the energy of 5 cm of
+    // height: hull points change between the level they stand on and the kerb top (measured 0.41).
+    assert.ok(r.gain < 0.5 && r.end < r.start + 1e-6, a + ' kerb energy ' + r.gain);
+    // Up on the kerb the centre of mass stands hk higher, and only speed paid for it.
+    if (r.crossed && deg < 90) assert.ok(0.5 * v * v > g * hk, a + ' climbed without the energy for it');
+    return r;
+  };
+  for (const model of ['Swift', 'Fortuner', 'Thar', 'Auto', 'Bus'])
+    for (const deg of [0, 45, 90]) for (const v of [3, 5, 8, 12, 17]) for (const hk of [0.15, 0.26]) go(model, deg, v, hk);
+  // A lower kerb costs less speed.
+  for (const model of ['Swift', 'Fortuner', 'Thar', 'Auto', 'Bus'])
+    for (const v of [8, 12]) {
+      const exits = [0.06, 0.1, 0.15, 0.2, 0.26].map((hk) => go(model, 0, v, hk)).map((r) => (r.crossed ? r.exit : 0));
+      kerb.exits[model + v] = exits.map((x) => +x.toFixed(2)).join(' ');
+      for (let i = 1; i < exits.length; i++) assert.ok(exits[i] < exits[i - 1] || !exits[i - 1], model + ' kerb height order ' + exits);
+      assert.ok(exits[0] > 0.8 * v, model + ' rides over a 6 cm step');
+    }
+  // A larger wheel climbs more easily: the same car needs less speed for the 0.26 m kerb.
+  const least = (model, hk, wheel) => {
+    let v = 1;
+    while (v < 16 && !go(model, 0, v, hk, { wheel, T: 3 }).crossed) v += 0.25;
+    return v;
+  };
+  for (const wheel of [0.25, 0.3, 0.35, 0.4, 0.45]) kerb.wheels[wheel] = least('Fortuner', 0.26, wheel);
+  const needs = Object.values(kerb.wheels);
+  for (let i = 1; i < needs.length; i++) assert.ok(needs[i] < needs[i - 1], 'wheel size order ' + needs);
+  // Broadside. A rigid car whose tyre walls stop dead pivots about the tread edge, a = T/2 + tread half width
+  // from the centre line and at height p = min(kerb, half width) where the tyre first meets the face:
+  // v = sqrt(2 g rise Ip) / z, z = h - p, rise = sqrt(a² + z²) - z, Ip = kx² + a² + z². The speed here is that
+  // of the car 0.6 m out, of which tyre scrub takes up to 0.7 m/s on the way. Crushing rims lose energy too.
+  // At 0.26 m low sills and bumpers (0.20 m hatch, 0.23 m sedan) also strike the stone, nearer the centre of
+  // mass height, so those cars need more. On its side means past 72 degrees: the flat wall of a bus comes to
+  // rest at 85 to 88.
+  for (const model of Object.keys(LAYOUTS)) {
+    const c = layoutCar(model, dynamicsFor);
+    if (c.wheels.length === 3) continue;
+    advanceRigid(c, flat, dt, free(c));
+    const b = c.rigid,
+      half = tyreOf(c).half,
+      a = Math.sqrt(b.inertia.z) / c.dyn.kRoll / 2 + half,
+      z = c.dyn.h - half,
+      Ip = b.inertia.z + a * a + z * z,
+      rigid = Math.sqrt(2 * g * (Math.hypot(a, z) - z) * Ip) / z;
+    const trips = (hk) => {
+      let v = 3;
+      while (v < 20 && go(model, 90, v, hk, { T: 5 }).up > 0.3) v += 0.25;
+      return v;
+    };
+    kerb.critical[model] = { rigid: +rigid.toFixed(2), low: trips(0.15), high: trips(0.26) };
+  }
+  for (const [model, r] of Object.entries(kerb.critical)) {
+    assert.ok(r.low > 0.9 * r.rigid && r.low < 1.2 * r.rigid, model + ' trips on 0.15 m at ' + r.low + ', rigid ' + r.rigid);
+    assert.ok(r.high > 0.9 * r.rigid && r.high < 1.5 * r.rigid, model + ' trips on 0.26 m at ' + r.high + ', rigid ' + r.rigid);
+    // The rigid figure leaves out springs and crush, worth -6 to +13% here, so it only orders cars further apart
+    // than that.
+    for (const [other, q] of Object.entries(kerb.critical))
+      if (r.rigid > 1.15 * q.rigid) assert.ok(r.low > q.low, model + ' should need more speed than ' + other);
+  }
+  // Half the step changes little.
+  for (const model of ['Swift', 'Fortuner', 'Bus']) for (const hk of [0.15, 0.26]) {
+    const [x, y] = [240, 480].map((hz) => go(model, 0, 12, hk, { hz }).exit);
+    assert.ok(Math.abs(x / y - 1) < 0.05, model + ' at 240 Hz ' + x + ', at 480 Hz ' + y);
   }
 }
 
@@ -316,7 +363,7 @@ function wallRun(variant, deg, speed) {
 console.log(JSON.stringify(out, (k, v) => (k === 'wallRows' ? undefined : typeof v === 'number' ? +v.toPrecision(4) : v)));
 console.log('variant deg speed closing pointRebound comRebound kineticLeftAfter4s');
 for (const r of out.wallRows) console.log(r.join(' '));
-console.log('PASS node: momentum, energy, order, rail and parked bodies, wall restitution, events');
+console.log('PASS node: momentum, energy, order, rail and parked bodies, wall restitution, kerbs, events');
 if (process.argv.includes('--node')) process.exit(0);
 
 // Browser part.

@@ -61,14 +61,15 @@ for (const spec of cases) {
     min = Math.min(min, b.up);
     wheels = Math.min(wheels, b.grounded);
   }
-  // Sliding sideways at 12 m/s into a 0.26 m kerb. The analytic critical speed of every case is below
-  // 9.1 m/s (tools/rollover-physics-test.mjs, CSV .26), so each goes over.
+  // Sliding sideways at 12 m/s into a 0.26 m kerb, above the critical speed of every case: at most 8.5 m/s
+  // for a rigid car, 10.3 m/s with tyres and rims that give (Swift; tools/contact-test.mjs, kerb).
   const flip = car(spec),
     kerb = { heightAt: (x) => (x < -2.5 ? 0.26 : 0) };
   tick(flip);
   flip.vx = -12;
   let up = 1;
-  for (let i = 0; i < 360; i++) {
+  // 10 s: the truck goes right round, stands near its balance for 3 s and is down after 6.6 s.
+  for (let i = 0; i < 600; i++) {
     advanceRigid(flip, kerb, dt, still);
     flip.x += flip.vx * dt;
     flip.z += flip.vz * dt;
