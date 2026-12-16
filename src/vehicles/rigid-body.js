@@ -8,11 +8,13 @@ const G = 9.81,
   clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const up = new Vector3(0, 1, 0),
   dq = new Quaternion(),
+  half = new Quaternion(),
   inv = new Quaternion();
 const r = new Vector3(),
   f = new Vector3(),
   v = new Vector3(),
-  tmp = new Vector3();
+  tmp = new Vector3(),
+  mid = new Vector3();
 const right = new Vector3(),
   forward = new Vector3(),
   normal = new Vector3();
@@ -30,7 +32,8 @@ function create(c) {
   const q = new Quaternion().setFromEuler(angles.set(c.slope || 0, c.yaw, 0, 'YXZ'));
   const half = W * 0.405,
     front = a,
-    back = a - c.wheelbase;
+    back = a - c.wheelbase,
+    droop = clamp(G / (d.body * 1.35) ** 2, 0.07, 0.16);
   const points = [],
     hull = [];
   for (const frontWheel of [true, false]) {
@@ -49,16 +52,39 @@ function create(c) {
       }),
     );
   }
+  // Track of the tyres that resist roll: both axles, or the rear pair of a
+  // three-wheeler. Roll inertia scales with it, and the anti-roll bars act on it.
+  let moment = 0,
+    sum = 0,
+    springs = 0;
+  for (const p of points) {
+    const x = Math.abs(p.anchor.x);
+    springs += (G / droop) * p.weight * x * x;
+    if (x > 0.05) (moment += p.weight * x), (sum += p.weight);
+  }
+  const track = (2 * moment) / sum;
+  // Anti-roll bars add what the springs lack for the vehicle's roll gradient
+  // (rollRate, degrees of body roll per g), split between axles by rollFront.
+  const bars = d.rollRate ? Math.max(0, (G * h) / ((d.rollRate * Math.PI) / 180) - springs) : 0;
+  for (const p of points) {
+    const pair = points.filter((q) => q.front === p.front);
+    p.bar = 0;
+    p.partner = pair.length === 2 && pair[0].anchor.x * pair[1].anchor.x < 0 ? pair.find((q) => q !== p) : null;
+    if (p.partner) p.bar = (bars * (p.front ? d.rollFront : 1 - d.rollFront)) / (p.anchor.x - p.partner.anchor.x) ** 2;
+  }
   // Lower sill, shoulder and narrower roof. Ground contacts keep working
-  // when the suspension faces away from the ground.
+  // when the suspension faces away from the ground. The body side stands
+  // about 0.14 m outside the tyre centre lines (published width less track:
+  // Swift 0.11, Creta 0.11, Fortuner 0.15, Thar 0.15 m). W spans the mirrors.
+  const body = Math.min(W / 2, track / 2 + 0.14);
   for (const side of [-1, 1])
     for (const end of [-1, 1]) {
       for (const [x, y, z] of [
-        [0.46, 0.16, 0.44],
-        [0.49, H * 0.49, 0.46],
-        [0.38, H * 0.97, 0.32],
+        [0.94, 0.16, 0.44],
+        [1, H * 0.49, 0.46],
+        [0.78, H * 0.97, 0.32],
       ]) {
-        hull.push({ local: new Vector3(side * x * W, y - h, end * z * L), ground: 0 });
+        hull.push({ local: new Vector3(side * x * body, y - h, end * z * L), ground: 0 });
       }
     }
   return {
@@ -67,7 +93,9 @@ function create(c) {
     previous: q.clone(),
     momentum: new Vector3(),
     omega: new Vector3(),
-    inertia: new Vector3((L * L + H * H) / 12, a * -back * d.inertia, (W * W + H * H) / 12),
+    // Radii of gyration in pitch and roll from measured vehicles (see kPitch, kRoll).
+    inertia: new Vector3((d.kPitch * c.wheelbase) ** 2, a * -back * d.inertia, (d.kRoll * track) ** 2),
+    droop,
     points,
     hull,
     h,
@@ -86,26 +114,59 @@ function create(c) {
   };
 }
 
-function angularVelocity(b) {
-  inv.copy(b.q).invert();
-  b.omega.copy(b.momentum).applyQuaternion(inv).divide(b.inertia).applyQuaternion(b.q);
+function angularVelocity(b, q = b.q, out = b.omega) {
+  inv.copy(q).invert();
+  out.copy(b.momentum).applyQuaternion(inv).divide(b.inertia).applyQuaternion(q);
+}
+
+function turn(q, w, t) {
+  const spin = w.length();
+  if (spin > 1e-8) q.premultiply(dq.setFromAxisAngle(tmp.copy(w).divideScalar(spin), spin * t)).normalize();
 }
 
 // A lateral strike below the centre of gravity can trip a sliding vehicle.
-// The existing map collision solver supplies the change in velocity.
+// The map collision solver has already changed the velocity by (dx, dz).
+// Add the spin of that same impulse acting `height` above the road.
 export function strike(c, dx, dz, along, height) {
-  const b = c.rigid;
-  if (!b) return;
-  const lever = b.h - height;
+  const b = c.rigid,
+    dv = Math.hypot(dx, dz);
+  if (!b || dv < 1e-6) return;
   // A broadside hit against a long divider spans both axles. Do not
   // give the first sample at the rear bumper the entire yaw impulse.
-  const arm = Math.abs(dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw)) < 0.2 * Math.hypot(dx, dz) ? along * 0.2 : along;
-  r.set(arm * Math.sin(c.yaw), -lever, arm * Math.cos(c.yaw));
-  f.set(dx, 0, dz);
-  // Crushing and tyre scrub consume part of the impulse. A faster slide
-  // cannot keep winding the body up after the outside tyres have unloaded.
-  const speed = Math.hypot(dx, dz);
-  b.momentum.addScaledVector(tmp.crossVectors(r, f), 1 / Math.hypot(1, speed / 23));
+  const arm = Math.abs(dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw)) < 0.2 * dv ? along * 0.2 : along;
+  r.set(arm * Math.sin(c.yaw), b.floor + height - c.y - b.h, arm * Math.cos(c.yaw));
+  f.set(dx / dv, 0, dz / dv);
+  // The contact may leave no faster than it arrived, so the impulse never
+  // adds energy. That bounds the spin the given push can carry.
+  const now = f.x * c.vx + f.z * c.vz + f.dot(v.crossVectors(b.omega, r));
+  normal.crossVectors(r, f).multiplyScalar(dv);
+  inv.copy(b.q).invert();
+  tmp.copy(normal).applyQuaternion(inv).divide(b.inertia).applyQuaternion(b.q);
+  const turn = f.dot(v.crossVectors(tmp, r)),
+    room = dv - now - now;
+  b.momentum.addScaledVector(normal, turn > room ? Math.max(0, room / turn) : 1);
+  angularVelocity(b);
+}
+
+// Apply impulse j (N·s per kg) along unit n at offset rr from the centre of mass.
+export function pushAt(c, rr, n, j) {
+  const b = c.rigid;
+  c.vx += n.x * j;
+  c.vz += n.z * j;
+  b.vy += n.y * j;
+  b.momentum.addScaledVector(tmp.crossVectors(rr, n), j);
+  angularVelocity(b);
+}
+
+// Impulse per kg that stops motion along unit n at offset rr: an inelastic
+// contact such as a tyre wall meeting a kerb face. Zero when separating.
+export function stopAt(c, rr, n) {
+  const b = c.rigid;
+  const vn = n.x * c.vx + n.y * b.vy + n.z * c.vz + n.dot(v.crossVectors(b.omega, rr));
+  if (vn >= 0) return 0;
+  tmp.crossVectors(rr, n).applyQuaternion(inv.copy(b.q).invert());
+  const k = 1 + tmp.x ** 2 / b.inertia.x + tmp.y ** 2 / b.inertia.y + tmp.z ** 2 / b.inertia.z;
+  return -vn / k;
 }
 
 function sample(c, b, world) {
@@ -115,9 +176,12 @@ function sample(c, b, world) {
     r.copy(p.anchor).applyQuaternion(b.q);
     p.ground = road(world, c.x + r.x, c.z + r.z, b.level);
   }
-  // Wheel springs normally keep the hull clear. Sample hull points on
-  // large inclinations, at full compression and during hard landings.
-  b.checkHull = b.up < 0.94 || c.y < b.floor - 0.09 || b.vy < -2;
+  // Wheel springs normally keep the hull clear. Sample hull points when one
+  // comes near the road, at full compression and during hard landings.
+  // Starting late would let a corner sink and then spring out.
+  let low = 0;
+  for (const p of b.hull) low = Math.min(low, r.copy(p.local).applyQuaternion(b.q).y);
+  b.checkHull = b.up < 0.94 || c.y + b.h + low < b.floor + 0.3 || c.y < b.floor - 0.09 || b.vy < -2;
   if (b.checkHull)
     for (const p of b.hull) {
       r.copy(p.local).applyQuaternion(b.q);
@@ -125,30 +189,77 @@ function sample(c, b, world) {
     }
 }
 
-function contact(c, b, ctl, p, step) {
-  r.copy(p.anchor).applyQuaternion(b.q);
+function velocityAt(c, b) {
   v.crossVectors(b.omega, r);
   v.x += c.vx;
   v.y += b.vy;
   v.z += c.vz;
+}
+
+// Spring and damper load of one wheel, in N per kg of vehicle. The spring
+// part depends on position only; antiRoll() moves it between a pair.
+function suspend(c, b, p) {
+  r.copy(p.anchor).applyQuaternion(b.q);
+  velocityAt(c, b);
   const error = p.ground - (c.y + b.h + r.y);
-  const droop = clamp(G / (c.dyn.body * 1.35) ** 2, 0.07, 0.16);
+  const droop = b.droop;
   const compression = error / Math.max(0.45, normal.y);
   p.travel = clamp(compression, -droop, 0.16);
-  p.load = 0;
-  if (normal.y < 0.64 || compression <= -droop) return;
+  p.force = p.spring = 0;
+  if (normal.y < 0.45 || compression <= -droop) return;
   const d = c.dyn,
     k = G / droop;
   const rate = v.y - v.x * b.gradeX - v.z * b.gradeZ;
   // A bump stop absorbs the last part of the stroke. Never store spring
   // energy beyond physical travel, even on a roof-to-wheel transition.
   const bump = clamp((compression - 0.09) / 0.07, 0, 1);
-  const spring = G + k * p.travel + 22 * bump * bump;
-  const damping = 2 * Math.sqrt(k) * (d.damp + (rate > 0 ? 0.48 : 0.16)) + 24 * bump;
-  const load = p.weight * clamp(spring - damping * rate, 0, 88);
-  if (!load) return;
+  p.spring = p.weight * (G + k * p.travel + 22 * bump * bump);
+  p.damper = p.weight * (2 * Math.sqrt(k) * (d.damp + (rate > 0 ? 0.48 : 0.16)) + 24 * bump) * rate;
+  // Past 50 degrees of roll the tyre wall hands the load to the sill over
+  // the next 13 degrees, without a step that would store or free energy.
+  p.fade = Math.min(1, (normal.y - 0.45) / 0.19);
+}
+
+// An anti-roll bar of rate p.bar (per m of travel difference) between the
+// wheels of an axle. While both tyres carry load it moves bar x difference
+// from the lighter spring to the heavier. When that would pull the lighter
+// tyre into the road, the tyre leaves it: its wheel hangs where its own
+// spring balances the bar and puts no load on the body, while the heavier
+// wheel keeps the bar's share of that position. Both cases come from one
+// spring energy minimised over the hanging wheel, so the bar stores and
+// returns energy and never makes it.
+function antiRoll(c, b, p) {
+  const q = p.partner;
+  if (!q || p.anchor.x > 0 || (!p.spring && !q.spring)) return;
+  const [heavy, light] = p.travel >= q.travel ? [p, q] : [q, p];
+  if (!heavy.spring) return;
+  const load = p.bar * (heavy.travel - light.travel);
+  if (light.spring >= load) {
+    heavy.spring += load;
+    light.spring -= load;
+    return;
+  }
+  // The lifted wheel hangs where k (hang + droop) = bar (heavy travel - hang),
+  // above its road since the lighter spring was short of the bar's pull.
+  const k = light.weight * (G / b.droop),
+    hang = (p.bar * heavy.travel - light.weight * G) / (k + p.bar);
+  heavy.spring += p.bar * (heavy.travel - hang);
+  light.spring = 0;
+}
+
+// Tyre load: spring, bar and damper, never pulling on the road.
+function load(p) {
+  if (p.spring) p.force = p.fade * clamp(p.spring - p.damper, 0, 88 * p.weight);
+}
+
+function contact(c, b, ctl, p, step) {
+  const load = p.force,
+    d = c.dyn;
   p.load = load * d.mass;
+  if (!load) return;
   b.grounded++;
+  r.copy(p.anchor).applyQuaternion(b.q);
+  velocityAt(c, b);
   // Apply the resultant force at the patch, with independent unloading,
   // slip, drive split and brake lock for every tyre.
   r.y = p.ground - c.y - b.h;
@@ -186,10 +297,7 @@ function hullContact(c, b, p) {
     return;
   }
   b.hullTouch = true;
-  v.crossVectors(b.omega, r);
-  v.x += c.vx;
-  v.y += b.vy;
-  v.z += c.vz;
+  velocityAt(c, b);
   // Roof rails, pillars and wings fold where they land. Count each landing once.
   if (!p.down) {
     p.down = true;
@@ -207,13 +315,18 @@ function hullContact(c, b, p) {
   torque.add(tmp.crossVectors(r, f));
 }
 
-export function advanceRigid(c, world, dt, ctl) {
+// hz: integration rate. The game runs 240; tests compare 480.
+export function advanceRigid(c, world, dt, ctl, hz = 240) {
   let b = c.rigid;
   if (!b || Math.hypot(c.x - b.lastX, c.z - b.lastZ, c.y - b.lastY) > 2 || Math.abs(c.yaw - b.lastYaw) > 0.5) {
     b = c.rigid = create(c);
   }
   b.previous.copy(b.q);
-  b.momentum.y += c.spin * b.inertia.y;
+  // A yaw kick about the world vertical, whatever the body's attitude.
+  if (c.spin) {
+    inv.copy(b.q).invert();
+    b.momentum.add(tmp.set(0, c.spin, 0).applyQuaternion(inv).multiply(b.inertia).applyQuaternion(b.q));
+  }
   c.spin = 0;
   c.slip = 0;
   b.landing = 0;
@@ -235,7 +348,7 @@ export function advanceRigid(c, world, dt, ctl) {
   b.gradeX = s * long + z * bank;
   b.gradeZ = z * long - s * bank;
   c.slope = -Math.atan(long);
-  const n = Math.ceil(dt * 240 - 1e-6),
+  const n = Math.ceil(dt * hz - 1e-6),
     step = dt / n;
   for (let i = 0; i < n; i++) {
     angularVelocity(b);
@@ -245,6 +358,9 @@ export function advanceRigid(c, world, dt, ctl) {
     b.grounded = 0;
     b.hullTouch = false;
     b.clock = (b.clock || 0) + step;
+    for (const p of b.points) suspend(c, b, p);
+    for (const p of b.points) antiRoll(c, b, p);
+    for (const p of b.points) load(p);
     for (const p of b.points) contact(c, b, ctl, p, step);
     if (b.checkHull) for (const p of b.hull) hullContact(c, b, p);
     if (b.grounded || b.hullTouch) {
@@ -254,19 +370,15 @@ export function advanceRigid(c, world, dt, ctl) {
     c.vx += force.x * step;
     c.vz += force.z * step;
     b.vy += force.y * step;
-    // Keep the vertical component carried up a ramp. Limit only excess
-    // rebound while in contact, leaving free flight entirely ballistic.
-    if (b.hullTouch || b.grounded) {
-      const climb = Math.max(0, c.vx * b.gradeX + c.vz * b.gradeZ);
-      const limit = climb + (c.onKerb ? 2.5 : b.up > 0.4 ? 3.45 : 1.45);
-      if (b.vy > limit) b.vy = limit;
-    }
     c.y += b.vy * step;
     b.momentum.addScaledVector(torque, step);
+    // Turn by the spin at the half step. A tumbling body then keeps its
+    // energy; the spin at the start of the step would add to it.
     angularVelocity(b);
-    const spin = b.omega.length();
-    if (spin > 1e-8)
-      b.q.premultiply(dq.setFromAxisAngle(tmp.copy(b.omega).divideScalar(spin), spin * step)).normalize();
+    turn(half.copy(b.q), b.omega, step / 2);
+    angularVelocity(b, half, mid);
+    turn(b.q, mid, step);
+    angularVelocity(b);
     forward.set(0, 0, 1).applyQuaternion(b.q);
     const heading = Math.atan2(forward.x, forward.z);
     c.yaw += Math.atan2(Math.sin(heading - c.yaw), Math.cos(heading - c.yaw));

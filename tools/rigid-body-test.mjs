@@ -4,37 +4,16 @@ import { registerHooks } from 'node:module';
 const url = new URL('../lib/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, ctx, next) => (id === 'three' ? { url, shortCircuit: true } : next(id, ctx)) });
 const { dynamicsFor, driverControls } = await import('../src/vehicles/vehicle-dynamics.js');
-const { advanceRigid, strike } = await import('../src/vehicles/rigid-body.js');
+const rigid = await import('../src/vehicles/rigid-body.js');
+const { advanceRigid } = rigid;
 const { TYPES } = await import('../src/vehicles/vehicles.js');
+const { layoutCar, kerbFace } = await import('./vehicle-layouts.mjs');
 const flat = { heightAt: () => 0 },
   dt = 1 / 60;
-const cases = [
-  ['hatch', 'Swift', 2.45, 1.72, 3.85, 1.52],
-  ['sedan', 'Creta', 2.61, 1.8, 4.3, 1.65],
-  ['suv', 'Fortuner', 2.75, 1.9, 4.8, 1.88],
-  ['suv', 'Thar', 2.45, 1.82, 4, 1.88],
-  ['suv', 'ScorpioS11', 2.68, 1.82, 4.5, 1.95],
-  ['auto', 'Erick', 2, 1.35, 3, 1.8],
-  ['bus', 'Bus', 5.6, 2.5, 10, 3.3],
-  ['truck', 'Truck', 4.8, 2.5, 8, 3],
-];
-function car([type, variant, wheelbase, W, L, H]) {
-  return {
-    type,
-    variant,
-    wheelbase,
-    dims: { W, L, H },
-    wheels: [],
-    dyn: dynamicsFor(type, variant),
-    x: 0,
-    y: 0,
-    z: 0,
-    vx: 0,
-    vz: 0,
-    yaw: 0,
-    spin: 0,
-  };
-}
+// Every case stands on the wheel positions of its GLB, three-wheelers on three.
+const cases = ['Swift', 'Creta', 'Fortuner', 'Thar', 'ScorpioS11', 'Erick', 'Bus', 'Truck'];
+const car = (variant) => layoutCar(variant, dynamicsFor);
+const still = { drive: 0, brake: 0, hand: false, delta: 0, resist: 0.68, grip: 1, grade: 0 };
 function tick(c, { up = 0, brake = 0, steer = 0, hand = false, world = flat } = {}) {
   const p = TYPES[c.type],
     s = Math.sin(c.yaw),
@@ -64,7 +43,7 @@ console.log(
 for (const spec of cases) {
   const c = car(spec);
   for (let i = 0; i < 120; i++) tick(c);
-  assert.ok(Math.abs(c.y) < 0.001 && c.rigid.grounded === 4);
+  assert.ok(Math.abs(c.y) < 0.001 && c.rigid.grounded === c.rigid.points.length);
   for (let i = 0; i < 300; i++) tick(c, { up: 1 });
   const speed = c.vz;
   for (let i = 0; i < 240; i++) tick(c, { brake: 1 });
@@ -82,13 +61,24 @@ for (const spec of cases) {
     min = Math.min(min, b.up);
     wheels = Math.min(wheels, b.grounded);
   }
+  // Sliding sideways at 12 m/s into a 0.26 m kerb that stops the tyres. Every case's critical
+  // speed for that trip is below 12 m/s (tools/rollover-physics-test.mjs), so each goes over.
   const flip = car(spec);
   tick(flip);
-  strike(flip, 12, 0, 0, 0.24);
+  const face = Math.min(...flip.rigid.points.map((p) => p.anchor.clone().applyQuaternion(flip.rigid.q).x)) - 0.02;
+  flip.vx = -12;
   let up = 1;
-  for (let i = 0; i < 360; i++) up = Math.min(up, tick(flip).up);
+  for (let i = 0; i < 360; i++) {
+    for (let k = 0; k < 4; k++) {
+      advanceRigid(flip, flat, dt / 4, still);
+      flip.x += (flip.vx * dt) / 4;
+      flip.z += (flip.vz * dt) / 4;
+      kerbFace(flip, face, 0.26, rigid);
+    }
+    up = Math.min(up, flip.rigid.up);
+  }
   assert.ok(speed > 3 && Math.abs(stopped) < 0.05, c.variant + ' acceleration and braking');
-  assert.ok(landing > 6 && Math.abs(fall.y) < 0.02 && fall.rigid.grounded === 4, c.variant + ' landing');
+  assert.ok(landing > 6 && Math.abs(fall.y) < 0.02 && fall.rigid.grounded === fall.rigid.points.length, c.variant + ' landing');
   assert.ok(up < 0 && Math.abs(flip.rigid.vy) < 0.1, c.variant + ' rollover');
   console.log(
     c.variant,

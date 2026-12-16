@@ -26,15 +26,22 @@ try {
       let min = 1,
         max = 0,
         hit = 0,
-        air = 0;
+        air = 0,
+        gain = 0,
+        last = Infinity;
+      // Kinetic and gravity energy per kg. Springs and contacts hold a little more.
+      const energy = (b) => 0.5 * (c.vx ** 2 + c.vz ** 2 + b.vy ** 2) + 0.5 * b.omega.dot(b.momentum) + 9.81 * (c.y + b.h);
       for (let i = 0; i < 270; i++) {
         tick();
         max = Math.max(max, c.y);
         min = Math.min(min, c.rigid.up);
         hit = Math.max(hit, c.impact);
         air = Math.max(air, c.rigid.airTime);
+        const e = energy(c.rigid);
+        gain = Math.max(gain, e - last);
+        last = e;
       }
-      out.push([x, speed, hit, min, max, air, c.rigid.up].map((x) => +x.toFixed(2)));
+      out.push([x, speed, hit, min, max, air, c.rigid.up, gain].map((x) => +x.toFixed(2)));
     }
     const P = (await import('./src/gameplay/player.js')).PlayerVehicle;
     __press('KeyR');
@@ -102,9 +109,12 @@ try {
   });
   console.log(results);
   assert.deepEqual(errors, []);
-  for (const [x, speed, hit, min, peak, air] of results.out.slice(0, 5)) {
-    // The kerb takes part of the speed. The rest carries the car over it.
-    assert.ok(hit > 6 && min < 0 && peak < 1.2 && air < 0.65, 'Rollover energy at ' + speed + ' m/s');
+  for (const [x, speed, hit, min, peak, air, up, gain] of results.out.slice(0, 5)) {
+    // The kerb takes part of the speed. The rest carries the car over it. Height and airtime follow
+    // from the trip impulse; they were limited to 1.2 m and 0.65 s while the solver capped upward
+    // speed in contact, and that cap hid single ticks that gained up to 118 J/kg. Now no tick may
+    // add energy: 1 J/kg covers spring and contact energy the sum leaves out (measured 0.27 at most).
+    assert.ok(hit > 6 && min < 0 && gain < 1, 'Rollover energy at ' + speed + ' m/s');
   }
   const [suv, hatch, plateTravel, hop] = results.out.at(-1);
   assert.ok(suv > 0.1 && hatch > suv && plateTravel > 0.15 && plateTravel <= suv + 0.01 && hop < 0.15);
