@@ -416,13 +416,14 @@ try {
     const before = drawn;
     for (let i = 0; i < 30; i++) tick();
     parkedRun.taken = { slid, drawnAfter: drawn - before, loose: loose.has(taken) };
-    // The promenade wall through PlayerVehicle.collide at 45 degrees.
+    // The promenade wall through PlayerVehicle.collide at 45 degrees, from beyond the promenade kerb: at this
+    // speed the kerb bends a rim, which is an impact of its own.
     __press('KeyR');
     tick();
     heard.length = 0;
     const v = 15,
       a = Math.PI / 4;
-    Object.assign(c, { x: 10, y: 0, z: -820, yaw: a, rigid: null, vx: Math.sin(a) * v, vz: Math.cos(a) * v });
+    Object.assign(c, { x: 16, y: 0.18, z: -820, yaw: a, rigid: null, vx: Math.sin(a) * v, vz: Math.cos(a) * v });
     let maxX = 0,
       closing = 0,
       after = 0;

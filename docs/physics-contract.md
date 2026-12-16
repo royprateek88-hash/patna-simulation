@@ -14,7 +14,7 @@ Version 1. The physical layer lives on `feat/physics-core`, the Living World Eng
 | Props | Displacement and obstacle footprint | Route and lane choice around it |
 | People | Physical hit, balance, fall | Fear, help, flight, memory |
 
-Files: physics owns `src/physics/*`, `src/vehicles/{rigid-body,vehicle-dynamics,vehicle-contact,damage,finish}.js`, `src/world/streetlight-impact.js` and the body of `PlayerVehicle.update` and `collide`. Living World owns `src/sim/*`, `src/gameplay/{police,arrest,interactions}.js`, `src/people/*` and `src/pedestrians/*`. `src/vehicles/traffic.js` and `src/main.js` are shared: each side keeps its edits to small hooks and neither reformats them.
+Files: physics owns `src/physics/*`, `src/vehicles/{rigid-body,kerb-contact,vehicle-dynamics,vehicle-contact,damage,finish}.js`, `src/world/streetlight-impact.js` and the body of `PlayerVehicle.update` and `collide`. Living World owns `src/sim/*`, `src/gameplay/{police,arrest,interactions}.js`, `src/people/*` and `src/pedestrians/*`. `src/vehicles/traffic.js` and `src/main.js` are shared: each side keeps its edits to small hooks and neither reformats them.
 
 ## Calls
 

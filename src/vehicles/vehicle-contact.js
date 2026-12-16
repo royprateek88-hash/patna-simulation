@@ -200,8 +200,8 @@ export function resolveStatic(c, point, n, events, against = 'static', part = 1)
   return closing;
 }
 
-// Reports what the tyres, rims and sills did at a kerb in this tick (kerb-contact.js). Only a rim or the body
-// reaching the stone is an impact.
+// Reports what the tyres, rims and sills did at a kerb in this tick (kerb-contact.js). Only a folded rim or
+// the body reaching the stone is an impact.
 export function reportKerb(c, events) {
   const s = c.rigid.strike,
     m = massOf(c);

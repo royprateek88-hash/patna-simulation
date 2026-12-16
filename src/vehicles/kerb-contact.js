@@ -199,7 +199,7 @@ function wake(c, b, p) {
   rh.copy(p.anchor).applyQuaternion(b.q);
   vel.crossVectors(b.omega, rh);
   const strut = vel.x * nb.x + vel.y * nb.y + vel.z * nb.z + c.vx * nb.x + b.vy * nb.y + c.vz * nb.z;
-  p.live = { w: p.load ? 0 : strut, set: 0, hit: false, strain: 0, rest: 0, fade: nb.y > 0.9 ? 1 : 0, pinch: undefined, fold: 0.1, base: 0, sink: 0, bite: 1, bent: false, fresh: true };
+  p.live = { w: p.load ? 0 : strut, set: 0, hit: false, touch: 0, strain: 0, rest: 0, fade: nb.y > 0.9 ? 1 : 0, pinch: undefined, fold: 0.1, base: 0, sink: 0, bite: 1, bent: false, fresh: true };
 }
 
 // ---- contacts
@@ -344,7 +344,8 @@ export function stepWheel(c, b, p, ctl, h) {
     const most = hard >= yieldAt / K ? h * (k * bend + yieldAt) : Infinity;
     wheelPush(c, b, p, Math.min(j, Math.max(most, 0)));
     L.strain += level * 0.5 * (k * bend * bend + K * hard * hard);
-    if (hard > 0 && !L.hit) (L.hit = true), strike(b, closing);
+    if (hard > 0) L.touch ||= closing;
+    if (L.set > 0 && !L.hit) (L.hit = true), strike(b, L.touch);
     return Math.min(j, most);
   };
   const support = () => {
@@ -385,6 +386,7 @@ export function stepWheel(c, b, p, ctl, h) {
     L.set = 0;
     L.pinch = undefined;
     L.hit = false;
+    L.touch = 0;
     L.bite = 1;
     return;
   }
@@ -458,7 +460,7 @@ export function settleWheel(c, b, p, h) {
 }
 
 // What this tick's kerb contacts did, for PlayerVehicle.collide to report: total impulse, and the closing speed
-// where rim or body first met the kerb. A tyre that only bends is no crash.
+// at which a rim that then folded, or the body, met the kerb. A tyre or rim that springs back is no crash.
 export const clearStrike = (b) => Object.assign((b.strike ||= {}), { x: 0, y: 0, z: 0, jx: 0, jy: 0, jz: 0, j: 0, closing: 0 });
 function note(b, n, j) {
   const s = b.strike;
