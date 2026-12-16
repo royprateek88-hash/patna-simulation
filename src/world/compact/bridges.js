@@ -193,7 +193,6 @@ function band(S, u0, u1, lift, uvs = 70) {
 // New Jersey crash barrier, edge at u = hw (sgn +1) or -hw
 const NJ = (hw) => [[hw - BAR, 0], [hw, -0.62], [hw, 1.0], [hw - 0.2, 1.0], [hw - 0.27, 0.33], [hw - 0.42, 0.08]];
 const rect = (u0, u1, v0, v1) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-const at = (q, u, v = 0) => [q.x + q.lx * u, q.y + v, q.z + q.lz * u];
 
 // =====================================================================
 // materials: PBR detail + procedural weathering (rain streaks, flood line, damp, rust bloom)

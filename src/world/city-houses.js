@@ -159,7 +159,6 @@ export class HouseKit {
     const pick = (a) => a[(R() * a.length) | 0];
     for (const fc of faces) {
       const len = Math.hypot(fc.R[0] - fc.L[0], fc.R[1] - fc.L[1]);
-      const front = fc.role === 'front' || fc.role === 'front2';
       const n = fc.role === 'front' ? nb : fc.role === 'side' && h.coarse ? 1 : Math.max(1, Math.round(len / (near ? 3.2 : 6.4)));
       const ux = (fc.R[0] - fc.L[0]) / len, uz = (fc.R[1] - fc.L[1]) / len, nx = -uz, nz = ux;
       for (let f = 0; f < finished; f++) {

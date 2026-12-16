@@ -54,7 +54,6 @@ export function realLife(scene, world, quality = {}, paths = []) {
   const eb = W.cws[0], wb = W.cws[1], Fw = new RoadFrame(wb, W.index, 1);
   const land = new Land(W.osm.land);
   const R = rng(9119), rr = (a, b) => a + R() * (b - a);
-  const tmp = {};
 
   // ---------- river bands: open ground between the embankment / bank and the water ----------
   // band = { name, s0, s1, i0, lo[], hi[] (u per sample; hi = water side), stairs[] }
@@ -814,7 +813,7 @@ export class RealCrowdLayout {
         stand(1, 3); return true;
       case 'sand': {
         const B = p.b; if (!B) { stand(3, 9); return true; }
-        const r = R(), [lo, hi] = this.P.bandU(B, f.s);
+        const r = R(), [, hi] = this.P.bandU(B, f.s);
         if (r < 0.1 && B.stairs.length) {
           const st = B.stairs.reduce((a, b) => (Math.abs(b.s - f.s) < Math.abs(a.s - f.s) ? b : a)), ds = rr(-0.6, 0.6);
           p.zone = 'stairs'; p.ar = 'stairs'; p.st = st; p.after = 'prom';

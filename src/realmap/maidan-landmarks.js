@@ -17,9 +17,8 @@ import { grillTexture } from '../world/city-atlas.js';
 import { LANDMARK_MODELS, MAIDAN_FRONTS, CONVENTION_WINGS } from './landmark-patch.js';
 export { LANDMARK_MODELS };
 
-const C = (hex) => hex;   // colours below are sRGB hex, read off the photographs
-const BUFF = 0xecdcbc, BUFF2 = 0xe0cba6, RED = 0xc4673a, RED2 = 0xab5630, ORANGE = 0xdf7c3c;
-const WHITE = 0xefece4, GREEN = 0x1f7a4a, SAFFRON = 0xf07a22, CREAM = 0xe8d9bf, GREY = 0x9a9a96;
+const BUFF2 = 0xe0cba6, RED2 = 0xab5630;
+const WHITE = 0xefece4, GREEN = 0x1f7a4a, SAFFRON = 0xf07a22, GREY = 0x9a9a96;
 
 // the pieces of one model, by material, built in its local frame
 function kit() {
@@ -73,7 +72,6 @@ function archPts(w, spring, peak = 0, steps = 18) {
   return pts;
 }
 const shapeOf = (pts, dx = 0, dy = 0) => new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x + dx, y + dy)));
-const holeOf = (pts, dx = 0, dy = 0) => new THREE.Path(pts.slice().reverse().map(([x, y]) => new THREE.Vector2(x + dx, y + dy)));
 
 // a front elevation with arched openings, extruded through the depth (local c from -d/2 to d/2); the opening
 // walls (the arch soffits) take `inner` colour

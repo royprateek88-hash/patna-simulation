@@ -17,7 +17,6 @@ import { Buckets, Geo, norm } from './rail-geo.js';
 import * as TX from './rail-tex.js';
 import { platformIndex } from './platform-index.js';
 import { buildTrains } from './rail-trains.js';
-import { rng } from '../../core/geo.js';
 import { FOOTBRIDGE_AO } from '../../realmap/structure-ao.js';
 
 // ---- vertical datum (metres above the flat ground) ----
@@ -134,7 +133,6 @@ export async function buildRail(scene, ctx = {}) {
   const B = new Buckets(TILE);
   const colliders = [], lampPos = [];
   const addOBB = (x, z, hw, hl, yaw = 0, top) => colliders.push({ x, z, hw, hl, yaw, top });
-  const R = rng(1309);
 
   // The district is assembled off-scene. Give the active game frames between
   // CPU-heavy track, platform and mast batches during an approach.
@@ -211,8 +209,7 @@ export async function buildRail(scene, ctx = {}) {
         g.quadN(A, Bv, C, D, [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], cc(u0), cc(u1), cc(u1), cc(u0), [uv(A), uv(Bv), uv(C), uv(D)]);
       }
       // the dark oily strip between the rails
-      const gp = B.get('paint', (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
-      const v2 = (p, u) => [p[0] - p[3] * u, H.BALLAST + 0.012 + yo, p[1] + p[2] * u];
+      B.get('paint', (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
     }
     // rails: 60 kg profile (foot, web, head), head top polished
     const RP = [[-0.075, 0], [-0.075, 0.012], [-0.011, 0.035], [-0.011, 0.13], [-0.036, 0.14], [-0.036, 0.172], [0.036, 0.172], [0.036, 0.14], [0.011, 0.13], [0.011, 0.035], [0.075, 0.012], [0.075, 0]];
@@ -304,7 +301,6 @@ export async function buildRail(scene, ctx = {}) {
       const a = ring[i], b = ring[(i + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 3));
       for (let k = 0; k < n; k++) dense.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
     }
-    let cx = 0, cz = 0; ring.forEach(([x, z]) => { cx += x; cz += z; }); cx /= ring.length; cz /= ring.length;
     const pts = dense.map(([x, z]) => {
       const n = index.nearest(x, z, 3.4);
       if (!n) return { x, z, face: null };
@@ -444,11 +440,6 @@ export async function buildRail(scene, ctx = {}) {
     if (u < a || u > b) return false;
     const gapPhase = ((u - a) % 96 + 96) % 96;
     return gapPhase > 5;
-  };
-  const sectionAt = (plat, s) => {
-    const S = plat.sections; if (!S.length) return null;
-    const i = Math.max(0, Math.min(S.length - 1, Math.round(s - S[0].s)));
-    return S[i];
   };
   const furnitureColl = (x, z, hw, hl, yaw, top) => addOBB(x, z, hw, hl, yaw, top);
   for (const plat of platforms) {

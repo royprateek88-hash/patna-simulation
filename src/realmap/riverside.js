@@ -10,9 +10,8 @@ import * as TX from '../core/tex.js';
 import { countryBoat, naavMaterial, naavBoatman, NAAV_DRAFT } from '../world/patna-props.js';   // [rx-water]
 import { createBoatman } from './boatman.js';
 import { buildRiverLife } from './river-life.js';   // [rx-water]
-import { tintPatch } from '../core/geo.js';   // [rx-water]
+import { box, cyl, paint, merge, rng, tintPatch } from '../core/geo.js';   // [rx-water]
 import { WET, WU, LEVEL_MAX, waterY as liveWaterY } from '../env/wet.js';   // [wet] seasonal level, rain-soaked sand
-import { box, cyl, paint, merge, rng } from '../core/geo.js';
 import { Tiles } from './batch.js';
 import { GROUND, WATER_Y, CW_OUT, PARAPET } from './data.js';
 import { RiverModel, G2 } from './river-model.js';

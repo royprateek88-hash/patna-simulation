@@ -31,7 +31,6 @@ const mtOf = (col, t) => (t ? MT.cloth : col === 0x1c1c1c ? MT.rubber : METAL.ha
 const asPlastic = (g) => { const t = g.attributes.tint.array, m = g.attributes.mt.array; for (let i = 0; i < t.length; i++) if (t[i] > 0.5) m[i] = MT.plastic; return g; };
 const P = (g, col, t = 0, mt = -1) => paint(g, col, { tint: t, mt: mt >= 0 ? mt : mtOf(col, t) });
 const F = (g, col) => P(g, col, 0, MT.food);
-const R0 = rng(7711);
 const pickR = (R, l) => l[(R() * l.length) | 0];
 const WOOD = 0x7a5232, WOOD2 = 0x5e3d24, STEEL = 0xb9bdc0, IRON = 0x2a2a2c, BAMBOO = 0x9c8458, RUBBER = 0x1c1c1c;
 

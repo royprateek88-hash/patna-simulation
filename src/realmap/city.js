@@ -1,11 +1,8 @@
 // Real OSM building footprints (extruded), procedural infill along the real street grid where OSM has
 // no footprints yet, real shop signboards on facades, the street network and rooftop water tanks.
 import { roadFrame, STREET_WIDTHS, streetWidth, cityStreetProfile } from './network.js';
-import { streetKey } from './data.js';
+import { GROUND, ring, streetKey } from './data.js';
 import * as THREE from 'three';
-import { Tiles } from './batch.js';
-import { GROUND, ring } from './data.js';
-import { rng } from '../core/geo.js';
 
 const STOREY = 3.2;
 // Authentic Patna facades: weathered chalk lime, dusty sandstone, muted ochre, raw cement, terracotta brick

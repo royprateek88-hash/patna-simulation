@@ -8,7 +8,7 @@ import { delivery } from '../core/delivery.js';
 //  - colliders (OBBs) for the houses near the road
 import * as THREE from 'three';
 import { gltfLoader } from '../core/asset-cache.js';
-import { A, statueFigure } from '../core/assets.js';
+import { statueFigure } from '../core/assets.js';
 import { rng, merge, box, paint, cyl } from '../core/geo.js';
 import { splatMaterial, soilWeights } from '../render/ground-pbr.js';   // [rx-ground]
 import { shrubGeometry, foliageMaterial } from './trees.js';   // [rx-ground]
@@ -37,7 +37,6 @@ export function parkLandmarkPaving(x, z) {
   return (x-GOLGHAR.x)**2 + (z-GOLGHAR.z)**2 < 34.8**2
     || (x-STUPA.x)**2 + (z-STUPA.z)**2 < 44.5**2;
 }
-const CITY_MUD = [1, 0, 0, 0.8, 0, 0, 0, 0.75, 0.55];   // mud weight per land class
 
 export function prepareCity({ allB, index, citySide, streets, land, cws, courtModel }) {
   // Golghar: the real dome replaces its footprint
@@ -165,7 +164,6 @@ export function buildCitySide(scene, W, { cws, index, land, terrain, allB, stree
   const built = (x, z) => parkLandmarkPaving(x, z) || (W.overview ? W.overview.contains(x,z,2) : occ.has(ok4(x,z))) || onStreet(x,z);
   const groundAt = (x, z) => terrain.at(x, z);
   const q = {};
-  const onRoad = (x, z, pad) => { const r = index.query(x, z, 40, -1, q); return r && r.c.b[r.i] !== 1 ? Math.abs(r.u) < PARAPET + pad : r && Math.abs(r.u) < PARAPET + 2; };
 
   // ---------- city-side slope: wb (ci 1) outward side, embankment sections ----------
   const wb = cws[1], FOOT = PARAPET + 0.15 + EMB * 2;
@@ -305,7 +303,7 @@ export function buildCitySide(scene, W, { cws, index, land, terrain, allB, stree
 
 // Landmarks and house colliders (needs W.addOBB, so it runs after the query section of index.js).
 export function cityLandmarks(scene, W, { allB, index, land, terrain, courtModel, golgharModel, stupaModel, low }) {
-  const stats = {}, q = {};
+  const stats = {};
   const placeLandmark = (model, x, z, offset = 0, yaw = 0) => {
     const ground = terrain.at(x, z) + offset;
     model.position.set(x, ground, z);
@@ -652,7 +650,7 @@ export async function loadCityLandmark(file, name) {
       isGolghar ? loadGolgharWall() : null,
     ]);
     scene.name = name;
-    const ground = scene.userData.weatherGround = { value: 0 };
+    scene.userData.weatherGround = { value: 0 };
     scene.traverse(o => {
       if (!o.isMesh) return;
       o.castShadow = o.receiveShadow = true;

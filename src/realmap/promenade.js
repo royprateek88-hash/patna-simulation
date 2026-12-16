@@ -5,7 +5,6 @@
 // where the river comes close (Digha). Also: a road frame (s along the road, u across, + = river)
 // used by life.js, a sceneryRow streamer (same semantics as world.js) and the walk-height queries.
 import * as THREE from 'three';
-import { A, pbrTop } from '../core/assets.js';
 import { paverLook, concreteLook, grimeLook } from './road-look.js';   // [rx-road]
 import { box, cyl, paint, merge, rng } from '../core/geo.js';
 import { Tiles, Streamer } from './batch.js';
@@ -225,7 +224,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
 
   // ---- deck, ledge, outer wall, railing, posts (2 m pieces along the curve) ----
   const T = new Tiles(500), UP = [0, 1, 0];
-  const cGran = new THREE.Color(0x9d968a), cWall = new THREE.Color(0x8c8273), cDark = new THREE.Color(0x4d4a46);
+  const cGran = new THREE.Color(0x9d968a), cWall = new THREE.Color(0x8c8273);
   const cCream = new THREE.Color(0xd9cfb4), cRed = new THREE.Color(0x2d5196), cStep = new THREE.Color(0xb3ab9d);   // [polish3] blue top rail, as the blue-white railing in the photos
   const a = {}, b = {};
   const P = (p, u, y) => [p.x + p.nx * (u), y, p.z + p.nz * (u)];

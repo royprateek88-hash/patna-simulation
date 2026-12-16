@@ -4,7 +4,6 @@ import { gridHeight } from './grid-height.js';
 import * as THREE from 'three';
 import { riverSurface, riverDepthTexture } from '../world/river.js';
 import { GROUND, WATER_Y } from './data.js';
-import { Tiles } from './batch.js';
 import { streetWidth } from './network.js';
 import { splatMaterial, fbm2 } from '../render/ground-pbr.js';   // [rx-ground]
 import { registerWater } from '../env/wet.js';   // [wet] seasonal river level

@@ -6,7 +6,7 @@ import { box, cyl, taper, paint, merge } from '../core/geo.js';
 // body attrs: color + tint (1 = takes body colour). lights attrs: color + isTail.
 
 const GLASS = 0x1b2630, DARK = 0x141416, TYRE = 0x121212, RIM = 0x9aa0a6, CHROME = 0xb9bec4, INTERIOR = 0x2a2522;
-const HEAD = 0xfff1d0, TAIL = 0xff2414, AMBER = 0xffa020;
+const HEAD = 0xfff1d0, TAIL = 0xff2414;
 
 const B = (g, c) => paint(g, c, { tint: 1 });
 const N = (g, c) => paint(g, c, { tint: 0 });

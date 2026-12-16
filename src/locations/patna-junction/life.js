@@ -17,7 +17,6 @@ import { pointIn, centroid } from '../../realmap/houses.js';
 import { forecourtAt, FC_AXIS, FC_FRONT, AUTO_BAY_U, templeAutoBays } from './forecourt.js';
 
 const MEN = [0, 1, 3, 5, 6], WOMEN = [2, 4];
-const CH = 60;   // area cells (m)
 
 // A ninth crowd template: man_plain's body and clips, the outfit top dyed railway-porter red, a brass armband
 // and a suitcase balanced on the head (a child of the head bone, so every clone carries it).

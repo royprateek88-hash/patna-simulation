@@ -145,7 +145,7 @@ export function buildHighwaySigns(signs, { onNight, rnd = Math.random } = {}) {
     return m;
   });
   const faces = atl.map(() => []), steel = new Geo(), conc = new Geo();
-  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S1 = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
+  const Q = new THREE.Quaternion(), V = new THREE.Vector3(), S1 = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
   // local frame of a sign: x across the board, y up, z toward the traffic it faces
   const place = (sp, x, y, z, rx = 0, rz = 0) => {
     Q.setFromAxisAngle(Y, sp.yaw); V.set(x, y, z).applyQuaternion(Q);

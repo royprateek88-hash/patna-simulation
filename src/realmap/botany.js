@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { CARD } from './trees.js';
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const TAU = Math.PI * 2, UP = v(0, 1, 0);
+const TAU = Math.PI * 2;
 function seeded(seed) { return () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; }; }
 
 class Builder {

@@ -3,7 +3,7 @@ import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import * as C from '../core/config.js';
 import { TYPES } from '../vehicles/vehicles.js';
-import { A, wearHelmet, bikeRider, lampGlowMat, vehiclePartName } from '../core/assets.js';
+import { A, occupants, seatedPerson, HERO, wearHelmet, bikeRider, lampGlowMat, vehiclePartName } from '../core/assets.js';
 import { Avatar, advanceGait, bakePose } from '../people/people.js';
 import { contactMaterial, vehicleCaster } from '../vehicles/vehicle-shadows.js';
 import { tharPlate } from '../core/tex.js';
@@ -18,7 +18,7 @@ import { advanceRigid, poseRigid } from '../vehicles/rigid-body.js';
 import { PHYSICS_3D, PHYSICS_V2, dynamicsFor, stepDynamics, driverControls } from '../vehicles/vehicle-dynamics.js';
 
 const trafficHip = new THREE.Vector3();
-let beamMap, plateMesh;
+let plateMesh;
 // The modelled steering wheel (int_wheel_* meshes) goes under a pivot on its column axis so it can turn.
 function steeringPivot(src) {
   const parts = [];
@@ -60,7 +60,6 @@ function rearPlate() {
 }
 
 import { circleOBB, vehicleBox, boxesOverlap, sameLevel, separatePedestrian } from '../core/collision.js';
-import { occupants, seatedPerson, HERO } from '../core/assets.js';
 
 // World bounds for anything on the ground. Returns push or null.
 export function bounds(x, z, r, world, foot, prevX, y) {

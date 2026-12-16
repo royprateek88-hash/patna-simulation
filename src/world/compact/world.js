@@ -2,9 +2,9 @@ import { registerPoles } from '../streetlight-impact.js';
 import * as THREE from 'three';
 import * as C from '../../core/config.js';
 import * as TX from '../../core/tex.js';
-import { box, cyl, taper, paint, merge, groundQuad, strip, decal, rng, tintPatch } from '../../core/geo.js';
+import { box, cyl, taper, paint, merge, groundQuad, strip, decal, rng } from '../../core/geo.js';
 import { A, VARIANTS, pbrTop, tyreMat } from '../../core/assets.js';
-import { addBridgeHardware, addGandhiMaidan, addGolghar, GOLGHAR, addKans, addPMCHRamp, insideMaidan, installThelas, countryBoat, tetherNaav, naavMaterial, NAAV_DRAFT } from '../patna-props.js';
+import { addBridgeHardware, addGandhiMaidan, addGolghar, addKans, addPMCHRamp, insideMaidan, installThelas, countryBoat, tetherNaav, naavMaterial, NAAV_DRAFT } from '../patna-props.js';
 import { buildBridges, bridgeDeck, obbTop, underBridge } from './bridges.js';
 import { addRouteSigns, detailRotaries } from './signage.js';
 import * as RXL from '../../realmap/road-look.js';   // [rx-road]

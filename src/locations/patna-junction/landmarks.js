@@ -192,9 +192,7 @@ export async function loadLandmarks(scene, opts = {}) {
     for (let i = 0; i < n; i++) u[i] = ((a[i * 3] - fi.mast[0]) * dx + (a[i * 3 + 2] - fi.mast[1]) * dz) / far;
     Object.assign(f, { u, nx: -dz, nz: dx });
   }
-  let night = 0;
   const setNight = (v) => {
-    night = v;
     stationNight.value = v;
     for (const m of glowMats) {
       const [d, n, cut = 0] = m.userData.glow;

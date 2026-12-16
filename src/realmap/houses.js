@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { inBazaar } from './market.js';
 import { rng } from '../core/geo.js';
 import { streetFootpath, streetWidth } from './network.js';
-import { HouseKit, FH, PLINTH, houseMaterials, paintFor, paintForZone } from '../world/city-houses.js';
+import { HouseKit, FH, PLINTH, houseMaterials, paintForZone } from '../world/city-houses.js';
 import { CELL, cellUV } from '../world/city-atlas.js';
 import { GROUND } from './data.js';
 
@@ -366,7 +366,8 @@ function polyHouse(K, b, ctx) {
   // terrace into plots with low dividing walls, each plot with its own tanks, sometimes a stair room.
   if (!s.unfinished && kind !== 'temple' && s.area > 150) plots(K, D, W, R, pts, { ux, uz, wx, wz, topY, apt, tint, wall, dark, concrete, plain, brick, black, parapet: s.parapet });
   if (s.unfinished) {   // the next storey begun: bare RCC columns (sometimes a full open frame) with rusty rebar
-    const rust = col.setHex(0x5b3d2a).clone(), frame = floors >= 1 && s.area < 400 && R() < 0.42;
+    col.setHex(0x5b3d2a);
+    const frame = floors >= 1 && s.area < 400 && R() < 0.42;
     const colH = frame ? FH - 0.1 : 0.3, cps = [];
     for (let i = 0; i < n; i++) {
       const p = pts[i], q = pts[(i + 1) % n], x = p[0] + (cx - p[0]) * 0.04, z = p[1] + (cz - p[1]) * 0.04;

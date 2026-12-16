@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { bounds } from './player.js';
-import { circleOBB, sameLevel, vehicleBox } from '../core/collision.js';
+import { circleOBB, vehicleBox } from '../core/collision.js';
 import { cabinAperture } from '../vehicles/cabin-entry.js';
 import { A } from '../core/assets.js';
 

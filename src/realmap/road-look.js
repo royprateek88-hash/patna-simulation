@@ -108,7 +108,7 @@ vec3 bitumen(vec3 scan, float macroTone, vec2 metres) {
 // mode 'deck': a bridge / flyover deck, uv = (lateral offset m, s m), vertex colour = (half width / 16, two-way, lanes / 4)
 // mode 'plain': any other blacktop (pads, links): texture, macro, polish-free
 export function asphaltLook(opts = {}) {
-  const { mode = 'gp', wet = { value: 0 }, low = false, base = {} } = opts;
+  const { mode = 'gp', low = false, base = {} } = opts;
   const { asphalt: pbr, macro } = T();
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04, envMapIntensity: 0.42, vertexColors: true, ...base });
   const junctions = Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, 0, 0));

@@ -10,7 +10,6 @@ import { roundRampBends } from './ramp-curves.js';
 // Frame: x = metres north, z = metres east, y up; deck/Ganga Path level y = 0, city ground y = -10.
 import * as THREE from 'three';
 import { A, pbrTop } from '../core/assets.js';
-import * as TX from '../core/tex.js';
 import { Tiles } from './batch.js';
 import { GROUND, WATER_Y, CW_IN, CW_OUT, PARAPET } from './data.js';
 import { OpenLane, polyPoints } from './lanes.js';
@@ -32,7 +31,6 @@ const BAR = 0.45;             // crash barrier base
 const STEP = 5;               // deck vertex spacing (m)
 const UP = [0, 1, 0], DOWN = [0, -1, 0];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
 const poly = (flat) => { const p = []; for (let i = 0; i < flat.length; i += 2) p.push([flat[i], flat[i + 1]]); return p; };
 function cumul(p) { const s = [0]; for (let i = 1; i < p.length; i++) s.push(s[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1])); return s; }
@@ -489,7 +487,6 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   // ---------------------------------------------------------------- materials
   const deckMat = RX.asphaltLook({ mode: 'deck', wet, low: quality.low });   // [rx-road] markings drawn in the shader from uv + vertex colour
   const steelMat = pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.45 }), A.tex.concrete, 4, { k: 0.18, wall: true });
-  const cAsph = new THREE.Color(0x1d1d1e), cWhite = new THREE.Color(0xd8d6cf), cYel = new THREE.Color(0xd9b545);
   const cBar = new THREE.Color(0xc9c4b8), cSlab = new THREE.Color(0xb4afa4), cGird = new THREE.Color(0xa9a397), cPier = new THREE.Color(0xa29c90), cDark = new THREE.Color(0x8a857b), cFoot = new THREE.Color(0x837d70);
   const cSteel = new THREE.Color(0x6a7177), cSteelGS = new THREE.Color(0x9aa2a7), cRail = new THREE.Color(0x3a3836), cPlate = new THREE.Color(0x55595c), cWire = new THREE.Color(0x3c3a36);
 
