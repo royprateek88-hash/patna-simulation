@@ -58,7 +58,7 @@ export function queueDent(c, point, normal, strength, sign = 1, kind = 'blunt') 
 // A dent is worked out over several frames within a fixed budget and shown
 // whole once every panel it reaches is ready. Collisions do not wait for it:
 // queueDent has already returned the crush they need.
-const BUDGET = 1.6; // ms per frame for dent work and its uploads
+const BUDGET = 1.5; // ms per frame for dent work and its uploads
 const active = new Set(),
   waiting = [],
   prepared = new WeakSet(),
@@ -757,7 +757,8 @@ function take(source) {
 function release(copy) {
   const { source } = owners.get(copy),
     free = pools.get(source);
-  if (free && free.length < KEEP) free.push(copy);
+  if (!free) copy.dispose();
+  else if (free.length < KEEP) free.push(copy);
   else discard(copy);
 }
 // Disposing a geometry frees every buffer it names, so drop the shared ones first.
@@ -766,9 +767,11 @@ function discard(copy) {
   copy.setIndex(null);
   copy.dispose();
 }
+// The shared buffers go with their model. If only copies of it were ever drawn,
+// three.js does not know the model itself, so the copies free them.
 function forget({ target }) {
   target.removeEventListener('dispose', forget);
-  for (const copy of pools.get(target) || []) discard(copy);
+  for (const copy of pools.get(target) || []) copy.dispose();
   pools.delete(target);
 }
 
@@ -806,21 +809,18 @@ function restore(c) {
 export function handDents(from, to) {
   const hits = from.appliedHits;
   if (!hits || to.panelHits !== hits || from.dentJob?.hit || to.damage?.size || !from.hitCount || !from.damage) return false;
-  const twins = new Map(),
-    key = (mesh, geometry) => (PLATE.test(mesh.name) ? mesh.name : geometry.uuid);
-  to.body.traverse((mesh) => {
-    if (!dentable(mesh)) return;
-    const k = key(mesh, mesh.geometry);
-    if (!twins.has(k)) twins.set(k, []);
-    twins.get(k).push(mesh);
-  });
-  // Traversal order pairs meshes that share one geometry.
-  const pairs = [];
+  const free = [],
+    pairs = [];
+  to.body.traverse((mesh) => dentable(mesh) && free.push(mesh));
   let whole = true;
   from.body.traverse((mesh) => {
     if (!dentable(mesh)) return;
     const original = from.damage.get(mesh),
-      twin = twins.get(key(mesh, original || mesh.geometry))?.shift();
+      geometry = original || mesh.geometry;
+    // Lamp lenses are cut for each car, alike but not shared.
+    let k = free.findIndex((m) => (PLATE.test(mesh.name) ? m.name === mesh.name : m.geometry === geometry));
+    if (k < 0) k = free.findIndex((m) => m.name === mesh.name && m.geometry.attributes.position.count === geometry.attributes.position.count);
+    const [twin] = k < 0 ? [] : free.splice(k, 1);
     if (!original && !from.damagedMounts?.has(mesh)) return;
     if (twin) pairs.push([mesh, twin, original]);
     else whole = false;
@@ -828,11 +828,26 @@ export function handDents(from, to) {
   if (!whole) return false;
   to.damage ||= new Map();
   for (const [mesh, twin, original] of pairs) {
-    if (original) {
+    const copy = mesh.geometry;
+    if (original && twin.geometry === original) {
       to.damage.set(twin, original);
-      twin.geometry = mesh.geometry;
+      twin.geometry = copy;
       mesh.geometry = original;
       from.damage.delete(mesh);
+    } else if (original) {
+      const own = take(twin.geometry),
+        info = owners.get(own),
+        { lo, hi } = owners.get(copy);
+      for (const name of OWN) {
+        own.attributes[name]?.array.set(copy.attributes[name].array);
+        own.attributes[name]?.clearUpdateRanges();
+        if (own.attributes[name]) own.attributes[name].needsUpdate = true;
+      }
+      Object.assign(info, { lo, hi });
+      own.boundingSphere = copy.boundingSphere.clone();
+      own.boundingBox = copy.boundingBox.clone();
+      to.damage.set(twin, twin.geometry);
+      twin.geometry = own;
     }
     if (!from.damagedMounts?.has(mesh)) continue;
     (to.damagedMounts ||= new Map()).set(twin, { position: twin.position.clone(), rotation: twin.rotation.clone() });
