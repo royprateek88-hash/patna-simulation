@@ -1369,7 +1369,7 @@ function step(dt, draw = true, present = true) {
     sound.crash(car.impact, car.impactContact ? { ...car.impactContact, y: car.impactContact.y ?? car.y + .55 } : car);
     fragments.burst(car, ENV.wetness);
     crashAt = t; crashPeak = car.impact;
-  } else if (car.impact < 1) crashPeak = 0;
+  } else if (car.impact < 1 && t - crashAt > .22) crashPeak = 0;   // the rest of the same hit may follow a tick later
   fragments.update(dt);
   updatePoles(world,dt);
   const driving = mode === 'car' && !captureFocus && !police.detained;
