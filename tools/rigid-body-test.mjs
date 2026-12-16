@@ -61,10 +61,11 @@ for (const spec of cases) {
     min = Math.min(min, b.up);
     wheels = Math.min(wheels, b.grounded);
   }
-  // Sliding sideways at 12 m/s into a 0.26 m kerb, above the critical speed of every case: at most 8.5 m/s
-  // for a rigid car, 10.3 m/s with tyres and rims that give (Swift; tools/contact-test.mjs, kerb).
+  // Sliding sideways at 12 m/s into a 0.15 m kerb, well above the critical speed of every case: at most
+  // 8.5 m/s for a rigid car, 9 m/s with tyres and rims that give (Swift; tools/contact-test.mjs, kerb). At 0.26 m
+  // the stone also meets the sill, close to the height of the centre of mass, and a Swift needs 11.5 m/s.
   const flip = car(spec),
-    kerb = { heightAt: (x) => (x < -2.5 ? 0.26 : 0) };
+    kerb = { heightAt: (x) => (x < -2.5 ? 0.15 : 0) };
   tick(flip);
   flip.vx = -12;
   let up = 1;

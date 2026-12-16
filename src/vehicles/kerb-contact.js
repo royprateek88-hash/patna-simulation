@@ -11,8 +11,8 @@
 // Technol. 33(3), 2005: 0.00028 P sqrt((1.03 - 0.004 AR) S D) + 3.45 kg/mm, for 185/65R15 at 220 kPa,
 // 205/65R16 at 220, 265/65R17 at 220, 4.00-8 at 200 (bias ply, so a rough use of it) and 10.00R20 at 800,
 // twin rear tyres counted as 1.5 of one over both axles. Estimates: hub and wheel 3.5% of the mass per corner
-// (34 kg hatch, 73 kg Fortuner), pinch at 0.3 r square on and 0.03 m on the wall, K = 12 k, folding at 30 times
-// the static wheel load, rubber damping 5%, friction 0.7 (tyre) and 0.5 (body), damper valves that open above
+// (34 kg hatch, 73 kg Fortuner), pinch at 0.3 r square on and 0.03 m on the wall, K = 40 k (9 to
+// 11 kN/mm for cars, yielding after 8 to 14 mm), folding at 30 times the static wheel load, rubber damping 5%, friction 0.7 (tyre) and 0.5 (body), damper valves that open above
 // 0.5 m/s. skirt: height of bumper and sill lower edges, belly: ground clearance between the axles, both
 // rounded from published clearance and approach angles where there are any.
 import { Vector3 } from 'three';
@@ -31,6 +31,7 @@ const G = 9.81,
   HUB = 0.035,
   STROKE = 0.16,
   STOP = 2800,
+  RIM = 40,
   MIN = 0.04,
   MAX = 0.45,
   clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -198,7 +199,7 @@ function wake(c, b, p) {
   rh.copy(p.anchor).applyQuaternion(b.q);
   vel.crossVectors(b.omega, rh);
   const strut = vel.x * nb.x + vel.y * nb.y + vel.z * nb.z + c.vx * nb.x + b.vy * nb.y + c.vz * nb.z;
-  p.live = { w: p.load ? 0 : strut, set: 0, hit: false, strain: 0, rest: 0, fade: nb.y > 0.9 ? 1 : 0, pinch: undefined, fold: 0.1, base: 0, sink: 0, bite: 1, fresh: true };
+  p.live = { w: p.load ? 0 : strut, set: 0, hit: false, strain: 0, rest: 0, fade: nb.y > 0.9 ? 1 : 0, pinch: undefined, fold: 0.1, base: 0, sink: 0, bite: 1, bent: false, fresh: true };
 }
 
 // ---- contacts
@@ -312,13 +313,14 @@ export function stepWheel(c, b, p, ctl, h) {
   // Support fades with roll as in rigid-body.js suspend. A bent tyre never stiffens again as the car rights
   // itself, for that would make energy: it starts unbent where it lies (sink) and recovers 0.1 m/s.
   const want = clamp((nb.y - 0.45) / 0.19, 0, 1);
-  const again = nb.y > 0.8 && L.fade < want && L.strain > 0;
-  L.fade = L.strain > 0 && want >= L.fade && !again ? L.fade : want;
+  const again = nb.y > 0.8 && L.fade < want && L.bent;
+  L.fade = L.bent && want >= L.fade && !again ? L.fade : want;
   L.base = Math.max(0, L.base - 0.1 * h);
   L.sink = Math.max(0, L.sink - 0.1 * h);
   const fresh = L.fresh;
   L.fresh = false;
   L.strain = 0;
+  L.bent = false;
   p.force = p.load = 0;
   p.torque = 1;
   p.ground = e && d < 0 ? e.top : low;
@@ -327,8 +329,10 @@ export function stepWheel(c, b, p, ctl, h) {
     rp.set(pt.x - c.x, pt.y - c.y - b.h, pt.z - c.z);
     // The fold meets hub, brake and links: its load doubles over the first 0.1 m square on, or 0.05 m across
     // the wheel, where they stand right behind the rim, and goes on rising.
-    const yieldAt = 30 * p.weight * G * (1 + (L.set / L.fold) ** 4),
-      K = 12 * k;
+    // Closed up it is stiffer in the same measure, so the rim springs back by what it gives at first yield and no further.
+    const firm = 1 + (L.set / L.fold) ** 4,
+      yieldAt = 30 * p.weight * G * firm,
+      K = RIM * k * firm;
     let hard = bend - pinch - L.set;
     if (hard > yieldAt / K) (L.set += hard - yieldAt / K), (hard = yieldAt / K);
     hard = Math.max(0, hard);
@@ -363,6 +367,7 @@ export function stepWheel(c, b, p, ctl, h) {
     if (sunk < L.sink) L.sink = Math.max(0, sunk);
     const bend = sunk - L.sink,
       fade = L.fade;
+    if (bend > 0) L.bent = true;
     if (bend > 0 && fade && (!out || y > 0)) {
       support();
       const j = press(bend, 0.3 * r, fade);
@@ -372,7 +377,8 @@ export function stepWheel(c, b, p, ctl, h) {
   if (!e) return;
   let { depth, a } = overlap(e, hub.y - e.top, d, core, t.half);
   // A tyre that comes to life already inside the block, as in a tumble, starts unbent there.
-  if ((fresh && depth > 0.03) || (again && a === Math.PI / 2)) L.base = depth;
+  const bite = L.fade + (1 - L.fade) * Math.cos(a) ** 2;
+  if ((fresh && depth > 0.03) || (again && L.bite < bite)) L.base = Math.max(0, depth);
   if (depth < L.base) L.base = Math.max(0, depth);
   depth -= L.base;
   if (depth <= 0) {
@@ -382,6 +388,7 @@ export function stepWheel(c, b, p, ctl, h) {
     L.bite = 1;
     return;
   }
+  L.bent = true;
   m.set(e.nx * Math.cos(a), Math.sin(a), e.nz * Math.cos(a));
   const share = support(),
     flat = a === Math.PI / 2;
@@ -398,8 +405,7 @@ export function stepWheel(c, b, p, ctl, h) {
     L.fold = 0.05 + 0.05 * share;
   }
   // Standing on the top the tyre fades with roll as on the road, against the face it does not.
-  const bite = L.fade + (1 - L.fade) * Math.cos(a) ** 2;
-  L.bite = again ? bite : Math.min(L.bite, bite);
+  L.bite = Math.min(L.bite, bite);
   const j = press(depth, L.pinch, L.bite);
   if (flat) {
     p.force += j / h;
@@ -477,17 +483,21 @@ export function hullKerb(c, b, p, h) {
   rp.copy(p.local);
   // Bumpers and sills stand higher than the lowest hull points, so those are raised for the kerb until the point
   // itself is clear of the top.
-  const raise = p.low ? tyreOf(c).skirt - p.low : 0;
+  const raise = p.low ? tyreOf(c).skirt - p.low : 0,
+    lift = raise * Math.max(0, b.up);
   if (p.held) rp.y += raise;
   rp.applyQuaternion(b.q);
   pt.set(c.x + rp.x, c.y + b.h + rp.y, c.z + rp.z);
   const d = e ? beyond(e, pt.x, pt.z) : 1,
     under = e ? e.top - pt.y : 0,
     level = e ? (d > 0 ? e.low : e.top) : p.sample,
-    ground = Math.abs(p.sample - level) < 0.06 ? p.sample : level,
-    lift = raise * Math.max(0, b.up);
+    ground = Math.abs(p.sample - level) < 0.06 ? p.sample : level;
   if (p.held && (!e || d < 0) && pt.y - lift > ground) p.held = false;
-  else if (e && d > 0) p.held = raise > 0;
+  else if (e && d > 0 && !p.held && raise) {
+    // On its side the car carries the raised point well over the edge while this one is still short of it.
+    tmp.set(0, raise, 0).applyQuaternion(b.q);
+    p.held = beyond(e, pt.x + tmp.x, pt.z + tmp.z) > 0;
+  }
   p.ground = ground - (p.held && (d < 0 || !e) ? lift : 0);
   if (!e || d > 0 || under <= 0 || -d >= under) return void (p.hit = p.hit && d < 0.06);
   // Stopped by the face, it may still stand on the level below.
