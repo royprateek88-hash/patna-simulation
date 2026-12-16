@@ -18,6 +18,7 @@ import { createMenu } from './ui/menu.js';
 import { createTouch } from './ui/touch.js';
 import { viewportPoint, viewportSize } from './core/game-viewport.js';
 import { Traffic } from './vehicles/traffic.js';
+import { createOfficerEyes } from './pedestrians/officer-face.js';
 import { Crowd } from './people/crowd.js';
 import { LifeFX } from './world/drive-life.js';
 import { PlayerVehicle, Walker } from './gameplay/player.js';
@@ -1608,8 +1609,10 @@ function playFrame(now) {
       const missed = lateFrames / sampleCount;
       // uneven pacing on a fast display: drive it at half its rate, evenly, before touching resolution
       if (!halfRate && refresh <= 1 / 120 && jitterFrames / sampleCount > .2) { halfRate = true; halfSince = now; lastChange = now; }
-      // the display slowed down (a 60 Hz monitor, low power mode), or a while has passed: try full rate again
-      else if (halfRate && (refresh > 1 / 120 || now - halfSince > halfProbe)) {
+      // Stay evenly paced on Balanced/Low. Probing 120 Hz every 30s
+      // adds a burst of uneven frames even when the drive is steady.
+      // All modes still follow a move to a slower monitor.
+      else if (halfRate && (refresh > 1 / 120 || (quality.high && now - halfSince > halfProbe))) {
         halfProbe = refresh > 1 / 120 ? 30000 : Math.min(240000, halfProbe * 2);
         halfRate = false; starved = 0; lastChange = now;   // a trial window never costs resolution
       }
@@ -1721,6 +1724,16 @@ async function prewarm() {
   // The detailed cast may finish streaming during compileForScene.
   // Restore only the rigs we actually borrowed for this warm-up.
   const rigs = (A.templates || A.people).slice();
+  // Keep the gaze shader on the template so recycling the last nearby
+  // avatar doesn't evict its program. Each clone still has its own gaze.
+  for (const tpl of rigs) {
+    if (!tpl.pedestrian || !(tpl.checkpoint || tpl.portrait)) continue;
+    const meshes = [];
+    tpl.root.traverse(o => {
+      if (o.isMesh && (!tpl.adults || o.userData.crowdDetail === 1)) meshes.push(o);
+    });
+    createOfficerEyes({ tpl, meshes });
+  }
   const homes = rigs.map((p) => p.root.position.clone());
   rigs.forEach((p, i) => { p.root.position.set((i % 12 - 6) * 1.1, -1.5, -6 - Math.floor(i / 12) * 1.4); guests.add(p.root); });
   camera.add(guests); scene.add(camera);

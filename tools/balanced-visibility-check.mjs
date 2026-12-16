@@ -38,6 +38,16 @@ try {
     }
     // Traffic parts sharing the same slot should use a single GPU upload.
     // Re-render the reference with distinct copies of their matrices.
+    for (const {paint, wheels} of traffic.groups) {
+      for (const mesh of paint) {
+        if (!mesh.instanceColor || mesh.instanceColor !== paint[0].instanceColor)
+          throw Error('Missing or duplicate traffic paint buffer');
+      }
+      for (const mesh of wheels) {
+        if (!mesh.geometry.attributes.wspin || mesh.geometry.attributes.wspin !== wheels[0].geometry.attributes.wspin)
+          throw Error('Missing or duplicate wheel motion buffer');
+      }
+    }
     const shared = [];
     for (const {parts} of [...traffic.groups, ...traffic.occupantGroups.filter(Boolean).map(g=>({parts:g.meshes}))]) {
       for (const part of parts.slice(1)) {

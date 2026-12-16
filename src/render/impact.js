@@ -10,6 +10,10 @@ export function impactEffects(scene, quality) {
     new THREE.MeshStandardMaterial({roughness:.62,metalness:.14}),capacity);
   mesh.name='Impact fragments';
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  // Warm the coloured variant before the first collision.
+  mesh.setColorAt(0, mesh.material.color);
+  mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  mesh.count=0;
   mesh.visible=false; mesh.frustumCulled=false;
   mesh.userData.noReflect=true;
   scene.add(mesh);

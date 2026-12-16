@@ -31,6 +31,13 @@ const PERSONALITIES = [
   ['nervous', 1.10, .87, 3.5], ['confident', 1.04, .48, 2.7], ['distracted', .89, .28, 4.5],
 ];
 const EMPTY = [];
+// Each draw consumes a packed prefix. Replace pending ranges too, since
+// a culled or skipped pass may still have last frame's update queued.
+function uploadInstances(attribute, count) {
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, count * attribute.itemSize);
+  attribute.needsUpdate = true;
+}
 const threatCell = (x,z) => Math.floor(x / 28) * 100003 + Math.floor(z / 28);
 const SIM_NEAR = 55, SIM_MID = 110;   // sim14: m from the player: full rate / every 2nd frame / every 4th
 const inGhatZ = (z, m = 0) => C.GHATS.some((g) => Math.abs(z - g.z) < g.len / 2 + m);
@@ -603,23 +610,32 @@ export class Crowd {
         }
       }
     }
-    const plaza = this._plaza ||= new Map();
+    // At most 64 cells each side of the focus (96 m * .66).
+    // Keep a blank border for the 3x3 neighbour reads. Distant walkers
+    // must never wrap into the next row when the focus crosses a cell.
+    const stride = 133;
+    const originX = Math.floor(focus.x * .66) - 66, originZ = Math.floor(focus.z * .66) - 66;
+    const plaza = this._plaza ||= new Array(stride * stride);
     const plazaPool = this._plazaPool ||= [];
     const plazaCells = this._plazaCells ||= [];
     for (let i = 0; i < plazaCells.length; i++) {
-      plazaCells[i].length = 0;
-      plazaPool.push(plazaCells[i]);
+      const index = plazaCells[i];
+      plaza[index].length = 0;
+      plazaPool.push(plaza[index]);
+      plaza[index] = undefined;
     }
     plazaCells.length = 0;
-    plaza.clear();
-    const cellAt = (x, z) => Math.floor(x * 0.66) * 4096 + Math.floor(z * 0.66);
+    const cellAt = (x, z) => {
+      const i = Math.floor(x * .66) - originX, j = Math.floor(z * .66) - originZ;
+      return i >= 1 && i <= 131 && j >= 1 && j <= 131 ? i * stride + j : -1;
+    };
     for (let i = 0; i < nearby.length; i++) {
       const p = nearby[i], cell = cellAt(p.x, p.z);
-      let arr = plaza.get(cell);
+      let arr = plaza[cell];
       if (!arr) {
         arr = plazaPool.length ? plazaPool.pop() : [];
-        plaza.set(cell, arr);
-        plazaCells.push(arr);
+        plaza[cell] = arr;
+        plazaCells.push(cell);
       }
       arr.push(p);
     }
@@ -922,8 +938,8 @@ export class Crowd {
       if (dir !== null && want > 0.1 && p.mode !== 'fight') {
         const fx = Math.sin(dir), fz = Math.cos(dir), cell = cellAt(p.x, p.z);
         let bias = 0;
-        for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
-          for (const q of plaza.get(cell + ix * 4096 + iz) || EMPTY) {
+        for (let ix = -1; cell >= 0 && ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+          for (const q of plaza[cell + ix * stride + iz] || EMPTY) {
             if (q === p || Math.abs(q.y - p.y) > 0.7) continue;
             const dx = q.x - p.x, dz = q.z - p.z, ahead = dx * fx + dz * fz, side = dx * fz - dz * fx;
             if (ahead <= 0.05 || ahead > 1.25 || Math.abs(side) > 0.65) continue;
@@ -953,8 +969,8 @@ export class Crowd {
         this.clamp(p);
         const cell = cellAt(beforeX, beforeZ);
         let occupied = false;
-        for (let ix=-1; ix<=1 && !occupied; ix++) for (let iz=-1; iz<=1 && !occupied; iz++) {
-          for (const q of plaza.get(cell+ix*4096+iz) || EMPTY) {
+        for (let ix=-1; cell>=0 && ix<=1 && !occupied; ix++) for (let iz=-1; iz<=1 && !occupied; iz++) {
+          for (const q of plaza[cell+ix*stride+iz] || EMPTY) {
             if (q===p || Math.abs(q.y-p.y)>.8) continue;
             const clearance = q.mode === 'sit' ? .72 : .50 * Math.min(1,(p.s+q.s)/2);
             const after = (p.x-q.x)**2 + (p.z-q.z)**2;
@@ -1336,7 +1352,11 @@ export class Crowd {
       n++;
     }
     sh.count = ca.count = n;
-    if (n) { sh.instanceMatrix.needsUpdate = true; ca.instanceMatrix.needsUpdate = true; ca.instanceColor.needsUpdate = true; }
+    if (n) {
+      uploadInstances(sh.instanceMatrix, n);
+      uploadInstances(ca.instanceMatrix, n);
+      uploadInstances(ca.instanceColor, n);
+    }
   }
 
   write(camera) {
@@ -1364,9 +1384,9 @@ export class Crowd {
     this.mesh.count = n;
     this.writeUmbrellas(px, pz);
     if (n) {
-      this.mesh.instanceMatrix.needsUpdate = true;
-      this.pose.needsUpdate = true;
-      this.tpl.needsUpdate = true;
+      uploadInstances(this.mesh.instanceMatrix, n);
+      uploadInstances(this.pose, n);
+      uploadInstances(this.tpl, n);
     }
   }
 }

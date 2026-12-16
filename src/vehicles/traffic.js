@@ -387,7 +387,7 @@ export class Traffic {
       if (tint) { mat = copyFinish(mat); mat.color.set(0xffffff); }
       if (part.wheel && geo.attributes.wc) {
         geo = geo.clone();
-        geo.setAttribute('wspin', new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2).setUsage(THREE.DynamicDrawUsage));
+        geo.setAttribute('wspin', wheels[0]?.geometry.attributes.wspin ?? new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2).setUsage(THREE.DynamicDrawUsage));
         mat = wheelMat(mat);
       }
       const mesh = add(geo, mat);
@@ -395,7 +395,15 @@ export class Traffic {
       // animated wheel meshes must never write an unanimated shadow.
       mesh.userData.shadowAllowed = detailed && !part.wheel && !mat.transparent;
       mesh.receiveShadow = detailed && !mat.transparent && !part.wheel;
-      if (tint) paint.push(mesh);
+      if (tint) {
+        // All painted panels use the same vehicle slots. Allocate before
+        // prewarm so a new model won't trigger a colour shader mid-drive.
+        if (!paint.length) {
+          mesh.setColorAt(0, mat.color);
+          mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        } else mesh.instanceColor = paint[0].instanceColor;
+        paint.push(mesh);
+      }
       if (geo.attributes.wspin) wheels.push(mesh);
     }
     const black = new THREE.Color(0);
@@ -1293,8 +1301,8 @@ export class Traffic {
         group.nearShadow ||= d < 52;
         if (group.caster && d < 70) group.caster.setMatrixAt(group.caster.count++, carTransform);
         group.parts[0].setMatrixAt(slot, carTransform);
-        for (const mesh of group.paint) mesh.setColorAt(slot, v.pcol);
-        for (const mesh of group.wheels) mesh.geometry.attributes.wspin.setXY(slot, v.wrot || 0, v.steer || 0);
+        group.paint[0]?.setColorAt(slot, v.pcol);
+        group.wheels[0]?.geometry.attributes.wspin.setXY(slot, v.wrot || 0, v.steer || 0);
         // lamps glow from the lens surface: unlit by day, low beam + tail at dusk / night / rain / fog,
         // brake lamps over the tail lamps (lens colour comes from the emissive: head warm white, tail red)
         const tail = (group.synth ? night * 3 : night * 2.6) + (v.braking ? (group.synth ? 1.2 : 1.65) + night * 3.5 : 0);
@@ -1355,14 +1363,19 @@ export class Traffic {
       group.caster.visible = group.caster.count > 0;
       upload(group.caster.instanceMatrix, group.caster.count);
     }
-    for (const { parts, n, nearShadow, caster } of this.groups) for (const mesh of parts) {
-      mesh.count = n;
-      mesh.visible = n > 0;
-      mesh.castShadow = !caster && !!mesh.userData.shadowAllowed && nearShadow;
+    for (const { parts, n, nearShadow, caster, paint, wheels, head, tail, aux } of this.groups) {
+      for (const mesh of parts) {
+        mesh.count = n;
+        mesh.visible = n > 0;
+        mesh.castShadow = !caster && !!mesh.userData.shadowAllowed && nearShadow;
+      }
       if (!n) continue;
-      if (mesh === parts[0]) upload(mesh.instanceMatrix, n);
-      upload(mesh.geometry.attributes.wspin, n);
-      upload(mesh.instanceColor, n);
+      upload(parts[0].instanceMatrix, n);
+      upload(wheels[0]?.geometry.attributes.wspin, n);
+      upload(paint[0]?.instanceColor, n);
+      upload(head?.instanceColor, n);
+      upload(tail?.instanceColor, n);
+      upload(aux?.instanceColor, n);
     }
     for (const g of this.occupantGroups) if (g) for (const mesh of g.meshes) {
       mesh.count = g.n; mesh.visible = g.n > 0;

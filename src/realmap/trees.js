@@ -309,7 +309,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       });
     } else {
       const geo = BOTANY[kd.name].build(BOTANY[kd.name].seed);
-      kd.leaf = new THREE.InstancedMesh(geo.leaves, cardFoliageMaterial('tree' + kd.name, { vertexColors: true, fade: true, wind: kd.k === 4 ? 1.4 : 1, alphaTest: 0.45 }), K);
+      kd.leaf = new THREE.InstancedMesh(geo.leaves, cardFoliageMaterial('tree', { vertexColors: true, fade: true, wind: kd.k === 4 ? 1.4 : 1, alphaTest: 0.45 }), K);
       kd.leaf.customDepthMaterial = cardDepthMaterial(.45, kd.k === 4 ? 1.4 : 1, true);
       const w = new THREE.InstancedMesh(geo.wood, barkMaterial(quality.low), K); w.count = 0; w.visible = false; w.castShadow = true; w.receiveShadow = true; w.userData.species = kd.name; group.add(w); kd.near.push(w);
     }
