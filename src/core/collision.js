@@ -2,6 +2,7 @@
 // A prop can sit above a service lane or below a flyover. Callers with a
 // known body height supply it. Unbounded walls keep their 2D behaviour.
 export function circleOBB(px, pz, r, o, out, y, height = 1.8) {
+  if (o.broken) return null;
   if (y !== undefined && (y > o.top || y + height < o.bottom)) return null;
   const dx = px - o.x, dz = pz - o.z;
   const u = dx * o.c - dz * o.s, w = dx * o.s + dz * o.c;

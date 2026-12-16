@@ -1,3 +1,4 @@
+import { registerPoles } from '../streetlight-impact.js';
 import * as THREE from 'three';
 import * as C from '../../core/config.js';
 import * as TX from '../../core/tex.js';
@@ -92,6 +93,20 @@ export function buildWorld(scene, quality, sky) {
     W.obbs.push(o); return o;
   };
   W.lampPos = [];
+  let poolMesh, haloMesh;
+  function lampGlow(count) {
+    const start=pools.length, halo=halos.pos.length/3;
+    return i => {
+      for(let k=0;k<count;k++){
+        const index=i*count+k;
+        const colors=poolMesh.geometry.attributes.color;
+        for(let j=0;j<4;j++) colors.setXYZ((start+index)*4+j,0,0,0);
+        colors.needsUpdate=true;
+        const dots=haloMesh.geometry.attributes.color;
+        dots.setXYZ(halo+index,0,0,0); dots.needsUpdate=true;
+      }
+    };
+  }
   // Copy visible static instances from their immutable transforms. Render and shadow
   // passes then submit only the section of the market around the current camera.
   const rows = [], patches = [];
@@ -223,7 +238,7 @@ export function buildWorld(scene, quality, sky) {
     }
     add(im);
     for (let z = -ME + 6; z < -1040; z += 22) pools.push(decal(0, z, 0.3, 3.2, 6, 0, 0x6bc97c, 0.13));
-    W.addOBB(0, 0, 1.6, ME + 0.4);
+    W.addOBB(0, 0, 1.6, ME + 0.4).kerb = 0.26;
   }
 
   // ---------- median lamp poles ----------
@@ -245,6 +260,7 @@ export function buildWorld(scene, quality, sky) {
     const heads = merge([box(.79,.025,.28,-2.82,10.637,0), box(.79,.025,.28,2.82,10.637,0)]);
     const pi = new THREE.InstancedMesh(pole, metal, lampZ.length), hi = new THREE.InstancedMesh(heads, lampHeadMat, lampZ.length);
     const o = new THREE.Object3D();
+    const darken=lampGlow(2);
     lampZ.forEach((z, i) => {
       o.position.set(0, 0.26, z); o.updateMatrix(); pi.setMatrixAt(i, o.matrix); hi.setMatrixAt(i, o.matrix);
       for (const s of [-1, 1]) {
@@ -254,6 +270,7 @@ export function buildWorld(scene, quality, sky) {
       }
     });
     add(pi, { shadow: true }); add(hi);
+    registerPoles(W, pi, hi, 11, W.lampPos.slice(-2*lampZ.length), 2, darken);
   }
 
   // The Digha approach has tricolour accent poles. Road lighting stays white.
@@ -432,6 +449,7 @@ export function buildWorld(scene, quality, sky) {
     const pole = merge([paint(cyl(0.06, 0.1, 6, 6, 0, 3, 0), 0xffffff), paint(new THREE.CylinderGeometry(.038,.059,1.15,8).rotateZ(1.37).translate(-.56,5.91,0),0xffffff), paint(taper(.60,.105,.26,.78,.76,0,-1.2,5.99,0),0xffffff)]);
     const head = box(.47,.023,.19,-1.2,5.921,0);
     const p2 = new THREE.InstancedMesh(pole, metal, lz.length), h2 = new THREE.InstancedMesh(head, lampHeadMat, lz.length);
+    const darken=lampGlow(1);
     lz.forEach((z, i) => {
       o.position.set(21.4, 0.18, z); o.updateMatrix(); p2.setMatrixAt(i, o.matrix); h2.setMatrixAt(i, o.matrix);
       pools.push(decal(19.5, z, 0.21, 12, 13, 0, 0xfff0d8, 0.5));
@@ -439,7 +457,7 @@ export function buildWorld(scene, quality, sky) {
       W.lampPos.push([20.2, 5.6, z, 0.6]);
     });
     add(p2, { shadow: true }); add(h2);
-    lz.forEach((z) => W.addOBB(21.4, z, 0.2, 0.2));
+    registerPoles(W,p2,h2,6,W.lampPos.slice(-lz.length),1,darken);
   }
 
   // ---------- ghats (steps into the river), gates, little temples ----------
@@ -866,8 +884,9 @@ export function buildWorld(scene, quality, sky) {
     const m = new THREE.Mesh(merge(geos.map((g) => { g.deleteAttribute('normal'); return g; })), material);
     m.renderOrder = 2; add(m);
     onNight((n) => { m.visible = n > 0.025; });
+    return m;
   };
-  lightDecals(pools, poolMat);
+  poolMesh = lightDecals(pools, poolMat);
   lightDecals(streaks, streakMat);
   const mkPts = (d, size, opa) => {
     const g = new THREE.BufferGeometry();
@@ -878,7 +897,7 @@ export function buildWorld(scene, quality, sky) {
     onNight((n) => { setOpacity(n); p.visible = m.opacity > 0.025; });
     p.renderOrder = 3; add(p); return p;
   };
-  mkPts(halos, 3.2, (m) => (n) => { m.opacity = n * n * .72; });
+  haloMesh = mkPts(halos, 3.2, (m) => (n) => { m.opacity = n * n * .72; });
   mkPts(bulbs, 0.55, (m) => (n) => { m.opacity = 0.25 + n * 0.75; m.size = 0.4 + n * 0.25; });
 
   // ---------- queries ----------

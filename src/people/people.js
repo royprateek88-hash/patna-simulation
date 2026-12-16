@@ -892,7 +892,7 @@ export class AvatarPool {
     this.nearPose = 18; this.midPose = 34;   // m: posed every frame / every 2nd frame / every 4th beyond
     this.far = far && this.templates.length ? new FarCrowd(scene, this.templates, capacity) : null;
     this.farPose = 36; this.farPeople = new Set();
-    this.lod = { tick: 0, slots: 0, m: new THREE.Matrix4(), frustum: new THREE.Frustum(), s: new THREE.Vector3(), sphere: new THREE.Sphere() };
+    this.lod = { tick: 0, drawn: 0, slots: 0, m: new THREE.Matrix4(), frustum: new THREE.Frustum(), s: new THREE.Vector3(), sphere: new THREE.Sphere() };
     this._candidates = []; this._candPool = []; this._selected = new Set(); this._farSet = new Set();
     this._groundAt = null; this._curY = 0;
     this._boundGround = (x, z) => this._groundAt(x, z, this._curY);
@@ -900,7 +900,19 @@ export class AvatarPool {
 
   adopt(person, avatar) {
     this.scene.attach(avatar.root);
+    avatar.poolId = this.templates.indexOf(avatar.tpl);
     person.av = avatar; this.active.add(person); this.count++;
+  }
+
+  // Back to the list of the template it was made from, whatever its person looks like by now.
+  release(p) {
+    const a = p.av;
+    a.root.visible = false;
+    a.root.removeFromParent();
+    if (a.poolId < 0) { a.dispose(); this.count--; }
+    else (this.free[a.poolId] ??= []).push(a);
+    p.av = null;
+    this.active.delete(p);
   }
 
   // Animation LOD. Near people (and anyone fighting, falling, punched, hit or holding an umbrella) are
@@ -921,6 +933,10 @@ export class AvatarPool {
       if (p.pin) {
         const e = candPool[cIdx] || (candPool[cIdx] = { score: 0, p: null });
         e.score = -1e3; e.p = p; candidates.push(e); cIdx++;
+      } else if ((p.fall > .5 || (p.fall > 0 && p.av)) && d2 < 185 ** 2 && visible(p)) {
+        // no card shows somebody lying down, so a fallen person keeps a rig as far out as cards are drawn
+        const e = candPool[cIdx] || (candPool[cIdx] = { score: 0, p: null });
+        e.score = -500; e.p = p; candidates.push(e); cIdx++;
       } else if (d2 < (rIn + (p.av ? 5 : 0)) ** 2 && visible(p)) {
         const e = candPool[cIdx] || (candPool[cIdx] = { score: 0, p: null });
         e.score = Math.sqrt(d2) - (p.av ? 4 : 0); e.p = p; candidates.push(e); cIdx++;
@@ -950,10 +966,7 @@ export class AvatarPool {
     }
     for (const p of this.active) {
       if (selected.has(p) && !farSet.has(p)) continue;
-      p.av.root.visible = false;
-      p.av.root.removeFromParent();
-      this.free[p.visualTpl ?? p.tpl].push(p.av); p.av = null;
-      this.active.delete(p);
+      this.release(p);
     }
     this._groundAt = groundAt;
     for (const p of selected) {
@@ -970,7 +983,7 @@ export class AvatarPool {
               this.count--;
             }
           }
-          a = new Avatar(this.templates[id]); a.root.userData.noReflect = true; this.count++;
+          a = new Avatar(this.templates[id]); a.poolId = id; a.root.userData.noReflect = true; this.count++;
           boundCrowdRig(a);
         }
         this.scene.add(a.root);
@@ -1011,7 +1024,7 @@ export class AvatarPool {
         if (!r.visible || d2 > 9) {
           const every = 6;
           const due = r.visible && p.poseTime >= (every - 0.5) / 60 && ((lod.tick + (a.slot ??= lod.slots++)) % every === 0 || p.poseTime > every / 60 + 0.08);
-          if (!due || performance.now() - t0 > budget) { freeze(a); continue; }
+          if (!due || performance.now() - t0 > budget) { freeze(a, lod.drawn); continue; }
         }
       } else {
         r.visible = true;
@@ -1019,7 +1032,7 @@ export class AvatarPool {
           // every 2nd frame to 34 m, every 4th beyond (staggered by person)
           const every = d2 < this.midPose ** 2 ? 2 : 4;
           const due = p.poseTime >= (every - 0.5) / 60 && ((lod.tick + (a.slot ??= lod.slots++)) % every === 0 || p.poseTime > every / 60 + 0.05);
-          if (!due || performance.now() - t0 > budget) { freeze(a); continue; }
+          if (!due || performance.now() - t0 > budget) { freeze(a, lod.drawn); continue; }
         }
       }
       const poseTime = Math.min(p.poseTime, 0.25); p.poseTime = 0;
@@ -1036,7 +1049,7 @@ export class AvatarPool {
       });
       if (a.scanContacts) a.scanContacts.update(a, p.y, d2 < 12 ** 2 && !down && !f ? groundAt : null);
       if (!down && !f && (p.umbO > 0.02 || p.coverO > 0.02)) weatherArms(a, p);
-      a.posed = true;
+      a.posed = true; a.movedAt = lod.drawn;
     }
     lod.tick++;
   }
@@ -1059,12 +1072,14 @@ function boundCrowdRig(a) {
 
 const skeletonUpdate = THREE.Skeleton.prototype.update, keep = () => {};
 // A person who was not re-posed this frame: if the body has not moved either, its bones keep last frame's
-// world matrices and bone texture. Otherwise the skeleton follows the moved body as usual.
-function freeze(a) {
+// world matrices and bone texture. Otherwise the skeleton follows the moved body as usual. Several ticks can pass
+// between two frames on a slow machine: `drawn` counts the frames, and a pose has to be in one before it is kept.
+function freeze(a, drawn) {
   const r = a.root, k = a.key ||= new Float64Array(6);
-  const still = r.visible && !a.posed && k[0] === r.position.x && k[1] === r.position.y && k[2] === r.position.z && k[3] === r.rotation.x && k[4] === r.rotation.y && k[5] === r.scale.x;
+  const still = r.visible && !a.posed && a.movedAt !== drawn && k[0] === r.position.x && k[1] === r.position.y && k[2] === r.position.z && k[3] === r.rotation.x && k[4] === r.rotation.y && k[5] === r.scale.x;
   k[0] = r.position.x; k[1] = r.position.y; k[2] = r.position.z; k[3] = r.rotation.x; k[4] = r.rotation.y; k[5] = r.scale.x;
   a.posed = false;
+  if (!still) a.movedAt = drawn;
   if (still === a.frozen) return;
   // matrixWorldAutoUpdate alone still traverses all child bones in r170.
   a.frozen = still;

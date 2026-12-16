@@ -41,7 +41,7 @@ function inspect() {
     rigs: close.length,
     footIkReady: close.filter(p => p.av.sole && p.av.tpl.pedestrian).length,
     far: g.crowd.pool.far?.stats() || null,
-    cards: g.crowd.mesh.count,
+    cards: g.crowd.cards.mesh.count,
     renders: { ...g.renderer.info.render },
     resources: { ...g.renderer.info.memory },
   };
@@ -69,7 +69,7 @@ async function bench(page, site) {
       window.__step(Math.max(.001, Math.min(.05, gap / 1000)), inputs, true);
       cpu.push(performance.now() - before);
       frames.push(gap);
-      rendered.push(g.crowd.pool.active.size + g.crowd.pool.farPeople.size + g.crowd.mesh.count);
+      rendered.push(g.crowd.pool.active.size + g.crowd.pool.farPeople.size + g.crowd.cards.mesh.count);
       time = tick;
     }
     const pct = (values, p) => +values.toSorted((a, b) => a - b)[Math.floor((values.length - 1) * p)].toFixed(2);

@@ -7,7 +7,7 @@ import { applyPortrait } from '../pedestrians/portraits.js';
 import { bikes } from '../vehicles/bike-specs.js';
 import { roadBike } from '../vehicles/road-bike.js';
 import { commuterBike } from '../vehicles/commuter.js';
-import { roadPaint } from '../vehicles/finish.js';
+import { roadPaint, crackedGlass } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import { isIOS } from './settings.js';
 import { gltfLoader, initAssetCache, texture as sharedTexture } from './asset-cache.js';
@@ -124,6 +124,7 @@ float edgeGlass = gF * gF * gF;
 outgoingLight *= mix(vec3(.98,1.,1.),vec3(.79,.94,.97),edgeGlass);
 diffuseColor.a = mix(diffuseColor.a, 0.93, edgeGlass);
 #include <opaque_fragment>`);
+  crackedGlass(sh);
 }
 const GLASS = new THREE.MeshStandardMaterial({ ...glassOptions, name: 'Vehicle glazing' });
 GLASS.onBeforeCompile = glassPatch; GLASS.customProgramCacheKey = () => 'car-glass';
@@ -670,7 +671,7 @@ async function loadPeople() {
   // adds it once it arrives. The review modes keep it in the boot load, ahead of their own casts.
   const later = !npcMode;
   const cast = npcMode === 'legacy' || later ? [] : fetchCast();
-  const [motion, list, tex, pedestrians, scanReview, adultReview, atlas] = await Promise.all([
+  const [motion, list, pedestrians, scanReview, adultReview, atlas] = await Promise.all([
     (delivery.crowd ? loadMotion(ROOT + 'assets/anims/' + delivery.crowd) : loadMotion())
       .catch(() => loadMotion()).catch(() => ({})),
     delivery.avatars ? loadModels(new URL('assets/models/crowd/', ROOT), [...AVATARS, HERO.name], loader, delivery.avatars, true) :
@@ -678,7 +679,6 @@ async function loadPeople() {
       const url=ROOT+`assets/models/crowd/${name}.glb`;
       return loader.loadAsync(url).catch(() => loader.loadAsync(url));
     })),
-    loadImpostor('people'),
     cast,
     scans,
     adults, portraits,
@@ -736,7 +736,6 @@ async function loadPeople() {
   // starts at castBase, and districts append their own templates (the station coolie) at the end.
   A.castBase = A.people.length;
   A.templates = [...A.people, ...pedestrians, ...scanReview, ...adultReview];
-  A.peopleAtlas = { tex, n: A.people.length, rows: 9, walkFrames: 8 };
 }
 
 // ---------- textures ----------

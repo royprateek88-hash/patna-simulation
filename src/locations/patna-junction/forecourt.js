@@ -285,7 +285,7 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
       lo.position.set(x, 0.03, z); lo.rotation.set(0, yaw, 0); lo.updateMatrix();
       spIm.setMatrixAt(i, lo.matrix); hdIm.setMatrixAt(i, lo.matrix);
       lampPos.push([x + Math.sin(yaw) * 1.7, 8.4, z + Math.cos(yaw) * 1.7, 1.1, 0.03]);
-      colliders.push({ x, z, r: 0.25 });
+      colliders.push({ x, z, r: 0.25, streetlight:true });
     });
     spIm.castShadow = true; spIm.name = 'plaza streetlamp poles'; hdIm.name = 'plaza streetlamp heads';
     group.add(spIm, hdIm);

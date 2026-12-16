@@ -11,7 +11,10 @@ try {
     const v=(x,y=0)=>({x,y,z:0,yaw:0,lane:0,s:0,type:'bike',dims:{W:.65,L:2,H:1.2},wr:.32,roll:0});
     const a=v(0),b=v(2);
     const fraction=sweepFraction(a,b,4,0);
-    check(Math.abs(fraction-(2-.65*.98)/4)<.0001,'side contact');
+    check(Math.abs(fraction-(2-.65*.92)/4)<.0001,'side contact');
+    a.crush={left:.1,right:0,front:0,rear:0};
+    check(Math.abs(sweepFraction(a,b,4,0)-fraction-.025)<.0001,'crushed side contact');
+    delete a.crush;
     check(sweepFraction(a,v(2,5),4,0)===1,'bridge false positive');
     check(sweepFraction(a,b,-4,0)===1,'moving away');
     b.yaw=.65;

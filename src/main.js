@@ -1,5 +1,7 @@
 import { frameBudget } from './core/frame-budget.js';
-import { applyImpactDent as dent, repair, syncDents } from './vehicles/damage.js';
+import { updatePoles, poleAt } from './world/streetlight-impact.js';
+import { PhysicsEvents } from './physics/events.js';
+import { repair, syncDents, flushDents, readyDents, handDents } from './vehicles/damage.js';
 import { createCareer } from './ui/career.js';
 import { isUnifiedCity } from './locations/geography.js';
 import * as THREE from 'three';
@@ -241,6 +243,7 @@ function updateLampLights(fx, fz, dt) {
   ROAD_LAMP_LEVEL.value = lampN;
   nearLamps.length = nearLampD.length = 0;
   if (lampN >= 0.05) for (const p of world.lampPos) {
+    if (!p[3]) continue;
     const dz = p[2] - fz; if (dz > 120 || dz < -120) continue;
     const dx = p[0] - fx; if (dx > 120 || dx < -120) continue;
     const d = dx * dx + dz * dz;
@@ -272,8 +275,10 @@ function updateLampLights(fx, fz, dt) {
   }
 }
 const traffic = new Traffic(scene, perLane, quality, world.parked, REAL);
-// a car knocked off its line slides until it meets a kerb, a parapet or a building
-traffic.wreckHits = (x, z, v) => !!world.bounds?.(x, z, v.dims.W / 2, false, undefined, v.y);
+// One record of contacts per game. The Living World listens through physics.mind.
+traffic.physics = new PhysicsEvents();
+// a car knocked off its line slides until it meets a kerb, a parapet or a building: the push out of it, or true at a standing mast
+traffic.wreckHits = (x, z, v) => world.bounds?.(x, z, v.dims.W / 2, false, undefined, v.y) || poleAt(world, x, z, v, traffic.physics);
 // the location hands traffic its lanes and builds its crowd (src/locations/<id>/index.js attach); a
 // location without attach() gets the shared ones: its lane paths and src/realmap/life.js
 async function attachLocation() {
@@ -974,6 +979,7 @@ function adoptParked(v) {
   if (v.loc) { v.loc.set(0, -1e6, 0); world.refreshScenery?.(); }
   const pv = new PlayerVehicle(scene, v.type, v.variant, { paint: v.pcol, detailed: !quality.low });
   Object.assign(pv, { x: v.x, z: v.z, y: v.y, yaw: v.yaw });
+  pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear;
   pv.taken = true;   // somebody else's car: stealing it is reported like a carjacking
   parked.push(pv);
   pv.render(0, traffic.night);
@@ -997,7 +1003,7 @@ const VEH_RESTORE = 140;
 let vehSeq = 0, vehScan = 0;
 function rememberVehicle(v) {
   if (!world.state || v.npc || !v.variant || v.wrecked) return;
-  world.state.set('veh:' + (vehSeq++), { type: v.type, variant: v.variant, x: v.x, y: v.y, z: v.z, yaw: v.yaw, paint: v.paintColor?.getHex?.() ?? null, taken: !!v.taken }, v);
+  world.state.set('veh:' + (vehSeq++), { type: v.type, variant: v.variant, x: v.x, y: v.y, z: v.z, yaw: v.yaw, paint: v.paintColor?.getHex?.() ?? null, taken: !!v.taken, panelHits: v.panelHits, crush: v.crush, wear: v.wear }, v);
 }
 function restoreVehicles(focus) {
   if (!world.state || (vehScan -= 1) > 0) return;
@@ -1009,7 +1015,7 @@ function restoreVehicles(focus) {
     if (d > 25 && (dx * f.x + dz * f.z) > d * 0.3) continue;   // in front of the camera: wait until it is not looked at
     world.state.delete(key);
     const pv = new PlayerVehicle(scene, s.type, s.variant, { paint: s.paint == null ? undefined : new THREE.Color(s.paint), detailed: !quality.low });
-    Object.assign(pv, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, taken: s.taken });
+    Object.assign(pv, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, taken: s.taken, panelHits: s.panelHits, crush: s.crush, wear: s.wear });
     parked.push(pv); pv.render(0, traffic.night);
   }
 }
@@ -1018,6 +1024,8 @@ const vehDir = new THREE.Vector3();
 function promoteTraffic(v) {
   const pv = new PlayerVehicle(scene,v.type,v.variant,{paint:v.pcol,detailed:!quality.low});
   Object.assign(pv,{x:v.x,z:v.z,y:v.y,yaw:v.yaw});
+  pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear;
+  if (traffic.details.has(v)) handDents(traffic.details.get(v), pv);
   parked.push(pv);
   pv.render(0,traffic.night);
   // the person who gets off is the one who was riding / driving: the bike's own rider (its modelled
@@ -1238,6 +1246,7 @@ function step(dt, draw = true, present = true) {
   if (fullmap.step(once, keys)) return;   // pause map open: the sim waits
   if (menu.open || career?.open) return;
   t += dt;
+  traffic.physics.begin(t); traffic.physics.mind = traffic.living || null;
   if (career?.scriptedSky && (once.has('KeyT') || once.has('KeyG') || once.has('KeyY'))) {
     once.delete('KeyT'); once.delete('KeyG'); once.delete('KeyY');
     hud.toast('Mission time and weather are fixed');
@@ -1366,6 +1375,8 @@ function step(dt, draw = true, present = true) {
   restoreVehicles(focus);
   weather.splash(dt, { car, carActive: mode === 'car', walker, traffic, renderer });   // [wet] tyre spray
   for (const p of parked) p.update(dt, inputCache, world, traffic, solidCars, traffic.lights ?? traffic.night);
+  for (const p of parked) syncDents(p);
+  if (present) flushDents(camera.position);
   if (car.rigid && mode === 'car') {
     if (car.rigid.up < .4 && car.rigid.hullTouch && !car.rigid.warned) {
       hud.toast('Vehicle tipped • Reset from the menu or press R');
@@ -1374,13 +1385,12 @@ function step(dt, draw = true, present = true) {
   }
   // one crash per hit: a car scraping along a wall reports an impact every tick
   if (car.impact > 3 && (t - crashAt > .22 || car.impact > crashPeak * 1.6)) {
-    sound.crash(car.impact, car.impactContact ? { ...car.impactContact, y: car.y + .55 } : car);
-    dent(car);
-    if (car.impactVehicle?.rigid && car.impactVehicle.impactVehicle === car) dent(car.impactVehicle);
+    sound.crash(car.impact, car.impactContact ? { ...car.impactContact, y: car.impactContact.y ?? car.y + .55 } : car);
     fragments.burst(car, ENV.wetness);
     crashAt = t; crashPeak = car.impact;
-  } else if (car.impact < 1) crashPeak = 0;
+  } else if (car.impact < 1 && t - crashAt > .22) crashPeak = 0;   // the rest of the same hit may follow a tick later
   fragments.update(dt);
+  updatePoles(world,dt);
   const driving = mode === 'car' && !captureFocus && !police.detained;
   if (traffic.signals?.crossing(driving ? car : null)) police.report('red');
   if (driving) {
@@ -2133,6 +2143,7 @@ async function runOpening() {
   });
 }
 await runOpening();
+readyDents(car, renderer);   // a crash in the first second of play costs no more than a later one
 if (!Q.has('capture')) {
   loadProgress(.985, 'Starting the engine');
   step(1 / 60);

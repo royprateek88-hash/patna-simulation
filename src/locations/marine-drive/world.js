@@ -1,3 +1,4 @@
+import { registerPoles } from '../../world/streetlight-impact.js';
 import { deckStrips, deckClearance } from '../../realmap/deck-clearance.js';
 import { circleFootprint, circleOBB } from '../../core/collision.js';
 import { cityMedians } from '../../realmap/city-medians.js';
@@ -376,6 +377,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const im = new THREE.InstancedMesh(g, m, heads.length), o = new THREE.Object3D();
     heads.forEach(([x, y, z, yaw], i) => { o.position.set(x, y + 0.06, z); o.rotation.set(0, yaw, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
     im.frustumCulled = false; im.renderOrder = 2; add(im);
+    let slot=0;
+    const poolStart=lamps.map(l=>{const first=slot;slot+=l.double?2:1;return first;});
+    L.darken=(i,hidden)=>{
+      im.setMatrixAt(poolStart[i],hidden);
+      if(lamps[i].double) im.setMatrixAt(poolStart[i]+1,hidden);
+      im.instanceMatrix.needsUpdate=true;
+    };
     // the lamps switch on around sunset, but their pools only read on the asphalt once the sky has dimmed
     onNight((n) => { const k = Math.min(1, Math.max(0, (n - .55) / .45)); m.opacity = k * k * .9; im.visible = k > .03; });
     waveMaterial(m);
@@ -612,14 +620,18 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const c = s.c, i = s.i, gap = c.gap[i];
     const hi = (foot ? PARAPET - 0.05 : CW_OUT - 0.15) - r;
     const lo = gap > MEDIAN_MAX ? CW_IN - (foot ? 0.1 : -0.25) + r : foot ? -gap : (gap > -CW_IN + 0.25 ? CW_IN + 0.25 + r : -1e9);
-    let du = 0;
-    if (s.u > hi) du = hi - s.u; else if (s.u < lo) du = lo - s.u;
+    let du = 0, kerb;
+    if (s.u > hi) du = hi - s.u; else if (s.u < lo) {
+      du = lo - s.u;
+      // The median is a raised kerb, not a wall: a fast car trips on it and rides over.
+      if (!foot && gap <= MEDIAN_MAX) kerb = c.elevation(i, s.along) + 0.22;
+    }
     if (du < 0 && foot && river.gateAt(x, z)) du = 0;   // [real-river] walk through a ghat's parapet gap
     let px = c.nx[i] * du, pz = c.nz[i] * du;
     const atEnd = (i === 0 && s.along < 0) || (i === c.n - 1 && s.along > 0);
-    if (atEnd) { px -= c.tx[i] * s.along; pz -= c.tz[i] * s.along; }
+    if (atEnd) { px -= c.tx[i] * s.along; pz -= c.tz[i] * s.along; kerb = undefined; }
     if (!px && !pz) return null;
-    return { x: px, z: pz };
+    return { x: px, z: pz, kerb };
   };
   // The river: a walker wades in until the water is about waist deep, a car until it reaches the sills. Past that
   // the bed holds them at that depth, pushed back up its slope only by the overshoot of this step. (It used to
@@ -734,6 +746,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     for (let k = Math.floor((z - r) / 20); k <= Math.floor((z + r) / 20); k++) { if (!W.grid.has(k)) W.grid.set(k, []); W.grid.get(k).push(o); }
     W.obbs.push(o); return o;
   };
+  registerPoles(W,...L.meshes,10,L.lampPos,1,L.darken);
+  if (RB.streetlights) registerPoles(W,...RB.streetlights,9,RB.lampPos.slice(-RB.streetlights[0].count));
   const maidanRing = maidanOutline(land);
   if (W.streetTiles) {
     const forecourtTrees = new Map();
@@ -891,6 +905,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         add(mesh);
       }
       W.lampPos.push(...lighting.lampPos);
+      registerPoles(W,...lighting.meshes,10,lighting.lampPos);
     }
   }
   Object.assign(stats, cityLandmarks(scene, W, { allB, index, land, terrain, courtModel, golgharModel, stupaModel, low:quality.low }));   // real-city

@@ -4,7 +4,7 @@ import {advanceRigid,releaseCrash} from './rigid-body.js';
 import { repair, syncDents } from './damage.js';
 import {limitAcceleration,suspension} from '../sim/handling.js';
 import {lanePortals} from '../sim/portals.js';
-import { resolveVehicles } from './vehicle-contact.js';
+import { resolveVehicles, resolveStatic, loose } from './vehicle-contact.js';
 import { MAX_FARES } from '../sim/fares.js';
 import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
@@ -284,6 +284,7 @@ export class Traffic {
       for (const v of list) v.s = v.s > p.len && p.wrap(p.len + 1) === p.len ? R() * p.len : p.wrap(v.s);   // open bridge routes clamp: don't stack cars at the end
     }
     for (const v of this.parking) {
+      if (v.obb) v.obb.parkedCar = true;
       v.seats = []; v.active = true; v.lift = A.veh[v.variant].lift;
       (byVar[v.variant] ||= []).push(v);
     }
@@ -502,7 +503,7 @@ export class Traffic {
             a.hw=v.dims.W*.5; a.hl=v.dims.L*.5;
             if (!boxesOverlap(a,b)) { this.living.nearMiss(v,other); return false; }
             const start=performance.now();
-            if (resolveVehicles(v,other,this.living)) {
+            if (resolveVehicles(v,other,this.physics ?? this.living)) {
               this.reindex(other);
               this.reindex(v);
               this.contactStep=true;
@@ -527,12 +528,16 @@ export class Traffic {
     return true;
   }
 
-  // Knocked off its line by the player: the car skids and spins to rest on its tyres (it no longer follows the
-  // lane), the driver puts the hazards on and waits; once out of sight it is towed away (respawned elsewhere).
-  wreckStep(v, dt, focus) {
-    const w = v.wreck;
-
-    w.t += dt; v.speed = 0; v.accel = 0; v.braking = true; v.hazard = true; v.sig = 0; v.plan = null;
+  // Knocked off its line: the car skids and spins to rest on its tyres (it no longer follows the lane), the
+  // driver puts the hazards on and waits; once out of sight it is towed away (respawned elsewhere). A parked car
+  // knocked loose slides the same way, then simply stays where it stopped.
+  wreckStep(v, dt, focus, obstacles) {
+    const w = v.wreck, parked = v.parked;
+    // Taken by the player (main.js adoptParked) while still sliding: a PlayerVehicle
+    // carries on from here. Drawing this record again would show its hidden row slot.
+    if (parked && v.gone) { v.wreck = null; loose.delete(v); return; }
+    w.t += dt;
+    if (!parked) { v.speed = 0; v.accel = 0; v.braking = true; v.hazard = true; v.sig = 0; v.plan = null; }
     const sp = Math.hypot(w.vx, w.vz), decel = 7.5 * (1-.27*(this.living?.env.wetness || 0))*dt;
     if(v.rigid && w.controls) {
       w.controls.grip=1-.23*(this.living.env.wetness || 0);
@@ -556,7 +561,7 @@ export class Traffic {
       for(let pass=0;pass<3 && remaining>0;pass++) {
         const dx=w.vx*remaining,dz=w.vz*remaining,travel=Math.hypot(dx,dz);
         let fraction=1,target=null;
-        if (this.living && travel>.32) {
+        if (!parked && this.living && travel>.32) {
           for(const other of this.near(v.x,v.z,18+travel,this._sweep ||= [])) {
             if(other===v || !other.dims) continue;
             const at=sweepFraction(v,other,dx,dz);
@@ -564,10 +569,22 @@ export class Traffic {
           }
         }
         const nx=v.x+dx*fraction,nz=v.z+dz*fraction;
-        if(this.wreckHits?.(nx,nz,v)) {w.vx*=-.2;w.vz*=-.2;break;}
-        v.x=nx;v.z=nz;
+        const wall = this.wreckHits?.(nx, nz, v);
+        if (!wall) { v.x = nx; v.z = nz; }
+        else if (wall.x !== undefined) {
+          // A kerb, parapet or building: the same contact solver as the player's car.
+          v.x = nx + wall.x; v.z = nz + wall.z;
+          const d = Math.hypot(wall.x, wall.z) || 1, n = this._wallN ||= { x: 0, y: 0, z: 0 }, at = this._wallAt ||= {};
+          n.x = wall.x / d; n.z = wall.z / d;
+          at.x = v.x - n.x * v.dims.W / 2; at.y = v.y + .5; at.z = v.z - n.z * v.dims.W / 2;
+          resolveStatic(v, at, n, this.physics);
+        }
+        if (wall) {
+          if (v.rigid) { w.vx=v.vx; w.vz=v.vz; w.w=v.rigid.omega.y; }
+          break;
+        }
         if(!target) break;
-        resolveVehicles(v,target,this.living);
+        resolveVehicles(v,target,this.physics ?? this.living);
         this.reindex(target);
         remaining*=1-fraction;
       }
@@ -576,18 +593,32 @@ export class Traffic {
       if(sp>0 && path?.nearest) {
         const s=path.nearest(v.x,v.z,v.s,24);
         const at=path.sample(s,this._wreckPose ||= {});
-        if(Math.abs(at.y-v.y)<1.2) { v.s=s;if(!v.rigid) v.y=at.y; }
+        if(Math.abs(at.y-v.y)<1.2) { v.s=s;
+          v.lat=(v.x-at.x)*Math.cos(at.yaw)-(v.z-at.z)*Math.sin(at.yaw)-v.latOff;
+          if(!v.rigid) v.y=at.y; }
       }
       if(!v.rigid) v.roll = THREE.MathUtils.lerp(v.roll || 0, -w.w * Math.min(sp, 8) * 0.012, 1 - Math.exp(-dt * 8));
       v.distance = (v.distance || 0) + sp * dt; v.wrot = ((v.wrot || 0) + sp * dt / v.wr) % (Math.PI * 2);
-      this.reindex(v);
-      if (this.living && sp>0) {
+      if (!parked) this.reindex(v);
+      if (sp>0) {
         for (const b of this.near(v.x,v.z,18,this._debris ||= [])) {
-          if (b!==v && resolveVehicles(v,b,this.living)) { this.reindex(b); this.reindex(v); }
+          if (b!==v && resolveVehicles(v,b,this.physics ?? this.living)) { this.reindex(b); if (!parked) this.reindex(v); }
         }
       }
     }
-    if (this.living && !sp && w.t>10 && this.living.recover(v,focus)) {releaseCrash(v);return;}
+    if (sp>0 && obstacles) for (const b of obstacles) if (b !== v && b.dims) resolveVehicles(v,b,this.physics);
+    if (parked) {
+      if (v.obb) { v.obb.x = v.x; v.obb.z = v.z; v.obb.c = Math.cos(v.yaw); v.obb.s = Math.sin(v.yaw); }
+      v.row?.draw();
+      if (!sp && !w.w) { v.wreck = null; loose.delete(v); }
+      return;
+    }
+    const o = w.o ||= { kind: 'wreck', hw: v.dims.W / 2, hl: v.dims.L / 2 };
+    o.x = v.x; o.y = v.y; o.z = v.z; o.yaw = v.yaw;
+    this.physics?.block(v, o);
+    if (this.living && !sp && w.t>10 && this.living.recover(v,focus)) {
+      this.physics?.unblock(v); releaseCrash(v); return;
+    }
     const away = !focus || Math.hypot(v.x - focus.x, v.z - focus.z) > 45;
     if (!this.living && w.t > 12 && sp === 0 && away && !this.inView(v)) { v.wreck = null; v.hazard = false; this.hide(v); v.respawn = 2 + R() * 3; }
   }
@@ -600,6 +631,7 @@ export class Traffic {
   }
 
   hide(v) {
+    this.physics?.unblock(v);
     this.living?.retire(v);
     releaseCrash(v);
     if(v.routeLane!=null) {v.lane=v.routeLane;v.routeLane=null;}
@@ -899,6 +931,7 @@ export class Traffic {
     if (bubble) this.followBubble(bubble, focus, obstacles);
     if (focus) this.local?.update(focus, obstacles);
     if (focus) this.signals?.update(this.age, focus);
+    for (const v of loose) this.wreckStep(v, dt, focus, obstacles);
     // Time of day: sunset is rush hour on Marine Drive, afternoons are steady, late night thins right out.
     // env-life: when the living city drives traffic (this.env), density follows ENV.trafficLevel (rush hours x weather)
     const E = this.env, nt = this.night;
@@ -959,7 +992,7 @@ export class Traffic {
         if (v.respawn <= 0) this.tryRespawn(v, focus, obstacles);
         continue;
       }
-      if (v.wreck) { this.wreckStep(v, dt, focus); continue; }
+      if (v.wreck) { this.wreckStep(v, dt, focus, obstacles); continue; }
       const fromFocus = focus ? Math.hypot(v.x - focus.x, v.z - focus.z) : 1e9, far = fromFocus > 60;
       // left the busy stretch around the player: come back in at its other end
       if (bubble && v.lane < bubble.lanes && fromFocus > bubble.reach && !this.inView(v)) { this.hide(v); v.respawn = R() * .5; continue; }

@@ -984,6 +984,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   const meshes = T.meshes({ deck: deckMat, conc: concMat, steel: steelMat }, { shadow: { conc: true, steel: true } });
   // lamps: pole + single arm + head, instanced
   const lampPos = [...underDeckLamps];
+  let streetlights;
   if(ceilingLights.length){
     const mat=new THREE.MeshStandardMaterial({color:0x969690,emissive:0xfff1d4});
     onNight(n=>{mat.emissiveIntensity=.25+n*7;});
@@ -1002,6 +1003,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     const mp = new THREE.InstancedMesh(mergeGeo([pole, arm]), metal, lamps.length), mh = new THREE.InstancedMesh(head, headMat, lamps.length), o = new THREE.Object3D();
     lamps.forEach((l, i) => { o.position.set(l.x, l.y, l.z); o.rotation.set(0, Math.atan2(l.nx, l.nz), 0); o.updateMatrix(); mp.setMatrixAt(i, o.matrix); mh.setMatrixAt(i, o.matrix); lampPos.push([l.x + l.nx * 1.9, l.y + 8.8, l.z + l.nz * 1.9, 1, l.deckY]); });
     mp.castShadow = true;
+    streetlights = [mp, mh];
     mp.name = 'Flyover streetlight poles';
     mh.name = 'Flyover streetlight heads';
     meshes.push(mp, mh);
@@ -1012,7 +1014,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   if (trainGroup) meshes.push(trainGroup);
   for (const d of decks) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of d.p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } d.box = [x0, z0, x1, z1]; }
   const R = {
-    decks, links, linkIndex, network, jp, gsList, meshes, lampPos, rail, deckMat, footSupports, portalSupports,
+    decks, links, linkIndex, network, jp, gsList, meshes, lampPos, streetlights, rail, deckMat, footSupports, portalSupports,
     update: (t, dt) => { for (const f of ticks) f(t, dt); },
     routes() {
       const out=[];

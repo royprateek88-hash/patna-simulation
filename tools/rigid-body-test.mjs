@@ -4,37 +4,16 @@ import { registerHooks } from 'node:module';
 const url = new URL('../lib/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, ctx, next) => (id === 'three' ? { url, shortCircuit: true } : next(id, ctx)) });
 const { dynamicsFor, driverControls } = await import('../src/vehicles/vehicle-dynamics.js');
-const { advanceRigid, strike } = await import('../src/vehicles/rigid-body.js');
+const { advanceRigid } = await import('../src/vehicles/rigid-body.js');
+const { resolveVehicles, shellWidth } = await import('../src/vehicles/vehicle-contact.js');
 const { TYPES } = await import('../src/vehicles/vehicles.js');
+const { layoutCar } = await import('./vehicle-layouts.mjs');
 const flat = { heightAt: () => 0 },
   dt = 1 / 60;
-const cases = [
-  ['hatch', 'Swift', 2.45, 1.72, 3.85, 1.52],
-  ['sedan', 'Creta', 2.61, 1.8, 4.3, 1.65],
-  ['suv', 'Fortuner', 2.75, 1.9, 4.8, 1.88],
-  ['suv', 'Thar', 2.45, 1.82, 4, 1.88],
-  ['suv', 'ScorpioS11', 2.68, 1.82, 4.5, 1.95],
-  ['auto', 'Erick', 2, 1.35, 3, 1.8],
-  ['bus', 'Bus', 5.6, 2.5, 10, 3.3],
-  ['truck', 'Truck', 4.8, 2.5, 8, 3],
-];
-function car([type, variant, wheelbase, W, L, H]) {
-  return {
-    type,
-    variant,
-    wheelbase,
-    dims: { W, L, H },
-    wheels: [],
-    dyn: dynamicsFor(type, variant),
-    x: 0,
-    y: 0,
-    z: 0,
-    vx: 0,
-    vz: 0,
-    yaw: 0,
-    spin: 0,
-  };
-}
+// Every case stands on the wheel positions of its GLB, three-wheelers on three.
+const cases = ['Swift', 'Creta', 'Fortuner', 'Thar', 'ScorpioS11', 'Erick', 'Bus', 'Truck'];
+const car = (variant) => layoutCar(variant, dynamicsFor);
+const still = { drive: 0, brake: 0, hand: false, delta: 0, resist: 0.68, grip: 1, grade: 0 };
 function tick(c, { up = 0, brake = 0, steer = 0, hand = false, world = flat } = {}) {
   const p = TYPES[c.type],
     s = Math.sin(c.yaw),
@@ -64,7 +43,7 @@ console.log(
 for (const spec of cases) {
   const c = car(spec);
   for (let i = 0; i < 120; i++) tick(c);
-  assert.ok(Math.abs(c.y) < 0.001 && c.rigid.grounded === 4);
+  assert.ok(Math.abs(c.y) < 0.001 && c.rigid.grounded === c.rigid.points.length);
   for (let i = 0; i < 300; i++) tick(c, { up: 1 });
   const speed = c.vz;
   for (let i = 0; i < 240; i++) tick(c, { brake: 1 });
@@ -82,13 +61,23 @@ for (const spec of cases) {
     min = Math.min(min, b.up);
     wheels = Math.min(wheels, b.grounded);
   }
-  const flip = car(spec);
+  // Sliding sideways at 12 m/s into a 0.15 m kerb, well above the critical speed of every case: at most
+  // 8.5 m/s for a rigid car, 9 m/s with tyres and rims that give (Swift; tools/contact-test.mjs, kerb). At 0.26 m
+  // the stone also meets the sill, close to the height of the centre of mass, and a Swift needs 11.5 m/s.
+  const flip = car(spec),
+    kerb = { heightAt: (x) => (x < -2.5 ? 0.15 : 0) };
   tick(flip);
-  strike(flip, 12, 0, 0, false);
+  flip.vx = -12;
   let up = 1;
-  for (let i = 0; i < 360; i++) up = Math.min(up, tick(flip).up);
+  // 10 s: the truck goes right round, stands near its balance for 3 s and is down after 6.6 s.
+  for (let i = 0; i < 600; i++) {
+    advanceRigid(flip, kerb, dt, still);
+    flip.x += flip.vx * dt;
+    flip.z += flip.vz * dt;
+    up = Math.min(up, flip.rigid.up);
+  }
   assert.ok(speed > 3 && Math.abs(stopped) < 0.05, c.variant + ' acceleration and braking');
-  assert.ok(landing > 6 && Math.abs(fall.y) < 0.02 && fall.rigid.grounded === 4, c.variant + ' landing');
+  assert.ok(landing > 6 && Math.abs(fall.y) < 0.02 && fall.rigid.grounded === fall.rigid.points.length, c.variant + ' landing');
   assert.ok(up < 0 && Math.abs(flip.rigid.vy) < 0.1, c.variant + ' rollover');
   console.log(
     c.variant,
@@ -96,7 +85,6 @@ for (const spec of cases) {
   );
 }
 
-const { resolveVehicles } = await import('../src/vehicles/vehicle-contact.js');
 const close = (a, b, eps = 0.0001) => assert.ok(Math.abs(a - b) < eps, a + ' != ' + b);
 function pair(offset = 0) {
   const a = car(cases[2]),
@@ -194,7 +182,7 @@ console.log(
 {
   const [a, b] = pair();
   b.z = 0.7;
-  b.x = (a.dims.W + b.dims.W) * 0.49 - 0.03;
+  b.x = shellWidth(a) + shellWidth(b) - 0.03;
   a.vx = 4;
   b.vz = 8;
   resolveVehicles(a, b);

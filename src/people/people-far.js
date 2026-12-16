@@ -54,6 +54,26 @@ function boneMaterial(source, rows, faceMap, portrait) {
   return material;
 }
 
+// Something hung on a bone (the porter's luggage) as a mesh skinned wholly to that bone, on the body's skeleton.
+function carried(mesh, root) {
+  let bone = mesh.parent, body = null;
+  while (bone && !bone.isBone) bone = bone.parent;
+  root.traverse((o) => { if (!body && o.isSkinnedMesh && o.skeleton.bones.includes(bone)) body = o; });
+  if (!body) return null;
+  const { skeleton, bindMatrix } = body, at = skeleton.bones.indexOf(bone);
+  const toBind = bindMatrix.clone().invert().multiply(skeleton.boneInverses[at].clone().invert())
+    .multiply(bone.matrixWorld.clone().invert()).multiply(mesh.matrixWorld);
+  const geometry = mesh.geometry.clone().applyMatrix4(toBind), n = geometry.attributes.position.count;
+  const index = new Uint16Array(n * 4), weight = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { index[i * 4] = at; weight[i * 4] = 1; }
+  geometry.setAttribute('skinIndex', new THREE.BufferAttribute(index, 4));
+  geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4));
+  const skinned = new THREE.SkinnedMesh(geometry, mesh.material);
+  skinned.name = mesh.name;
+  skinned.bind(skeleton, bindMatrix);
+  return skinned;
+}
+
 export class FarCrowd {
   constructor(scene, templates, capacity) {
     this.capacity = capacity;
@@ -88,8 +108,10 @@ export class FarCrowd {
         set.frames.push([clip, time]);
       }
     }
+    root.updateMatrixWorld(true);
     root.traverse((source) => {
-      if (!source.isSkinnedMesh || (tpl.scan && source.name !== FAR_SCAN)) return;
+      if (source.isMesh && !source.isSkinnedMesh) source = carried(source, root);
+      if (!source?.isSkinnedMesh || (tpl.scan && source.name !== FAR_SCAN)) return;
       if (tpl.adults && (source.userData.crowdDetail !== 2 || /^(Eyes|Eyebrows) compact$/.test(source.name))) return;
       const { skeleton, bindMatrix } = source;
       let rig = rigs.find((r) => r.bind.equals(bindMatrix) && r.skeleton.bones.length === skeleton.bones.length

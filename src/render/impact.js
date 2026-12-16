@@ -29,7 +29,7 @@ export function impactEffects(scene, quality) {
         const tangent=(R()-.5)*strength*.46, out=.3+R()*strength*.17;
         const water=R()<wet*.65;
         Object.assign(bit,{
-          x:p.x, y:car.y+.32+R()*.35, z:p.z, floor:car.y+.042,
+          x:p.x, y:(p.y ?? car.y+.5)-.18+R()*.35, z:p.z, floor:car.y+.042,
           vx:n.x*out+n.z*tangent+car.vx*.09, vz:n.z*out-n.x*tangent+car.vz*.09,
           vy:.5+R()*Math.sqrt(strength)*.86, a:R()*6.28, spin:(R()-.5)*30,
           life:water ? .38+R()*.32 : 1.2+R()*1.4, size:.017+R()*.041,

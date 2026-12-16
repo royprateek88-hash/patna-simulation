@@ -1,3 +1,4 @@
+import { registerPoles } from '../../world/streetlight-impact.js';
 // Patna Junction (PNBE): the real railway station and the streets around it, as a playable place.
 // Location module: { id, name, subtitle, osm, spawn, loadData, build(scene, ctx) -> world }.
 // The world answers the same questions main.js / player.js ask of src/realmap/index.js buildRealWorld:
@@ -185,6 +186,7 @@ export async function build(scene, ctx = {}) {
     W.obbs.push(o); return o;
   };
   W.near = (z) => W.grid.get(Math.floor(z / 20)) || [];
+  if (flyoverLampMeshes?.length) registerPoles(W,...flyoverLampMeshes,7.6,flyoverLamps);
   const updaters = [];
   const surfaces = [];   // heightAt(x, z, y) -> number | null
   let inCorridor = () => false;
@@ -251,7 +253,9 @@ export async function build(scene, ctx = {}) {
   await stage('Opening the forecourt', 4);
   // ---------- forecourt, stands, shops, hoardings, lamps ----------
   const fc = buildForecourt(scene, { W, PLACES, FRONT, AXIS, quality, onNight, streets: grade, allB, R: rng(77) });
-  for (const c of fc.colliders) addCollider(c);
+  for (const c of fc.colliders) if (!c.streetlight) addCollider(c);
+  const poles = fc.group.getObjectByName('plaza streetlamp poles');
+  if (poles) registerPoles(W,poles,fc.group.getObjectByName('plaza streetlamp heads'),8.6,fc.lampPos.slice(-poles.count));
   W.lampPos.push(...fc.lampPos);
   if (fc.update) updaters.push(fc.update);
   W.stallSpots.push(...(fc.stalls || []));

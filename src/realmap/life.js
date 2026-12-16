@@ -386,7 +386,15 @@ export function realLife(scene, world, quality = {}, paths = []) {
           im.castShadow = !caster && !part.wheel && !part.mat.transparent && tris > 400; im.receiveShadow = true; scene.add(im); meshes.push(im);
         }
         // v.loc: the row slot, moved out of reach when the parked car is taken (see W.takeParked)
-        W.sceneryRow(meshes, l.map((v) => (v.loc = new THREE.Vector3(v.x, v.y + 1, v.z))), bike ? 170 : 240);
+        const row = W.sceneryRow(meshes, l.map((v) => (v.loc = new THREE.Vector3(v.x, v.y + 1, v.z))), bike ? 170 : 240);
+        // A car knocked loose (vehicle-contact.js) moves its own instance.
+        if (!bike && row?.place) l.forEach((v, k) => {
+          v.row = { draw() {
+            v.loc.set(v.x, v.y + 1, v.z);
+            o.position.set(v.x, v.y + 0.02, v.z); o.rotation.set(0, v.yaw, 0); o.updateMatrix();
+            row.place(k, o.matrix);
+          } };
+        });
       }
     };
     W.autoStandVehicles = parked.filter(v=>v.key?.startsWith("parked:stand:")).length;
