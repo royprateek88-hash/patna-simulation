@@ -1,3 +1,4 @@
+import { OpenLane, polyPoints } from './lanes.js';
 // Use the mapped carriageways and bridge decks as traffic paths in the real-map world.
 import { rng } from '../core/geo.js';
 import { localStreetTraffic, trimCovered } from './bailey-road.js';
@@ -36,6 +37,24 @@ export function adoptTraffic(traffic, world) {
   traffic.stats.trimmedLocal = trimmed;
   const firstLocal = traffic.paths.length;
   traffic.paths.push(...local);
+  // Preserve all existing traffic lane IDs and allocations. Link decks are
+  // directed transit lanes, not additional spawn locations.
+  const seen=new Set();
+  for(const link of world.bridges?.links || []) {
+    if(link.foot || !link.y || !link.s || link.s.at(-1)<10 ||
+       link.embankment && /^Atal Path/i.test(link.n || '')) continue;
+    const key=link.id+':'+link.p[0]+':'+link.p.at(-1);
+    if(seen.has(key)) continue;
+    seen.add(key);
+    const len=link.s.at(-1);
+    for(const reverse of link.ow ? [link.ow===-1] : [false,true]) {
+      const points=polyPoints(link,reverse?len:0,reverse?0:len,link.ow?0:Math.min(1.45,link.hw*.45));
+      const lane=new OpenLane(points,link.n || 'Link '+link.id,false);
+      lane.localSpeed=8; lane.connector=true;
+      lane.mainJoins=link.joins.filter(j=>j[1]==='main').map(([i])=>link.p[i]);
+      traffic.paths.push(lane);
+    }
+  }
   traffic.byLane = traffic.paths.map(() => []);
   traffic.stats.zones = 0;
   traffic.buildZones();

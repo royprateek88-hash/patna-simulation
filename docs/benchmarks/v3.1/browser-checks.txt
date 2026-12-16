@@ -1,0 +1,24 @@
+impact-check-final
+PASS contact point, momentum, stacked decks, bounded debris and expiry { impact: 16, peak: 36 }
+living-contact-check-final
+{"hit":{"point":{"x":0,"y":1.06,"z":1.9900000000000002},"normal":{"x":0,"y":0,"z":-1},"closing":13,"impulse":16595.238095238095,"ma":1250,"mb":8200,"slip":0,"delta":13.276190476190477},"contacts":{"minor":1,"margin":1,"nearMiss":1,"physical":2,"damaging":1,"recovered":0},"angular":-0.3737907359334218}
+living-crew-check-final
+{"log":[[0,"pursue",10,"pull over","walk","10.04",148,845,1000],[2,"pursue",10,"pull over","walk","7.90",145,1073,1000],[4,"pursue",10,"pull over","walk","4.84",112,1106,1000],[6,"pursue",10,"pull over","walk","1.73",96,1122,1000],[8,"pursue",10,"pull over","stand","0.86",92,1126,1000],[10,"secure scene",10,"pull over","walk","2.24",89,1129,1000],[12,"secure scene",10,"pull over","walk","5.35",87,1131,1000],[14,"secure scene",10,"pull over","walk","8.28",87,1131,1000]],"crew":{"full":0,"blocked":0,"exits":1,"arrivals":1,"returns":1},"totals":{"crash":0,"violation":2,"pursuit":1,"rescue":0,"citation":1,"resolved":1,"expired":0,"unobserved":0,"escaped":0,"cancelled":0},"level":0,"returned":true}
+living-drive-route-final
+[{"diagnostic":null,"road":"Link 1079661669","medical":false,"entered":true,"drove":true,"maxStep":0.11289890562029653},{"diagnostic":null,"road":"Link 1206596811","medical":true,"entered":true,"drove":true,"maxStep":0.11289065021776423},{"diagnostic":null,"road":"Link 1206596801","medical":false,"entered":true,"drove":true,"maxStep":0.11290999045156329},{"diagnostic":null,"road":"Link 1206596792","medical":true,"entered":true,"drove":true,"maxStep":0.11291815070069629},{"diagnostic":null,"road":"Link 1206596770","medical":false,"entered":true,"drove":true,"maxStep":0.11291520515770746},{"diagnostic":null,"road":"Link 1206596745","medical":true,"entered":true,"drove":true,"maxStep":0.1129152647505992},{"diagnostic":null,"road":"Link 1206596742","medical":false,"entered":true,"drove":true,"maxStep":0.11291460688523049},{"diagnostic":null,"road":"Link 1206596741","medical":true,"entered":true,"drove":true,"maxStep":0.11291535680119887},{"diagnostic":null,"road":"JP Ganga Path","medical":false,"entered":true,"drove":true,"maxStep":0.11286545048860577},{"diagnostic":null,"road":"Link 1079661669","medical":true,"entered":true,"drove":true,"maxStep":0.11293103558957245},{"diagnostic":null,"road":"Link 1206596811","medical":false,"entered":true,"drove":true,"maxStep":0.11292936378022286},{"diagnostic":null,"road":"Link 1206596801","medical":true,"entered":true,"drove":true,"maxStep":0.14543983275240055}]
+living-player-check-final
+{
+  attempts: '[[{"phase":"reach","i":0,"side":-1,"drift":0},{"phase":"open","i":15,"side":-1,"drift":0},{"phase":"transfer","i":49,"side":-1,"drift":0},{"phase":"recover","i":84,"side":-1,"drift":0},{"phase":"close","i":121,"side":-1,"drift":0}],[{"phase":"reach","i":0,"side":-1,"drift":0},{"phase":"open","i":15,"side":-1,"drift":0},{"phase":"transfer","i":49,"side":-1,"drift":0},{"phase":"close","i":114,"side":-1,"drift":0}]]',
+  driven: 17.169352613011018,
+  walked: 3.0678231417953543,
+  rain: 0.7199999999999999,
+  active: 216,
+  level: 0,
+  decisions: 16139
+}
+living-sweep-check-final
+{"fraction":0.34076,"count":1,"cells":35703}
+living-world-integration-final
+{ id: 'sidewalk:-25:-4:2', pursuits: 1, boarded: 1, steps: 15 }
+medical
+{"log":[[0,"return",10,"accident",null,null,147,845,1000],[2,"return",6,"accident",null,null,144,1073,1000],[4,"assist",5,"accident","walk","3.51",112,1106,1000],[6,"assist",5,"accident","stand","0.85",96,1122,1000],[8,"assist",5,"accident","stand","0.85",92,1126,1000],[10,"secure scene",5,"accident","walk","1.37",89,1129,1000],[12,"secure scene",5,"accident",null,null,86,1131,1000],[14,"secure scene",5,"accident",null,null,86,1131,1000],[16,"secure scene",5,"accident",null,null,85,1132,1000]],"crew":{"full":0,"blocked":0,"exits":1,"arrivals":1,"returns":1},"totals":{"crash":1,"violation":1,"pursuit":0,"rescue":1,"citation":0,"resolved":1,"expired":0,"unobserved":0,"escaped":0,"cancelled":0},"level":0,"returned":true}

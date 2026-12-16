@@ -9,7 +9,7 @@ import { circleOBB, sameLevel, vehicleBox, PavementGrid, separatePedestrian } fr
 // Everyone on Ganga Path is a small agent: stand a while (looking around), walk somewhere that fits
 // where they are (promenade, railing, ghat steps, the sand, the water's edge, the city footpath),
 // flee from speeding cars and fights, get knocked down, get up, fight back.
-const R = rng(4242);
+const R = rng(4242 ^ (Number(new URLSearchParams(globalThis.location?.search).get('simSeed')) >>> 0));
 const rr = (a, b) => a + R() * (b - a);
 const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const RIVER = Math.PI / 2;   // yaw that faces the Ganga (+x); avatars face +z at yaw 0
@@ -261,6 +261,7 @@ export class Crowd {
   }
   // choose the next thing to do when a stand / walk finishes
   decide(p) {
+    if (p.service || p.boarding) { p.mode='stand'; p.timer=.5; return; }
     const LIM = C.ROAD_END - 20, g = p.g, near = C.GHATS.find((q) => Math.abs(p.z - q.z) < 70);
     const go = (pts, spd) => { p.path = pts; p.mode = 'walk'; if (spd) p.v = spd; };
     const stand = (a, b, yaw) => {
@@ -279,6 +280,7 @@ export class Crowd {
       return go([{ x: p.x + ax * sg * d, z: p.z + az * sg * d }], rr(1.2, 1.5));
     }
     if (this.envDecide(p, go, stand)) return;
+    if (this.living?.choose(p,stand)) return;
     const sitBack = () => { p.mode = 'sit'; p.timer = 1e9; };
     if (p.phone && R() < 0.75) return stand(15, 50, p.look);
     if (p.mode !== 'walk' && !p.path.length && p.act !== 'idle' && !p.phone) p.act = 'idle';
@@ -417,6 +419,11 @@ export class Crowd {
   }
 
   personality(p) {
+    if (this.living && !p.personality) {
+      const a=this.living.pedestrian(p).traits;
+      const type=a.fear>.78?'nervous':a.awareness>.65?'curious':a.confidence>.65?'confident':a.patience<.3?'impatient':'calm';
+      p.personality=[type,.91+.21*a.urgency,a.awareness,2+2*a.patience];
+    }
     return p.personality ||= PERSONALITIES[Math.abs(Math.round(p.z * 73 + p.x * 43)) % PERSONALITIES.length];
   }
   panic(x, z, r, except) {
@@ -665,7 +672,7 @@ export class Crowd {
     const frameDt = dt, tick = this.simTick = (this.simTick || 0) + 1;
     this.simStats ||= { run: 0, skipped: 0 };   // sim14: people simulated / skipped (cumulative)
     for (const p of this.people) {
-      if (Math.abs(p.z - focus.z) > 230 || Math.abs(p.x - focus.x) > 210) continue;
+      if (!p.service && (Math.abs(p.z - focus.z) > 230 || Math.abs(p.x - focus.x) > 210)) continue;
       // sim14: distance-tiered simulation. Calm people past SIM_NEAR m think and move every 2nd frame, past
       // SIM_MID m every 4th, with the time they skipped (at those distances a 15-30 Hz step is under a pixel).
       const localThreats = hazards.get(threatCell(p.x, p.z)) || EMPTY;
@@ -722,7 +729,7 @@ export class Crowd {
           p.mode = 'flee'; p.timer = 1.4; p.fx = fx / l; p.fz = fz / l;
         }
       }
-      const mapped = !!W.pedestrianRoadAt;
+      const mapped = !p.service && !p.boarding && !!W.pedestrianRoadAt;
       const movingAcross = p.mode === 'crossing';
       const calmInRoad = ['stand', 'watch', 'sit', 'follow', 'walk', 'crossWait'].includes(p.mode);
       const inRoad = mapped && (calmInRoad || movingAcross || p.mode === 'flee') &&

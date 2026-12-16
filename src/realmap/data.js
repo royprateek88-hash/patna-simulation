@@ -1,3 +1,5 @@
+import { delivery } from '../core/delivery.js';
+import { unpackBoxes } from './box-packing.js';
 import { joinRajpath } from './ashok-rajpath.js';
 import { isUnifiedCity } from '../locations/geography.js';
 // Loads the baked OSM corridor (assets/osm/, built by tools/osm/build.mjs) and answers spatial
@@ -71,7 +73,18 @@ export async function loadOSM(base = BASE, streamStreets = false) {
       }
       manifest.tiles=[...tiles.values()];
     }
-    const [bounds, info, clusters] = await Promise.all([packed(manifest.overview, chunkBase), packed(manifest.city, chunkBase), packed(manifest.clusters, chunkBase)]);
+    async function boxes(name) {
+      const prefix = '../city/buildings/';
+      const release = unified && name?.startsWith(prefix) && delivery.boxes?.[name.slice(prefix.length)];
+      if (release) {
+        try {
+          const data = await packed(prefix + release, chunkBase);
+          if (data) return unpackBoxes(new Uint8Array(data));
+        } catch { /* A stale deployment may still have the original index. */ }
+      }
+      return packed(name, chunkBase);
+    }
+    const [bounds, info, clusters] = await Promise.all([boxes(manifest.overview), packed(manifest.city, chunkBase), boxes(manifest.clusters)]);
     if (!bounds || !info) throw new Error('Missing district overview');
     return { manifest, clusters: new Int32Array(clusters), bounds: new Int32Array(bounds), info: JSON.parse(new TextDecoder().decode(info)) };
   };

@@ -1,13 +1,14 @@
 // Circle and oriented footprint tests shared by walking, driving and traffic.
 // A prop can sit above a service lane or below a flyover. Callers with a
 // known body height supply it. Unbounded walls keep their 2D behaviour.
-export function circleOBB(px, pz, r, o, out = {}, y, height = 1.8) {
+export function circleOBB(px, pz, r, o, out, y, height = 1.8) {
   if (y !== undefined && (y > o.top || y + height < o.bottom)) return null;
   const dx = px - o.x, dz = pz - o.z;
   const u = dx * o.c - dz * o.s, w = dx * o.s + dz * o.c;
   const cu = Math.max(-o.hw, Math.min(o.hw, u)), cw = Math.max(-o.hl, Math.min(o.hl, w));
   const nu = u - cu, nw = w - cw, d2 = nu * nu + nw * nw;
   if (d2 >= r * r) return null;
+  if (out === undefined) out = {};
   // The oriented box is only a broad phase for irregular buildings.
   if (o.footprint) return circleFootprint(px, pz, r, o.footprint, out);
   let pu, pw;

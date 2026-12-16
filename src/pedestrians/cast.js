@@ -1,17 +1,23 @@
+import { delivery } from '../core/delivery.js';
+import { loadModels } from '../core/model-pack.js';
 import { officerBlink } from './officer-face.js';
 import * as THREE from 'three';
 
 const paletteMaterials = new WeakMap();
 
-export async function loadPedestrianCast(root, loader, loadMotion, { adults = false } = {}) {
+export async function loadPedestrianCast(root, loader, loadMotion, { adults = false, group = 'all' } = {}) {
   const folder = new URL(adults ? 'assets/pedestrians/adults/' : 'assets/pedestrians/', root);
   const response = await fetch(new URL('roster.json', folder));
   if (!response.ok) throw new Error('Pedestrian roster could not be loaded');
   const rawEntries = await response.json();
-  const entries = rawEntries.filter((e) => e.role !== 'student' && !/^campus-/.test(e.id));
+  const entries = rawEntries.filter(e => e.role !== 'student' && !/^campus-/.test(e.id) &&
+    (group === 'all' || (e.role === 'police') === (group === 'patrol')));
+  const files = adults ? delivery.adults : delivery.pedestrians;
+  const release = group === 'patrol' ? files?.patrol : group === 'all' && files?.patrol ? null : files;
   const [motion, models] = await Promise.all([
-    loadMotion(new URL('motion.bin.gz', folder)),
-    Promise.allSettled(entries.map(({ id }) => loader.loadAsync(new URL(id + '.glb', folder).href))),
+    release ? loadMotion(new URL(release.motion, folder)).catch(() => loadMotion(new URL('motion.bin.gz', folder)))
+      : loadMotion(new URL('motion.bin.gz', folder)),
+    loadModels(folder, entries.map(e => e.id), loader, release?.models, false, files),
   ]);
   const sharedTextures = new Map();
   return models.flatMap((result, i) => {
@@ -79,15 +85,18 @@ export function selectAppearance(person, cast, legacyCount, roll) {
   const role = rawRole || (person.zone === 'keeper' ? 'vendor' : person.zone === 'jog' ? 'everyday'
     : roll < .16 ? 'elder' : roll < .42 ? 'office' : roll < .54 ? 'vendor' : 'everyday');
   const gender = [2, 4].includes(person.tpl) ? 0 : 1;
-  const officer = role === 'police' && person.sidewalk?.post && cast.find(model => model.checkpoint);
+  const officer = role === 'police' && (person.sidewalk?.post || person.service) && cast.find(model => model.checkpoint);
   let eligible = officer ? [officer] : cast.filter((model) => !model.checkpoint && model.role === role && (rawRole || model.gender === gender));
+  // A fast relocation may beat the patrol download. Keep the same fully
+  // dressed checkpoint rig for that person's lifetime, never swap a visible actor.
+  if (!eligible.length && role === 'police') eligible = cast.filter(model => model.checkpoint);
   if (!eligible.length) eligible = cast.filter((model) => model.role === 'everyday' && model.gender === gender);
   if (!eligible.length) eligible = cast.filter((model) => model.role === role);
   if (!eligible.length) eligible = cast.filter((model) => model.role !== 'police');
   if (!eligible.length) return;
   const model = eligible[Math.floor(person.ph * eligible.length) % eligible.length];
   const index = Math.min(model.palettes.length - 1, Math.floor(roll * 11) % model.palettes.length);
-  person.visualTpl = legacyCount + cast.indexOf(model);
+  person.visualTpl = model.templateIndex ?? (legacyCount + cast.indexOf(model));
   person.role = model.role;
   person.palette = model.palettes[index];
   person.appearance = model.name + '-' + (index + 1);

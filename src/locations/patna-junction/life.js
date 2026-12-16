@@ -279,7 +279,7 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
       switch (p.zone) {
         case 'pass': {
           const r = R();
-          if (a.kind === 'fore' && r < 0.3) { const [x, z] = entrance(); go([{ x, z }]); p.zone = 'enter'; return true; }
+          if (a.kind === 'fore' && r < (p.mind ? .12+.38*p.mind.traits.urgency : .3)) { const [x, z] = entrance(); go([{ x, z }]); p.zone = 'enter'; return true; }
           if (r < 0.5) { stand(2, 10); return true; }
           const [x, z] = randIn(a); go([{ x, z }]); return true;
         }
@@ -321,6 +321,7 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
       const p = { districtLayout: layout, zone, x, z, y: standAt(x, z, (ctx.baseY || 0)+2), yaw: o.yaw ?? rr(-Math.PI, Math.PI), mode: 'stand', spd: 0, v: rr(1.1, 1.5), timer: rr(0, 6), path: [], hp: 3, area: a, ar: a.kind, tpl: R() < 0.28 ? WOMEN[(R() * 2) | 0] : MEN[(R() * MEN.length) | 0], lx: x, lz: z, keep: rr(0, 0.22), ...o };   // keep: a station is busy at every hour (crowd.js envTick)
       if (W.pedestrianRoadAt?.(x, z, p.y)) return;
       if (a.kind === 'fore' && zone !== 'keeper' && list.some(q => (x-q.x)**2+(z-q.z)**2 < .55**2)) return;
+      p.citizen='junction:'+areas.indexOf(a)+':'+zone+':'+list.length;
       list.push(p); return p;
     };
     const n = Math.round(a.area * a.density * (quality.low ? 0.5 : 1));
@@ -361,7 +362,8 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
       }
     }
     for (const p of list) crowd.initPerson(p, W);
-    crowd.people.push(...list); crowd.groups.push(...groups);
+    for (const p of list) if (!crowd.living?.fares.reserved(p.citizen)) crowd.people.push(p);
+    crowd.groups.push(...groups);
     crowd.envFresh = true;
   }
 

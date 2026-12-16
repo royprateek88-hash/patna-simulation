@@ -1,0 +1,8 @@
+{ seconds: 1800, decisions: 1091464, msPerStep: 0.0200313734537037 }
+Living world checks passed
+PASS portal routing, deck separation, detour, disconnected fallback, regional handoff, outcomes, schedules, crew
+PASS optional obstacle contract, immobilisation, parallel lane diversion and reopening
+PASS reserve on road 62 with 48 patrols
+PASS long corridor dispatch from feeder and local handover
+PASS directed 259-turn chain, stacked road, closures, single-seat identity, travel time, damage, suspension and resolution accounting
+PASS deferred work under overload, ordered obstacle candidates, portal thresholds and cycles

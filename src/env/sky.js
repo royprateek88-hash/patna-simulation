@@ -1,3 +1,5 @@
+import { delivery } from '../core/delivery.js';
+import { unpackReflection } from './reflection-bytes.js';
 import * as THREE from 'three';
 
 // rx-light: afternoon sun of the baked Poly Haven sky (qwantani_afternoon_puresky): 40.9 deg up, WSW.
@@ -327,10 +329,16 @@ export function bakeDayEnvironment(renderer, sky, uniforms, ground) {
 
 export async function loadSkyLighting() {
   const entries = await Promise.all(['dusk', 'night'].map(async stage => {
-    const response = await fetch(url(stage, '.env.gz'));
-    if (!response.ok) throw new Error('Missing sky lighting for ' + stage);
-    const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
-    const data = new Uint16Array(await new Response(stream).arrayBuffer());
+    async function read(source) {
+      const response = await fetch(source);
+      if (!response.ok) throw Error('Missing sky lighting for ' + stage);
+      const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+      return new Response(stream).arrayBuffer();
+    }
+    const original = async () => new Uint16Array(await read(url(stage, '.env.gz')));
+    const pack = delivery.reflections?.[stage];
+    const data = pack ? await read(new URL('../../assets/hdri/' + pack, import.meta.url))
+      .then(buffer => unpackReflection(new Uint8Array(buffer))).catch(original) : await original();
     const texture = new THREE.DataTexture(data, 384, 512, THREE.RGBAFormat, THREE.HalfFloatType);
     texture.mapping = THREE.CubeUVReflectionMapping;
     texture.minFilter = texture.magFilter = THREE.LinearFilter;

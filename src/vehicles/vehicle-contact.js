@@ -1,3 +1,5 @@
+import {promoteCrash} from './rigid-body.js';
+import {queueDent} from './damage.js';
 // Oriented body contacts. The traffic controller owns lane cars until a
 // substantial impulse puts one into its existing free-moving wreck state.
 import { Vector3, Quaternion } from 'three';
@@ -108,7 +110,9 @@ function record(c, other, speed, sign) {
   c.impactContact = { x: pt.x, y: pt.y, z: pt.z };
 }
 
-export function resolveVehicles(c, other) {
+const massOf = c => c.dyn?.mass ?? (c.type === 'bike' ? 220 : dynamicsFor(c.type,c.variant).mass);
+
+export function resolveVehicles(c, other, world) {
   if (c === other || !other.dims) return;
   const range = (c.dims.L + other.dims.L) * 0.7;
   if (Math.abs(c.x - other.x) > range || Math.abs(c.z - other.z) > range) return;
@@ -133,8 +137,11 @@ export function resolveVehicles(c, other) {
   velocity(other, rb, vb);
   va.sub(vb);
   const closing = -va.dot(normal);
-  const ma = c.dyn.mass,
-    mb = other.dyn?.mass ?? (other.type === 'bike' ? 220 : dynamicsFor(other.type, other.variant).mass);
+  const ma = massOf(c), mb = massOf(other);
+  const laneCar = c.lane !== undefined && !c.rigid && !c.parked;
+  if (laneCar && closing<=0) return;
+  if (laneCar && !c.wreck && closing>3.5)
+    c.wreck={vx:Math.sin(c.yaw)*c.speed,vz:Math.cos(c.yaw)*c.speed,w:0,t:0};
   const movable = other.rigid || other.wreck || (other.lane !== undefined && !other.parked && closing > 3.5);
   const share = movable ? mb / (ma + mb) : 1;
   const correction = depth + 0.001;
@@ -148,6 +155,19 @@ export function resolveVehicles(c, other) {
   }
   if (closing <= 0) return;
   if (movable && !other.rigid && !other.wreck) other.wreck = { vx: vb.x, vz: vb.z, w: 0, t: 0 };
+  // Nearby multi-wheel traffic uses the same tensor, angular impulse and
+  // tyre solver as the player. Distant crashes keep the planar approximation.
+  const ground=world?.dispatch?.police?.world;
+  if (closing>3.5 && ground?.heightAt && world.focus) {
+    for(const v of [c,other]) {
+      if (!v.wreck || v.rigid || v.lane===undefined || v.type==='bike' || v.type==='auto' ||
+          Math.hypot(v.x-world.focus.x,v.z-world.focus.z)>160) continue;
+      v.dyn=v.laneDynamics ||= dynamicsFor(v.type,v.variant);
+      promoteCrash(v);
+      const arm=v===c?ra:rb;
+      arm.y+=v.dims.H*.41-v.rigid.h;
+    }
+  }
   const restitution = Math.min(0.22, closing * 0.06, 2.3 / closing);
   const j =
     ((1 + restitution) * closing) /
@@ -162,6 +182,15 @@ export function resolveVehicles(c, other) {
   }
   apply(c, ra, 1 / ma);
   if (movable || !other.parked) apply(other, rb, -1 / mb);
-  record(c, other, closing, 1);
+  for(const v of [c,other]) if(v.rigid && v.wreck) {
+    v.wreck.vx=v.vx;v.wreck.vz=v.vz;v.wreck.w=v.rigid.omega.y;v.wreck.t=0;
+  }
+  if (!laneCar) record(c, other, closing, 1);
   if (other.rigid) record(other, c, closing, -1);
+  if(closing>=3.5 && impulse.length()/Math.min(ma,mb)>=2) {
+    queueDent(c,pt,normal,closing);
+    queueDent(other,pt,normal,closing,-1);
+  }
+  if (world) world.contact(c,other,pt,normal,closing,impulse.length(),ma,mb,slip);
+  return true;
 }

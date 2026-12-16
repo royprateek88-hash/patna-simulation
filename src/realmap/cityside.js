@@ -1,3 +1,4 @@
+import { delivery } from '../core/delivery.js';
 // The city side of the real JP Ganga Path, from the outer parapet down and inland:
 //  - building specs and landmark tints (PMCH, Collectorate, NIT Patna, Science College), Golghar footprint
 //  - the embankment slope as bare mud with dense shrubs and small trees (no lawn)
@@ -644,7 +645,9 @@ export async function loadCityLandmark(file, name) {
     const url = new URL('../../assets/models/landmarks/' + file + '.glb', import.meta.url);
     const isGolghar = file === 'golghar';
     if (isGolghar) url.searchParams.set('v', 'arched-gates-rail');
-    const [{ scene }, wall] = await Promise.all([
+    const finalModel = isGolghar && delivery.golghar
+      ? await gltfLoader.loadAsync(new URL(delivery.golghar, url).href).catch(() => null) : null;
+    const [{ scene }, wall] = finalModel ? [finalModel, null] : await Promise.all([
       gltfLoader.loadAsync(url.href),
       isGolghar ? loadGolgharWall() : null,
     ]);
@@ -655,8 +658,13 @@ export async function loadCityLandmark(file, name) {
       o.castShadow = o.receiveShadow = true;
       o.material.vertexColors = o.geometry.hasAttribute('color');
       if (o.material.envMapIntensity !== undefined) o.material.envMapIntensity = 0.78;
-      if (wall && o.material.name === 'weathered_lime' && o.material.map && o.material.normalMap) {
-        applyGolgharWall(o.material, wall);
+      if (isGolghar && o.material.name === 'weathered_lime' && o.material.map && o.material.normalMap) {
+        if (wall) applyGolgharWall(o.material, wall);
+        if (finalModel) {
+          o.material.map.anisotropy = o.material.normalMap.anisotropy = 8;
+          o.material.normalScale.setScalar(.6);
+          o.material.roughness = .91;
+        }
       }
     });
     return scene;

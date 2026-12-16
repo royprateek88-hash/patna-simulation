@@ -1,0 +1,1935 @@
+--- a/src/audio/index.js
++++ b/src/audio/index.js
+@@ -335,6 +335,11 @@
+   }
+   crash(impact, point) { if (impact >= 2) this.play('crash', point, Math.min(1, impact * .126)); }
+ 
++  ambientHorn(v) {
++    const sample = this.samples.get(HORN_FILES[v.type] || 'horn_auto');
++    if (sample && this.on && !this.paused && this.ctx?.state==='running') this.play('horn',v,.3,sample);
++  }
++
+   horn(vehicle) {
+     // the first key press can be H itself: the context it just woke is still starting, so honk once it runs
+     if (this.on && !this.paused && ['suspended', 'interrupted'].includes(this.ctx?.state) && !this.hornWaiting) {
+--- a/src/gameplay/player.js
++++ b/src/gameplay/player.js
+@@ -669,8 +669,8 @@
+       if (b) apply(b, off);
+     }
+     if (this.rigid) {
+-      for (const v of traffic.near(this.x, this.z, 16)) resolveVehicles(this,v);
+-      for (const v of others) resolveVehicles(this,v);
++      for (const v of traffic.near(this.x, this.z, 16)) resolveVehicles(this,v,traffic.living);
++      for (const v of others) resolveVehicles(this,v,traffic.living);
+       return;
+     }
+     const a = vehicleBox(this), b = {};
+--- a/src/gameplay/police.js
++++ b/src/gameplay/police.js
+@@ -108,12 +108,12 @@
+ 
+   // The shared graphics belong to the police fleet. A loan vehicle only
+   // borrows its two plaques for the shift, including on animated doors.
+-  markBolero(model) {
++  markBolero(model, medical=false) {
+     const {W,H,L} = model.dims;
+-    const map = this.livery ||= signTexture(['बिहार पुलिस','BIHAR POLICE'],{
+-      w:512,h:208,bg:'#13345c',font:i=>i?'bold 66px Arial':'bold 66px "Kohinoor Devanagari","Noto Sans Devanagari",Arial'
++    const map = this[medical?'medicalLivery':'livery'] ||= signTexture(medical?['एम्बुलेंस','AMBULANCE']:['बिहार पुलिस','BIHAR POLICE'],{
++      w:512,h:208,bg:medical?'#af1b21':'#13345c',font:i=>i?'bold 66px Arial':'bold 66px "Kohinoor Devanagari","Noto Sans Devanagari",Arial'
+     });
+-    const doorLabel = this.doorLabel ||= new THREE.MeshStandardMaterial({map,roughness:.66,polygonOffset:true,polygonOffsetFactor:-1});
++    const doorLabel = this[medical?"medicalLabel":"doorLabel"] ||= new THREE.MeshStandardMaterial({map,roughness:.66,polygonOffset:true,polygonOffsetFactor:-1});
+     const labels = [];
+     model.group.updateMatrixWorld(true);
+     for (const side of [-1,1]) {
+@@ -128,7 +128,7 @@
+       if (!surface) continue;
+       const plaque = new THREE.Mesh(this.labelPlane ||= new THREE.PlaneGeometry(.67,.27),doorLabel);
+       plaque.rotation.y = side*Math.PI/2;
+-      plaque.name = 'Bihar Police door';
++      plaque.name = medical?'Medical response door':'Bihar Police door';
+       plaque.position.set(model.body.worldToLocal(surface.point).x + side*.025,y,z);
+       model.body.add(plaque);
+       model.doors.get(side)?.pivot.attach(plaque);
+@@ -137,7 +137,7 @@
+     return labels;
+   }
+ 
+-  createUnit() {
++  createUnit(service='player') {
+     const pcol = new THREE.Color(0xe3e6e6);
+     const model = new PlayerVehicle(this.scene,'suv','Bolero',{ traffic:true, patrol:true, detailed:false, paint:pcol });
+     const { W,H,L } = model.dims;
+@@ -152,7 +152,7 @@
+       mesh.position.set(side*W*.162,.095,0); mount.add(mesh); lights.push(mat);
+     }
+     model.body.add(mount);
+-    this.markBolero(model);
++    this.markBolero(model,service==='medical');
+     const driver = occupants('Bolero','suv',model.dims,this.units.length)[0];
+     const seat = driver && new THREE.Group();
+     if (driver) {
+@@ -162,7 +162,7 @@
+     }
+     model.group.visible = false;
+     const unit = { model, seat, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 };
+-    this.units.push(unit);
++    if (service==='player') this.units.push(unit);
+     return unit;
+   }
+ 
+--- a/src/locations/patna-junction/life.js
++++ b/src/locations/patna-junction/life.js
+@@ -279,7 +279,7 @@
+       switch (p.zone) {
+         case 'pass': {
+           const r = R();
+-          if (a.kind === 'fore' && r < 0.3) { const [x, z] = entrance(); go([{ x, z }]); p.zone = 'enter'; return true; }
++          if (a.kind === 'fore' && r < (p.mind ? .12+.38*p.mind.traits.urgency : .3)) { const [x, z] = entrance(); go([{ x, z }]); p.zone = 'enter'; return true; }
+           if (r < 0.5) { stand(2, 10); return true; }
+           const [x, z] = randIn(a); go([{ x, z }]); return true;
+         }
+@@ -321,6 +321,7 @@
+       const p = { districtLayout: layout, zone, x, z, y: standAt(x, z, (ctx.baseY || 0)+2), yaw: o.yaw ?? rr(-Math.PI, Math.PI), mode: 'stand', spd: 0, v: rr(1.1, 1.5), timer: rr(0, 6), path: [], hp: 3, area: a, ar: a.kind, tpl: R() < 0.28 ? WOMEN[(R() * 2) | 0] : MEN[(R() * MEN.length) | 0], lx: x, lz: z, keep: rr(0, 0.22), ...o };   // keep: a station is busy at every hour (crowd.js envTick)
+       if (W.pedestrianRoadAt?.(x, z, p.y)) return;
+       if (a.kind === 'fore' && zone !== 'keeper' && list.some(q => (x-q.x)**2+(z-q.z)**2 < .55**2)) return;
++      p.citizen='junction:'+areas.indexOf(a)+':'+zone+':'+list.length;
+       list.push(p); return p;
+     };
+     const n = Math.round(a.area * a.density * (quality.low ? 0.5 : 1));
+@@ -361,7 +362,8 @@
+       }
+     }
+     for (const p of list) crowd.initPerson(p, W);
+-    crowd.people.push(...list); crowd.groups.push(...groups);
++    for (const p of list) if (!crowd.living?.fares.reserved(p.citizen)) crowd.people.push(p);
++    crowd.groups.push(...groups);
+     crowd.envFresh = true;
+   }
+ 
+--- a/src/main.js
++++ b/src/main.js
+@@ -34,6 +34,8 @@
+ import { CHECK_SPEED } from './realmap/checkpoints.js';
+ import { CockpitArms } from './vehicles/cockpit-arms.js';
+ import { Arrest } from './gameplay/arrest.js';
++import { LivingWorld } from './sim/living-world.js';
++import { attachInspector } from './sim/inspector.js';
+ import { Police } from './gameplay/police.js';
+ import { Z_BLACK, addPlates } from './vehicles/scorpio-s11.js';
+ import { randomPlate } from './vehicles/plates.js';
+@@ -331,6 +333,8 @@
+ if (unified) traffic.signals = citySignals(scene, traffic, world);
+ if (REAL) hud.minimap = (px, pz, heading, tr, pk) => world.drawMinimap(hud.mg, hud.mapSize, px, pz, heading, tr, pk);
+ const sound = new Sound(camera, world, quality);
++const living = REAL && Q.get('living')!=='0' ? new LivingWorld(traffic,crowd,police,ENV,quality,sound) : null;
++if (living && (Q.has('ai') || Q.has('debug'))) attachInspector(living,Q.has('ai'));
+ 
+ // env-life: lights, crowd presence / weather behaviour, traffic and grip follow ENV
+ const city = createCityLife({ world, traffic, crowd, weather, envtest: Q.has('envtest') });
+@@ -1356,6 +1360,7 @@
+     o.x = person.x; o.y = person.y; o.z = person.z;
+     obstacles.push(o);
+   }
++  living?.update(t,dt,focus,obstacles,solidCars,sceneCars);
+   traffic.update(dt, obstacles, focus);
+   restoreVehicles(focus);
+   weather.splash(dt, { car, carActive: mode === 'car', walker, traffic, renderer });   // [wet] tyre spray
+@@ -1406,6 +1411,8 @@
+   };
+   if (!captureFocus) threat(car.x, car.y, car.z, car.dims.W, Math.abs(car.speed), car.vx || 0, car.vz || 0, mode === 'car', car.dims, car.yaw);
+   life.threats(threats);
++  if (living) for (const u of living.dispatch.pool) if (u.active && u.speed>2)
++    threat(u.x,u.y,u.z,u.dims.W,u.speed,Math.sin(u.yaw)*u.speed,Math.cos(u.yaw)*u.speed,false,u.dims,u.yaw);
+   for (const v of traffic.near(focus.x, focus.z, 105, threatNear)) {
+     if (!REAL && (Math.abs(v.x) <= 9 || Math.abs(v.y) >= 3)) continue;
+     // only moving traffic can frighten anyone: parked and queued cars are not threats
+@@ -1448,7 +1455,7 @@
+     const warning = police.approach ? (police.approach.name || 'Check post') + ' · ' +
+       (police.level ? 'Pull over' : CHECK_SPEED + ' km/h') + ' · ' + police.approachDistance + ' m' : '';
+     hud.wanted(police.level, police.status, police.progress, police.reason, warning, police.detail);
+-    sound.siren(career?.priority || police.nearest,focus,camS.yaw,t);
++    sound.siren(career?.priority || police.nearest || living?.dispatch.siren,focus,camS.yaw,t);
+   }
+   if (started) career?.update(dt);
+   world.update(t, dt);
+@@ -1513,6 +1520,7 @@
+ }
+ function drawFrame(dt = t - presentedTime, alpha = 1) {
+   if (fullmap.open) return;
++  living?.present?.();
+   presentedTime = t;
+   const live = !cameraInStep;
+   if (live) {
+@@ -1850,6 +1858,7 @@
+   // Interactive starts can continue with the base cast. Deterministic
+   // captures still wait for the full roster when the network is slow.
+   const wait = Q.has('capture') ? 8000 : 300;
++  living?.dispatch.prepare();
+   await Promise.race([castReady, new Promise(resolve => setTimeout(resolve, wait))]);
+ }
+ if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) {
+@@ -1867,10 +1876,10 @@
+ bootMark('prewarmed');
+ if (Q.has('capture') || Q.has('debug')) {
+   // deterministic stepping for headless checks (?debug exposes the same handles during normal play)
+-  window.__step = (dt, keysDown = [], draw = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); step(dt,draw); };
++  window.__step = (dt, keysDown = [], draw = true, present = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); step(dt,draw,present); };
+   window.__advance = advanceSimulation;
+   window.__press = (c) => once.add(c);
+-  window.__game = { scene, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
++  window.__game = { scene, living, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
+     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
+     city, ENV, sun, post, sound, get pacing() { return { limited, halfRate, refresh, renderScale, budget: quality.budget }; },
+     setSceneryFocus(point) {
+--- a/src/pedestrians/cast.js
++++ b/src/pedestrians/cast.js
+@@ -79,7 +79,7 @@
+   const role = rawRole || (person.zone === 'keeper' ? 'vendor' : person.zone === 'jog' ? 'everyday'
+     : roll < .16 ? 'elder' : roll < .42 ? 'office' : roll < .54 ? 'vendor' : 'everyday');
+   const gender = [2, 4].includes(person.tpl) ? 0 : 1;
+-  const officer = role === 'police' && person.sidewalk?.post && cast.find(model => model.checkpoint);
++  const officer = role === 'police' && (person.sidewalk?.post || person.service) && cast.find(model => model.checkpoint);
+   let eligible = officer ? [officer] : cast.filter((model) => !model.checkpoint && model.role === role && (rawRole || model.gender === gender));
+   if (!eligible.length) eligible = cast.filter((model) => model.role === 'everyday' && model.gender === gender);
+   if (!eligible.length) eligible = cast.filter((model) => model.role === role);
+--- a/src/pedestrians/sidewalks.js
++++ b/src/pedestrians/sidewalks.js
+@@ -248,7 +248,7 @@
+       const look = poi?.role === 'shop' ? heading(node, poi) : heading(node, node[next]);
+       const role = poi?.role === 'police' && R() < .32 ? 'police' : poi?.role === 'office' && R() < .57 ? 'office' : undefined;
+       const p = { x: node.x, z: node.z, y: this.height(node.x, node.z), yaw: look, look, role, v: 1.03 + R() * .52,
+-        zone: 'sidewalk', ar: node.verge ? 'sidewalk' : 'city', busy: places.length ? .85 : .42, cityWalk: true, chunk: key, sidewalk: node, footward: next, mode: 'stand', path: [], spd: 0, hp: 3,
++        zone: 'sidewalk', ar: node.verge ? 'sidewalk' : 'city', busy: places.length ? .85 : .42, cityWalk: true, citizen: key + ':' + assigned.length, chunk: key, sidewalk: node, footward: next, mode: 'stand', path: [], spd: 0, hp: 3,
+         shop: poi?.role === 'shop' ? poi : null, timer: .3 + R() * (poi?.role === 'shop' ? 12 : 3) };
+       if (R() < .17) p.act = 'phoneI';
+       crowd.initPerson(p);
+@@ -264,6 +264,7 @@
+       mate.look = heading(mate, p);
+     }
+     for (const p of assigned) {
++      if (crowd.living?.fares.reserved(p.citizen)) continue;
+       if ((!arrival || distance(arrival, p) > 75) && crowd.shouldDefer?.(p)) { p.away = true; p.envSeen = true; crowd.away.push(p); }
+       else crowd.people.push(p);
+     }
+--- a/src/people/crowd.js
++++ b/src/people/crowd.js
+@@ -9,7 +9,7 @@
+ // Everyone on Ganga Path is a small agent: stand a while (looking around), walk somewhere that fits
+ // where they are (promenade, railing, ghat steps, the sand, the water's edge, the city footpath),
+ // flee from speeding cars and fights, get knocked down, get up, fight back.
+-const R = rng(4242);
++const R = rng(4242 ^ (Number(new URLSearchParams(globalThis.location?.search).get('simSeed')) >>> 0));
+ const rr = (a, b) => a + R() * (b - a);
+ const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+ const RIVER = Math.PI / 2;   // yaw that faces the Ganga (+x); avatars face +z at yaw 0
+@@ -261,6 +261,7 @@
+   }
+   // choose the next thing to do when a stand / walk finishes
+   decide(p) {
++    if (p.service || p.boarding) { p.mode='stand'; p.timer=.5; return; }
+     const LIM = C.ROAD_END - 20, g = p.g, near = C.GHATS.find((q) => Math.abs(p.z - q.z) < 70);
+     const go = (pts, spd) => { p.path = pts; p.mode = 'walk'; if (spd) p.v = spd; };
+     const stand = (a, b, yaw) => {
+@@ -279,6 +280,7 @@
+       return go([{ x: p.x + ax * sg * d, z: p.z + az * sg * d }], rr(1.2, 1.5));
+     }
+     if (this.envDecide(p, go, stand)) return;
++    if (this.living?.choose(p,stand)) return;
+     const sitBack = () => { p.mode = 'sit'; p.timer = 1e9; };
+     if (p.phone && R() < 0.75) return stand(15, 50, p.look);
+     if (p.mode !== 'walk' && !p.path.length && p.act !== 'idle' && !p.phone) p.act = 'idle';
+@@ -417,6 +419,11 @@
+   }
+ 
+   personality(p) {
++    if (this.living && !p.personality) {
++      const a=this.living.pedestrian(p).traits;
++      const type=a.fear>.78?'nervous':a.awareness>.65?'curious':a.confidence>.65?'confident':a.patience<.3?'impatient':'calm';
++      p.personality=[type,.91+.21*a.urgency,a.awareness,2+2*a.patience];
++    }
+     return p.personality ||= PERSONALITIES[Math.abs(Math.round(p.z * 73 + p.x * 43)) % PERSONALITIES.length];
+   }
+   panic(x, z, r, except) {
+@@ -665,7 +672,7 @@
+     const frameDt = dt, tick = this.simTick = (this.simTick || 0) + 1;
+     this.simStats ||= { run: 0, skipped: 0 };   // sim14: people simulated / skipped (cumulative)
+     for (const p of this.people) {
+-      if (Math.abs(p.z - focus.z) > 230 || Math.abs(p.x - focus.x) > 210) continue;
++      if (!p.service && (Math.abs(p.z - focus.z) > 230 || Math.abs(p.x - focus.x) > 210)) continue;
+       // sim14: distance-tiered simulation. Calm people past SIM_NEAR m think and move every 2nd frame, past
+       // SIM_MID m every 4th, with the time they skipped (at those distances a 15-30 Hz step is under a pixel).
+       const localThreats = hazards.get(threatCell(p.x, p.z)) || EMPTY;
+@@ -722,7 +729,7 @@
+           p.mode = 'flee'; p.timer = 1.4; p.fx = fx / l; p.fz = fz / l;
+         }
+       }
+-      const mapped = !!W.pedestrianRoadAt;
++      const mapped = !p.service && !p.boarding && !!W.pedestrianRoadAt;
+       const movingAcross = p.mode === 'crossing';
+       const calmInRoad = ['stand', 'watch', 'sit', 'follow', 'walk', 'crossWait'].includes(p.mode);
+       const inRoad = mapped && (calmInRoad || movingAcross || p.mode === 'flee') &&
+--- a/src/realmap/bailey-road.js
++++ b/src/realmap/bailey-road.js
+@@ -341,7 +341,7 @@
+       for (const [v, home] of borrowed) {
+         const win = windows.get(v.lane);
+         const ahead = win && v.s < win.hi + 50 && v.s > win.lo - 65;
+-        if (ahead || v.wreck || v.jacked || (v.active && !jumped && traffic.inView(v))) {
++        if (ahead || (!jumped && v.mind?.pursuit && win) || v.wreck || v.jacked || (v.active && !jumped && traffic.inView(v))) {
+           if (win) win.count++;
+           continue;
+         }
+@@ -351,7 +351,7 @@
+       // Classify once per refresh instead of repeating visibility tests for every vacancy.
+       idle.length = spare.length = 0;
+       for (const v of eligible) {
+-        if (borrowed.has(v) || v.wreck || v.jacked || v.rank > traffic.densFor(v)) continue;
++        if (borrowed.has(v) || v.mind?.pursuit || v.wreck || v.jacked || v.rank > traffic.densFor(v)) continue;
+         if (!v.active) idle.push(v);
+         else if ((v.x - focus.x) ** 2 + (v.z - focus.z) ** 2 > 90000 && !traffic.inView(v)) spare.push(v);
+       }
+--- a/src/realmap/neighbourhood.js
++++ b/src/realmap/neighbourhood.js
+@@ -38,6 +38,7 @@
+     lane.bikesOnly = streetWidth(road)<5.8;
+     lane.localSpeed = lane.bikesOnly ? 3.8 : 4.6;
+     lane.residential = true;
++    if (!road.ow && !lane.bikesOnly && streetWidth(road)>=6.4) lane.borrow=offset;
+     lane.general = true;
+     return lane;
+   };
+--- /dev/null
++++ b/src/sim/behaviour.js
+@@ -0,0 +1,69 @@
++// A reactive tree compiled once. Leaves return true when they own this tick.
++// Higher priority guards interrupt ongoing actions without allocating node state.
++const selector=(...nodes)=>(sim,v,m,t)=> {
++  for (const node of nodes) if (node(sim,v,m,t)) return true;
++  return false;
++};
++const sequence=(...nodes)=>(sim,v,m,t)=> {
++  for (const node of nodes) if (!node(sim,v,m,t)) return false;
++  return true;
++};
++import { enter, distance, level } from './minds.js';
++
++export const priority=selector(
++  sequence((sim,v)=>v.wreck || v.jacked || v.mech?.drivable===false, (sim,v,m,t)=>{
++    m.cap=0; enter(m,'disabled',t); return true;
++  }),
++  sequence((sim,v,m,t)=>m.hold>t, (sim,v,m)=>{ m.cap=0; return true; }),
++  sequence((sim,v,m)=>m.lod!==2,selector(
++    (sim,v,m,t)=>{
++      const physics=sim.traffic.physics;
++      if (!physics?.obstaclesNear) return false;
++      const fx=Math.sin(v.yaw), fz=Math.cos(v.yaw);
++      let gap=Infinity;
++      for (const o of physics.obstaclesNear(v.x,v.z,40,sim.obstacles)) {
++        if (!level(v,o)) continue;
++        const dx=o.x-v.x,dz=o.z-v.z, d=dx*fx+dz*fz;
++        const c=Math.abs(Math.cos(o.yaw-v.yaw)),s=Math.abs(Math.sin(o.yaw-v.yaw));
++        if (d<=0 || Math.abs(dx*fz-dz*fx)>v.dims.W*.5+o.hw*c+o.hl*s+.25) continue;
++        gap=Math.min(gap,d-o.hl*c-o.hw*s-v.dims.L*.5);
++      }
++      if (gap===Infinity) return false;
++      const path=sim.traffic.paths[v.lane];
++      if (!path.residential) sim.dispatch.nav.blocked.set(path,{s:v.s+gap,until:t+1});
++      m.cap=Math.sqrt(Math.max(0,6*(gap-2)));
++      if (path.mainline && path.adjacent>=0 && gap>6) enter(m,'yield',t);
++      else enter(m,'road blocked',t);
++      return true;
++    },
++    (sim,v,m,t)=>{
++      if (v.leadKind!=='obs' || !v.lead || v.lead.dims || v.gap>=8+6*m.traits.awareness) return false;
++      m.cap=Math.max(0,(v.gap-2)*.68);
++      enter(m,'yield to pedestrian',t);
++      return true;
++    },
++    (sim,v,m,t)=>{
++      for (const u of sim.dispatch.pool) {
++        if (!u.active || !u.job || u.job.target===v || !level(v,u) || distance(v,u)>48) continue;
++        if (!sim.traffic.shouldYield(v,u)) continue;
++        m.cap=sim.traffic.paths[v.lane].mainline?7:3;
++        enter(m,'yield',t);
++        return true;
++      }
++      return false;
++    },
++    (sim,v,m,t)=>{
++      const e=sim.events.closest(v,18+25*m.traits.awareness,'crash');
++      if (!e || (e.x-v.x)*Math.sin(v.yaw)+(e.z-v.z)*Math.cos(v.yaw)<=-3) return false;
++      m.cap=2+distance(v,e)*.16;
++      m.recent=e.id;
++      enter(m,'slow for incident',t);
++      return true;
++    },
++    (sim,v,m,t)=>{
++      if (!(v.stopT>0) && !v.rainStop) return false;
++      enter(m,v.rainStop?'shelter':'roadside stop',t);
++      return true;
++    }
++  ))
++);
+--- /dev/null
++++ b/src/sim/dispatch.js
+@@ -0,0 +1,325 @@
++import { Regional } from './regional.js';
++import { Navigation } from './navigation.js';
++import { Crew } from './interactions.js';
++import { distance, level, mind, enter, excess } from './minds.js';
++
++// The player pursuit controller owns its own fleet, reports and wanted level.
++// Ambient units share the vehicle factory and physical obstacle queries only.
++export class Dispatch {
++  constructor(traffic,police,events,crowd) {
++    this.traffic=traffic;
++    this.police=police;
++    this.events=events;
++    this.pool=[];
++    this.near=[];
++    this.block=[];
++    this.next=0;
++    this.nav=new Navigation(traffic);
++    this.regional=new Regional(traffic,events,this.nav);
++    this.crew=new Crew(crowd,police);
++    this.visits=new Map();
++    this.scored=new Map();
++    this.candidates=[];
++    this.sightings=0;
++    this.coverage={checks:0,close:0,overspeed:0,obstructed:0};
++  }
++  create(medical) {
++    const unit=this.police.createUnit(medical?'medical':'patrol');
++    unit.medical=medical;
++    unit.mind=mind('service:'+this.pool.length);
++    this.pool.push(unit);
++    return unit;
++  }
++  prepare() {
++    // Build the marked shells while the cast is loading. No vehicle cloning,
++    // decal raycasts or driver geometry construction in a live dispatch.
++    if (!this.pool.length) {
++      this.create(false);
++      this.create(false);
++      this.create(true);
++    }
++  }
++  witness(v) {
++    for (const u of this.pool) {
++      if (!u.active || u.medical || !level(u,v) || distance(u,v)>32+u.mind.traits.awareness*32) continue;
++      if ((v.x-u.x)*Math.sin(u.yaw)+(v.z-u.z)*Math.cos(u.yaw)>-12 && this.police.canReach(u,v)) return true;
++    }
++    for (const post of this.police.world?.cityPosts || []) {
++      const p=post.agent;
++      if (p && !p.away && p.hp>0 && p.mode==='stand' && distance(p,v)<38 && this.police.canReach(p,v)) return true;
++    }
++    return false;
++  }
++  spawn(at,medical,focus,obstacles) {
++    const path=at.path || this.traffic.paths[at.lane];
++    if (!path || path.bikesOnly || path.residential || path.len<100) return;
++    let u=this.pool.find(q=>!q.active && q.medical===medical);
++    if (!u && this.pool.filter(q=>q.medical===medical).length>=(medical?1:2)) return;
++    const pose={dims:u?.dims || {W:2,L:4.7,H:2.1}};
++    for (const behind of [78,114,159,205]) {
++      if (path.open && at.s<behind) continue;
++      const s=path.wrap(at.s-behind);
++      path.sample(s,pose);
++      const d=distance(pose,focus);
++      if (d<55 || d>380 || (d<125 && this.traffic.inView(pose)) ||
++          !this.traffic.roomAt(pose,obstacles,2) || this.pool.some(q=>q.active && distance(q,pose)<9)) continue;
++      u ||= this.create(medical);
++      Object.assign(u,{x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw,pitch:pose.pitch,s,path,active:true,
++        speed:8,accel:0,steer:0,distance:0,job:null,jobId:0,stalled:0,followAt:0,checkAt:0,reachable:false});
++      u.model.group.visible=true;
++      return u;
++    }
++  }
++  assign(e,medical,focus,obstacles,t) {
++    let at=e.target || e, path=this.traffic.paths[at.lane];
++    // A neighbourhood slot can change roads while an incident is alive.
++    // Never send a response to the same lane index in another district.
++    if (!path || path.residential || path.bikesOnly || (!e.target && distance(path.sample(at.s,{}),at)>10)) {
++      const approach=this.police.closestRoute?.(at);
++      if (!approach) { e.failure='unmapped approach';return; }
++      const pose=approach.path.sample(approach.s,{});
++      if (distance(at,pose)>12 || !this.police.canReach(pose,at)) { e.failure='inaccessible approach';return; }
++      at=approach; path=approach.path;
++    }
++    if (e.target && path.open && path.len-at.s<Math.max(12,at.speed*2.5)) {
++      e.failure='insufficient intercept distance';return;
++    }
++    let u=this.pool.find(q=>q.active && !q.job && !q.progress && !q.person && q.medical===medical && q.path===path &&
++      this.traffic.rel(path,at.s-q.s)>0 && this.traffic.rel(path,at.s-q.s)<230);
++    if (!u && e.target && path.adjacent>=0) {
++      u=this.pool.find(q=>q.active && !q.job && !q.progress && !q.person && !q.medical && q.path===this.traffic.paths[path.adjacent] &&
++        distance(q,e.target)<60 && (e.target.x-q.x)*Math.sin(q.yaw)+(e.target.z-q.z)*Math.cos(q.yaw)>0);
++    }
++    let plan;
++    if (!u) {
++      for (const q of this.pool) {
++        if (!q.active || q.job || q.progress || q.medical!==medical || q.person || distance(q,at)>550) continue;
++        const r=this.nav.route(q.path,q.s,path,at.s,t);
++        if (r && r.cost<(plan?.cost ?? e.until-t)) { u=q; plan=r; }
++      }
++    }
++    // An observation alone is not a pursuit. Avoid dispatching a new
++    // vehicle after somebody already exiting a short mapped corridor.
++    if (!u && e.target && path.open && path.len-at.s<Math.max(45,at.speed*12)) {
++      e.failure='insufficient intercept distance';return;
++    }
++    u ||= this.spawn(at,medical,focus,obstacles);
++    if (!u) { e.failure=medical?'medical unavailable':'no reachable patrol'; return; }
++    e.failure=null;
++    u.plan=plan; u.lost=0; u.progress=0; u.retryAt=0; u.waiting=0;
++    u.job=e; u.jobId=e.id; u.checkAt=0;
++    e[medical?'medic':'police']=true;
++    if (e.target) {
++      e.target.mind.caution=t+22;
++      e.target.mind.pursuit=e.id;
++      e.phase='pursuit'; e.until=Math.min(e.start+72,t+50);
++      this.events.totals.pursuit++;
++    } else { e.phase='responding'; e.until=Math.max(e.until,Math.min(e.start+95,t+45)); }
++  }
++  observeSpeed(t) {
++    // Continued speeding can enter a patrol's field of view after it began.
++    // A historic red light or a completed merge cannot be witnessed retroactively.
++    for (const u of this.pool) {
++      if (!u.active || u.medical || u.job) continue;
++      this.coverage.checks++;
++      for (const v of this.traffic.near(u.x,u.z,64,this.near)) {
++        if (!v.active || v.parked || v.jacked || !v.mind || v.mind.ticket>t || !level(v,u)) continue;
++        const path=this.traffic.paths[v.lane];
++        this.coverage.close++;
++        const ratio=excess(path,v);
++        if (ratio<=1.1 || (ratio<1.4 && (!v.mind.fastSince || t-v.mind.fastSince<1.4))) continue;
++        this.coverage.overspeed++;
++        if (distance(v,u)>32+u.mind.traits.awareness*32 ||
++            (v.x-u.x)*Math.sin(u.yaw)+(v.z-u.z)*Math.cos(u.yaw)<-12) continue;
++        if (!this.police.canReach(u,v)) { this.coverage.obstructed++; continue; }
++        const e=this.events.active.find(q=>q.target===v && q.reason==='speeding') ||
++          this.events.publish('violation',v,t,1,'speeding');
++        if (e) { e.witnessed=true; this.sightings++; break; }
++      }
++    }
++  }
++  plan(t,focus,obstacles) {
++    this.observeSpeed(t);
++    for (const e of this.events.active) {
++      if (e.remote || e.phase==='clearing' || (e.target && !e.witnessed)) continue;
++      if (!e.target && (!e.reported && t-e.start<3 || distance(e,focus)>400)) continue;
++      if (!e.police) this.assign(e,false,focus,obstacles,t);
++      if (e.medical && !e.medic) this.assign(e,true,focus,obstacles,t);
++    }
++    // Cover the busiest under-served corridor first, avoiding a patrol
++    // stranded on a remote or stationary route monopolising coverage.
++    const idle=this.pool.filter(u=>u.active && !u.medical && !u.job && distance(u,focus)<170);
++    if (idle.length>=2 || (idle.length && t<12)) return;
++    const cars=this.traffic.near(focus.x,focus.z,165,this.near);
++    const scores=this.scored;
++    const candidates=this.candidates;
++    candidates.length=0;
++    for (const v of cars) {
++      const p=this.traffic.paths[v.lane];
++      if (!v.active || v.parked || v.wreck || !p || p.residential || p.bikesOnly || distance(v,focus)>165 ||
++          idle.some(u=>u.path===p)) continue;
++      let row=scores.get(p);
++      if (!row) {row={}; scores.set(p,row);}
++      if(row.tick!==t) {row.tick=t;row.score=0;row.v=v;candidates.push(row);}
++      row.score+=1+Math.min(1,v.speed/14);
++      if (v.s>row.v.s) row.v=v;
++    }
++    for (const r of candidates) r.score*=Math.min(1,(t-(this.visits.get(this.traffic.paths[r.v.lane]) ?? -90))/75);
++    candidates.sort((a,b)=>b.score-a.score);
++    for (let k=0;k<Math.min(5,candidates.length);k++) {
++      const v=candidates[k].v;
++      const unit=this.spawn(v,false,focus,obstacles);
++      if (unit) { this.visits.set(unit.path,t); break; }
++    }
++  }
++  drive(u,t,dt,obstacles) {
++    const path=u.path, e=u.job;
++    let speed=(path.localSpeed || 13)*(.84+u.mind.traits.skill*.16);
++    let state=u.medical?'return':'patrol';
++    if (e && e.id===u.jobId && e.until>t && e.phase!=='clearing') {
++      const at=e.target || e, d=distance(u,at);
++      state=e.target?'pursue':'respond';
++      speed=Math.min(23,speed*1.48+3);
++      if (e.target) {
++        u.lost=d>115 || !level(u,at) ? u.lost+dt : 0;
++        if (u.lost>7) { e.outcome='escaped'; e.until=t; }
++      }
++      if (d<36 && t>=u.checkAt) {
++        u.checkAt=t+.22;
++        u.reachable=this.police.canReach(u,at);
++      }
++      if (d<36 && level(u,at) && u.reachable) {
++        if (e.target) {
++          const m=at.mind;
++          const resistance=m.traits.aggression*.5+m.traits.confidence*.4+m.traits.urgency*.25;
++          const surrender=m.traits.compliance+m.traits.fear*.65+Math.min(.55,(t-e.start)*.025);
++          if (d<32 && (surrender>resistance || at.speed<.5)) {
++            if (!u.person) e.failure=d>=14?'intercept blocked':'awaiting stop';
++            m.hold=t+2; m.cap=0;
++            enter(m,'pull over',t);
++            if (at.speed<.3 && d<14) {
++              speed=0;
++              if (this.crew.approach(u,e,t,obstacles)) {
++              e.phase='clearing'; e.until=t+6;
++              m.ticket=t+100; m.hold=e.until;
++              this.events.totals.citation++;
++              e.outcome='citation';
++              }
++            }
++          } else if (d<35 && m.hold<=t) {
++            e.failure='driver evading';
++            m.evading=t+3; enter(m,'evade',t);
++          }
++          speed=Math.min(speed,at.speed+Math.max(0,d-8)*.65);
++        } else {
++          speed=Math.min(speed,Math.max(0,d-5)*.75);
++          if (d<(u.medical?18:8)) {
++            speed=0;
++            state=u.medical?'assist':'secure scene';
++            if (this.crew.approach(u,e,t,obstacles)) {
++            if (u.medical && !e.treated) { e.treated=true; this.events.totals.rescue++; }
++            if (!e.medical || e.treated) { e.phase='clearing'; e.outcome=e.treated?'treated':'secured'; e.until=t+7; }
++            }
++          }
++        }
++      }
++    } else if (e && e.id===u.jobId && e.until>t) {
++      state='secure scene'; speed=0;
++    } else {
++      u.job=null; u.jobId=0;
++      if (!u.progress) u.plan=null;
++    }
++    if (u.person && (!u.job || e.phase==='clearing')) this.crew.recall(u);
++    if (u.person) speed=0;
++    if (u.job && u.job.outcome==='escaped') speed=0;
++    if (!u.job && u.person?.returning && !u.person.path.length && distance(u,u.person)>2) {
++      u.person.mode='walk';u.person.path=[u.exit];
++    }
++    let edge=u.plan?.turns[0];
++    if (edge && edge.from-u.s<16) speed=Math.min(speed,edge.parallel?8:4);
++    if (u.job && !u.person && speed>2 && u.speed<.3) {
++      u.waiting+=dt;
++      if (u.waiting>7 && !u.progress) {
++        e.failure='blocked in traffic';
++        this.nav.blocked.set(path,{s:u.s+7,until:t+16});
++        const at=e.target || e;
++        const route=this.nav.route(path,u.s,this.traffic.paths[at.lane],at.s,t);
++        if(route) {u.plan=route;edge=route.turns[0];}
++        u.waiting=0;
++      }
++    } else u.waiting=0;
++    enter(u.mind,state,t);
++    if (!u.job && path.signals) for (const stop of path.signals) {
++      const d=stop.s-u.s-u.dims.L/2;
++      if (stop.phase!==2 && d>=0) speed=Math.min(speed,Math.max(0,d-.7)*.7);
++    }
++    // Brake behind the queue before reaching the geometric collision guard.
++    if (t>=(u.followAt || 0)) {
++      u.followAt=t+.15;
++      u.followSpeed=Infinity;
++      const fx=Math.sin(u.yaw), fz=Math.cos(u.yaw);
++      for (const car of this.traffic.near(u.x,u.z,45,this.near)) {
++        if (!level(u,car)) continue;
++        const dx=car.x-u.x,dz=car.z-u.z,ahead=dx*fx+dz*fz;
++        if (ahead<=0 || ahead>45 || Math.abs(dx*fz-dz*fx)>(u.dims.W+car.dims.W)*.48) continue;
++        const gap=ahead-(u.dims.L+car.dims.L)*.5-1.6;
++        const lead=Math.max(0,car.speed*Math.cos(car.yaw-u.yaw));
++        u.followSpeed=Math.min(u.followSpeed,Math.sqrt(Math.max(0,lead*lead+8*gap)));
++      }
++    }
++    speed=Math.min(speed,u.followSpeed);
++    this.block.length=0;
++    for (const o of obstacles) {
++      if (o!==u && Math.abs(o.x-u.x)<24 && Math.abs(o.z-u.z)<24) this.block.push(o);
++    }
++    const old=u.speed;
++    u.speed=Math.max(0,old+Math.max(-7*dt,Math.min(3*dt,speed-old)));
++    const s=path.wrap(u.s+(old+u.speed)*dt*.5);
++    if (path.open && s>=path.len-.05) u.speed=0;
++    const turning=edge && (u.progress || s>=edge.from);
++    const f=turning?Math.min(1,u.progress+u.speed*dt/Math.max(5,distance(edge.start,edge.end))):0;
++    const pose=turning?this.nav.turn(edge,f,u.v):path.sample(s,u.v);
++    pose.dims=u.dims;
++    if ((!turning || this.police.canReach(u,pose)) && this.traffic.roomAt(pose,this.block,.12,true)) {
++      u.distance+=distance(pose,u);
++      const turn=Math.sin(pose.yaw-u.yaw);
++      u.steer+=(Math.atan2(turn*u.dims.L*.65,Math.max(.07,u.speed*dt))-u.steer)*Math.min(1,8*dt);
++      Object.assign(u,pose); u.s=s;
++      if (turning) {
++        u.progress=f; u.s=edge.from;
++        if (f>=1) {
++          u.path=edge.dest; u.s=edge.to; u.plan.turns.shift(); u.progress=0;
++          this.nav.stats.transfers++;
++        }
++      }
++    } else u.speed=0;
++    u.accel=Math.max(-7,(u.speed-old)/dt);
++    u.braking=u.accel<-.6 || speed<1;
++    u.stalled=u.speed<.2 && !u.job?u.stalled+dt:0;
++    u.model.showTraffic(u,this.traffic.night,t);
++    for (let i=0;i<u.lights.length;i++) u.lights[i].emissiveIntensity=u.job && (Math.floor(t*6)%2===i)?3:.12;
++  }
++  update(t,dt,focus,obstacles,solids,scene) {
++    this.regional.update(t,focus);
++    if (t>=this.next) { this.next=t+.7; this.plan(t,focus,obstacles); }
++    this.siren=null;
++    for (const u of this.pool) {
++      if (!u.active) continue;
++      const d=distance(u,focus);
++      if (d>(u.job?650:470) || (((d>260 && !u.job) || u.stalled>15 || (u.path.open && u.s>=u.path.len-1)) && !this.traffic.inView(u))) {
++        if (u.job && u.job.id===u.jobId) {
++          u.job[u.medical?'medic':'police']=false;
++          if(u.job.target && u.job.phase==='pursuit') {u.job.outcome='escaped';u.job.until=t;}
++        }
++        this.crew.recall(u,true);
++        u.model.group.visible=u.active=false; u.job=u.path=null; continue;
++      }
++      obstacles.push(u); solids.push(u); scene.push(u);
++    }
++    for (const u of this.pool) if (u.active) {
++      this.drive(u,t,dt,obstacles);
++      if (u.job && dNearer(u,this.siren,focus)) this.siren=u;
++    }
++  }
++}
++function dNearer(u,other,focus) { return distance(u,focus)<(other?distance(other,focus):160); }
+--- /dev/null
++++ b/src/sim/fares.js
+@@ -0,0 +1,135 @@
++import { door } from './interactions.js';
++import { distance, enter, level } from './minds.js';
++
++// One extra seat per participating auto. Seat instance capacity is reserved
++// once at startup. Never keep a streamed sidewalk or avatar alive on a ride.
++export const MAX_FARES=8;
++export class Fares {
++  constructor(sim) {
++    this.sim=sim;
++    this.jobs=new Map();
++    this.riding=new Set();
++    this.arrivals=new Map();
++    this.boarded=0;
++    this.dropped=0;
++  }
++  reserved(key) {
++    const passenger=this.arrivals.get(key);
++    if (passenger && !this.sim.crowd.people.includes(passenger) && !this.sim.crowd.away.includes(passenger))
++      this.arrivals.delete(key);
++    return this.riding.has(key) || this.arrivals.has(key);
++  }
++  request(p,m,t) {
++    const station=p.area?.kind==='fore' && (p.zone==='pass' || p.zone==='wait');
++    if ((!station && p.zone!=='sidewalk') || !p.citizen || p.mode!=='stand' || p.role || p.shelter || p.inShelter ||
++        p.attention || m.traits.urgency<.43 || m.fare>t || m.hold>t || this.jobs.size>=MAX_FARES) return false;
++    const {traffic,near,dispatch}=this.sim;
++    for (const v of traffic.near(p.x,p.z,9,near)) {
++      if (v.type!=='auto' || !v.active || v.parked || v.jacked || v.wreck || v.plan || v.stopT>0 ||
++          v.seats.length>=3 || v.speed>4 || this.jobs.has(v) || !level(v,p)) continue;
++      const path=traffic.paths[v.lane];
++      if (!path.autoStand && !path.curbLane) continue;
++      const dx=p.x-v.x,dz=p.z-v.z;
++      const ahead=dx*Math.sin(v.yaw)+dz*Math.cos(v.yaw);
++      const side=dx*Math.cos(v.yaw)-dz*Math.sin(v.yaw);
++      if (ahead<-.4 || ahead>2+v.speed*.85 || side<.9 || side>3.6 || !dispatch.police.canReach(v,p)) continue;
++      const driver=this.sim.driver(v);
++      if (driver.hold>t || driver.fare>t || driver.state==='yield') continue;
++      this.jobs.set(v,{p,driver,until:t+5});
++      driver.cap=0; driver.hold=t+5; driver.fare=t+45;
++      p.timer=5; p.look=Math.atan2(-dx,-dz); m.fare=t+45; m.hold=t+5;
++      enter(m,'wait for auto',t);
++      enter(driver,'pickup',t);
++      return true;
++    }
++    return false;
++  }
++  release(v) {
++    const job=this.jobs.get(v);
++    if (!job) return;
++    if (job.p?.boarding) {
++      job.p.boarding=false;
++      job.p.mode='walk'; job.p.path=job.p.sidewalk?[job.p.sidewalk]:[];
++    }
++    if (job.seat) {
++      const i=v.seats.indexOf(job.seat);
++      if (i>=0) v.seats.splice(i,1);
++      this.riding.delete(job.key);
++    }
++    this.jobs.delete(v);
++  }
++  update(t) {
++    const {crowd,dispatch}=this.sim;
++    if (this.arrivals.size && t>=(this.pruneAt || 0)) {
++      this.pruneAt=t+3;
++      for (const [key,p] of this.arrivals) {
++        this.reserved(key);
++        if(p.boarding && (!p.path.length || distance(p,p.sidewalk)<.7 || t>p.mind.hold+3)) p.boarding=false;
++      }
++    }
++    for (const [v,job] of this.jobs) {
++      if (!v.active || v.mind!==job.driver || v.wreck) { this.release(v); continue; }
++      if (v.jacked) continue;
++      if (job.p) {
++        const p=job.p;
++        if (t>=job.until || (p.mode!=='stand' && !(p.boarding && p.mode==='walk')) || p.away || p.leaving || p.shelter || p.attention ||
++            job.driver.state!=='pickup') { this.release(v); continue; }
++        if (v.speed>.16 || distance(v,p)>3.7 || !level(v,p) || !dispatch.police.canReach(v,p)) continue;
++        const step=door(v,1,-.4);
++        if (distance(step,p)>.65) {
++          if (!p.boarding && dispatch.police.canReach(p,step)) {
++            p.boarding=true; p.path=[step]; p.mode='walk'; p.act='idle';
++          }
++          continue;
++        }
++        if (!job.enterAt) {
++          p.mode='stand'; p.act='crouch'; p.timer=.6; p.boarding=true;
++          job.enterAt=t+.42;
++          continue;
++        }
++        if (t<job.enterAt) continue;
++        const index=crowd.people.indexOf(p);
++        if (index<0) { this.release(v); continue; }
++        const x=v.seats.some(s=>!s.driver && s.x>0)?-.23:.23;
++        job.seat={who:p.tpl,batch:p.tpl*2,x,y:.79,z:-.49,scale:.90,driver:false};
++        v.seats.push(job.seat);
++        job.key=p.citizen;
++        this.arrivals.delete(job.key);
++        this.riding.add(job.key);
++        enter(p.mind,'ride',t);
++        job.mind=p.mind;
++        job.p=null; job.until=t+18;
++        crowd.people.splice(index,1);
++        this.boarded++;
++      } else if (t>=job.until && v.speed<4 && !v.plan && (t>=job.driver.hold || job.driver.state==='dropoff') && !v.stopT) {
++        job.until=t+1;
++        if (crowd.people.length>=crowd.layout.capacity-2) continue;
++        const q=crowd.nearby(v.x,v.z,v.y,6).find(p=>p.zone==='sidewalk' && p.sidewalk && !p.streetCrossing &&
++          distance(p.sidewalk,v)<4 && distance(p.sidewalk,v)>1.9 && distance(p,p.sidewalk)>1 &&
++          (!crowd.layout.cityWalkers || crowd.layout.cityWalkers.usable(p.sidewalk)) &&
++          dispatch.police.canReach(v,{x:p.sidewalk.x,z:p.sidewalk.z,y:p.y}));
++        if (!q) continue;
++        const node=q.sidewalk;
++        if (v.speed>.16) {
++          if (job.dropping && job.driver.hold>t) continue;
++          job.driver.hold=t+3; job.driver.cap=0; job.until=t+.4;
++          enter(job.driver,'dropoff',t);
++          job.dropping=true;
++        } else {
++          const step=door(v,1,-.4);
++          if (!dispatch.police.canReach(step,{x:node.x,y:q.y,z:node.z}) || distance(step,node)>3) continue;
++          const p={citizen:job.key,mind:job.mind,tpl:job.seat.who,...step,yaw:q.yaw,
++            zone:'sidewalk',ar:q.ar,busy:q.busy,cityWalk:true,chunk:q.chunk,sidewalk:node,
++            footward:q.footward,mode:'walk',path:[node],spd:0,hp:3,timer:1,v:1.2,boarding:true};
++          crowd.initPerson(p);
++          p.mind.fare=t+90; p.mind.hold=t+1;
++          enter(p.mind,'arrive',t);
++          crowd.people.push(p);
++          this.arrivals.set(job.key,p);
++          this.release(v);
++          this.dropped++;
++        }
++      }
++    }
++  }
++}
+--- /dev/null
++++ b/src/sim/inspector.js
+@@ -0,0 +1,50 @@
++import { axes, distance } from './minds.js';
++
++export function attachInspector(sim,visible) {
++  const box=document.createElement('pre');
++  box.style.cssText='position:fixed;top:12px;left:12px;z-index:5000;background:#08121cec;color:#d2fbe9;padding:14px;font:12px/1.45 monospace;max-width:92vw;max-height:82vh;overflow:hidden;pointer-events:none;white-space:pre-wrap';
++  document.body.append(box);
++  box.hidden=!visible;
++  window.addEventListener('keydown',e=>{
++    if (e.code==='F8' && !e.repeat) { box.hidden=!box.hidden; e.preventDefault(); }
++  });
++  let last=0,frames=0,decisions=0;
++  sim.present=()=>{
++    if (box.hidden || !sim.focus) return;
++    const now=performance.now();
++    frames++;
++    if (last && now-last<400) return;
++    const hz=last?1000/(now-last):0;
++    const drivers=sim.traffic.vehicles.filter(v=>v.active && !v.parked);
++    const people=sim.crowd.people, units=sim.dispatch.pool.filter(u=>u.active);
++    const counts={}, lod=[0,0,0,0];
++    const lines=['PATNA   /   WORLD AI    F8',
++      drivers.length+' drivers   '+people.length+' walkers   '+units.length+' units',
++      (frames*hz).toFixed(0)+' fps   AI '+sim.cost.toFixed(3)+' ms avg   '+sim.peak.toFixed(2)+' peak   '+Math.round((sim.decisions-decisions)*hz)+' decisions/s'];
++    for (const list of [drivers,people,units]) {
++      let close=null;
++      for (const v of list) {
++        const m=v.mind;
++        lod[m?.lod ?? (v.model?0:3)]++;
++        if (!m) continue;
++        counts[m.state]=(counts[m.state] || 0)+1;
++        if (!close || distance(v,sim.focus)<distance(close,sim.focus)) close=v;
++      }
++      if (close) {
++        const m=close.mind;
++        lines.push('',m.key+'   '+(m.occupation || 'service')+' / '+(m.goal || 'duty')+'   '+m.state+'   '+Math.round(distance(close,sim.focus))+'m',
++          axes.map(k=>k+' '+Math.round(100*m.traits[k])).join('  '));
++      }
++    }
++    lines.push('','LOD near / mid / far / waiting   '+lod.join(' / '),
++      Object.entries(counts).map(([s,n])=>s+' '+n).join('   '),
++      'Fares '+sim.fares.boarded+' boarded   '+sim.fares.dropped+' dropped   '+sim.fares.riding.size+' riding',
++      'Pursuits '+units.filter(u=>u.mind.state==='pursue').length+'   Events '+sim.events.active.length);
++    lines.push('Citations '+sim.events.totals.citation+'   Rescues '+sim.events.totals.rescue+'   Resolved '+sim.events.totals.resolved);
++    lines.push('Contact '+sim.contacts.physical+' / damage '+sim.contacts.damaging+' / near misses '+sim.contacts.nearMiss,
++      'Outcomes '+JSON.stringify(sim.events.outcomes));
++    for (const e of sim.events.active) lines.push('#'+e.id+' '+e.reason+' · '+e.phase+' · '+Math.ceil(e.until-sim.t)+'s');
++    box.textContent=lines.join('\n');
++    sim.peak=0; decisions=sim.decisions; last=now; frames=0;
++  };
++}
+--- /dev/null
++++ b/src/sim/interactions.js
+@@ -0,0 +1,78 @@
++import { distance, level } from './minds.js';
++
++// Door-side positions share the vehicle's local axes. Actors then move through
++// the normal crowd controller (walls, separation, foot placement and gait).
++export function door(v,side=1,ahead=.35) {
++  const r=(v.dims.W*.5+.5)*side, s=Math.sin(v.yaw), c=Math.cos(v.yaw);
++  return {x:v.x+c*r+s*ahead,y:v.y,z:v.z-s*r+c*ahead};
++}
++export class Crew {
++  constructor(crowd,police) {
++    this.crowd=crowd;
++    this.police=police;
++    this.near=[];
++    this.stats={full:0,blocked:0,exits:0,arrivals:0,returns:0};
++  }
++  clear(p,at,block) {
++    if (!this.police.canReach(p,at)) return false;
++    const occupied=v=>{
++      if(!v.dims || !level(v,p)) return false;
++      const x=p.x-v.x,z=p.z-v.z,c=Math.cos(v.yaw),s=Math.sin(v.yaw);
++      return Math.abs(x*c-z*s)<v.dims.W*.5+.31 && Math.abs(x*s+z*c)<v.dims.L*.5+.31;
++    };
++    return !block.some(occupied) && !this.crowd.living.traffic.near(p.x,p.z,9,this.near).some(occupied);
++  }
++  approach(u,e,t,block) {
++    if (!this.crowd.initPerson) return true;
++    if (u.speed>.32 || t<(u.retryAt || 0)) return false;
++    const at=e.target || e;
++    if (!u.person) {
++      u.retryAt=t+.5;
++      // Away agents occupy no instance. Counting them prevented crews from
++      // leaving the unit in streamed districts with a large dormant cast.
++      if (this.crowd.people.length>=this.crowd.layout.capacity-1) {
++        this.stats.full++;e.failure='active cast full';return false;
++      }
++      for (const side of [1,-1]) {
++        const start=door(u,side), goal=e.target?door(at,side):door({...at,dims:u.dims,yaw:u.yaw},side,-1.2);
++        if (!this.clear(start,u,block) || !this.clear(goal,start,block)) continue;
++        const p={...start,zone:'road',role:u.medical?'medic':'police',service:true,mode:'walk',
++          yaw:u.yaw,look:u.yaw,v:1.65,spd:0,path:[goal],timer:0,hp:3,pin:true};
++        this.crowd.initPerson(p);
++        this.crowd.people.push(p);
++        this.stats.exits++;e.failure='crew approach blocked';
++        u.person=p; u.exit=start; u.goal=goal; u.arrival=0;
++        if (u.seat) u.seat.visible=false;
++        return false;
++      }
++      this.stats.blocked++;e.failure='door obstructed';
++      return false;
++    }
++    const p=u.person;
++    if(p.hp<=0 || !level(p,at) || distance(p,u.goal)>1 || distance(p,at)>4) return false;
++    if(!u.arrival) {
++      u.arrival=t;
++      this.stats.arrivals++;
++      e.failure=null;
++      p.path.length=0;p.mode='stand';p.timer=6;
++      p.look=Math.atan2(at.x-p.x,at.z-p.z);
++      p.act=u.medical?'crouch':'talk';
++    }
++    return t-u.arrival>(u.medical?3.5:2);
++  }
++  recall(u,force=false) {
++    const p=u.person;
++    if (!p) return true;
++    if (!force && p.hp>0 && distance(p,u.exit)>.9 && this.crowd.people.includes(p)) {
++      if (!p.returning) { p.returning=true;p.mode='walk';p.path=[u.exit];p.act='idle'; }
++      return false;
++    }
++    const i=this.crowd.people.indexOf(p);
++    if (i>=0 && p.hp>0) this.crowd.people.splice(i,1);
++    if (u.seat) u.seat.visible=true;
++    p.pin=false; p.service=false;
++    if (!force && p.hp>0) this.stats.returns++;
++    u.person=null;
++    return true;
++  }
++}
+--- /dev/null
++++ b/src/sim/living-world.js
+@@ -0,0 +1,302 @@
++import { Routines } from './routines.js';
++import { priority } from './behaviour.js';
++import { Fares } from './fares.js';
++import { mind, enter, distance, level, excess, Incidents } from './minds.js';
++import { Dispatch } from './dispatch.js';
++
++const periods=[.19,.7,3.6];
++
++export class LivingWorld {
++  constructor(traffic,crowd,police,env,quality,sound) {
++    Object.assign(this,{traffic,crowd,env,quality,sound});
++    traffic.living=crowd.living=this;
++    if (traffic.physics) traffic.physics.mind=this;
++    this.obstacles=[];
++    this.events=new Incidents();
++    this.dispatch=new Dispatch(traffic,police,this.events,crowd);
++    this.routines=new Routines(env,traffic);
++    this.fares=new Fares(this);
++    this.memory=new Map();
++    this.near=[];
++    this.t=0;
++    this.collisionMs=0;
++    this.contacts={margin:0,nearMiss:0,physical:0,damaging:0,recovered:0};
++    this.trips=new Map();
++    this.horn=0;
++    this.cursor=[0,0];
++    this.cost=0;
++    this.peak=0;
++    this.decisions=0;
++    this.totalMs=0;
++    this.steps=0;
++  }
++  driver(v) {
++    if (v.mind) return v.mind;
++    const saved=this.trips.get(v.id);
++    if (saved && saved.until>this.t && distance(saved,v)<140 && level(saved,v)) {
++      this.trips.delete(v.id);
++      v.damageLevel=saved.damage;
++      v.mind=saved.mind;
++      v.mind.next=v.mind.hold=0;
++      v.mind.cap=Infinity;
++      return v.mind;
++    }
++    return v.mind=mind('driver:'+v.id+':'+(v.trip || 0));
++  }
++  pedestrian(p) {
++    if (p.mind) return p.mind;
++    const key=p.citizen || p.stateKey || ('walk:'+Math.round(p.x*10)+':'+Math.round(p.z*10)+':'+p.zone);
++    const m=p.mind=this.memory.get(key) || mind(key);
++    if (p.citizen || p.stateKey) {
++      this.memory.delete(key);
++      this.memory.set(key,m);
++      if (this.memory.size>2048) this.memory.delete(this.memory.keys().next().value);
++    }
++    return m;
++  }
++  violation(v,reason) {
++    const m=this.driver(v);
++    if (this.t<m.ticket || this.t<m.caution || v.jacked || v.wreck) return;
++    if (m.lastOffence>this.t && m.offence===reason) return;
++    m.lastOffence=this.t+22; m.offence=reason;
++    const e=this.events.publish('violation',v,this.t,1,reason);
++    if (e) {
++      e.witnessed=this.dispatch.witness(v);
++      if (e.witnessed) m.caution=this.t+22;
++    }
++  }
++  merge(v,indicated) {
++    if (v.speed<4 || v.jacked || v.wreck || !v.mind) return;
++    // A plan isn't a violation. Check the receiving lane after the body
++    // crosses its centre line, including the gap offered to a following car.
++    const path=this.traffic.paths[v.lane];
++    let unsafe=false;
++    for(const q of this.traffic.near(v.x,v.z,24,this.near)) {
++      if (q===v || !level(q,v) || q.lane!==v.lane || q.parked) continue;
++      const gap=this.traffic.rel(path,v.s-q.s)-(v.dims.L+q.dims.L)*.5;
++      if(gap>=0 && gap<Math.max(2,q.speed*.65) && q.speed>v.speed) {unsafe=true;break;}
++    }
++    if (unsafe || !indicated) this.violation(v,unsafe?'cut off':'unsignalled merge');
++  }
++  nearMiss(a,b) {
++    this.contacts.margin++;
++    if (a.speed-b.speed*Math.cos(a.yaw-b.yaw)<3) return;
++    const m=this.driver(a);
++    if (m.startle>this.t) return;
++    this.contacts.nearMiss++;
++    m.startle=this.t+4;
++    m.stress=Math.min(1,m.stress+.12);
++  }
++  contact(a,b,point,normal,closing,impulse,ma,mb,slip) {
++    this.contacts.physical++;
++    const delta=Math.max(impulse/ma,impulse/mb);
++    if (closing<3.5 || delta<2) return;
++    this.contacts.damaging++;
++    for (const v of [a,b]) if (v.lane!==undefined && !v.parked) {
++      const m=this.driver(v);
++      const dv=impulse/(v===a?ma:mb);
++      v.damageLevel=Math.min(1,(v.damageLevel || 0)+dv/16);
++      m.hold=this.t+Math.min(20,5+dv); m.caution=this.t+45; m.cap=0;
++      m.lastImpact={time:this.t,dv,damage:v.damageLevel};
++      enter(m,'accident',this.t);
++    }
++    const source=a.lane!==undefined?a:b;
++    if (source.lane===undefined) return;
++    const e=this.events.publish('crash',source,this.t,delta,'impact');
++    if (e) {
++      e.x=point.x; e.z=point.z;
++      e.hit={point:{x:point.x,y:point.y,z:point.z},normal:{x:normal.x,y:normal.y,z:normal.z},closing,impulse,ma,mb,slip,delta};
++      e.medical=delta>=5.8 || (delta>=3.8 && (a.type==='bike' || b.type==='bike'));
++      if (a.lane!==undefined && this.focus && distance(a,this.focus)<65) this.sound?.crash(closing,point);
++    }
++  }
++  recover(v,focus) {
++    if (v.mech?.drivable===false || v.wreck.t<20 || this.events.closest(v,18,'crash') || !focus) return false;
++    // A cleared vehicle can resume only where its existing body still fits the lane.
++    const path=this.traffic.paths[v.lane];
++    const q=path.sample(v.s,this.recoveryPose ||= {});
++    if (distance(q,v)<.6 && Math.cos(q.yaw-v.yaw)>.97 && level(q,v)) {
++      v.lat=(v.x-q.x)*Math.cos(q.yaw)-(v.z-q.z)*Math.sin(q.yaw)-v.latOff;
++      v.wreck=null; v.stuck=0; v.speed=0; v.hazard=false;
++      this.contacts.recovered++;
++      return true;
++    }
++    if (distance(v,focus)>36 && !this.traffic.inView(v)) {
++      v.wreck=null; v.hazard=false; this.traffic.hide(v); this.contacts.recovered++; return true;
++    }
++    return false;
++  }
++  retire(v) {
++    if (!v.mind) return;
++    const key=v.id;
++    if (v.damageLevel || v.mind.ticket>this.t || v.mind.lastImpact) {
++      this.trips.set(key,{damage:v.damageLevel,until:this.t+900,mind:v.mind,x:v.x,z:v.z,y:v.y});
++      if (this.trips.size>128) this.trips.delete(this.trips.keys().next().value);
++    }
++  }
++  // Safety and emergency branches preempt the discretionary utility selector.
++  drive(v,m,t,lod) {
++    const path=this.traffic.paths[v.lane], a=m.traits;
++    this.routines.update(v,m,t,true);
++    this.dispatch.nav.monitor(v,path,t);
++    const dt=m.last ? Math.min(5,t-m.last) : 0;
++    m.last=t;
++    m.cap=Infinity; m.runRed=false; m.squeeze=false;
++    const red=path.signals?.some(stop=>stop.phase===0 && stop.s>v.s && stop.s-v.s<10);
++    const queued=(v.lead && v.gap<16 || red) && v.speed<v.des*.63;
++    m.stress=Math.max(0,Math.min(1,m.stress+dt*(queued ? .12*(1.25-a.patience):-.085)));
++    const hour=this.env.time?.ist?.hour ?? 12;
++    const rush=(hour>=8 && hour<11) || (hour>=17 && hour<20);
++    const pressure=m.stress*.46+a.urgency*.26+a.aggression*.28+(rush ? .08:0);
++    const risk=pressure+.2*a.confidence-.46*a.compliance-.22*this.env.rain;
++    m.pace=m.ticket>t || m.caution>t ? .88:.92+pressure*.18+(risk>.65 ? .19:0);
++    if (m.evading>t) m.pace=1.12+.12*a.confidence;
++    else if (m.goal==='work' && !m.arrived) m.pace+=.06*a.urgency;
++    if (m.startle>t) m.pace*=.78;
++    m.spacing=1+.19*a.fear-.18*a.aggression+.13*(1-a.skill);
++    if (priority(this,v,m,t)) { m.dodge=0; return; }
++    if (lod===2) return enter(m,queued?'queue':'travel',t);
++    if (m.evading>t) return enter(m,'evade',t);
++    if (m.arrived && path.curbLane && !v.plan && t>(m.parkAfter || 0) && v.speed<3 && !queued && !red) {
++      m.parkAfter=t+300; m.hold=t+5+5*a.patience; m.cap=0;
++      return enter(m,'curb stop',t);
++    }
++    const mayPass=queued && !red && v.gap<12 && risk>.59 && t>m.ticket && t>m.caution;
++    if (mayPass && path.mainline && path.adjacent>=0 && !v.plan && v.cool<0 && path.straight(v.s,35)) {
++      m.squeeze=true;
++    }
++    // Only borrowed road space on mapped undivided, two-way neighbourhood streets.
++    if (path.borrow && v.type==='bike' && (mayPass || m.dodge>t)) {
++      const clear=this.traffic.near(v.x,v.z,29,this.near).every(q=>q===v || !level(v,q) ||
++        distance(v,q)>29 || Math.cos(q.yaw-v.yaw)>0);
++      if (!clear) m.dodge=0;
++      else if (m.dodge<=t && path.straight(v.s,20)) m.dodge=t+4;
++      if (v.lat + v.latOff < -path.borrow && m.dodge>t) this.violation(v,'wrong side');
++    }
++    if (queued && m.stress>.36 && a.patience<.55 && t>m.horn && t>this.horn && lod===0) {
++      this.horn=t+2; m.horn=t+11+14*a.patience;
++      this.sound?.ambientHorn(v);
++      this.crowd.hearHorn(v.x,v.y,v.z,t);
++    }
++    m.runRed=risk>.72 && m.stress>.5 && t>m.ticket && t>m.caution && v.gap>7;
++    if (excess(path,v)>1.1) {
++      m.fastSince ||= t;
++      if (t-m.fastSince>1.4) this.violation(v,'speeding');
++    } else m.fastSince=0;
++    enter(m,m.dodge>t?'borrow lane':m.squeeze?'overtake':queued?'queue':m.pace>1.13?'hurry':'travel',t);
++  }
++  walk(p,m,t,lod) {
++    this.routines.update(p,m,t,false);
++    if (p.service || p.away || p.leaving || p.exDriver || p.streetCrossing || p.mate || p.pin ||
++      (p.mode!=='stand' && p.mode!=='walk')) return enter(m,p.mode,t);
++    if (lod===2 || p.shelter || p.inShelter) return enter(m,p.shelter?'shelter':p.mode,t);
++    const a=m.traits, e=this.events.closest(p,12+27*a.awareness);
++    let siren;
++    for (const u of this.dispatch.pool) if (u.active && u.job && level(p,u) && distance(p,u)<24) { siren=u; break; }
++    const at=e ? e.target || e : siren;
++    if (!at && lod===0 && this.fares.request(p,m,t)) return;
++    if (e?.target && !e.witnessed && e.reason!=='speeding' && t-e.start>.65) return;
++    if (!at || (e && m.recent===e.id) || (!e && t<m.caution)) {
++      if (t>m.hold) enter(m,p.chat?'talk':p.phone?'phone':p.mode,t);
++      return;
++    }
++    if (!this.dispatch.police.canReach(p,at)) return;
++    m.recent=e?.id || 0; m.caution=t+6;
++    p.attention={x:at.x,z:at.z,respond:t+.1+.5*(1-a.awareness),until:t+3};
++    if (p.role==='police') {
++      if (e?.target && (t-e.start<.65 || (e.reason==='speeding' && excess(this.traffic.paths[e.target.lane],e.target)>1.1))) e.witnessed=true;
++      if (e) e.reported=true;
++      p.look=Math.atan2(at.x-p.x,at.z-p.z);
++      return enter(m,'observe incident',t);
++    }
++    if (p.role || (p.zone!=='sidewalk' && p.zone!=='keeper' && p.zone!=='wait' && p.zone!=='pass' && p.zone!=='stall')) return;
++    const fear=a.fear*(e?.medical?1.5:1)-distance(p,at)/45;
++    const help=e?.kind==='crash' && !e.reported?a.helpfulness+.25*a.confidence:0;
++    const watch=a.awareness+.3*a.confidence-.35*a.urgency;
++    if (p.sidewalk && fear>Math.max(.42,help,watch) && e?.kind==='crash') {
++      const node=p.sidewalk, dir=distance(node.prev || node,at)>distance(node.next || node,at)?'prev':'next';
++      p.footward=dir; p.path.length=0; p.mode='stand'; p.timer=.12;
++      m.hold=t+4;
++      return enter(m,'avoid',t);
++    }
++    if (Math.max(help,watch)<.43) return;
++    const call=help>watch;
++    if (call) e.reported=true;
++    m.hold=t+(call?6:2+a.awareness*3);
++    p.mode='stand'; p.timer=m.hold-t; p.look=Math.atan2(at.x-p.x,at.z-p.z);
++    p.act=call?'phoneI':'idle2';
++    enter(m,call?'call for help':'watch',t);
++  }
++  choose(p,stand) {
++    if (p.zone==='stall' && p.keeper && !p.keeper.away && !p.keeper.attention && !p.attention) {
++      const m=this.pedestrian(p);
++      if (m.errand<this.t && m.traits.patience>.36 && distance(p,p.keeper)<3) {
++        m.errand=this.t+35;
++        stand(3,7,Math.atan2(p.keeper.x-p.x,p.keeper.z-p.z));
++        p.keeper.look=Math.atan2(p.x-p.keeper.x,p.z-p.keeper.z);
++        p.keeper.act='serve'; p.act='talk';
++        m.hold=this.t+p.timer;
++        enter(m,'order',this.t);
++        return true;
++      }
++    }
++    if (p.zone!=='sidewalk' || p.mate || p.role || p.leaving || p.streetCrossing || p.shelter) return false;
++    const m=this.pedestrian(p), t=this.t, a=m.traits;
++    if (m.hold>t || m.errand>t) return false;
++    this.routines.update(p,m,t,false);
++    this.dispatch.nav.foot(p,m);
++    if (m.goal==='rest' && m.arrived) {
++      stand(12,25,p.look); p.act='idle2'; m.hold=t+p.timer;
++      enter(m,'rest',t);
++      return true;
++    }
++    const shop=p.shop && !p.didShop && distance(p,p.shop)<18 ? .75+.45*m.needs.hunger-a.urgency*.3:0;
++    const phone=.25+a.urgency*.47-a.awareness*.24;
++    const travel=.4+.2*a.urgency+.35*this.env.rain;
++    m.errand=t+28+35*a.patience;
++    if (travel>=Math.max(shop,phone)) return false;
++    const browse=shop>=phone;
++    stand(3,6,browse?Math.atan2(p.shop.x-p.x,p.shop.z-p.z):p.look);
++    if (browse) m.needs.hunger=0;
++    p.didShop=browse; p.act=browse?'talkI':'phoneI';
++    m.hold=t+p.timer;
++    enter(m,browse?'shop':'phone',t);
++    return true;
++  }
++  schedule(list,k,budget,focus,t) {
++    const n=list.length;
++    let i=this.cursor[k], scanned=0;
++    while (scanned++<Math.min(n,budget*6) && budget>0) {
++      if (i>=n) i=0;
++      const v=list[i++];
++      if (!k && (!v.active || v.parked)) continue;
++      if (v.mind?.next>t) continue;
++      const m=k?this.pedestrian(v):this.driver(v);
++      const d=distance(v,focus);
++      const relevant=m.hold>t || (this.events.active.length && this.events.closest(v,38));
++      const lod=relevant || d<80?0:d<210?1:2;
++      m.lod=lod;
++      m.next=t+periods[lod]*(1.12-.22*m.traits.awareness);
++      if (k) this.walk(v,m,t,lod);
++      else this.drive(v,m,t,lod);
++      budget--; this.decisions++;
++    }
++    this.cursor[k]=i;
++  }
++  update(t,dt,focus,obstacles,solids,scene) {
++    const start=performance.now();
++    this.t=t; this.focus=focus;
++    this.events.tick(t);
++    this.routines.background(t);
++    if(this.steps%600===0) for(const [key,trip] of this.trips) if(trip.until<=t) this.trips.delete(key);
++    if (this.fares.jobs.size || this.fares.arrivals.size) this.fares.update(t);
++    this.dispatch.update(t,dt,focus,obstacles,solids,scene);
++    const budget=this.quality.low || this.quality.budget>=2 || this.cost>.65?7:this.quality.balanced?13:20;
++    this.schedule(this.traffic.vehicles,0,budget,focus,t);
++    this.schedule(this.crowd.people,1,budget,focus,t);
++    const ms=performance.now()-start;
++    this.totalMs+=ms; this.steps++;
++    this.cost+=(ms-this.cost)*.05;
++    this.peak=Math.max(ms,this.peak);
++  }
++}
+--- /dev/null
++++ b/src/sim/minds.js
+@@ -0,0 +1,82 @@
++// Pure simulation data. Never retain a scene node or a streamed route in memory.
++export const axes = ['aggression','patience','awareness','confidence','skill','compliance','fear','urgency','helpfulness'];
++export function mind(key) {
++  let seed = 2166136261;
++  for (const c of key) seed = Math.imul(seed ^ c.charCodeAt(0),16777619);
++  const traits = {};
++  for (const axis of axes) {
++    seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
++    traits[axis] = seed / 4294967296;
++  }
++  return { key, traits, state:'observe', since:0, next:0, cap:Infinity, pace:1, spacing:1,
++    stress:0, last:0, recent:0, caution:0, hold:0, horn:0, fare:0, errand:0, ticket:0, dodge:0 };
++}
++export function enter(m,state,t) {
++  if (state !== m.state) { m.state = state; m.since = t; }
++}
++export const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
++// localSpeed is a routing/design speed, not a posted limit. Keep a
++// separate game threshold for enforcement, including low-speed aisles.
++export function excess(path,v) {
++  const limit=path.mainline ? 16.7 : path.autoStand ? 5.56 :
++    path.residential ? 6.94 : path.localSpeed ? Math.max(8.33,path.localSpeed) : 13.9;
++  return v.speed/limit;
++}
++export const level = (a,b) => Math.abs(a.y-b.y)<1.65;
++
++export class Incidents {
++  constructor(limit=16) {
++    this.free = Array.from({length:limit},()=>({}));
++    this.active = [];
++    this.serial = 0;
++    this.outcomes={};
++    this.history=[];
++    this.bySource={};
++    this.totals = { crash:0, violation:0, pursuit:0, rescue:0, citation:0, resolved:0, expired:0, unobserved:0, escaped:0, cancelled:0 };
++  }
++  publish(kind,v,t,severity,reason) {
++    if (!this.free.length || this.active.some(e=>e.kind===kind &&
++        (e.target===v || (level(e.target || e,v) && distance(e.target || e,v)<42)))) return;
++    const crash = kind==='crash', e = this.free.pop();
++    Object.assign(e,{ id:++this.serial, kind, reason, x:v.x,y:v.y,z:v.z,s:v.s,lane:v.lane,
++      start:t, outcome:null,hit:null,remote:false,arrival:0,failure:null, until:t+(crash?65:9), phase:'reported', medical:crash && severity>=8,
++      severity, treated:false, target:crash?null:v, identity:v.mind, witnessed:false, reported:false, police:false, medic:false });
++    this.active.push(e);
++    this.totals[kind]++;
++    this.bySource[reason]=(this.bySource[reason] || 0)+1;
++    return e;
++  }
++  tick(t) {
++    for (let i=this.active.length-1;i>=0;i--) {
++      const e=this.active[i], v=e.target;
++      if (v && (!v.active || v.mind!==e.identity || v.jacked || v.wreck)) {
++        e.outcome ||= v.wreck?'target crashed':v.jacked?'driver displaced':'target unloaded';
++        e.until=t;
++      }
++      if (t<e.until) continue;
++      const reason=e.outcome || e.failure || (v ? !e.witnessed?'no witness':e.police?'lost contact':'no patrol route':
++        e.medical && !e.medic?'medical unavailable':!e.police?'no scene route':'scene inaccessible');
++      const bucket=e.phase==='clearing'?'resolved':reason==='no witness'?'unobserved':
++        reason==='escaped'?'escaped':e.outcome?'cancelled':'expired';
++      this.totals[bucket]++;
++      this.outcomes[reason]=(this.outcomes[reason] || 0)+1;
++      this.history.push({id:e.id,kind:e.reason,reason,bucket,elapsed:t-e.start,hit:e.hit});
++      if(this.history.length>64) this.history.shift();
++      if (e.identity?.pursuit===e.id) e.identity.pursuit=0;
++      e.target=e.identity=null;
++      this.active.splice(i,1);
++      this.free.push(e);
++    }
++  }
++  closest(a,r,kind) {
++    let best;
++    for (const e of this.active) {
++      if (kind && e.kind!==kind) continue;
++      const at=e.target || e;
++      if (!level(a,at)) continue;
++      const d=distance(a,at);
++      if (d<r) { best=e; r=d; }
++    }
++    return best;
++  }
++}
+--- /dev/null
++++ b/src/sim/navigation.js
+@@ -0,0 +1,112 @@
++import { distance, level } from './minds.js';
++
++// Search only at lane portals. Existing paths own the detailed half-metre geometry.
++// Costs are seconds. The geographic lower bound remains admissible at 24 m/s.
++export class Navigation {
++  constructor(traffic) {
++    this.traffic=traffic;
++    this.index=new Map();
++    this.links=new Map();
++    this.delays=new Map();
++    this.blocked=new Map();
++    this.stats={plans:0,unreachable:0,transfers:0};
++    traffic.paths.forEach((p,i)=>{if(p && !p.residential) this.index.set(p,i);});
++  }
++  exits(path) {
++    if (this.links.has(path)) return this.links.get(path);
++    const i=this.index.get(path), out=[];
++    for(const z of this.traffic.zones?.[i] || []) {
++      const f=z.i===i, dest=this.traffic.paths[f?z.j:z.i];
++      if (!this.index.has(dest) || dest.bikesOnly) continue;
++      const s=f?z.sI:z.sJ, next=f?z.sJ:z.sI;
++      const a=path.sample(s,{}), b=dest.sample(next,{});
++      if (!level(a,b) || distance(a,b)>3.4 || Math.cos(a.yaw-b.yaw)<-.34) continue;
++      const from=s-4, to=next+4;
++      if(from<0 || to>=dest.len) continue;
++      const start=path.sample(from,{}), end=dest.sample(to,{});
++      if (distance(start,end)>12 || distance(start,end)<4) continue;
++      out.push({path,dest,from,to,start,end});
++    }
++    this.links.set(path,out);
++    return out;
++  }
++  monitor(v,path,t) {
++    if (!path.residential && v.speed<1 && v.lead && v.gap<12) this.delays.set(path,t+8);
++  }
++  parallel(path,s,dest) {
++    if (!path.mainline || this.traffic.paths[path.adjacent]!==dest ||
++        !dest?.nearest || s+24>=path.len || !path.straight(s,24)) return null;
++    const from=s+2,start=path.sample(from,{});
++    const anchor=dest.nearest(start.x,start.z,from*dest.len/path.len,100);
++    const to=anchor+18;
++    if(to>=dest.len || !dest.straight(anchor,24)) return null;
++    const near=dest.sample(anchor,{}), end=dest.sample(to,{});
++    if (!level(near,start) || distance(near,start)>5 || Math.cos(near.yaw-start.yaw)<.95) return null;
++    return {path,dest,from,to,start,end,parallel:true};
++  }
++  route(path,s,dest,goal,t) {
++    this.stats.plans++;
++    if (!dest || !path) return null;
++    const target=dest.sample(goal,{});
++    const merge=this.parallel(path,s,dest);
++    if (merge && merge.to<goal && !(this.blocked.get(dest)?.until>t))
++      return {turns:[merge],cost:4+(goal-merge.to)/16,dest,goal};
++    if (path===dest && path.mainline && goal>s+60 && this.blocked.get(path)?.until>t) {
++      const next=this.traffic.paths[path.adjacent], out=this.parallel(path,s,next);
++      if (out && !(this.blocked.get(next)?.until>t)) {
++        const back=this.parallel(next,out.to+16,path);
++        if (back && back.to<goal) return {turns:[out,back],cost:9+(goal-back.to)/16,dest,goal};
++      }
++    }
++    const queue=[{path,s,cost:0,rank:0,prev:null}], best=new Map();
++    let found, bound=Infinity;
++    for(let n=0;queue.length && n<192;n++) {
++      let k=0;
++      for(let j=1;j<queue.length;j++) if(queue[j].rank<queue[k].rank) k=j;
++      const a=queue[k]; queue[k]=queue.at(-1);queue.pop();
++      if(a.rank>=bound) break;
++      const speed=Math.min(24,a.path.localSpeed || 16);
++      const travel=end=>{
++        let length=end-a.s;
++        if(length<0 && !a.path.open) length+=a.path.len;
++        if(length<0) return Infinity;
++        const stop=this.blocked.get(a.path);
++        if(stop?.until>t && stop.s>a.s && stop.s<end-12) return Infinity;
++        return length/speed+(this.delays.get(a.path)>t?Math.min(16,length*.1):0);
++      };
++      if(a.path===dest && a.cost+travel(goal)<bound) {bound=a.cost+travel(goal);found=a;}
++      for(const edge of this.exits(a.path)) {
++        const cost=a.cost+travel(edge.from)+3;
++        if(cost>=(best.get(edge) ?? Infinity) || cost>=bound) continue;
++        best.set(edge,cost);
++        queue.push({path:edge.dest,s:edge.to,cost,rank:cost+distance(edge.end,target)/24,prev:a,edge});
++      }
++    }
++    if(!found) { this.stats.unreachable++; return null; }
++    const turns=[];
++    for(let a=found;a.edge;a=a.prev) turns.push(a.edge);
++    return {turns:turns.reverse(),cost:bound,dest,goal};
++  }
++  // Blend through a junction along a cubic with tangents from both mapped lanes.
++  // The caller must validate this candidate with the normal footprint solver.
++  turn(edge,f,out) {
++    const a=edge.start,b=edge.end,u=1-f;
++    const reach=edge.parallel?6:3;
++    const x1=a.x+reach*Math.sin(a.yaw),z1=a.z+reach*Math.cos(a.yaw);
++    const x2=b.x-reach*Math.sin(b.yaw),z2=b.z-reach*Math.cos(b.yaw);
++    out.x=u*u*u*a.x+3*u*u*f*x1+3*u*f*f*x2+f*f*f*b.x;
++    out.z=u*u*u*a.z+3*u*u*f*z1+3*u*f*f*z2+f*f*f*b.z;
++    out.y=a.y+f*(b.y-a.y);out.pitch=0;
++    out.yaw=Math.atan2(u*u*(x1-a.x)+2*u*f*(x2-x1)+f*f*(b.x-x2),
++      u*u*(z1-a.z)+2*u*f*(z2-z1)+f*f*(b.z-z2));
++    return out;
++  }
++  foot(p,m) {
++    if (!p.sidewalk || !m.destination || p.streetCrossing || p.sidewalk.verge) return;
++    const {prev,next}=p.sidewalk;
++    if (prev && next && distance(p,m.destination)>4) {
++      const d=distance(prev,m.destination)-distance(next,m.destination);
++      if (Math.abs(d)>.6) p.footward=d<0?'prev':'next';
++    }
++  }
++}
+--- /dev/null
++++ b/src/sim/regional.js
+@@ -0,0 +1,115 @@
++import { distance, level } from './minds.js';
++
++// Low-frequency patrols for corridors beyond the visual fleet. Their state
++// is a path coordinate. They never count as a physical intervention and
++// relinquish the job to visible units as the district becomes active.
++export class Regional {
++  constructor(traffic,events,nav) {
++    this.traffic=traffic;
++    this.events=events;
++    this.nav=nav;
++    this.units=[];
++    this.patrolCount=0;
++
++    this.index=0;
++    this.regions=new Map();
++    this.next=0;
++    this.stats={attended:0,medical:0,handovers:0};
++  }
++  indexRoutes() {
++    const paths=this.traffic.paths;
++    for(let i=0; i<12 && this.index<paths.length;i++) {
++      const lane=this.index++, path=paths[lane];
++      if (!path || path.residential || path.bikesOnly || path.len<50) continue;
++      // Boundaries and mapped checks serve as entry points for corridor patrols.
++      const stations=[0,...(path.checks || [])].sort((a,b)=>a-b);
++      // A reserve can enter only from a real road boundary or check post.
++      this.regions.set(path,stations.slice());
++      // The fleet budget caps vehicles, never the number of routable roads.
++      if (this.patrolCount>=48 || path.len<500) continue;
++      // Distribute patrols over very long stretches with no mapped check post.
++      if (path.mainline && stations.length<4) {
++        for (let s=1800;s<path.len;s+=1800) stations.push(s);
++      }
++      for (const s of stations) {
++        if(this.patrolCount>=48) break;
++        this.patrolCount++;
++        this.units.push({path,lane,s,base:s,pose:{},speed:Math.min(13,path.localSpeed || 13),job:null,until:0});
++      }
++    }
++  }
++  update(t,focus) {
++    if(t<this.next) return;
++    const dt=this.next?Math.min(2,t-this.last):0;
++    this.next=t+1; this.last=t;
++    this.indexRoutes();
++    for(const u of this.units) {
++      const p=u.path;
++      if (u.job && (u.job.id!==u.id || u.job.until<=t || u.job.phase==='clearing')) u.job=null;
++      if (u.job && distance(u.job,focus)<360) {
++        u.job.remote=false; u.job.arrival=0; u.job=null; this.stats.handovers++;
++      }
++      if (u.until>t || u.job?.arrival || (u.reserve && !u.job)) continue;
++      const limit=this.nav.delays.get(p)>t ? .45:1;
++      u.s+=dt*limit*(u.job?u.speed*1.3:u.speed);
++      if (u.s>p.len) {
++        if (u.job) {u.job.remote=false;u.job=null;}
++        u.s=u.base;
++      }
++      p.sample(u.s,u.pose);
++      if (!u.job) continue;
++      if (distance(u.pose,u.job)<22 && level(u.pose,u.job)) {
++        // Count the statistical arrival separately. No visual rescue or citation.
++        const e=u.job;
++        u.s=e.s; u.until=t+10+e.severity;
++        e.phase='regional response'; e.arrival=t;
++        this.stats.attended++;
++        if(e.medical) this.stats.medical++;
++      }
++    }
++    for (const e of this.events.active) {
++      if(e.target || e.phase==='clearing' || e.police || e.medic || t-e.start<3) continue;
++      if(e.remote && e.arrival && t>e.arrival+10+e.severity) {
++        e.phase='clearing'; e.outcome='regional clearance'; e.until=t;
++        continue;
++      }
++      if(e.remote || distance(e,focus)<400) continue;
++      const path=this.traffic.paths[e.lane];
++      if(!path || path.residential || distance(path.sample(e.s,{}),e)>10) continue;
++      let best, eta=Infinity;
++      for (const u of this.units) {
++        if (u.job || u.path!==path || u.s>e.s || u.until>t) continue;
++        const time=(e.s-u.s)/(u.speed*1.3);
++        if(time<eta) { best=u;eta=time; }
++      }
++      if(!best || eta>150) {
++        // A long corridor can also receive a reserve from an actual
++        // junction. Reverse lookup uses directed, grade-checked portals.
++        let base=this.regions.get(path)?.findLast(s=>s<=e.s);
++        if (base!==undefined && e.s-base>2400) {
++          for (const zone of this.traffic.zones?.[e.lane] || []) {
++            const from=this.traffic.paths[zone.i===e.lane ? zone.j:zone.i];
++            if (!this.regions.has(from)) continue;
++            for (const edge of this.nav.exits(from)) {
++              if (edge.dest===path && edge.to>base && edge.to<e.s-22) base=edge.to;
++            }
++          }
++        }
++        if (base===undefined || e.s-base>2400) {
++          if(!best || eta>300) {e.failure='outside regional coverage';continue;}
++        } else {
++          best=this.units.find(u=>u.reserve && !u.job && t>=u.until);
++          if(!best && this.units.length-this.patrolCount<4) {
++            best={reserve:true,pose:{},until:0}; this.units.push(best);
++          }
++          if(!best) { e.failure='district reserve busy';continue; }
++          Object.assign(best,{base,path,lane:e.lane,s:base,speed:Math.min(13,path.localSpeed || 13)});
++          eta=(e.s-base)/(best.speed*1.3);
++        }
++      }
++      e.failure=null;
++      best.job=e; best.id=e.id; e.remote=true; e.phase='regional dispatch';
++      e.until=Math.max(e.until,t+eta+35+e.severity);
++    }
++  }
++}
+--- /dev/null
++++ b/src/sim/routines.js
+@@ -0,0 +1,88 @@
++import { distance } from './minds.js';
++
++const place=p=>({x:p.x,y:p.y,z:p.z});
++const district=p=>Math.floor(p.x/400)+','+Math.floor(p.z/400);
++const clamp=x=>Math.max(0,Math.min(1,x));
++
++// Individual schedules are evaluated lazily. Dormant districts keep aggregate
++// demand only. This cache stores coordinates and keys, never models or paths.
++export class Routines {
++  constructor(env,traffic) {
++    this.env=env;
++    this.traffic=traffic;
++    this.districts=new Map();
++    this.due=0;
++    this.known=new Map();
++  }
++  hour() { return this.env.time?.ist?.hour ?? 12; }
++  register(v,m,driver) {
++    if (m.home) return;
++    const a=m.traits;
++    m.home=place(v);
++    m.occupation=driver ? (v.type==='auto'?'auto driver':v.type==='truck'?'freight':'commuter'):
++      v.role || (v.zone==='keeper'?'vendor':v.area?.kind==='fore'?'passenger':a.urgency>.72?'student':'worker');
++    m.shift=7+3*a.patience;
++    m.needs={hunger:.2+.35*a.urgency,fatigue:.3*a.fear,social:a.helpfulness};
++    m.family=v.mate?.citizen || v.lead?.citizen || null;
++    m.relations=[];
++    m.work=place(v.shop || v.sidewalk?.next || v);
++    if(driver) {
++      const path=this.traffic.paths[v.lane];
++      const s=Math.min(path.len-2,v.s+80+path.len*.35*a.confidence);
++      m.work=place(path.sample(s,{})); m.workS=s;
++    } else if (v.sidewalk && !v.shop) {
++      let n=v.sidewalk;
++      for(let i=0;i<12+24*a.confidence && n.next;i++) n=n.next;
++      m.work=place(n);
++    }
++    m.district=district(v);
++    let d=this.districts.get(m.district);
++    if (!d) {
++      d={population:0,atHome:0,atWork:0,travelling:0,last:0};
++      this.districts.set(m.district,d);
++    }
++    if (!driver && !this.known.has(m.key)) {
++      d.population++;
++      this.known.set(m.key,d);
++      if(this.known.size>4096) {
++        const key=this.known.keys().next().value;
++        this.known.get(key).population--;
++        this.known.delete(key);
++      }
++    }
++  }
++  update(v,m,t,driver) {
++    this.register(v,m,driver);
++    if(m.scheduleAt>t) return;
++    const hour=this.hour(), elapsed=Math.max(0,t-(m.reviewed ?? t)), needs=m.needs;
++    m.reviewed=t; m.scheduleAt=t+6+m.traits.patience*6;
++    needs.hunger=clamp(needs.hunger+elapsed/14400);
++    needs.social=clamp(needs.social+elapsed/10800);
++    needs.fatigue=clamp(needs.fatigue+elapsed*(m.goal==='rest'?-1/3600:1/28800));
++    const work=hour>=m.shift && hour<m.shift+9;
++    const station=v.area?.kind==='fore' || this.traffic.paths[v.lane]?.autoStand;
++    m.goal=station?'station':hour<6 || hour>=22 || needs.fatigue>.9?'rest':
++      (hour>=12 && hour<14 && needs.hunger>.32 || needs.hunger>.8) && v.shop?'shop':
++      work?'work':'home';
++    m.destination=m.goal==='shop'?place(v.shop):m.goal==='work' || m.goal==='station'?m.work:m.home;
++    m.arrived=distance(v,m.destination)<4;
++    if(v.mate?.citizen) m.family=v.mate.citizen;
++    if(v.chat && v.mate) {
++      const key=v.mate.citizen || v.mate.stateKey;
++      if(key && !m.relations.includes(key) && m.relations.length<4) m.relations.push(key);
++      needs.social=0;
++    }
++  }
++  background(t) {
++    if (this.due>t) return;
++    this.due=t+20;
++    const h=this.hour(), rush=(h>=7 && h<10)||(h>=17 && h<20);
++    for (const d of this.districts.values()) {
++      const mix=1-Math.exp(-(t-d.last)/600);
++      d.travelling+=(d.population*(rush ? .29:.07)-d.travelling)*mix;
++      d.atWork+=(d.population*(h>=9 && h<18 ? .68:.09)-d.atWork)*mix;
++      d.atHome=Math.max(0,d.population-d.atWork-d.travelling);
++      d.last=t;
++    }
++  }
++}
+--- a/src/vehicles/traffic.js
++++ b/src/vehicles/traffic.js
+@@ -1,3 +1,5 @@
++import { resolveVehicles } from './vehicle-contact.js';
++import { MAX_FARES } from '../sim/fares.js';
+ import { copyFinish } from '../vehicles/finish.js';
+ import * as THREE from 'three';
+ import { WET } from '../env/wet.js';
+@@ -13,7 +15,7 @@
+ import { auxLampMat, lampLensMat, beamMaterial, beamGeometry } from './vehicle-lamps.js';
+ 
+ const STEP = 0.5;
+-const R = rng(77);
++const R = rng(77 ^ (Number(new URLSearchParams(globalThis.location?.search).get('simSeed')) >>> 0));
+ const angleDelta = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+ const CELL = 24;
+ const CELL_STRIDE = 4096;
+@@ -306,7 +308,7 @@
+       const far = this.batch(scene, vd, list.length, false);
+       for (const v of list) v.renderFar = far;
+     }
+-    const seatCounts = A.people.flatMap(() => [0, 0]);
++    const seatCounts = A.people.flatMap(() => [MAX_FARES, 0]);
+     for (const v of this.vehicles) for (const seat of v.seats) {
+       seat.batch = seat.who * 2 + Number(seat.driver);
+       seatCounts[seat.batch]++;
+@@ -477,7 +479,23 @@
+           const old = this._roomOld ||= {};
+           if (boxesOverlap(previous, b, old) && Math.hypot(old.x, old.z) > depth + .0001) continue;
+         }
+-        if (!moving || push.x * fx + push.z * fz <= .08) return false;
++        if (!moving || push.x * fx + push.z * fz <= .08) {
++          if (previous && this.living) {
++            // The protective skin can reject motion without touching either body.
++            // Reject a purely padded overlap before running the shared 3D
++            // contact solver. Its upright lane bodies fit inside this OBB.
++            a.hw=v.dims.W*.5; a.hl=v.dims.L*.5;
++            if (!boxesOverlap(a,b)) { this.living.nearMiss(v,other); return false; }
++            const start=performance.now();
++            if (resolveVehicles(v,other,this.living)) {
++              this.reindex(other);
++              this.reindex(v);
++              this.contactStep=true;
++            } else this.living.nearMiss(v,other);
++            this.living.collisionMs+=performance.now()-start;
++          }
++          return false;
++        }
+       }
+     }
+     for (const other of obstacles) {
+@@ -498,6 +516,7 @@
+   // lane), the driver puts the hazards on and waits; once out of sight it is towed away (respawned elsewhere).
+   wreckStep(v, dt, focus) {
+     const w = v.wreck;
++
+     w.t += dt; v.speed = 0; v.accel = 0; v.braking = true; v.hazard = true; v.sig = 0; v.plan = null;
+     const sp = Math.hypot(w.vx, w.vz), decel = 7.5 * dt;
+     if (sp > decel) { w.vx -= w.vx / sp * decel; w.vz -= w.vz / sp * decel; } else w.vx = w.vz = 0;
+@@ -509,8 +528,14 @@
+     v.roll = THREE.MathUtils.lerp(v.roll || 0, -w.w * Math.min(sp, 8) * 0.012, 1 - Math.exp(-dt * 8));
+     v.distance = (v.distance || 0) + sp * dt; v.wrot = ((v.wrot || 0) + sp * dt / v.wr) % (Math.PI * 2);
+     this.reindex(v);
++    if (this.living && sp>0) {
++      for (const b of this.near(v.x,v.z,18,this._debris ||= [])) {
++        if (b!==v && resolveVehicles(v,b,this.living)) { this.reindex(b); this.reindex(v); }
++      }
++    }
++    if (this.living && !sp && w.t>10 && this.living.recover(v,focus)) return;
+     const away = !focus || Math.hypot(v.x - focus.x, v.z - focus.z) > 45;
+-    if (w.t > 12 && sp === 0 && away && !this.inView(v)) { v.wreck = null; v.hazard = false; this.hide(v); v.respawn = 2 + R() * 3; }
++    if (!this.living && w.t > 12 && sp === 0 && away && !this.inView(v)) { v.wreck = null; v.hazard = false; this.hide(v); v.respawn = 2 + R() * 3; }
+   }
+ 
+   place(v) {
+@@ -521,6 +546,10 @@
+   }
+ 
+   hide(v) {
++    this.living?.retire(v);
++    this.living?.fares.release(v);
++    v.damageLevel=0;
++    if (v.mind) { v.mind=null; v.trip=(v.trip || 0)+1; }
+     v.active = false; v.respawn = 6; this.unindex(v);
+     v.plan = null; v.sig = 0; v.stuck = 0; v.ghost = 0; v.wait = 0;
+     const detail = this.details.get(v);
+@@ -867,7 +896,7 @@
+       const fromFocus = focus ? Math.hypot(v.x - focus.x, v.z - focus.z) : 1e9, far = fromFocus > 60;
+       // left the busy stretch around the player: come back in at its other end
+       if (bubble && v.lane < bubble.lanes && fromFocus > bubble.reach && !this.inView(v)) { this.hide(v); v.respawn = R() * .5; continue; }
+-      if (v.rank > this.densFor(v) + 0.02 && R() < dt && far && !this.inView(v)) { this.hide(v); this.stats.dormant++; continue; }
++      if (!v.mind?.pursuit && v.rank > this.densFor(v) + 0.02 && R() < dt && far && !this.inView(v)) { this.hide(v); this.stats.dormant++; continue; }
+       const oldS = v.s, oldLane = v.lane, oldLat = v.lat, oldOff = v.latOff;
+       const oldX = v.x, oldZ = v.z, oldYaw = v.yaw, oldPitch = v.pitch, oldSpeed = v.speed, oldSteer = v.steer || 0;
+       const path = this.paths[v.lane];
+@@ -882,7 +911,7 @@
+         v.filtT = 3;
+       }
+       v.filtT -= onRing ? dt * 4 : dt;
+-      const ft = v.filtT > 0 ? v.filtSide - v.latBase : 0;
++      const ft = path.borrow && v.mind?.dodge>this.living?.t ? -path.borrow*1.55 : v.filtT > 0 ? v.filtSide - v.latBase : 0;
+       v.filt += THREE.MathUtils.clamp(ft - v.filt, -dt * 1.1, dt * 1.1);
+       v.latOff = v.latBase + Math.sin(v.ph * (0.13 + v.pers * 0.1)) * v.wAmp + Math.sin(v.ph * 0.031) * v.wAmp * 0.28 + (v.pull || 0) + v.filt;
+       let target = v.des * v.pers * (1 + 0.037 * Math.sin(v.ph * 0.21)) * (onRing ? 0.49 : 1) * eSpeed;
+@@ -907,12 +936,14 @@
+         // Keep two m/s² of comfortable braking distance for the second half.
+         v.bendLimit = Math.max(3, Math.sqrt(Math.min(limit2(entry), limit2(exit) + 2 * ahead)));
+       }
++      if (v.mind) target *= v.mind.pace*(1-.55*(v.damageLevel || 0));
+       target = Math.min(target, v.bendLimit * (1 - .19 * WET.wet));
+-      let signalGap = Infinity;
++      let signalGap = Infinity, ignoredRed = Infinity;
+       if (path.signals) for (const stop of path.signals) {
+         const d = stop.s - v.s - v.dims.L / 2;
+         if (stop.phase === 2 || d < -.3 || d > 55) continue;
+         if (stop.phase === 1 && d < v.speed * .65 + v.speed ** 2 / 7) continue;
++        if (v.mind?.runRed && stop.phase===0 && d>=0 && d<9) { ignoredRed=Math.min(d,ignoredRed); continue; }
+         signalGap = Math.min(signalGap, Math.max(0, d - .8));
+         // Reserve reaction distance while acceleration ramps down.
+         const room = Math.max(0, signalGap - .65 * v.speed);
+@@ -923,10 +954,13 @@
+         if (ahead < -10 || ahead > 145) continue;
+         // Ease down before the cones, with room for buses to brake in rain.
+         const distance = Math.max(0, ahead - 24);
+-        target = Math.min(target, Math.sqrt(path.checkSpeed ** 2 + 4.2 * eSpeed * distance));
++        const a=v.mind?.traits;
++        const excess=a && v.mind.ticket<=this.living.t && v.mind.hold<=this.living.t ?
++          Math.max(0,a.urgency*.35+a.aggression*.35-a.compliance*.6-.29):0;
++        target = Math.min(target, Math.sqrt((path.checkSpeed*(1+excess)) ** 2 + 4.2 * eSpeed * distance));
+       }
+       // Only a patrol approaching from behind on this carriageway gets priority.
+-      let yieldLane = false;
++      let yieldLane = v.mind?.state==='yield' && path.mainline && path.adjacent>=0;
+       if (path.mainline && path.adjacent >= 0 && this.patrols?.length) {
+         for (const unit of this.patrols) {
+           if (unit.path !== path || unit.s >= v.s || v.s - unit.s > 52 || Math.abs(unit.y - v.y) > 2.5) continue;
+@@ -975,7 +1009,7 @@
+       // behind something standing still that is not part of the queue (a parked or stopped car) a driver leaves
+       // room to steer out round it
+       const room = v.leadKind === 'obs' && leadV < 0.5 && v.lead?.dims ? 3 : 0;
+-      const cushion = 2.6 + room + Math.max(0, v.speed - leadV) * 0.58 + v.speed * 0.42 * eHead;
++      const cushion = 2.6 + room + Math.max(0, v.speed - leadV) * 0.58 + v.speed * 0.42 * eHead * (v.mind?.spacing ?? 1);
+       let safe = Math.sqrt(Math.max(0, leadV * leadV + 2 * eDecel * (v.gap - cushion)));
+       // Ease forward at walking pace when a parallel lane change leaves both
+       // cars alongside each other. The footprint check still guards each step.
+@@ -988,6 +1022,10 @@
+       // still well off the new lane's line (pulling out round something): roll out slowly, the wheel on lock
+       if (v.pullOut && Math.abs(v.lat) < 0.6) v.pullOut = false;
+       if (v.pullOut) target = Math.min(target, 2.4 + 5 * (1 - Math.min(1, Math.abs(v.lat) / 3)));
++      if (v.mind) {
++        target=Math.min(target,v.mind.cap);
++        if (v.mind.state==='accident') v.hazard=true;
++      }
+       if (v.jacked) target = 0;   // being dragged out of it
+       const wantedAccel = THREE.MathUtils.clamp((target - v.speed) * 1.25, -6.3, TYPES[v.type].accel * 0.52);
+       const jerk = v.gap < Math.max(5, v.speed * 0.49) ? 20 : 5.5;
+@@ -1001,6 +1039,7 @@
+       if (path.open && v.s + ds >= path.len - 1) { this.hide(v); continue; }
+       v.s = path.wrap(v.s + ds);
+       // lane changes on straights: overtaking, getting round something stopped, drifting back left
++      const indicating=!!v.sig;
+       v.cool -= dt;
+       if (v.plan) {   // indicate first, then go when the gap is there
+         v.plan.t -= dt;
+@@ -1008,6 +1047,9 @@
+           if (Math.abs(v.lat) < 0.5 && (!onRing || v.plan.sq) && this.laneClear(v, v.plan.nl, obstacles, v.plan.sq)) { this.changeLane(v, v.plan.nl, ds); v.pullOut = v.plan.sq; v.pullFrom = v.plan.sq ? v.lead : null; v.plan = null; }
+           else if (v.plan.t < -2.5) { v.plan = null; v.sig = 0; }
+         }
++      } else if (v.mind?.squeeze && !onRing && path.mainline && path.adjacent>=0 && !v.stopT && !v.pull &&
++                 v.change>=1 && Math.abs(v.lat)<.3 && this.laneClear(v,path.adjacent,obstacles,true)) {
++        v.plan={nl:path.adjacent,t:.22,sq:true,risky:true}; v.cool=6;
+       } else if (yieldLane && !onRing && !v.stopT && !v.pull && v.change >= 1 &&
+                  Math.abs(v.lat) < .3 && this.laneClear(v, path.adjacent, obstacles)) {
+         v.plan = { nl: path.adjacent, t: .55, sq: false };
+@@ -1048,17 +1090,32 @@
+       const previous = this._previousRoom ||= {};
+       Object.assign(previous, { x:oldX, z:oldZ, c:Math.cos(oldYaw), s:Math.sin(oldYaw),
+         hw:v.dims.W / 2 + .03, hl:v.dims.L / 2 + .12 });
++      this.contactStep=false;
+       if (!this.roomAt(v, obstacles, .12, true, previous)) {
++        if (this.contactStep) { v.braking=true; continue; }
+         v.s = oldS; v.lane = oldLane; v.lat = oldLat; v.latOff = oldOff;
+         this.place(v);
+         v.x = oldX; v.z = oldZ; v.pitch = oldPitch; v.yaw = oldYaw; v.steer = oldSteer;
+         v.speed = 0; v.accel = -Math.min(5.5, oldSpeed / dt); v.braking = true;
+         v.leadKind ||= 'room';
+-      } else this.reindex(v);
++      } else {
++        this.reindex(v);
++        if (path.checks && v.mind && v.speed>path.checkSpeed*1.1 &&
++            path.checks.some(s=>oldS<s && v.s>=s)) this.living.violation(v,'checkpoint speeding');
++        if (ds>ignoredRed) this.living?.violation(v,'red light');
++        if (v.mind && v.lane!==oldLane) {
++          v.mind.merge={lane:v.lane,indicating,until:this.age+6};
++        }
++        const merge=v.mind?.merge;
++        if (merge && (Math.abs(v.lat+v.latOff)<1.4 || this.age>merge.until)) {
++          if (v.lane===merge.lane && this.age<=merge.until) this.living.merge(v,merge.indicating);
++          v.mind.merge=null;
++        }
++      }
+       // Preserve queues during a red phase. For other prolonged stops,
+       // out of sight it quietly respawns, in sight a junction standoff gets nudged through.
+       if (!waitingForGreen && v.speed < 0.4 && !(v.stopT > 0)) v.stuck += dt; else v.stuck = 0;
+-      if (v.stuck > 6 && !this.inView(v)) { this.hide(v); v.respawn = 0.5 + R(); this.stats.watchdog++; continue; }
++      if (v.stuck > 6 && !v.mind?.pursuit && !(v.mind?.hold>this.living?.t) && !this.inView(v)) { this.hide(v); v.respawn = 0.5 + R(); this.stats.watchdog++; continue; }
+       if (v.leadKind === 'zone' && v.speed < 1.5) v.wait += dt; else if (v.speed > 3) v.wait = 0;
+       if (v.stuck > STUCK_GHOST && v.leadKind === 'zone') { v.wait += 4; v.stuck = STUCK_GHOST - 3; }
+       const travelled = Math.hypot(v.x - oldX, v.z - oldZ);
+--- a/src/vehicles/vehicle-contact.js
++++ b/src/vehicles/vehicle-contact.js
+@@ -108,7 +108,9 @@
+   c.impactContact = { x: pt.x, y: pt.y, z: pt.z };
+ }
+ 
+-export function resolveVehicles(c, other) {
++const massOf = c => c.dyn?.mass ?? (c.type === 'bike' ? 220 : dynamicsFor(c.type,c.variant).mass);
++
++export function resolveVehicles(c, other, world) {
+   if (c === other || !other.dims) return;
+   const range = (c.dims.L + other.dims.L) * 0.7;
+   if (Math.abs(c.x - other.x) > range || Math.abs(c.z - other.z) > range) return;
+@@ -133,8 +135,11 @@
+   velocity(other, rb, vb);
+   va.sub(vb);
+   const closing = -va.dot(normal);
+-  const ma = c.dyn.mass,
+-    mb = other.dyn?.mass ?? (other.type === 'bike' ? 220 : dynamicsFor(other.type, other.variant).mass);
++  const ma = massOf(c), mb = massOf(other);
++  const laneCar = c.lane !== undefined && !c.rigid && !c.parked;
++  if (laneCar && closing<=0) return;
++  if (laneCar && !c.wreck && closing>3.5)
++    c.wreck={vx:Math.sin(c.yaw)*c.speed,vz:Math.cos(c.yaw)*c.speed,w:0,t:0};
+   const movable = other.rigid || other.wreck || (other.lane !== undefined && !other.parked && closing > 3.5);
+   const share = movable ? mb / (ma + mb) : 1;
+   const correction = depth + 0.001;
+@@ -162,6 +167,8 @@
+   }
+   apply(c, ra, 1 / ma);
+   if (movable || !other.parked) apply(other, rb, -1 / mb);
+-  record(c, other, closing, 1);
++  if (!laneCar) record(c, other, closing, 1);
+   if (other.rigid) record(other, c, closing, -1);
++  if (world) world.contact(c,other,pt,normal,closing,impulse.length(),ma,mb,slip);
++  return true;
+ }

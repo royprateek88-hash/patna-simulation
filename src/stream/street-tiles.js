@@ -1,3 +1,4 @@
+import { frameBudget, Job } from '../core/frame-budget.js';
 import { settings } from '../core/settings.js';
 import * as THREE from 'three';
 import { streetLiftAt } from '../realmap/street-surface.js';
@@ -61,15 +62,16 @@ export class StreetTiles {
     const dist = (tile, x, z) => Math.hypot(Math.max(tile.x * size - x, x - (tile.x + 1) * size, 0),
       Math.max(tile.z * size - z, z - (tile.z + 1) * size, 0));
     for (const t of this.tiles) {
-      t.distance = Math.min(dist(t, focus.x, focus.z), dist(t, actor.x, actor.z),
+      const fromCamera=dist(t, focus.x, focus.z);
+      t.distance = Math.min(fromCamera, dist(t, actor.x, actor.z),
         dist(t, focus.px, focus.pz) + 150,
         dist(t, actor.x + (actor.vx || 0) * 4, actor.z + (actor.vz || 0) * 4) + 150);
       t.priority = t.distance;
       let ahead = Infinity;
-      for (const p of this.cinematicLookahead || []) ahead = Math.min(ahead, dist(t, p.x, p.z));
+      if (this.cinematicLookahead) for (const p of this.cinematicLookahead) ahead = Math.min(ahead, dist(t, p.x, p.z));
       // Finish the tiles under the current shot before preparing a remote cut.
       if (ahead < 110) t.priority = Math.min(t.priority, 185 + ahead);
-      const viewDistance = Math.max(1, Math.hypot(dist(t,focus.x,focus.z), Math.max(0,focus.height-20)));
+      const viewDistance = Math.max(1, Math.hypot(fromCamera, Math.max(0,focus.height-20)));
       const pixels = (t.error || 12) * (this.focalPixels || 600) / viewDistance;
       const radius = t.mesh ? 1450 : 1150;
       t.wanted = ahead < 110 || t.distance < 420 || (t.distance < radius && pixels > (t.mesh ? 4 : 6) * (1 + .15 * (this.pressure || 0)));
@@ -106,10 +108,7 @@ export class StreetTiles {
     return !tile || !!tile.published;
   }
   coreReady(camera, actor) {
-    return [camera,actor].every(p => {
-      const tile = this.byKey.get(Math.floor(p.x/this.size) + ':' + Math.floor(p.z/this.size));
-      return !tile || tile.published;
-    });
+    return this.readyAt(camera.x,camera.z) && this.readyAt(actor.x,actor.z);
   }
   update(focus, actor) {
     if (!this.worker && performance.now() >= this.restartAt) this.startWorker();
@@ -119,7 +118,9 @@ export class StreetTiles {
       this.last = { x: focus.x, z: focus.z }; this.retryAt = performance.now() + 750;
       this.plan(focus, actor);
     }
-    if (this.warming) {
+    const nextTile=this.warming || this.ready[0]?.tile;
+    const canWork=nextTile && frameBudget.take(Job.tile,focus.teleported || nextTile.distance<180);
+    if (canWork && this.warming) {
       const tile = this.warming;
       if (!tile.mesh) this.warming = null;
       else {
@@ -135,7 +136,7 @@ export class StreetTiles {
         }
       }
     }
-    const next = !this.warming && this.ready.shift();
+    const next = canWork && nextTile===this.ready[0]?.tile && this.ready.shift();
     if (next) {
       const { tile, data } = next; tile.pending = false;
       if (tile.wanted) this.install(tile, data);

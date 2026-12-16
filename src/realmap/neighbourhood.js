@@ -38,6 +38,7 @@ export function neighbourhoodTraffic(traffic, world) {
     lane.bikesOnly = streetWidth(road)<5.8;
     lane.localSpeed = lane.bikesOnly ? 3.8 : 4.6;
     lane.residential = true;
+    if (!road.ow && !lane.bikesOnly && streetWidth(road)>=6.4) lane.borrow=offset;
     lane.general = true;
     return lane;
   };

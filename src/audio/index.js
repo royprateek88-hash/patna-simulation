@@ -1,3 +1,4 @@
+import { delivery } from '../core/delivery.js';
 import * as THREE from 'three';
 import { Ambience } from './ambience.js';
 import { ENV } from '../env/env.js';
@@ -101,9 +102,9 @@ export class Sound {
     } catch (error) { console.warn('Engine audio unavailable', error); }
   }
 
-  async load(file) {
+  async load(file, packed = delivery.audio?.[file]) {
     try {
-      const response = await fetch(new URL('../../assets/audio/' + file + '.wav', import.meta.url), { signal: this.abort.signal });
+      const response = await fetch(new URL('../../assets/audio/' + (packed || file + '.wav'), import.meta.url), { signal: this.abort.signal });
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const data = await response.arrayBuffer();
       if (this.disposed) return;
@@ -111,7 +112,11 @@ export class Sound {
       if (this.disposed) return;
       this.samples.set(file, buffer);
       this.stats.samples = this.samples.size;
-    } catch (error) { if (!this.disposed) console.warn('Audio recording unavailable', file, error.message); }
+    } catch (error) {
+      if (this.disposed) return;
+      if (packed) return this.load(file, null);
+      console.warn('Audio recording unavailable', file, error.message);
+    }
   }
 
   wake() {
@@ -334,6 +339,11 @@ export class Sound {
     this.play(event, point, event === 'close' ? .95 : .80, event === 'close' || event === 'handle' ? sample : null);
   }
   crash(impact, point) { if (impact >= 2) this.play('crash', point, Math.min(1, impact * .126)); }
+
+  ambientHorn(v) {
+    const sample = this.samples.get(HORN_FILES[v.type] || 'horn_auto');
+    if (sample && this.on && !this.paused && this.ctx?.state==='running') this.play('horn',v,.3,sample);
+  }
 
   horn(vehicle) {
     // the first key press can be H itself: the context it just woke is still starting, so honk once it runs

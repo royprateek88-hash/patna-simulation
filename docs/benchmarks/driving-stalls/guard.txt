@@ -1,0 +1,20 @@
+file:///Users/shashwat/.codex/worktrees/integrate-npc/tools/stall-suite.mjs:25
+  if(result.status!==0)throw Error(result.stderr || String(result.error));
+                             ^
+
+Error: file:///Users/shashwat/.codex/worktrees/integrate-npc/tools/living-pacing.mjs:36
+  if(process.env.STRICT_HOST && competition()) throw Error('Competing Chromium still active');
+                                                     ^
+
+Error: Competing Chromium still active
+    at file:///Users/shashwat/.codex/worktrees/integrate-npc/tools/living-pacing.mjs:36:54
+
+Node.js v26.4.0
+
+    at run (file:///Users/shashwat/.codex/worktrees/integrate-npc/tools/stall-suite.mjs:25:30)
+    at file:///Users/shashwat/.codex/worktrees/integrate-npc/tools/stall-suite.mjs:39:1
+    at ModuleJob.run (node:internal/modules/esm/module_job:447:25)
+    at async node:internal/modules/esm/loader:646:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v26.4.0

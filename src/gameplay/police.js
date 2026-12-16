@@ -108,12 +108,12 @@ export class Police {
 
   // The shared graphics belong to the police fleet. A loan vehicle only
   // borrows its two plaques for the shift, including on animated doors.
-  markBolero(model) {
+  markBolero(model, medical=false) {
     const {W,H,L} = model.dims;
-    const map = this.livery ||= signTexture(['बिहार पुलिस','BIHAR POLICE'],{
-      w:512,h:208,bg:'#13345c',font:i=>i?'bold 66px Arial':'bold 66px "Kohinoor Devanagari","Noto Sans Devanagari",Arial'
+    const map = this[medical?'medicalLivery':'livery'] ||= signTexture(medical?['एम्बुलेंस','AMBULANCE']:['बिहार पुलिस','BIHAR POLICE'],{
+      w:512,h:208,bg:medical?'#af1b21':'#13345c',font:i=>i?'bold 66px Arial':'bold 66px "Kohinoor Devanagari","Noto Sans Devanagari",Arial'
     });
-    const doorLabel = this.doorLabel ||= new THREE.MeshStandardMaterial({map,roughness:.66,polygonOffset:true,polygonOffsetFactor:-1});
+    const doorLabel = this[medical?"medicalLabel":"doorLabel"] ||= new THREE.MeshStandardMaterial({map,roughness:.66,polygonOffset:true,polygonOffsetFactor:-1});
     const labels = [];
     model.group.updateMatrixWorld(true);
     for (const side of [-1,1]) {
@@ -128,7 +128,7 @@ export class Police {
       if (!surface) continue;
       const plaque = new THREE.Mesh(this.labelPlane ||= new THREE.PlaneGeometry(.67,.27),doorLabel);
       plaque.rotation.y = side*Math.PI/2;
-      plaque.name = 'Bihar Police door';
+      plaque.name = medical?'Medical response door':'Bihar Police door';
       plaque.position.set(model.body.worldToLocal(surface.point).x + side*.025,y,z);
       model.body.add(plaque);
       model.doors.get(side)?.pivot.attach(plaque);
@@ -137,7 +137,7 @@ export class Police {
     return labels;
   }
 
-  createUnit() {
+  createUnit(service='player') {
     const pcol = new THREE.Color(0xe3e6e6);
     const model = new PlayerVehicle(this.scene,'suv','Bolero',{ traffic:true, patrol:true, detailed:false, paint:pcol });
     const { W,H,L } = model.dims;
@@ -152,7 +152,7 @@ export class Police {
       mesh.position.set(side*W*.162,.095,0); mount.add(mesh); lights.push(mat);
     }
     model.body.add(mount);
-    this.markBolero(model);
+    this.markBolero(model,service==='medical');
     const driver = occupants('Bolero','suv',model.dims,this.units.length)[0];
     const seat = driver && new THREE.Group();
     if (driver) {
@@ -162,7 +162,7 @@ export class Police {
     }
     model.group.visible = false;
     const unit = { model, seat, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 };
-    this.units.push(unit);
+    if (service==='player') this.units.push(unit);
     return unit;
   }
 

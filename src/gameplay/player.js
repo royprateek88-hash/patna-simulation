@@ -466,6 +466,9 @@ export class PlayerVehicle {
       if (!this.rigid && !this.vx && !this.vz) this.yawRate = 0;   // stopped from outside (reset, police): no leftover rotation
       if (!this.useRigid) { this.yawRate += this.spin; this.spin = 0; }     // aquaplane kicks land on the yaw rate
       const ctl = driverControls(P, m, { throttle, brake, hand, reversing, forward, lateral, pedal: this.pedal, steer: this.steer, vmax, offRoad, aquaK, driven: drive });
+      if(this.wear && !this.mech) {
+        ctl.drive*=this.wear.power; ctl.brake*=this.wear.brake; ctl.delta*=this.wear.steer;
+      }
       this.steerAngle = ctl.delta;
       ctl.grip = (offRoad ? .68 : this.envGrip !== undefined ? 0.4 + 0.6 * tr : 1 - wet * .17) * aquaK;
       ctl.grade = grade;
@@ -580,14 +583,17 @@ export class PlayerVehicle {
     if (this.contact) this.contact.position.y = world.driveSurfaceAt(this.x, this.z, this.y) - this.y + .013;
   }
 
-  showTraffic(v, night, clock = 0) {
+  showTraffic(v, night, clock = 0, alpha = 1) {
     this.x = v.x; this.y = v.y; this.z = v.z; this.yaw = v.yaw;
     this.slope = v.pitch || 0; this.steerAngle = v.steer || 0; this.pitch = -(v.accel || 0) * 0.0024;
     this.roll = v.roll || 0; this.braking = v.braking; this.driven = !v.parked; this.lampSig = v.lampSig;
     for (const mat of this.paint.values()) mat.color.copy(v.pcol);
     for (const wheel of this.wheels) wheel.mesh.rotation.x = (v.distance || 0) / wheel.r % (Math.PI * 2);
     if (this.type === 'bike') this.lean = v.parked ? .14 : v.roll || 0;
-    this.render(0, night);
+    const wreck=v.wreck && v.rigid;
+    if(wreck) this.rigid=wreck;
+    this.render(0, night,alpha);
+    if(wreck) this.rigid=null;
     const av = this.trafficRider;
     if (!av) return;
     av.root.visible = !v.parked;
@@ -669,8 +675,8 @@ export class PlayerVehicle {
       if (b) apply(b, off);
     }
     if (this.rigid) {
-      for (const v of traffic.near(this.x, this.z, 16)) resolveVehicles(this,v);
-      for (const v of others) resolveVehicles(this,v);
+      for (const v of traffic.near(this.x, this.z, 16, this._contacts ||= [])) resolveVehicles(this,v,traffic.living);
+      for (const v of others) resolveVehicles(this,v,traffic.living);
       return;
     }
     const a = vehicleBox(this), b = {};
@@ -680,7 +686,7 @@ export class PlayerVehicle {
       apply(tmp, (v.x - this.x) * fx + (v.z - this.z) * fz, v);
       a.x = this.x; a.z = this.z;
     };
-    for (const v of traffic.near(this.x, this.z, 13)) separate(v);
+    for (const v of traffic.near(this.x, this.z, 13, this._contacts ||= [])) separate(v);
     for (const v of others) separate(v);
   }
 
@@ -730,10 +736,10 @@ export class PlayerVehicle {
     if (this.plateLamp) this.plateLamp.emissiveIntensity = .19 * night * on;
     const head = this.synth ? night * 9 * on : 0.28 + on * (0.4 + night * 9);
     if (this.synth) this.headMat.color.setRGB(head, head * .95, head * .82);
-    else this.headMat.emissiveIntensity = night * on * 9;
+    else this.headMat.emissiveIntensity = this.headBroken ? 0 : night * on * 9;
     const tl = this.synth ? night * 3 * on + (this.braking ? 1.2 + night * 3.5 : 0) : (0.16 + (0.18 + night * 2.8) * on) + (this.braking ? 1.6 + night * 3.5 : 0);
     if (this.synth) this.tailMat.color.setRGB(tl, tl * .08, tl * .04);
-    else this.tailMat.emissiveIntensity = night * on * 2.6 + (this.braking ? 1.65 + night * 3.5 : .018);
+    else this.tailMat.emissiveIntensity = this.tailBroken ? 0 : night * on * 2.6 + (this.braking ? 1.65 + night * 3.5 : .018);
     if (this.centerStopMat) this.centerStopMat.emissiveIntensity = this.braking ? 2.1 + night * 4 : 0;
     const lamp = this.headlight;
     if (lamp && this.driven) {
@@ -742,7 +748,7 @@ export class PlayerVehicle {
       if (this.rigid) lamp.rig.quaternion.copy(g.quaternion).multiply(this.chassis.quaternion);
       lamp.spot.position.set(0, this.lift + 0.9, this.dims.L / 2);
       lamp.spot.target.position.set(0, this.lift - 0.4, this.dims.L / 2 + 22);
-      lamp.spot.intensity = night * 70;
+      lamp.spot.intensity = this.headBroken ? 0 : night * 70;
     }
     this.beamMat.opacity = Math.min(1, night * on * 1.2);
     // signal lamps: traffic copies its own state (lampSig); a driven car indicates through its turns,

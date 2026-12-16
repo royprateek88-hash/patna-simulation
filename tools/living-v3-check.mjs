@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import {Navigation} from '../src/sim/navigation.js';
+import {Journeys} from '../src/sim/journeys.js';
+import {Incidents,mind} from '../src/sim/minds.js';
+import {limitAcceleration,suspension} from '../src/sim/handling.js';
+import {Fares} from '../src/sim/fares.js';
+function road(i,y=0) {
+  return {open:true,len:60,sample:(s,out)=>Object.assign(out,{x:0,y,z:60*i+s,yaw:0})};
+}
+const paths=Array.from({length:260},(_,i)=>road(i));
+const portals=paths.map((p,i)=>i===259?[]:[{s:60,j:i+1,next:0},{s:60,j:i+1,next:0}]);
+paths.push(road(1,8));portals[0].push({s:60,j:260,next:0});
+const traffic={paths,portals},nav=new Navigation(traffic);
+while(nav.buildCursor<paths.length) nav.warm();
+assert.equal(nav.exits(paths[0]).length,1);
+assert.equal(nav.route(paths[0],1,paths[259],50).turns.length,259);
+assert.equal(nav.route(paths[259],40,paths[0],50),null);
+assert.equal(nav.route(paths[0],1,paths[260],30),null);
+assert.equal(nav.route(paths[0],-10,paths[1],2),null);
+nav.blocked.set(paths[200],{s:25,until:15});
+assert.equal(nav.route(paths[0],1,paths[259],50,10),null);
+assert.equal(nav.route(paths[0],1,paths[259],50,16).turns.length,259);
+const sim={traffic,dispatch:{nav},t:20};
+sim.fares=new Fares(sim);
+const trips=new Journeys(sim), m=mind('owner'),seat={driver:false};
+const v={lane:1,s:4,variant:'Erick',type:'auto',speed:4,id:11,mind:m,seats:[seat],damageLevel:.3,
+  wear:{power:.77},panelHits:[{depth:.14}]};
+const passenger=mind('passenger');
+sim.fares.riding.add(passenger.key);
+sim.fares.jobs.set(v,{seat,key:passenger.key,mind:passenger,driver:m});
+trips.retire(v);
+assert.equal(v.seats.length,0);
+assert.equal(sim.fares.reserved(passenger.key),true);
+sim.t+=4;trips.update(sim.t);
+const fresh={lane:1,variant:'Erick',id:11,s:5,seats:[]};
+assert.equal(trips.resume(fresh),undefined);
+assert.equal(trips.candidate(fresh).s,20);
+fresh.s=20;
+assert.equal(trips.resume(fresh),m);
+assert.equal(fresh.wear.power,.77);
+assert.equal(fresh.panelHits[0].depth,.14);
+assert.equal(fresh.seats[0],seat);
+assert.equal(trips.resume(fresh),undefined);
+assert.equal(fresh.seats.length,1);
+trips.retire(fresh);
+sim.t+=40;trips.update(sim.t);
+assert.equal(sim.fares.reserved(passenger.key),false);
+assert.equal(trips.stats.backgroundArrivals,1);
+const car={type:'sedan',dims:{L:4},speed:8,accel:-4,pitch:0};
+assert.ok(Math.abs(limitAcceleration(car,-11,1))<Math.abs(limitAcceleration(car,-11,0)));
+suspension(car,.5,1/60);
+assert.ok(car.roll<0 && car.pitch>0);
+const events=new Incidents();
+for(const outcome of ['regional clearance','treated','secured']) {
+ const e=events.publish('crash',{x:0,y:0,z:0},0,7,'impact');
+ e.outcome=outcome;e.phase='clearing';events.tick(100);
+}
+assert.equal(events.disposition.foreground,2);
+assert.equal(events.disposition.regional,1);
+console.log('PASS directed 259-turn chain, stacked road, closures, single-seat identity, travel time, damage, suspension and resolution accounting');

@@ -1,0 +1,3645 @@
+{
+  "stationary": [
+    {
+      "loc": "marine-drive",
+      "seed": 77,
+      "weather": "clear",
+      "hour": 18,
+      "seconds": 1800,
+      "samples": [
+        {
+          "second": 1,
+          "elapsed": 0.282,
+          "heap": 1530000000,
+          "decisions": 979,
+          "people": 830,
+          "drivers": 240,
+          "totals": {
+            "crash": 0,
+            "violation": 1,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 300,
+          "elapsed": 52.46709999999404,
+          "heap": 1530000000,
+          "decisions": 248407,
+          "people": 937,
+          "drivers": 221,
+          "totals": {
+            "crash": 0,
+            "violation": 141,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 1,
+            "unobserved": 119,
+            "escaped": 0,
+            "cancelled": 15
+          },
+          "outcomes": {
+            "no witness": 119,
+            "target unloaded": 15,
+            "no reachable patrol": 1
+          }
+        },
+        {
+          "second": 600,
+          "elapsed": 103.55030000001192,
+          "heap": 1530000000,
+          "decisions": 506317,
+          "people": 937,
+          "drivers": 220,
+          "totals": {
+            "crash": 5,
+            "violation": 254,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 4,
+            "expired": 1,
+            "unobserved": 221,
+            "escaped": 0,
+            "cancelled": 28
+          },
+          "outcomes": {
+            "no witness": 221,
+            "target unloaded": 28,
+            "no reachable patrol": 1,
+            "regional clearance": 4
+          }
+        },
+        {
+          "second": 900,
+          "elapsed": 157.90540000000595,
+          "heap": 1530000000,
+          "decisions": 783452,
+          "people": 937,
+          "drivers": 220,
+          "totals": {
+            "crash": 9,
+            "violation": 341,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 5,
+            "expired": 5,
+            "unobserved": 296,
+            "escaped": 0,
+            "cancelled": 42
+          },
+          "outcomes": {
+            "no witness": 296,
+            "target unloaded": 41,
+            "no reachable patrol": 3,
+            "regional clearance": 5,
+            "target crashed": 1,
+            "outside regional coverage": 1,
+            "medical unavailable": 1
+          }
+        },
+        {
+          "second": 1200,
+          "elapsed": 211.197,
+          "heap": 1530000000,
+          "decisions": 1053781,
+          "people": 937,
+          "drivers": 230,
+          "totals": {
+            "crash": 11,
+            "violation": 438,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 6,
+            "expired": 5,
+            "unobserved": 382,
+            "escaped": 0,
+            "cancelled": 52
+          },
+          "outcomes": {
+            "no witness": 382,
+            "target unloaded": 51,
+            "no reachable patrol": 3,
+            "regional clearance": 6,
+            "target crashed": 1,
+            "outside regional coverage": 1,
+            "medical unavailable": 1
+          }
+        },
+        {
+          "second": 1500,
+          "elapsed": 265.34009999999404,
+          "heap": 1530000000,
+          "decisions": 1326928,
+          "people": 937,
+          "drivers": 222,
+          "totals": {
+            "crash": 12,
+            "violation": 536,
+            "pursuit": 1,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 7,
+            "expired": 7,
+            "unobserved": 471,
+            "escaped": 0,
+            "cancelled": 62
+          },
+          "outcomes": {
+            "no witness": 471,
+            "target unloaded": 61,
+            "no reachable patrol": 3,
+            "regional clearance": 7,
+            "target crashed": 1,
+            "outside regional coverage": 1,
+            "medical unavailable": 1,
+            "no scene route": 1,
+            "driver evading": 1
+          }
+        },
+        {
+          "second": 1800,
+          "elapsed": 320.0973000000119,
+          "heap": 1530000000,
+          "decisions": 1598112,
+          "people": 937,
+          "drivers": 227,
+          "totals": {
+            "crash": 15,
+            "violation": 625,
+            "pursuit": 1,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 9,
+            "expired": 7,
+            "unobserved": 550,
+            "escaped": 0,
+            "cancelled": 71
+          },
+          "outcomes": {
+            "no witness": 550,
+            "target unloaded": 70,
+            "no reachable patrol": 3,
+            "regional clearance": 9,
+            "target crashed": 1,
+            "outside regional coverage": 1,
+            "medical unavailable": 1,
+            "no scene route": 1,
+            "driver evading": 1
+          }
+        }
+      ],
+      "outcomes": {
+        "no witness": 550,
+        "target unloaded": 70,
+        "no reachable patrol": 3,
+        "regional clearance": 9,
+        "target crashed": 1,
+        "outside regional coverage": 1,
+        "medical unavailable": 1,
+        "no scene route": 1,
+        "driver evading": 1
+      },
+      "regional": {
+        "attended": 9,
+        "medical": 2,
+        "handovers": 0
+      },
+      "source": {
+        "checkpoint speeding": 39,
+        "cut off": 39,
+        "unsignalled merge": 502,
+        "speeding": 45,
+        "impact": 15
+      },
+      "coverage": {
+        "checks": 4930,
+        "close": 99606,
+        "overspeed": 13,
+        "obstructed": 5
+      },
+      "crew": {
+        "full": 0,
+        "blocked": 0,
+        "exits": 0,
+        "arrivals": 0,
+        "returns": 0
+      },
+      "contacts": {
+        "margin": 242586,
+        "nearMiss": 53,
+        "physical": 230,
+        "damaging": 32,
+        "recovered": 42
+      },
+      "nav": {
+        "plans": 369,
+        "unreachable": 369,
+        "transfers": 0
+      },
+      "sightings": 0,
+      "patrol": 656.1623303112704,
+      "actions": [
+        "travel",
+        "queue",
+        "walk",
+        "stand",
+        "follow",
+        "phone",
+        "sit",
+        "observe",
+        "order",
+        "hurry",
+        "flee",
+        "overtake",
+        "accident",
+        "disabled",
+        "slow for incident",
+        "evade",
+        "yield"
+      ],
+      "roles": [
+        "patrol",
+        "pursue"
+      ],
+      "events": 10,
+      "totals": {
+        "crash": 15,
+        "violation": 625,
+        "pursuit": 1,
+        "rescue": 0,
+        "citation": 0,
+        "resolved": 9,
+        "expired": 7,
+        "unobserved": 550,
+        "escaped": 0,
+        "cancelled": 71
+      },
+      "pool": 3,
+      "level": 0,
+      "decisions": 1598112,
+      "peak": 3.4000000059604645,
+      "avg": 0.06033981483236507,
+      "boarded": 0,
+      "dropped": 0,
+      "memory": 979,
+      "panel": true
+    },
+    {
+      "loc": "marine-drive",
+      "seed": 193,
+      "weather": "monsoon",
+      "hour": 21,
+      "seconds": 3600,
+      "samples": [
+        {
+          "second": 1,
+          "elapsed": 0.2811999999880791,
+          "heap": 1530000000,
+          "decisions": 982,
+          "people": 896,
+          "drivers": 240,
+          "totals": {
+            "crash": 0,
+            "violation": 1,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 300,
+          "elapsed": 28.63680000001192,
+          "heap": 1530000000,
+          "decisions": 224612,
+          "people": 379,
+          "drivers": 135,
+          "totals": {
+            "crash": 0,
+            "violation": 83,
+            "pursuit": 5,
+            "rescue": 0,
+            "citation": 4,
+            "resolved": 4,
+            "expired": 1,
+            "unobserved": 70,
+            "escaped": 0,
+            "cancelled": 6
+          },
+          "outcomes": {
+            "target unloaded": 6,
+            "no witness": 70,
+            "citation": 4,
+            "intercept blocked": 1
+          }
+        },
+        {
+          "second": 600,
+          "elapsed": 55.87540000000596,
+          "heap": 1530000000,
+          "decisions": 449182,
+          "people": 379,
+          "drivers": 136,
+          "totals": {
+            "crash": 0,
+            "violation": 154,
+            "pursuit": 6,
+            "rescue": 0,
+            "citation": 5,
+            "resolved": 5,
+            "expired": 1,
+            "unobserved": 134,
+            "escaped": 0,
+            "cancelled": 11
+          },
+          "outcomes": {
+            "target unloaded": 11,
+            "no witness": 134,
+            "citation": 5,
+            "intercept blocked": 1
+          }
+        },
+        {
+          "second": 900,
+          "elapsed": 86.37080000001193,
+          "heap": 1530000000,
+          "decisions": 679173,
+          "people": 379,
+          "drivers": 138,
+          "totals": {
+            "crash": 1,
+            "violation": 200,
+            "pursuit": 6,
+            "rescue": 0,
+            "citation": 5,
+            "resolved": 5,
+            "expired": 2,
+            "unobserved": 179,
+            "escaped": 0,
+            "cancelled": 11
+          },
+          "outcomes": {
+            "target unloaded": 11,
+            "no witness": 179,
+            "citation": 5,
+            "intercept blocked": 1,
+            "no reachable patrol": 1
+          }
+        },
+        {
+          "second": 1200,
+          "elapsed": 118.51480000001192,
+          "heap": 1530000000,
+          "decisions": 910887,
+          "people": 379,
+          "drivers": 136,
+          "totals": {
+            "crash": 2,
+            "violation": 263,
+            "pursuit": 7,
+            "rescue": 0,
+            "citation": 5,
+            "resolved": 6,
+            "expired": 3,
+            "unobserved": 240,
+            "escaped": 0,
+            "cancelled": 15
+          },
+          "outcomes": {
+            "target unloaded": 15,
+            "no witness": 240,
+            "citation": 5,
+            "intercept blocked": 1,
+            "no reachable patrol": 1,
+            "crew approach blocked": 1,
+            "regional clearance": 1
+          }
+        },
+        {
+          "second": 1500,
+          "elapsed": 147.19319999998808,
+          "heap": 1530000000,
+          "decisions": 1139609,
+          "people": 379,
+          "drivers": 137,
+          "totals": {
+            "crash": 2,
+            "violation": 312,
+            "pursuit": 9,
+            "rescue": 0,
+            "citation": 7,
+            "resolved": 8,
+            "expired": 3,
+            "unobserved": 284,
+            "escaped": 0,
+            "cancelled": 18
+          },
+          "outcomes": {
+            "target unloaded": 18,
+            "no witness": 284,
+            "citation": 7,
+            "intercept blocked": 1,
+            "no reachable patrol": 1,
+            "crew approach blocked": 1,
+            "regional clearance": 1
+          }
+        },
+        {
+          "second": 1800,
+          "elapsed": 176.46540000000596,
+          "heap": 1530000000,
+          "decisions": 1370157,
+          "people": 379,
+          "drivers": 134,
+          "totals": {
+            "crash": 3,
+            "violation": 368,
+            "pursuit": 9,
+            "rescue": 0,
+            "citation": 7,
+            "resolved": 8,
+            "expired": 4,
+            "unobserved": 337,
+            "escaped": 0,
+            "cancelled": 21
+          },
+          "outcomes": {
+            "target unloaded": 21,
+            "no witness": 337,
+            "citation": 7,
+            "intercept blocked": 1,
+            "no reachable patrol": 2,
+            "crew approach blocked": 1,
+            "regional clearance": 1
+          }
+        },
+        {
+          "second": 2100,
+          "elapsed": 205.74159999999404,
+          "heap": 1530000000,
+          "decisions": 1599706,
+          "people": 379,
+          "drivers": 135,
+          "totals": {
+            "crash": 3,
+            "violation": 426,
+            "pursuit": 9,
+            "rescue": 0,
+            "citation": 7,
+            "resolved": 8,
+            "expired": 4,
+            "unobserved": 390,
+            "escaped": 0,
+            "cancelled": 27
+          },
+          "outcomes": {
+            "target unloaded": 27,
+            "no witness": 390,
+            "citation": 7,
+            "intercept blocked": 1,
+            "no reachable patrol": 2,
+            "crew approach blocked": 1,
+            "regional clearance": 1
+          }
+        },
+        {
+          "second": 2400,
+          "elapsed": 234.56059999999405,
+          "heap": 1530000000,
+          "decisions": 1832316,
+          "people": 379,
+          "drivers": 137,
+          "totals": {
+            "crash": 5,
+            "violation": 500,
+            "pursuit": 12,
+            "rescue": 0,
+            "citation": 8,
+            "resolved": 9,
+            "expired": 6,
+            "unobserved": 454,
+            "escaped": 0,
+            "cancelled": 32
+          },
+          "outcomes": {
+            "target unloaded": 32,
+            "no witness": 454,
+            "citation": 8,
+            "intercept blocked": 1,
+            "no reachable patrol": 2,
+            "crew approach blocked": 3,
+            "regional clearance": 1
+          }
+        },
+        {
+          "second": 2700,
+          "elapsed": 263.175099999994,
+          "heap": 1530000000,
+          "decisions": 2063400,
+          "people": 379,
+          "drivers": 137,
+          "totals": {
+            "crash": 5,
+            "violation": 559,
+            "pursuit": 12,
+            "rescue": 0,
+            "citation": 8,
+            "resolved": 10,
+            "expired": 7,
+            "unobserved": 508,
+            "escaped": 0,
+            "cancelled": 37
+          },
+          "outcomes": {
+            "target unloaded": 37,
+            "no witness": 508,
+            "citation": 8,
+            "intercept blocked": 1,
+            "no reachable patrol": 2,
+            "crew approach blocked": 3,
+            "regional clearance": 1,
+            "secured": 1,
+            "medical unavailable": 1
+          }
+        },
+        {
+          "second": 3000,
+          "elapsed": 291.80369999998805,
+          "heap": 1530000000,
+          "decisions": 2293069,
+          "people": 379,
+          "drivers": 134,
+          "totals": {
+            "crash": 5,
+            "violation": 611,
+            "pursuit": 13,
+            "rescue": 0,
+            "citation": 9,
+            "resolved": 11,
+            "expired": 7,
+            "unobserved": 557,
+            "escaped": 0,
+            "cancelled": 40
+          },
+          "outcomes": {
+            "target unloaded": 40,
+            "no witness": 557,
+            "citation": 9,
+            "intercept blocked": 1,
+            "no reachable patrol": 2,
+            "crew approach blocked": 3,
+            "regional clearance": 1,
+            "secured": 1,
+            "medical unavailable": 1
+          }
+        },
+        {
+          "second": 3300,
+          "elapsed": 320.51190000000594,
+          "heap": 1530000000,
+          "decisions": 2524811,
+          "people": 379,
+          "drivers": 137,
+          "totals": {
+            "crash": 6,
+            "violation": 670,
+            "pursuit": 13,
+            "rescue": 0,
+            "citation": 9,
+            "resolved": 11,
+            "expired": 7,
+            "unobserved": 606,
+            "escaped": 0,
+            "cancelled": 49
+          },
+          "outcomes": {
+            "target unloaded": 49,
+            "no witness": 606,
+            "citation": 9,
+            "intercept blocked": 1,
+            "no reachable patrol": 2,
+            "crew approach blocked": 3,
+            "regional clearance": 1,
+            "secured": 1,
+            "medical unavailable": 1
+          }
+        },
+        {
+          "second": 3600,
+          "elapsed": 349.3228000000119,
+          "heap": 1530000000,
+          "decisions": 2759401,
+          "people": 379,
+          "drivers": 134,
+          "totals": {
+            "crash": 7,
+            "violation": 730,
+            "pursuit": 13,
+            "rescue": 0,
+            "citation": 9,
+            "resolved": 11,
+            "expired": 9,
+            "unobserved": 661,
+            "escaped": 0,
+            "cancelled": 54
+          },
+          "outcomes": {
+            "target unloaded": 54,
+            "no witness": 661,
+            "citation": 9,
+            "intercept blocked": 1,
+            "no reachable patrol": 3,
+            "crew approach blocked": 3,
+            "regional clearance": 1,
+            "secured": 1,
+            "medical unavailable": 1,
+            "no scene route": 1
+          }
+        }
+      ],
+      "outcomes": {
+        "target unloaded": 54,
+        "no witness": 661,
+        "citation": 9,
+        "intercept blocked": 1,
+        "no reachable patrol": 3,
+        "crew approach blocked": 3,
+        "regional clearance": 1,
+        "secured": 1,
+        "medical unavailable": 1,
+        "no scene route": 1
+      },
+      "regional": {
+        "attended": 1,
+        "medical": 0,
+        "handovers": 0
+      },
+      "source": {
+        "checkpoint speeding": 35,
+        "unsignalled merge": 680,
+        "cut off": 14,
+        "impact": 7,
+        "speeding": 1
+      },
+      "coverage": {
+        "checks": 9421,
+        "close": 119835,
+        "overspeed": 5,
+        "obstructed": 0
+      },
+      "crew": {
+        "full": 0,
+        "blocked": 0,
+        "exits": 13,
+        "arrivals": 10,
+        "returns": 10
+      },
+      "contacts": {
+        "margin": 6178,
+        "nearMiss": 26,
+        "physical": 962,
+        "damaging": 11,
+        "recovered": 17
+      },
+      "nav": {
+        "plans": 758,
+        "unreachable": 758,
+        "transfers": 0
+      },
+      "sightings": 0,
+      "patrol": 563.4157170597402,
+      "actions": [
+        "travel",
+        "queue",
+        "shelter",
+        "stand",
+        "walk",
+        "follow",
+        "sit",
+        "observe",
+        "phone",
+        "order",
+        "pull over",
+        "yield",
+        "evade",
+        "hurry",
+        "dodge",
+        "flee",
+        "overtake",
+        "accident",
+        "disabled",
+        "slow for incident"
+      ],
+      "roles": [
+        "patrol",
+        "pursue",
+        "secure scene",
+        "respond"
+      ],
+      "events": 9,
+      "totals": {
+        "crash": 7,
+        "violation": 730,
+        "pursuit": 13,
+        "rescue": 0,
+        "citation": 9,
+        "resolved": 11,
+        "expired": 9,
+        "unobserved": 661,
+        "escaped": 0,
+        "cancelled": 54
+      },
+      "pool": 3,
+      "level": 0,
+      "decisions": 2759401,
+      "peak": 3.300000011920929,
+      "avg": 0.03934768520185241,
+      "boarded": 0,
+      "dropped": 0,
+      "memory": 954,
+      "panel": true
+    },
+    {
+      "loc": "patna-junction",
+      "seed": 193,
+      "weather": "monsoon",
+      "hour": 21,
+      "seconds": 1800,
+      "samples": [
+        {
+          "second": 1,
+          "elapsed": 0.45230000001192094,
+          "heap": 1830000000,
+          "decisions": 931,
+          "people": 653,
+          "drivers": 175,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 300,
+          "elapsed": 37.48210000002384,
+          "heap": 1830000000,
+          "decisions": 201508,
+          "people": 506,
+          "drivers": 90,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 600,
+          "elapsed": 76.89280000001192,
+          "heap": 1830000000,
+          "decisions": 401691,
+          "people": 506,
+          "drivers": 87,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 900,
+          "elapsed": 110.15560000002384,
+          "heap": 1830000000,
+          "decisions": 602163,
+          "people": 506,
+          "drivers": 91,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 1200,
+          "elapsed": 143.48830000001192,
+          "heap": 1830000000,
+          "decisions": 803045,
+          "people": 506,
+          "drivers": 85,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 1500,
+          "elapsed": 174.88560000002383,
+          "heap": 1830000000,
+          "decisions": 1003771,
+          "people": 505,
+          "drivers": 92,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 1800,
+          "elapsed": 206.36180000001193,
+          "heap": 1830000000,
+          "decisions": 1204344,
+          "people": 505,
+          "drivers": 91,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        }
+      ],
+      "outcomes": {},
+      "regional": {
+        "attended": 0,
+        "medical": 0,
+        "handovers": 0
+      },
+      "source": {},
+      "coverage": {
+        "checks": 4955,
+        "close": 28334,
+        "overspeed": 0,
+        "obstructed": 0
+      },
+      "crew": {
+        "full": 0,
+        "blocked": 0,
+        "exits": 0,
+        "arrivals": 0,
+        "returns": 0
+      },
+      "contacts": {
+        "margin": 5,
+        "nearMiss": 1,
+        "physical": 1,
+        "damaging": 0,
+        "recovered": 0
+      },
+      "nav": {
+        "plans": 0,
+        "unreachable": 0,
+        "transfers": 0
+      },
+      "sightings": 0,
+      "patrol": 4246.529605538849,
+      "actions": [
+        "travel",
+        "queue",
+        "curb stop",
+        "walk",
+        "stand",
+        "observe",
+        "sit",
+        "order",
+        "hurry"
+      ],
+      "roles": [
+        "patrol"
+      ],
+      "events": 0,
+      "totals": {
+        "crash": 0,
+        "violation": 0,
+        "pursuit": 0,
+        "rescue": 0,
+        "citation": 0,
+        "resolved": 0,
+        "expired": 0,
+        "unobserved": 0,
+        "escaped": 0,
+        "cancelled": 0
+      },
+      "pool": 3,
+      "level": 0,
+      "decisions": 1204344,
+      "peak": 1.9000000059604645,
+      "avg": 0.032705555552409754,
+      "boarded": 0,
+      "dropped": 0,
+      "memory": 604,
+      "panel": true
+    },
+    {
+      "loc": "patna-junction",
+      "seed": 77,
+      "weather": "clear",
+      "hour": 18,
+      "seconds": 3600,
+      "samples": [
+        {
+          "second": 1,
+          "elapsed": 0.40189999997615816,
+          "heap": 1830000000,
+          "decisions": 940,
+          "people": 722,
+          "drivers": 175,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 300,
+          "elapsed": 50.17579999998212,
+          "heap": 1830000000,
+          "decisions": 229579,
+          "people": 852,
+          "drivers": 156,
+          "totals": {
+            "crash": 1,
+            "violation": 1,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 1,
+            "expired": 0,
+            "unobserved": 1,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {
+            "no witness": 1,
+            "regional clearance": 1
+          }
+        },
+        {
+          "second": 600,
+          "elapsed": 104.58119999998807,
+          "heap": 1830000000,
+          "decisions": 460084,
+          "people": 852,
+          "drivers": 149,
+          "totals": {
+            "crash": 5,
+            "violation": 1,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 3,
+            "expired": 1,
+            "unobserved": 1,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {
+            "no witness": 1,
+            "regional clearance": 3,
+            "outside regional coverage": 1
+          }
+        },
+        {
+          "second": 900,
+          "elapsed": 156.38139999997617,
+          "heap": 1830000000,
+          "decisions": 690398,
+          "people": 852,
+          "drivers": 157,
+          "totals": {
+            "crash": 7,
+            "violation": 1,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 4,
+            "expired": 3,
+            "unobserved": 1,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {
+            "no witness": 1,
+            "regional clearance": 4,
+            "outside regional coverage": 1,
+            "medical unavailable": 1,
+            "no scene route": 1
+          }
+        },
+        {
+          "second": 1200,
+          "elapsed": 206.945,
+          "heap": 1830000000,
+          "decisions": 918045,
+          "people": 852,
+          "drivers": 160,
+          "totals": {
+            "crash": 8,
+            "violation": 1,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 5,
+            "expired": 3,
+            "unobserved": 1,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {
+            "no witness": 1,
+            "regional clearance": 5,
+            "outside regional coverage": 1,
+            "medical unavailable": 1,
+            "no scene route": 1
+          }
+        },
+        {
+          "second": 1500,
+          "elapsed": 255.50969999998807,
+          "heap": 1830000000,
+          "decisions": 1144658,
+          "people": 852,
+          "drivers": 146,
+          "totals": {
+            "crash": 9,
+            "violation": 1,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 6,
+            "expired": 3,
+            "unobserved": 1,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {
+            "no witness": 1,
+            "regional clearance": 6,
+            "outside regional coverage": 1,
+            "medical unavailable": 1,
+            "no scene route": 1
+          }
+        },
+        {
+          "second": 1800,
+          "elapsed": 304.3117999999821,
+          "heap": 1830000000,
+          "decisions": 1371088,
+          "people": 852,
+          "drivers": 152,
+          "totals": {
+            "crash": 9,
+            "violation": 2,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 6,
+            "expired": 3,
+            "unobserved": 2,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {
+            "no witness": 2,
+            "regional clearance": 6,
+            "outside regional coverage": 1,
+            "medical unavailable": 1,
+            "no scene route": 1
+          }
+        },
+        {
+          "second": 2100,
+          "elapsed": 347.2852999999821,
+          "heap": 1830000000,
+          "decisions": 1600721,
+          "people": 852,
+          "drivers": 157,
+          "totals": {
+            "crash": 13,
+            "violation": 2,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 9,
+            "expired": 4,
+            "unobserved": 2,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {
+            "no witness": 2,
+            "regional clearance": 9,
+            "outside regional coverage": 1,
+            "medical unavailable": 1,
+            "no scene route": 2
+          }
+        },
+        {
+          "second": 2400,
+          "elapsed": 391.4263999999762,
+          "heap": 1830000000,
+          "decisions": 1828410,
+          "people": 852,
+          "drivers": 156,
+          "totals": {
+            "crash": 15,
+            "violation": 3,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 11,
+            "expired": 4,
+            "unobserved": 3,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {
+            "no witness": 3,
+            "regional clearance": 11,
+            "outside regional coverage": 1,
+            "medical unavailable": 1,
+            "no scene route": 2
+          }
+        },
+        {
+          "second": 2700,
+          "elapsed": 436.8707999999821,
+          "heap": 1830000000,
+          "decisions": 2056108,
+          "people": 852,
+          "drivers": 150,
+          "totals": {
+            "crash": 18,
+            "violation": 4,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 13,
+            "expired": 4,
+            "unobserved": 3,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {
+            "no witness": 3,
+            "regional clearance": 13,
+            "outside regional coverage": 1,
+            "medical unavailable": 1,
+            "no scene route": 2
+          }
+        },
+        {
+          "second": 3000,
+          "elapsed": 480.34259999999404,
+          "heap": 1830000000,
+          "decisions": 2287902,
+          "people": 852,
+          "drivers": 153,
+          "totals": {
+            "crash": 21,
+            "violation": 5,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 15,
+            "expired": 6,
+            "unobserved": 5,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {
+            "no witness": 5,
+            "regional clearance": 15,
+            "outside regional coverage": 1,
+            "medical unavailable": 1,
+            "no scene route": 4
+          }
+        },
+        {
+          "second": 3300,
+          "elapsed": 524.328,
+          "heap": 1830000000,
+          "decisions": 2516700,
+          "people": 852,
+          "drivers": 150,
+          "totals": {
+            "crash": 24,
+            "violation": 6,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 16,
+            "expired": 8,
+            "unobserved": 6,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {
+            "no witness": 6,
+            "regional clearance": 16,
+            "outside regional coverage": 2,
+            "medical unavailable": 1,
+            "no scene route": 5
+          }
+        },
+        {
+          "second": 3600,
+          "elapsed": 568.617599999994,
+          "heap": 1830000000,
+          "decisions": 2743332,
+          "people": 852,
+          "drivers": 154,
+          "totals": {
+            "crash": 26,
+            "violation": 6,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 18,
+            "expired": 8,
+            "unobserved": 6,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {
+            "no witness": 6,
+            "regional clearance": 18,
+            "outside regional coverage": 2,
+            "medical unavailable": 1,
+            "no scene route": 5
+          }
+        }
+      ],
+      "outcomes": {
+        "no witness": 6,
+        "regional clearance": 18,
+        "outside regional coverage": 2,
+        "medical unavailable": 1,
+        "no scene route": 5
+      },
+      "regional": {
+        "attended": 18,
+        "medical": 13,
+        "handovers": 0
+      },
+      "source": {
+        "checkpoint speeding": 5,
+        "impact": 26,
+        "speeding": 1
+      },
+      "coverage": {
+        "checks": 9983,
+        "close": 94734,
+        "overspeed": 12,
+        "obstructed": 0
+      },
+      "crew": {
+        "full": 0,
+        "blocked": 0,
+        "exits": 0,
+        "arrivals": 0,
+        "returns": 0
+      },
+      "contacts": {
+        "margin": 718,
+        "nearMiss": 28,
+        "physical": 57,
+        "damaging": 36,
+        "recovered": 62
+      },
+      "nav": {
+        "plans": 0,
+        "unreachable": 0,
+        "transfers": 0
+      },
+      "sightings": 0,
+      "patrol": 11278.423855670686,
+      "actions": [
+        "travel",
+        "queue",
+        "curb stop",
+        "stand",
+        "walk",
+        "sit",
+        "observe",
+        "order",
+        "flee",
+        "hurry",
+        "crossing",
+        "accident",
+        "disabled",
+        "crossWait",
+        "dodge",
+        "slow for incident"
+      ],
+      "roles": [
+        "patrol"
+      ],
+      "events": 3,
+      "totals": {
+        "crash": 26,
+        "violation": 6,
+        "pursuit": 0,
+        "rescue": 0,
+        "citation": 0,
+        "resolved": 18,
+        "expired": 8,
+        "unobserved": 6,
+        "escaped": 0,
+        "cancelled": 0
+      },
+      "pool": 3,
+      "level": 0,
+      "decisions": 2743332,
+      "peak": 1.9000000059604645,
+      "avg": 0.03648472221388861,
+      "boarded": 0,
+      "dropped": 0,
+      "memory": 670,
+      "panel": true
+    }
+  ],
+  "benchmark": [
+    {
+      "variant": "A",
+      "seed": 77,
+      "loc": "marine-drive",
+      "frames": 600,
+      "host": [
+        3.31884765625,
+        4.70947265625,
+        23.19140625
+      ],
+      "heapMiB": 22.997276306152344,
+      "gcMs": 29.132,
+      "pauses": 43,
+      "peakAI": {
+        "frame": 18,
+        "start": 150.09999999403954,
+        "ms": 0.20000001788139343,
+        "dispatch": 0.09999999403953552,
+        "schedule": 0.10000002384185791,
+        "decisions": 7,
+        "events": 0,
+        "gcOverlap": 0
+      },
+      "slowFrame": {
+        "frame": 57,
+        "start": 475.09999999403954,
+        "ms": 12.200000017881393,
+        "costs": {
+          "schedule": 0,
+          "ai": 0.10000002384185791,
+          "dispatch": 0.10000002384185791,
+          "traffic": 5,
+          "roomChecks": 0.09999999403953552,
+          "contactCallback": 0,
+          "playerPhysics": 0.09999999403953552,
+          "crowd": 1.4000000059604645,
+          "animation": 0.699999988079071,
+          "chunks": 0,
+          "tiles": 0,
+          "trafficMatrices": 0,
+          "scenery": 0,
+          "renderSubmit": 4.799999982118607
+        },
+        "gcOverlap": 4.016
+      },
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 185.07666666666665,
+      "people": 99.435,
+      "origin": [
+        3607.6235857373895,
+        2.2388486531778273,
+        -4913.715637021203
+      ],
+      "fps": 119.97600479904018,
+      "low1": 94.78672979534265,
+      "p95": 9.100000023841858,
+      "p99": 9.800000011920929,
+      "worst": 12.200000017881393,
+      "costs": {
+        "schedule": 0.03216666653752327,
+        "ai": 0.07250000014901162,
+        "dispatch": 0.037333333591620124,
+        "traffic": 0.6873333335419496,
+        "roomChecks": 0.12233333359162013,
+        "contactCallback": 0,
+        "playerPhysics": 0.07916666621963184,
+        "crowd": 0.9181666662295659,
+        "animation": 0.41599999999006587,
+        "chunks": 0.03700000022848447,
+        "tiles": 0.005833333233992258,
+        "trafficMatrices": 0.09249999915560086,
+        "scenery": 0.009166666716337203,
+        "renderSubmit": 4.7334999998410545
+      },
+      "peaks": {
+        "schedule": 0.10000002384185791,
+        "ai": 0.20000001788139343,
+        "dispatch": 0.20000001788139343,
+        "traffic": 5,
+        "roomChecks": 0.20000001788139343,
+        "contactCallback": 0,
+        "playerPhysics": 0.20000001788139343,
+        "crowd": 2.199999988079071,
+        "animation": 1.2999999821186066,
+        "chunks": 0.4000000059604645,
+        "tiles": 0.5,
+        "trafficMatrices": 0.30000001192092896,
+        "scenery": 0.10000002384185791,
+        "renderSubmit": 6.699999988079071
+      },
+      "gpuMs": 8.013251119999998,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "B",
+      "seed": 77,
+      "loc": "marine-drive",
+      "frames": 600,
+      "host": [
+        3.4013671875,
+        4.65771484375,
+        22.849609375
+      ],
+      "heapMiB": -1.7830314636230469,
+      "gcMs": 34.86999999999999,
+      "pauses": 42,
+      "peakAI": {
+        "frame": 499,
+        "start": 4649.5,
+        "ms": 0.5999999940395355,
+        "dispatch": 0.5999999940395355,
+        "schedule": 0,
+        "decisions": 3,
+        "events": 1,
+        "gcOverlap": 0
+      },
+      "slowFrame": {
+        "frame": 494,
+        "start": 4519,
+        "ms": 46,
+        "costs": {
+          "schedule": 0,
+          "ai": 0.20000001788139343,
+          "dispatch": 0.20000001788139343,
+          "traffic": 2,
+          "roomChecks": 0.5,
+          "contactCallback": 0,
+          "playerPhysics": 1.0999999940395355,
+          "crowd": 1.199999988079071,
+          "animation": 0.5,
+          "chunks": 0,
+          "tiles": 0,
+          "trafficMatrices": 0.30000001192092896,
+          "scenery": 0,
+          "renderSubmit": 39.599999994039536
+        },
+        "gcOverlap": 0
+      },
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 183.91,
+      "people": 99.435,
+      "origin": [
+        3607.6235857373895,
+        2.2388486531778273,
+        -4913.715637021203
+      ],
+      "fps": 98.8337616127729,
+      "low1": 30.503304526505477,
+      "p95": 18.900000005960464,
+      "p99": 25.900000005960464,
+      "worst": 46,
+      "costs": {
+        "schedule": 0.052000000029802325,
+        "ai": 0.11399999941388766,
+        "dispatch": 0.05483333279689153,
+        "traffic": 0.85400000055631,
+        "roomChecks": 0.1431666661798954,
+        "contactCallback": 0,
+        "playerPhysics": 0.09416666646798452,
+        "crowd": 1.115999999543031,
+        "animation": 0.4915000000099341,
+        "chunks": 0.05766666665673256,
+        "tiles": 0.010000000198682149,
+        "trafficMatrices": 0.1046666661898295,
+        "scenery": 0.013166666527589162,
+        "renderSubmit": 6.704833333988985
+      },
+      "peaks": {
+        "schedule": 0.20000001788139343,
+        "ai": 0.5999999940395355,
+        "dispatch": 0.5999999940395355,
+        "traffic": 3.7000000178813934,
+        "roomChecks": 1.5999999940395355,
+        "contactCallback": 0,
+        "playerPhysics": 1.0999999940395355,
+        "crowd": 3.0999999940395355,
+        "animation": 1.5999999940395355,
+        "chunks": 1,
+        "tiles": 0.6000000238418579,
+        "trafficMatrices": 0.4000000059604645,
+        "scenery": 0.10000002384185791,
+        "renderSubmit": 39.5
+      },
+      "gpuMs": 8.673825053333337,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "B",
+      "seed": 77,
+      "loc": "marine-drive",
+      "frames": 600,
+      "host": [
+        3.48583984375,
+        4.59716796875,
+        22.40478515625
+      ],
+      "heapMiB": 28.489818572998047,
+      "gcMs": 28.472,
+      "pauses": 40,
+      "peakAI": {
+        "frame": 389,
+        "start": 3374.5999999940395,
+        "ms": 0.4000000059604645,
+        "dispatch": 0.19999998807907104,
+        "schedule": 0,
+        "decisions": 3,
+        "events": 2,
+        "gcOverlap": 0
+      },
+      "slowFrame": {
+        "frame": 400,
+        "start": 3484.0999999940395,
+        "ms": 15,
+        "costs": {
+          "schedule": 0,
+          "ai": 0,
+          "dispatch": 0,
+          "traffic": 0.7999999821186066,
+          "roomChecks": 0.09999999403953552,
+          "contactCallback": 0,
+          "playerPhysics": 0.30000001192092896,
+          "crowd": 1,
+          "animation": 0.5,
+          "chunks": 0.30000001192092896,
+          "tiles": 0,
+          "trafficMatrices": 0.20000001788139343,
+          "scenery": 0.09999999403953552,
+          "renderSubmit": 10.899999976158142
+        },
+        "gcOverlap": 0
+      },
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 183.91,
+      "people": 99.435,
+      "origin": [
+        3607.6235857373895,
+        2.2388486531778273,
+        -4913.715637021203
+      ],
+      "fps": 112.14743649663902,
+      "low1": 69.60556845510166,
+      "p95": 11.399999976158142,
+      "p99": 13.099999994039536,
+      "worst": 15,
+      "costs": {
+        "schedule": 0.04883333350221316,
+        "ai": 0.10649999996026357,
+        "dispatch": 0.0514999998609225,
+        "traffic": 0.8046666666865349,
+        "roomChecks": 0.1338333334525426,
+        "contactCallback": 0,
+        "playerPhysics": 0.09133333305517832,
+        "crowd": 1.0243333330750466,
+        "animation": 0.4563333329558372,
+        "chunks": 0.0575,
+        "tiles": 0.006833333373069763,
+        "trafficMatrices": 0.1068333332737287,
+        "scenery": 0.014666666487852732,
+        "renderSubmit": 5.688666666597128
+      },
+      "peaks": {
+        "schedule": 0.20000001788139343,
+        "ai": 0.4000000059604645,
+        "dispatch": 0.30000001192092896,
+        "traffic": 4.4000000059604645,
+        "roomChecks": 0.5999999940395355,
+        "contactCallback": 0,
+        "playerPhysics": 0.5,
+        "crowd": 2.5,
+        "animation": 1.5999999940395355,
+        "chunks": 1.100000023841858,
+        "tiles": 0.5999999940395355,
+        "trafficMatrices": 0.30000001192092896,
+        "scenery": 0.20000001788139343,
+        "renderSubmit": 10.900000005960464
+      },
+      "gpuMs": 8.89464784,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "A",
+      "seed": 77,
+      "loc": "marine-drive",
+      "frames": 600,
+      "host": [
+        3.42724609375,
+        4.533203125,
+        22.07080078125
+      ],
+      "heapMiB": 21.74327850341797,
+      "gcMs": 29.81799999999999,
+      "pauses": 43,
+      "peakAI": {
+        "frame": 25,
+        "start": 206.7999999821186,
+        "ms": 0.20000001788139343,
+        "dispatch": 0.10000002384185791,
+        "schedule": 0.09999999403953552,
+        "decisions": 1,
+        "events": 0,
+        "gcOverlap": 0
+      },
+      "slowFrame": {
+        "frame": 0,
+        "start": 0.19999998807907104,
+        "ms": 9.800000011920929,
+        "costs": {
+          "schedule": 0,
+          "ai": 0,
+          "dispatch": 0,
+          "traffic": 1.199999988079071,
+          "roomChecks": 0,
+          "contactCallback": 0,
+          "playerPhysics": 0.20000001788139343,
+          "crowd": 1.699999988079071,
+          "animation": 0.5999999940395355,
+          "chunks": 0.5,
+          "tiles": 0,
+          "trafficMatrices": 0.09999999403953552,
+          "scenery": 0,
+          "renderSubmit": 4.9000000059604645
+        },
+        "gcOverlap": 0
+      },
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 185.07666666666665,
+      "people": 99.435,
+      "origin": [
+        3607.6235857373895,
+        2.2388486531778273,
+        -4913.715637021203
+      ],
+      "fps": 120.07684918319096,
+      "low1": 103.98613514975014,
+      "p95": 9.100000023841858,
+      "p99": 9.400000005960464,
+      "worst": 9.800000011920929,
+      "costs": {
+        "schedule": 0.03349999974171321,
+        "ai": 0.07133333325386047,
+        "dispatch": 0.034000000009934105,
+        "traffic": 0.6768333335220814,
+        "roomChecks": 0.12416666641831398,
+        "contactCallback": 0,
+        "playerPhysics": 0.0765000004072984,
+        "crowd": 0.9145000004271666,
+        "animation": 0.40833333323399224,
+        "chunks": 0.0498333328962326,
+        "tiles": 0.005166666557391485,
+        "trafficMatrices": 0.08683333307504654,
+        "scenery": 0.007833333363135657,
+        "renderSubmit": 4.655166667203108
+      },
+      "peaks": {
+        "schedule": 0.20000001788139343,
+        "ai": 0.20000001788139343,
+        "dispatch": 0.20000001788139343,
+        "traffic": 1.199999988079071,
+        "roomChecks": 0.10000002384185791,
+        "contactCallback": 0,
+        "playerPhysics": 0.30000001192092896,
+        "crowd": 2.5,
+        "animation": 1.5,
+        "chunks": 0.5,
+        "tiles": 0.5,
+        "trafficMatrices": 0.20000001788139343,
+        "scenery": 0.10000002384185791,
+        "renderSubmit": 6.200000017881393
+      },
+      "gpuMs": 7.927099493333333,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "A",
+      "seed": 77,
+      "loc": "patna-junction",
+      "frames": 600,
+      "host": [
+        5.96533203125,
+        4.9873046875,
+        20.02099609375
+      ],
+      "heapMiB": 7.3123626708984375,
+      "gcMs": 44.748,
+      "pauses": 56,
+      "peakAI": {
+        "frame": 32,
+        "start": 304.59999999403954,
+        "ms": 0.5,
+        "dispatch": 0,
+        "schedule": 0.5,
+        "decisions": 13,
+        "events": 0,
+        "gcOverlap": 0
+      },
+      "slowFrame": {
+        "frame": 30,
+        "start": 281.40000000596046,
+        "ms": 12.5,
+        "costs": {
+          "schedule": 0.10000002384185791,
+          "ai": 0.10000002384185791,
+          "dispatch": 0,
+          "traffic": 1,
+          "roomChecks": 0,
+          "contactCallback": 0,
+          "playerPhysics": 0.09999999403953552,
+          "crowd": 2.9000000059604645,
+          "animation": 0.800000011920929,
+          "chunks": 0,
+          "tiles": 0,
+          "trafficMatrices": 0.09999999403953552,
+          "scenery": 0.09999999403953552,
+          "renderSubmit": 6.5999999940395355
+        },
+        "gcOverlap": 0
+      },
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 124.095,
+      "people": 484.02,
+      "origin": [
+        -1795.0935959998878,
+        -8.42,
+        -225.5792250030768
+      ],
+      "fps": 116.84062938111674,
+      "low1": 83.91608395106145,
+      "p95": 10.099999994039536,
+      "p99": 11.399999976158142,
+      "worst": 12.5,
+      "costs": {
+        "schedule": 0.035666666726271314,
+        "ai": 0.06666666641831398,
+        "dispatch": 0.028999999662240348,
+        "traffic": 0.5036666674911976,
+        "roomChecks": 0.10216666668653489,
+        "contactCallback": 0,
+        "playerPhysics": 0.10166666602094968,
+        "crowd": 1.6946666665375232,
+        "animation": 0.5271666670342287,
+        "chunks": 0.048000000317891436,
+        "tiles": 0.006666666716337204,
+        "trafficMatrices": 0.037833333561817804,
+        "scenery": 0.037833333561817804,
+        "renderSubmit": 4.3716666666169965
+      },
+      "peaks": {
+        "schedule": 0.5,
+        "ai": 0.5,
+        "dispatch": 0.20000001788139343,
+        "traffic": 1.9000000059604645,
+        "roomChecks": 1,
+        "contactCallback": 0,
+        "playerPhysics": 1,
+        "crowd": 4.9000000059604645,
+        "animation": 1.5,
+        "chunks": 0.9000000059604645,
+        "tiles": 0.5,
+        "trafficMatrices": 0.20000001788139343,
+        "scenery": 0.30000001192092896,
+        "renderSubmit": 7
+      },
+      "gpuMs": 8.72298396,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "B",
+      "seed": 77,
+      "loc": "patna-junction",
+      "frames": 600,
+      "host": [
+        5.96044921875,
+        5.03564453125,
+        19.77490234375
+      ],
+      "heapMiB": -2.9683265686035156,
+      "gcMs": 36.149,
+      "pauses": 57,
+      "peakAI": {
+        "frame": 32,
+        "start": 275.39999997615814,
+        "ms": 0.5,
+        "dispatch": 0.10000002384185791,
+        "schedule": 0.3999999761581421,
+        "decisions": 13,
+        "events": 0,
+        "gcOverlap": 0
+      },
+      "slowFrame": {
+        "frame": 96,
+        "start": 803.1999999880791,
+        "ms": 10.900000005960464,
+        "costs": {
+          "schedule": 0.09999999403953552,
+          "ai": 0.09999999403953552,
+          "dispatch": 0,
+          "traffic": 0.5999999940395355,
+          "roomChecks": 0.20000001788139343,
+          "contactCallback": 0,
+          "playerPhysics": 0.09999999403953552,
+          "crowd": 4,
+          "animation": 0.5999999940395355,
+          "chunks": 0.10000002384185791,
+          "tiles": 0,
+          "trafficMatrices": 0.09999999403953552,
+          "scenery": 0,
+          "renderSubmit": 4.699999988079071
+        },
+        "gcOverlap": 0
+      },
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 123.92333333333333,
+      "people": 484.02,
+      "origin": [
+        -1795.0935959998878,
+        -8.42,
+        -225.5792250030768
+      ],
+      "fps": 119.48145050509277,
+      "low1": 94.63722401035217,
+      "p95": 9.599999994039536,
+      "p99": 10.300000011920929,
+      "worst": 10.900000005960464,
+      "costs": {
+        "schedule": 0.04116666669646899,
+        "ai": 0.07700000002980233,
+        "dispatch": 0.03016666660706202,
+        "traffic": 0.49983333349227904,
+        "roomChecks": 0.09416666646798452,
+        "contactCallback": 0,
+        "playerPhysics": 0.10733333349227905,
+        "crowd": 1.6818333341677985,
+        "animation": 0.49333333333333335,
+        "chunks": 0.04583333392937978,
+        "tiles": 0.0068333331247170765,
+        "trafficMatrices": 0.04016666611035665,
+        "scenery": 0.03616666694482167,
+        "renderSubmit": 4.3124999998509885
+      },
+      "peaks": {
+        "schedule": 0.29999998211860657,
+        "ai": 0.5,
+        "dispatch": 0.19999998807907104,
+        "traffic": 1.7999999821186066,
+        "roomChecks": 0.10000002384185791,
+        "contactCallback": 0,
+        "playerPhysics": 0.30000001192092896,
+        "crowd": 4.700000017881393,
+        "animation": 0.7999999821186066,
+        "chunks": 0.5,
+        "tiles": 0.5999999940395355,
+        "trafficMatrices": 0.699999988079071,
+        "scenery": 0.20000001788139343,
+        "renderSubmit": 6.700000017881393
+      },
+      "gpuMs": 8.794442293333331,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "B",
+      "seed": 77,
+      "loc": "patna-junction",
+      "frames": 600,
+      "host": [
+        4.9833984375,
+        4.87060546875,
+        19.37255859375
+      ],
+      "heapMiB": 20.726455688476562,
+      "gcMs": 37.812999999999995,
+      "pauses": 57,
+      "peakAI": {
+        "frame": 32,
+        "start": 275.80000001192093,
+        "ms": 0.29999998211860657,
+        "dispatch": 0,
+        "schedule": 0.29999998211860657,
+        "decisions": 13,
+        "events": 0,
+        "gcOverlap": 0
+      },
+      "slowFrame": {
+        "frame": 21,
+        "start": 183,
+        "ms": 11.800000011920929,
+        "costs": {
+          "schedule": 0,
+          "ai": 0.09999999403953552,
+          "dispatch": 0.09999999403953552,
+          "traffic": 1.5,
+          "roomChecks": 0.09999999403953552,
+          "contactCallback": 0,
+          "playerPhysics": 0.09999999403953552,
+          "crowd": 4.799999982118607,
+          "animation": 0.5999999940395355,
+          "chunks": 0.29999998211860657,
+          "tiles": 0,
+          "trafficMatrices": 0,
+          "scenery": 0,
+          "renderSubmit": 4.100000023841858
+        },
+        "gcOverlap": 0.786
+      },
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 123.92333333333333,
+      "people": 484.02,
+      "origin": [
+        -1795.0935959998878,
+        -8.42,
+        -225.5792250030768
+      ],
+      "fps": 119.70552441037857,
+      "low1": 93.31259714007301,
+      "p95": 9.200000017881393,
+      "p99": 10.100000023841858,
+      "worst": 11.800000011920929,
+      "costs": {
+        "schedule": 0.04200000027815501,
+        "ai": 0.07966666683554649,
+        "dispatch": 0.034499999980131785,
+        "traffic": 0.5063333333532015,
+        "roomChecks": 0.10366666664679845,
+        "contactCallback": 0,
+        "playerPhysics": 0.10616666669646899,
+        "crowd": 1.629666666885217,
+        "animation": 0.490666666328907,
+        "chunks": 0.04966666653752327,
+        "tiles": 0.006333333303531011,
+        "trafficMatrices": 0.037166666835546494,
+        "scenery": 0.028500000139077504,
+        "renderSubmit": 4.044666666438182
+      },
+      "peaks": {
+        "schedule": 0.29999998211860657,
+        "ai": 0.29999998211860657,
+        "dispatch": 0.20000001788139343,
+        "traffic": 1.7000000178813934,
+        "roomChecks": 0.10000002384185791,
+        "contactCallback": 0,
+        "playerPhysics": 0.4000000059604645,
+        "crowd": 5.0999999940395355,
+        "animation": 1.2000000178813934,
+        "chunks": 0.5999999940395355,
+        "tiles": 0.5999999940395355,
+        "trafficMatrices": 0.20000001788139343,
+        "scenery": 0.20000001788139343,
+        "renderSubmit": 6.300000011920929
+      },
+      "gpuMs": 8.645540626666664,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "A",
+      "seed": 77,
+      "loc": "patna-junction",
+      "frames": 600,
+      "host": [
+        4.63525390625,
+        4.79541015625,
+        19.09130859375
+      ],
+      "heapMiB": 4.671169281005859,
+      "gcMs": 39.966,
+      "pauses": 58,
+      "peakAI": {
+        "frame": 32,
+        "start": 273.69999998807907,
+        "ms": 0.30000001192092896,
+        "dispatch": 0,
+        "schedule": 0.30000001192092896,
+        "decisions": 13,
+        "events": 0,
+        "gcOverlap": 0
+      },
+      "slowFrame": {
+        "frame": 2,
+        "start": 17.5,
+        "ms": 10.899999976158142,
+        "costs": {
+          "schedule": 0,
+          "ai": 0,
+          "dispatch": 0,
+          "traffic": 0.7000000178813934,
+          "roomChecks": 0.09999999403953552,
+          "contactCallback": 0,
+          "playerPhysics": 0.09999999403953552,
+          "crowd": 3.5,
+          "animation": 0.800000011920929,
+          "chunks": 0,
+          "tiles": 0,
+          "trafficMatrices": 0,
+          "scenery": 0,
+          "renderSubmit": 5.4000000059604645
+        },
+        "gcOverlap": 0.746
+      },
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 124.095,
+      "people": 484.02,
+      "origin": [
+        -1795.0935959998878,
+        -8.42,
+        -225.5792250030768
+      ],
+      "fps": 119.88251513502478,
+      "low1": 94.04388717369335,
+      "p95": 9.199999988079071,
+      "p99": 9.800000011920929,
+      "worst": 10.899999976158142,
+      "costs": {
+        "schedule": 0.029333333025376003,
+        "ai": 0.06783333306511242,
+        "dispatch": 0.03483333344260851,
+        "traffic": 0.49833333378036815,
+        "roomChecks": 0.1014999998609225,
+        "contactCallback": 0,
+        "playerPhysics": 0.10333333318432172,
+        "crowd": 1.6178333331644534,
+        "animation": 0.49600000003973643,
+        "chunks": 0.04949999958276749,
+        "tiles": 0.0061666665474573775,
+        "trafficMatrices": 0.03683333307504654,
+        "scenery": 0.03133333330353101,
+        "renderSubmit": 4.137500001291434
+      },
+      "peaks": {
+        "schedule": 0.30000001192092896,
+        "ai": 0.30000001192092896,
+        "dispatch": 0.20000001788139343,
+        "traffic": 1.699999988079071,
+        "roomChecks": 0.10000002384185791,
+        "contactCallback": 0,
+        "playerPhysics": 0.30000001192092896,
+        "crowd": 4.800000011920929,
+        "animation": 1.5,
+        "chunks": 0.5999999940395355,
+        "tiles": 0.5,
+        "trafficMatrices": 0.20000001788139343,
+        "scenery": 0.20000001788139343,
+        "renderSubmit": 7.100000023841858
+      },
+      "gpuMs": 8.502208333333334,
+      "gpuSamples": 75,
+      "errors": []
+    }
+  ],
+  "controlledCrew": [
+    {
+      "log": [
+        [
+          0,
+          "pursue",
+          10,
+          "pull over",
+          "walk",
+          "10.04",
+          148,
+          845,
+          1000
+        ],
+        [
+          2,
+          "pursue",
+          10,
+          "pull over",
+          "walk",
+          "7.90",
+          145,
+          1073,
+          1000
+        ],
+        [
+          4,
+          "pursue",
+          10,
+          "pull over",
+          "walk",
+          "4.84",
+          112,
+          1106,
+          1000
+        ],
+        [
+          6,
+          "pursue",
+          10,
+          "pull over",
+          "walk",
+          "1.73",
+          96,
+          1122,
+          1000
+        ],
+        [
+          8,
+          "pursue",
+          10,
+          "pull over",
+          "stand",
+          "0.86",
+          92,
+          1126,
+          1000
+        ],
+        [
+          10,
+          "secure scene",
+          10,
+          "pull over",
+          "walk",
+          "2.24",
+          89,
+          1129,
+          1000
+        ],
+        [
+          12,
+          "secure scene",
+          10,
+          "pull over",
+          "walk",
+          "5.35",
+          87,
+          1131,
+          1000
+        ],
+        [
+          14,
+          "secure scene",
+          10,
+          "pull over",
+          "walk",
+          "8.28",
+          87,
+          1131,
+          1000
+        ]
+      ],
+      "crew": {
+        "full": 0,
+        "blocked": 0,
+        "exits": 1,
+        "arrivals": 1,
+        "returns": 1
+      },
+      "totals": {
+        "crash": 0,
+        "violation": 2,
+        "pursuit": 1,
+        "rescue": 0,
+        "citation": 1,
+        "resolved": 1,
+        "expired": 0,
+        "unobserved": 0,
+        "escaped": 0,
+        "cancelled": 0
+      },
+      "level": 0,
+      "returned": true
+    },
+    {
+      "log": [
+        [
+          0,
+          "return",
+          10,
+          "accident",
+          null,
+          null,
+          147,
+          845,
+          1000
+        ],
+        [
+          2,
+          "return",
+          6,
+          "accident",
+          null,
+          null,
+          144,
+          1073,
+          1000
+        ],
+        [
+          4,
+          "assist",
+          5,
+          "accident",
+          "walk",
+          "3.51",
+          112,
+          1106,
+          1000
+        ],
+        [
+          6,
+          "assist",
+          5,
+          "accident",
+          "stand",
+          "0.85",
+          96,
+          1122,
+          1000
+        ],
+        [
+          8,
+          "assist",
+          5,
+          "accident",
+          "stand",
+          "0.85",
+          92,
+          1126,
+          1000
+        ],
+        [
+          10,
+          "secure scene",
+          5,
+          "accident",
+          "walk",
+          "1.37",
+          89,
+          1129,
+          1000
+        ],
+        [
+          12,
+          "secure scene",
+          5,
+          "accident",
+          null,
+          null,
+          86,
+          1131,
+          1000
+        ],
+        [
+          14,
+          "secure scene",
+          5,
+          "accident",
+          null,
+          null,
+          86,
+          1131,
+          1000
+        ],
+        [
+          16,
+          "secure scene",
+          5,
+          "accident",
+          null,
+          null,
+          85,
+          1132,
+          1000
+        ]
+      ],
+      "crew": {
+        "full": 0,
+        "blocked": 0,
+        "exits": 1,
+        "arrivals": 1,
+        "returns": 1
+      },
+      "totals": {
+        "crash": 1,
+        "violation": 1,
+        "pursuit": 0,
+        "rescue": 1,
+        "citation": 0,
+        "resolved": 1,
+        "expired": 0,
+        "unobserved": 0,
+        "escaped": 0,
+        "cancelled": 0
+      },
+      "level": 0,
+      "returned": true
+    }
+  ],
+  "earlierHostLoad": [
+    {
+      "variant": "A",
+      "seed": 77,
+      "loc": "marine-drive",
+      "frames": 600,
+      "host": [
+        398.79052734375,
+        384.55322265625,
+        164.27880859375
+      ],
+      "heapMiB": 18.5592041015625,
+      "gcMs": 40.23600000000001,
+      "pauses": 41,
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 185.07666666666665,
+      "people": 99.435,
+      "origin": [
+        3607.6235857373895,
+        2.2388486531778273,
+        -4913.715637021203
+      ],
+      "fps": 73.84342731949832,
+      "low1": 24.783147460337542,
+      "p95": 26.200000017881393,
+      "p99": 31.69999998807907,
+      "worst": 59.30000001192093,
+      "costs": {
+        "ai": 0.0939999998609225,
+        "dispatch": 0.05016666635870934,
+        "traffic": 0.8405000004172325,
+        "roomChecks": 0.13900000015894573,
+        "contactCallback": 0,
+        "playerPhysics": 0.10566666667660077,
+        "crowd": 1.1959999998410542,
+        "animation": 0.541666667064031,
+        "chunks": 0.06333333358168602,
+        "tiles": 0.013166666577259699,
+        "trafficMatrices": 0.12299999972184499,
+        "scenery": 0.01666666676600774,
+        "renderSubmit": 6.762833333412806
+      },
+      "peaks": {
+        "ai": 0.4000000059604645,
+        "dispatch": 0.20000001788139343,
+        "traffic": 3.5,
+        "roomChecks": 0.800000011920929,
+        "contactCallback": 0,
+        "playerPhysics": 0.4000000059604645,
+        "crowd": 8.199999988079071,
+        "animation": 4.5,
+        "chunks": 2.399999976158142,
+        "tiles": 1.100000023841858,
+        "trafficMatrices": 0.699999988079071,
+        "scenery": 0.10000002384185791,
+        "renderSubmit": 26.80000001192093
+      },
+      "gpuMs": 17.039331119999996,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "B",
+      "seed": 77,
+      "loc": "marine-drive",
+      "frames": 600,
+      "host": [
+        288.94189453125,
+        360.44482421875,
+        160.75
+      ],
+      "heapMiB": 22.638507843017578,
+      "gcMs": 32.729000000000006,
+      "pauses": 40,
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 183.91,
+      "people": 99.435,
+      "origin": [
+        3607.6235857373895,
+        2.2388486531778273,
+        -4913.715637021203
+      ],
+      "fps": 109.65112666520704,
+      "low1": 76.72634269345302,
+      "p95": 11.099999994039536,
+      "p99": 12.300000011920929,
+      "worst": 13.900000005960464,
+      "costs": {
+        "ai": 0.11250000034769377,
+        "dispatch": 0.05566666692495346,
+        "traffic": 0.8134999993443489,
+        "roomChecks": 0.13299999982118607,
+        "contactCallback": 0,
+        "playerPhysics": 0.09600000008940697,
+        "crowd": 1.0903333330651124,
+        "animation": 0.47883333459496497,
+        "chunks": 0.061666666865348815,
+        "tiles": 0.007499999801317851,
+        "trafficMatrices": 0.11333333368102709,
+        "scenery": 0.011833333472410838,
+        "renderSubmit": 5.84016666735212
+      },
+      "peaks": {
+        "ai": 0.5,
+        "dispatch": 0.20000001788139343,
+        "traffic": 2.5,
+        "roomChecks": 0.5999999940395355,
+        "contactCallback": 0,
+        "playerPhysics": 0.30000001192092896,
+        "crowd": 2.699999988079071,
+        "animation": 1.5,
+        "chunks": 1.300000011920929,
+        "tiles": 0.5999999940395355,
+        "trafficMatrices": 0.30000001192092896,
+        "scenery": 0.30000001192092896,
+        "renderSubmit": 9.099999994039536
+      },
+      "gpuMs": 8.809197746666667,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "B",
+      "seed": 77,
+      "loc": "marine-drive",
+      "frames": 600,
+      "host": [
+        208.87109375,
+        337.548828125,
+        157.17724609375
+      ],
+      "heapMiB": 12.660526275634766,
+      "gcMs": 30.415000000000006,
+      "pauses": 41,
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 183.91,
+      "people": 99.435,
+      "origin": [
+        3607.6235857373895,
+        2.2388486531778273,
+        -4913.715637021203
+      ],
+      "fps": 115.93978860258463,
+      "low1": 89.41877803074146,
+      "p95": 10.199999988079071,
+      "p99": 10.900000005960464,
+      "worst": 11.399999976158142,
+      "costs": {
+        "ai": 0.10216666723291079,
+        "dispatch": 0.052500000099341075,
+        "traffic": 0.7596666656931241,
+        "roomChecks": 0.13783333390951158,
+        "contactCallback": 0,
+        "playerPhysics": 0.08183333322405816,
+        "crowd": 0.9654999999701976,
+        "animation": 0.4350000001986821,
+        "chunks": 0.05066666682561238,
+        "tiles": 0.006500000009934107,
+        "trafficMatrices": 0.0944999991854032,
+        "scenery": 0.009500000178813934,
+        "renderSubmit": 5.535166666706403
+      },
+      "peaks": {
+        "ai": 0.30000001192092896,
+        "dispatch": 0.20000001788139343,
+        "traffic": 2,
+        "roomChecks": 0.9000000059604645,
+        "contactCallback": 0,
+        "playerPhysics": 0.30000001192092896,
+        "crowd": 2.4000000059604645,
+        "animation": 1.5,
+        "chunks": 0.5,
+        "tiles": 0.5,
+        "trafficMatrices": 0.20000001788139343,
+        "scenery": 0.20000001788139343,
+        "renderSubmit": 8.200000017881393
+      },
+      "gpuMs": 8.189681133333336,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "A",
+      "seed": 77,
+      "loc": "marine-drive",
+      "frames": 600,
+      "host": [
+        163.9267578125,
+        321.3076171875,
+        154.53466796875
+      ],
+      "heapMiB": 39.82890319824219,
+      "gcMs": 33.032999999999994,
+      "pauses": 38,
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 185.07666666666665,
+      "people": 99.435,
+      "origin": [
+        3607.6235857373895,
+        2.2388486531778273,
+        -4913.715637021203
+      ],
+      "fps": 110.35700491076574,
+      "low1": 57.80346823464628,
+      "p95": 11.700000017881393,
+      "p99": 15.199999988079071,
+      "worst": 21.69999998807907,
+      "costs": {
+        "ai": 0.0753333334128062,
+        "dispatch": 0.040000000248352686,
+        "traffic": 0.7584999997913837,
+        "roomChecks": 0.13500000109275181,
+        "contactCallback": 0,
+        "playerPhysics": 0.09399999981125196,
+        "crowd": 1.0411666664481163,
+        "animation": 0.46099999924500784,
+        "chunks": 0.056333333055178327,
+        "tiles": 0.00950000007947286,
+        "trafficMatrices": 0.10399999981125196,
+        "scenery": 0.01100000023841858,
+        "renderSubmit": 5.8815000006556515
+      },
+      "peaks": {
+        "ai": 0.29999998211860657,
+        "dispatch": 0.20000001788139343,
+        "traffic": 3.899999976158142,
+        "roomChecks": 0.800000011920929,
+        "contactCallback": 0,
+        "playerPhysics": 0.30000001192092896,
+        "crowd": 3.5,
+        "animation": 1.699999988079071,
+        "chunks": 0.5,
+        "tiles": 1.2999999821186066,
+        "trafficMatrices": 0.30000001192092896,
+        "scenery": 0.20000001788139343,
+        "renderSubmit": 14.900000005960464
+      },
+      "gpuMs": 8.476092826666667,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "A",
+      "seed": 77,
+      "loc": "patna-junction",
+      "frames": 600,
+      "host": [
+        120.19140625,
+        301.11572265625,
+        151.1650390625
+      ],
+      "heapMiB": 26.746551513671875,
+      "gcMs": 115.48499999999994,
+      "pauses": 52,
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 124.095,
+      "people": 484.02,
+      "origin": [
+        -1795.0935959998878,
+        -8.42,
+        -225.5792250030768
+      ],
+      "fps": 72.30657989877079,
+      "low1": 36.057692299942765,
+      "p95": 21.400000005960464,
+      "p99": 25.900000005960464,
+      "worst": 29.599999994039536,
+      "costs": {
+        "ai": 0.09533333321412404,
+        "dispatch": 0.04833333348234495,
+        "traffic": 0.834500000278155,
+        "roomChecks": 0.16383333404858907,
+        "contactCallback": 0,
+        "playerPhysics": 0.16700000007947285,
+        "crowd": 2.9716666674613954,
+        "animation": 0.8863333336512248,
+        "chunks": 0.08599999989072482,
+        "tiles": 0.01716666673620542,
+        "trafficMatrices": 0.06316666692495346,
+        "scenery": 0.058666666597127916,
+        "renderSubmit": 7.9925000006953875
+      },
+      "peaks": {
+        "ai": 0.699999988079071,
+        "dispatch": 0.29999998211860657,
+        "traffic": 8.699999988079071,
+        "roomChecks": 2.800000011920929,
+        "contactCallback": 0,
+        "playerPhysics": 2.5,
+        "crowd": 17.200000017881393,
+        "animation": 2.800000011920929,
+        "chunks": 0.9000000059604645,
+        "tiles": 1.5,
+        "trafficMatrices": 0.20000001788139343,
+        "scenery": 0.5,
+        "renderSubmit": 16.700000017881393
+      },
+      "gpuMs": 9.548431186666667,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "B",
+      "seed": 77,
+      "loc": "patna-junction",
+      "frames": 600,
+      "host": [
+        78.18212890625,
+        270.5732421875,
+        146.07373046875
+      ],
+      "heapMiB": 27.426067352294922,
+      "gcMs": 180.84899999999993,
+      "pauses": 68,
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 123.92333333333333,
+      "people": 486.45166666666665,
+      "origin": [
+        -1795.0935959998878,
+        -8.42,
+        -225.5792250030768
+      ],
+      "fps": 76.99217246246631,
+      "low1": 28.35538752442822,
+      "p95": 22.69999998807907,
+      "p99": 31.100000023841858,
+      "worst": 44.79999998211861,
+      "costs": {
+        "ai": 0.12400000085433324,
+        "dispatch": 0.06050000081459681,
+        "traffic": 0.7584999998410543,
+        "roomChecks": 0.15433333337306976,
+        "contactCallback": 0,
+        "playerPhysics": 0.14616666679581006,
+        "crowd": 2.6836666664481164,
+        "animation": 0.7828333336611589,
+        "chunks": 0.09366666719317436,
+        "tiles": 0.3121666664381822,
+        "trafficMatrices": 0.05716666723291079,
+        "scenery": 0.10866666679581007,
+        "renderSubmit": 7.282333332796892
+      },
+      "peaks": {
+        "ai": 6.699999988079071,
+        "dispatch": 6.5999999940395355,
+        "traffic": 16.30000001192093,
+        "roomChecks": 2.199999988079071,
+        "contactCallback": 0,
+        "playerPhysics": 2.2000000178813934,
+        "crowd": 19.900000005960464,
+        "animation": 3.9000000059604645,
+        "chunks": 1.4000000059604645,
+        "tiles": 23.200000017881393,
+        "trafficMatrices": 0.30000001192092896,
+        "scenery": 5.200000017881393,
+        "renderSubmit": 21.200000017881393
+      },
+      "gpuMs": 9.4127256,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "B",
+      "seed": 77,
+      "loc": "patna-junction",
+      "frames": 600,
+      "host": [
+        50.31005859375,
+        242.365234375,
+        140.8125
+      ],
+      "heapMiB": 18.012985229492188,
+      "gcMs": 88.44399999999997,
+      "pauses": 52,
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 123.92333333333333,
+      "people": 484.02,
+      "origin": [
+        -1795.0935959998878,
+        -8.42,
+        -225.5792250030768
+      ],
+      "fps": 76.22725886788656,
+      "low1": 20.38735984020437,
+      "p95": 20.19999998807907,
+      "p99": 24.400000005960464,
+      "worst": 141,
+      "costs": {
+        "ai": 0.1194999997317791,
+        "dispatch": 0.05733333314458529,
+        "traffic": 0.734833332846562,
+        "roomChecks": 0.14600000033775964,
+        "contactCallback": 0,
+        "playerPhysics": 0.16400000060598055,
+        "crowd": 2.529333333224058,
+        "animation": 0.766999999632438,
+        "chunks": 0.09950000007947286,
+        "tiles": 0.017666666706403097,
+        "trafficMatrices": 0.06133333270748456,
+        "scenery": 0.050333333810170494,
+        "renderSubmit": 7.552833332469066
+      },
+      "peaks": {
+        "ai": 1.199999988079071,
+        "dispatch": 1.0999999940395355,
+        "traffic": 2.2999999821186066,
+        "roomChecks": 1.300000011920929,
+        "contactCallback": 0,
+        "playerPhysics": 8.099999994039536,
+        "crowd": 9.400000005960464,
+        "animation": 5,
+        "chunks": 1,
+        "tiles": 1.5,
+        "trafficMatrices": 0.30000001192092896,
+        "scenery": 0.29999998211860657,
+        "renderSubmit": 24.400000005960464
+      },
+      "gpuMs": 12.874355600000001,
+      "gpuSamples": 75,
+      "errors": []
+    },
+    {
+      "variant": "A",
+      "seed": 77,
+      "loc": "patna-junction",
+      "frames": 600,
+      "host": [
+        35.59716796875,
+        223.49365234375,
+        136.94775390625
+      ],
+      "heapMiB": 22.741130828857422,
+      "gcMs": 42.128,
+      "pauses": 54,
+      "size": [
+        1280,
+        720
+      ],
+      "drift": 0,
+      "traffic": 124.095,
+      "people": 484.02,
+      "origin": [
+        -1795.0935959998878,
+        -8.42,
+        -225.5792250030768
+      ],
+      "fps": 116.67703795879444,
+      "low1": 76.43312101910827,
+      "p95": 10.5,
+      "p99": 12.099999994039536,
+      "worst": 13.800000011920929,
+      "costs": {
+        "ai": 0.0716666673620542,
+        "dispatch": 0.03900000010927518,
+        "traffic": 0.5171666662891706,
+        "roomChecks": 0.10333333363135656,
+        "contactCallback": 0,
+        "playerPhysics": 0.12016666710376739,
+        "crowd": 1.7418333335220815,
+        "animation": 0.5509999997913837,
+        "chunks": 0.05933333312471708,
+        "tiles": 0.007666666607062022,
+        "trafficMatrices": 0.04766666700442632,
+        "scenery": 0.03966666678587596,
+        "renderSubmit": 4.681666666418314
+      },
+      "peaks": {
+        "ai": 0.30000001192092896,
+        "dispatch": 0.20000001788139343,
+        "traffic": 1.7999999821186066,
+        "roomChecks": 0.10000002384185791,
+        "contactCallback": 0,
+        "playerPhysics": 1.4000000059604645,
+        "crowd": 5.5,
+        "animation": 1.5999999940395355,
+        "chunks": 0.800000011920929,
+        "tiles": 1.5,
+        "trafficMatrices": 0.20000001788139343,
+        "scenery": 0.20000001788139343,
+        "renderSubmit": 9.300000011920929
+      },
+      "gpuMs": 8.893550626666668,
+      "gpuSamples": 75,
+      "errors": []
+    }
+  ],
+  "normalEntry": [
+    {
+      "q": "balanced",
+      "loc": "marine-drive",
+      "hour": "15",
+      "weather": "monsoon",
+      "laptop": false,
+      "cpu": 1,
+      "chase": false,
+      "cruise": true,
+      "viewport": {
+        "width": 1280,
+        "height": 720
+      },
+      "at": null,
+      "loadMs": 11037.416959,
+      "loadMB": 105.425913,
+      "heapMiB": 534.2304725646973,
+      "mode": "car",
+      "limited": false,
+      "travelled": 34.26563095078168,
+      "stoppedFrames": 289,
+      "frames": 600,
+      "seconds": 5.287599999994039,
+      "slowest60": 76.69691933923777,
+      "latePct": 1.5,
+      "longestLateRun": 5,
+      "over33": 0,
+      "worstMs": 28.599999994039536,
+      "worstFrame": 569,
+      "met60": false,
+      "fps": 113.47303124303586,
+      "low1": 44.085231439742294,
+      "p95": 12.700000017881393,
+      "p99": 20.099999994039536,
+      "ai": {
+        "ms": 0.125207755291561,
+        "peak": 1.600000023841858,
+        "decisions": 3101,
+        "units": 2,
+        "events": {
+          "crash": 1,
+          "violation": 3,
+          "pursuit": 0,
+          "rescue": 0,
+          "citation": 0,
+          "resolved": 0,
+          "expired": 0,
+          "unobserved": 0,
+          "escaped": 0,
+          "cancelled": 1
+        }
+      },
+      "deckTraffic": 0,
+      "drawCalls": 780.8616666666667,
+      "budget": 0,
+      "maxPatrols": 0,
+      "alertReason": "",
+      "scale": 1,
+      "missing": 0,
+      "nearTraffic": 19,
+      "nearPeople": 99,
+      "distance": 34.26563060563754,
+      "streamedMiB": 29.078299522399902,
+      "rain": 0.7199999999999999,
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "errors": []
+    },
+    {
+      "q": "balanced",
+      "loc": "patna-junction",
+      "hour": "15",
+      "weather": "monsoon",
+      "laptop": false,
+      "cpu": 1,
+      "chase": false,
+      "cruise": true,
+      "viewport": {
+        "width": 1280,
+        "height": 720
+      },
+      "at": null,
+      "loadMs": 13016.198917000002,
+      "loadMB": 112.632889,
+      "heapMiB": 884.6253967285156,
+      "mode": "foot",
+      "limited": false,
+      "travelled": 6.325868172197744,
+      "stoppedFrames": 286,
+      "frames": 600,
+      "seconds": 5.2715,
+      "slowest60": 85.97220232051521,
+      "latePct": 0.5,
+      "longestLateRun": 2,
+      "over33": 1,
+      "worstMs": 34,
+      "worstFrame": 1,
+      "met60": false,
+      "fps": 113.81959594043443,
+      "low1": 48,
+      "p95": 13.599999994039536,
+      "p99": 16.099999994039536,
+      "ai": {
+        "ms": 0.09718309859154929,
+        "peak": 2.699999988079071,
+        "decisions": 4343,
+        "units": 1,
+        "events": {
+          "crash": 0,
+          "violation": 0,
+          "pursuit": 0,
+          "rescue": 0,
+          "citation": 0,
+          "resolved": 0,
+          "expired": 0,
+          "unobserved": 0,
+          "escaped": 0,
+          "cancelled": 0
+        }
+      },
+      "deckTraffic": 0,
+      "drawCalls": 556.67,
+      "budget": 0,
+      "maxPatrols": 0,
+      "alertReason": "",
+      "scale": 1,
+      "missing": 0,
+      "nearTraffic": 22,
+      "nearPeople": 316,
+      "distance": 1.80334255609647,
+      "streamedMiB": 64.14239501953125,
+      "rain": 0.7199999999999999,
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "errors": []
+    }
+  ],
+  "beforeCoverage": [
+    {
+      "loc": "marine-drive",
+      "seed": 77,
+      "weather": "clear",
+      "hour": 18,
+      "seconds": 1800,
+      "samples": [
+        {
+          "second": 1,
+          "elapsed": 0.3909000000059605,
+          "heap": 1440000000,
+          "decisions": 979,
+          "people": 830,
+          "drivers": 240,
+          "totals": {
+            "crash": 0,
+            "violation": 1,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 300,
+          "elapsed": 73.79069999998808,
+          "heap": 1440000000,
+          "decisions": 248407,
+          "people": 937,
+          "drivers": 221,
+          "totals": {
+            "crash": 0,
+            "violation": 141,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 1,
+            "unobserved": 119,
+            "escaped": 0,
+            "cancelled": 15
+          },
+          "outcomes": {
+            "no witness": 119,
+            "target unloaded": 15,
+            "no reachable patrol": 1
+          }
+        },
+        {
+          "second": 600,
+          "elapsed": 136.1475,
+          "heap": 1440000000,
+          "decisions": 503996,
+          "people": 937,
+          "drivers": 227,
+          "totals": {
+            "crash": 4,
+            "violation": 261,
+            "pursuit": 1,
+            "rescue": 1,
+            "citation": 0,
+            "resolved": 3,
+            "expired": 2,
+            "unobserved": 228,
+            "escaped": 0,
+            "cancelled": 29
+          },
+          "outcomes": {
+            "no witness": 228,
+            "target unloaded": 29,
+            "no reachable patrol": 1,
+            "outside regional coverage": 1,
+            "regional clearance": 2,
+            "treated": 1
+          }
+        },
+        {
+          "second": 900,
+          "elapsed": 196.7265,
+          "heap": 1440000000,
+          "decisions": 773217,
+          "people": 937,
+          "drivers": 238,
+          "totals": {
+            "crash": 6,
+            "violation": 337,
+            "pursuit": 1,
+            "rescue": 1,
+            "citation": 0,
+            "resolved": 3,
+            "expired": 4,
+            "unobserved": 302,
+            "escaped": 0,
+            "cancelled": 34
+          },
+          "outcomes": {
+            "no witness": 302,
+            "target unloaded": 34,
+            "no reachable patrol": 1,
+            "outside regional coverage": 2,
+            "regional clearance": 2,
+            "treated": 1,
+            "blocked in traffic": 1
+          }
+        },
+        {
+          "second": 1200,
+          "elapsed": 249.5606999999881,
+          "heap": 1440000000,
+          "decisions": 1033003,
+          "people": 937,
+          "drivers": 220,
+          "totals": {
+            "crash": 8,
+            "violation": 366,
+            "pursuit": 1,
+            "rescue": 1,
+            "citation": 0,
+            "resolved": 3,
+            "expired": 6,
+            "unobserved": 327,
+            "escaped": 0,
+            "cancelled": 38
+          },
+          "outcomes": {
+            "no witness": 327,
+            "target unloaded": 38,
+            "no reachable patrol": 1,
+            "outside regional coverage": 4,
+            "regional clearance": 2,
+            "treated": 1,
+            "blocked in traffic": 1
+          }
+        },
+        {
+          "second": 1500,
+          "elapsed": 302.31740000000593,
+          "heap": 1440000000,
+          "decisions": 1292846,
+          "people": 937,
+          "drivers": 238,
+          "totals": {
+            "crash": 9,
+            "violation": 398,
+            "pursuit": 1,
+            "rescue": 1,
+            "citation": 0,
+            "resolved": 3,
+            "expired": 6,
+            "unobserved": 357,
+            "escaped": 0,
+            "cancelled": 38
+          },
+          "outcomes": {
+            "no witness": 357,
+            "target unloaded": 38,
+            "no reachable patrol": 1,
+            "outside regional coverage": 4,
+            "regional clearance": 2,
+            "treated": 1,
+            "blocked in traffic": 1
+          }
+        },
+        {
+          "second": 1800,
+          "elapsed": 355.453,
+          "heap": 1440000000,
+          "decisions": 1555273,
+          "people": 937,
+          "drivers": 235,
+          "totals": {
+            "crash": 13,
+            "violation": 421,
+            "pursuit": 1,
+            "rescue": 1,
+            "citation": 0,
+            "resolved": 3,
+            "expired": 10,
+            "unobserved": 377,
+            "escaped": 0,
+            "cancelled": 41
+          },
+          "outcomes": {
+            "no witness": 377,
+            "target unloaded": 40,
+            "no reachable patrol": 1,
+            "outside regional coverage": 7,
+            "regional clearance": 2,
+            "treated": 1,
+            "blocked in traffic": 1,
+            "target crashed": 1,
+            "medical unavailable": 1
+          }
+        }
+      ],
+      "outcomes": {
+        "no witness": 377,
+        "target unloaded": 40,
+        "no reachable patrol": 1,
+        "outside regional coverage": 7,
+        "regional clearance": 2,
+        "treated": 1,
+        "blocked in traffic": 1,
+        "target crashed": 1,
+        "medical unavailable": 1
+      },
+      "regional": {
+        "attended": 2,
+        "medical": 2,
+        "handovers": 0
+      },
+      "source": {
+        "checkpoint speeding": 33,
+        "cut off": 32,
+        "unsignalled merge": 323,
+        "speeding": 33,
+        "impact": 13
+      },
+      "coverage": {
+        "checks": 4855,
+        "close": 124318,
+        "overspeed": 13,
+        "obstructed": 5
+      },
+      "crew": {
+        "full": 0,
+        "blocked": 0,
+        "exits": 1,
+        "arrivals": 1,
+        "returns": 1
+      },
+      "contacts": {
+        "margin": 231506,
+        "nearMiss": 47,
+        "physical": 141,
+        "damaging": 19,
+        "recovered": 27
+      },
+      "nav": {
+        "plans": 372,
+        "unreachable": 372,
+        "transfers": 0
+      },
+      "sightings": 0,
+      "patrol": 656.1623303112704,
+      "actions": [
+        "travel",
+        "queue",
+        "walk",
+        "stand",
+        "follow",
+        "phone",
+        "sit",
+        "observe",
+        "order",
+        "hurry",
+        "flee",
+        "overtake",
+        "accident",
+        "disabled",
+        "slow for incident",
+        "yield",
+        "evade"
+      ],
+      "roles": [
+        "patrol",
+        "pursue",
+        "respond",
+        "assist",
+        "secure scene",
+        "return"
+      ],
+      "events": 8,
+      "totals": {
+        "crash": 13,
+        "violation": 421,
+        "pursuit": 1,
+        "rescue": 1,
+        "citation": 0,
+        "resolved": 3,
+        "expired": 10,
+        "unobserved": 377,
+        "escaped": 0,
+        "cancelled": 41
+      },
+      "pool": 3,
+      "level": 0,
+      "decisions": 1555273,
+      "peak": 11.699999988079071,
+      "avg": 0.07431574076496893,
+      "boarded": 0,
+      "dropped": 0,
+      "memory": 979,
+      "panel": true
+    },
+    {
+      "loc": "patna-junction",
+      "seed": 193,
+      "weather": "monsoon",
+      "hour": 21,
+      "seconds": 1800,
+      "samples": [
+        {
+          "second": 1,
+          "elapsed": 0.41060000002384184,
+          "heap": 1940000000,
+          "decisions": 931,
+          "people": 653,
+          "drivers": 175,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 300,
+          "elapsed": 31.28220000001788,
+          "heap": 1940000000,
+          "decisions": 201508,
+          "people": 506,
+          "drivers": 90,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 600,
+          "elapsed": 61.07890000000596,
+          "heap": 1940000000,
+          "decisions": 401691,
+          "people": 506,
+          "drivers": 87,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 900,
+          "elapsed": 90.06810000002385,
+          "heap": 1940000000,
+          "decisions": 602163,
+          "people": 506,
+          "drivers": 91,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 1200,
+          "elapsed": 118.92920000001789,
+          "heap": 1940000000,
+          "decisions": 803045,
+          "people": 506,
+          "drivers": 85,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 1500,
+          "elapsed": 147.8085,
+          "heap": 1940000000,
+          "decisions": 1003771,
+          "people": 505,
+          "drivers": 92,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        },
+        {
+          "second": 1800,
+          "elapsed": 176.17140000000597,
+          "heap": 1940000000,
+          "decisions": 1204344,
+          "people": 505,
+          "drivers": 91,
+          "totals": {
+            "crash": 0,
+            "violation": 0,
+            "pursuit": 0,
+            "rescue": 0,
+            "citation": 0,
+            "resolved": 0,
+            "expired": 0,
+            "unobserved": 0,
+            "escaped": 0,
+            "cancelled": 0
+          },
+          "outcomes": {}
+        }
+      ],
+      "outcomes": {},
+      "regional": {
+        "attended": 0,
+        "medical": 0,
+        "handovers": 0
+      },
+      "source": {},
+      "coverage": {
+        "checks": 4955,
+        "close": 28334,
+        "overspeed": 0,
+        "obstructed": 0
+      },
+      "crew": {
+        "full": 0,
+        "blocked": 0,
+        "exits": 0,
+        "arrivals": 0,
+        "returns": 0
+      },
+      "contacts": {
+        "margin": 5,
+        "nearMiss": 1,
+        "physical": 1,
+        "damaging": 0,
+        "recovered": 0
+      },
+      "nav": {
+        "plans": 0,
+        "unreachable": 0,
+        "transfers": 0
+      },
+      "sightings": 0,
+      "patrol": 4246.529605538849,
+      "actions": [
+        "travel",
+        "queue",
+        "curb stop",
+        "walk",
+        "stand",
+        "observe",
+        "sit",
+        "order",
+        "hurry"
+      ],
+      "roles": [
+        "patrol"
+      ],
+      "events": 0,
+      "totals": {
+        "crash": 0,
+        "violation": 0,
+        "pursuit": 0,
+        "rescue": 0,
+        "citation": 0,
+        "resolved": 0,
+        "expired": 0,
+        "unobserved": 0,
+        "escaped": 0,
+        "cancelled": 0
+      },
+      "pool": 3,
+      "level": 0,
+      "decisions": 1204344,
+      "peak": 1.4000000059604645,
+      "avg": 0.022978703708008485,
+      "boarded": 0,
+      "dropped": 0,
+      "memory": 604,
+      "panel": true
+    }
+  ]
+}

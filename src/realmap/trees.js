@@ -5,6 +5,7 @@
 //    (cards rendered from the model's own leaves, placed at its k-means leaf clusters, bent normals)
 // Species are the same tree shaped and tinted: neem (dense, dark), peepal (broad, lighter), eucalyptus
 // (tall, narrow, grey-green). Shrubs reuse the leaf-cluster cards as small domes.
+import { delivery } from '../core/delivery.js';
 import * as THREE from 'three';
 import { WU } from '../env/wet.js';
 import { GROUND } from './data.js';
@@ -25,7 +26,17 @@ let texCache = null;
 export function treeTextures() {
   if (texCache) return texCache;
   const tl = new THREE.TextureLoader();
-  const T = (f) => { const t = tl.load(ROOT + 'assets/tex/trees/' + f); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  const T = f => {
+    const original = ROOT + 'assets/tex/trees/' + f;
+    const packed = delivery.cards?.['trees/' + f];
+    const t = packed ? tl.load(ROOT + 'assets/tex/' + packed, undefined, undefined, () => {
+      // Existing materials keep the original handle on a failed pack fetch.
+      tl.load(original, src => { t.image = src.image; t.needsUpdate = true; });
+    }) : tl.load(original);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
   texCache = { imp: T('neem_imp.png'), cards: T('neem_cards.png') };
   return texCache;
 }

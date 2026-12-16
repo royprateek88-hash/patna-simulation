@@ -248,7 +248,7 @@ export class SidewalkCrowd {
       const look = poi?.role === 'shop' ? heading(node, poi) : heading(node, node[next]);
       const role = poi?.role === 'police' && R() < .32 ? 'police' : poi?.role === 'office' && R() < .57 ? 'office' : undefined;
       const p = { x: node.x, z: node.z, y: this.height(node.x, node.z), yaw: look, look, role, v: 1.03 + R() * .52,
-        zone: 'sidewalk', ar: node.verge ? 'sidewalk' : 'city', busy: places.length ? .85 : .42, cityWalk: true, chunk: key, sidewalk: node, footward: next, mode: 'stand', path: [], spd: 0, hp: 3,
+        zone: 'sidewalk', ar: node.verge ? 'sidewalk' : 'city', busy: places.length ? .85 : .42, cityWalk: true, citizen: key + ':' + assigned.length, chunk: key, sidewalk: node, footward: next, mode: 'stand', path: [], spd: 0, hp: 3,
         shop: poi?.role === 'shop' ? poi : null, timer: .3 + R() * (poi?.role === 'shop' ? 12 : 3) };
       if (R() < .17) p.act = 'phoneI';
       crowd.initPerson(p);
@@ -264,10 +264,38 @@ export class SidewalkCrowd {
       mate.look = heading(mate, p);
     }
     for (const p of assigned) {
+      if (crowd.living?.fares.reserved(p.citizen)) continue;
       if ((!arrival || distance(arrival, p) > 75) && crowd.shouldDefer?.(p)) { p.away = true; p.envSeen = true; crowd.away.push(p); }
       else crowd.people.push(p);
     }
     if (assigned.length) crowd.envFresh = true;
+  }
+
+  // Distinct OSM ways often end at the same corner. Only stitch loaded
+  // walkable pavement. Never use a nearby node as a road crossing.
+  continuation(from,side,goal) {
+    if(from[side] || !goal) return;
+    const [x,z]=quantize(from.x,from.z);
+    const back=from[side==='next'?'prev':'next'];
+    let best, score=distance(from,goal);
+    for(let i=x-1;i<=x+1;i++) for(let j=z-1;j<=z+1;j++) {
+      for(const b of this.points.get(cellKey(i,j)) || []) {
+        if(b===from || b===back || !!b.verge!==!!from.verge || !!b.maidan!==!!from.maidan) continue;
+        const gap=distance(from,b);
+        if(gap>3.2 || !this.usable(b)) continue;
+        const dir=!b.prev?'next':!b.next?'prev':null;
+        if(!dir || !b[dir] || b[dir]===from) continue;
+        const cost=distance(b[dir],goal)+gap*.25;
+        if(cost>=score-.2 || !this.clearStep(b,b[dir])) continue;
+        let clear=true;
+        for(let k=0;k<=8;k++) {
+          const ax=from.x+(b.x-from.x)*k/8,az=from.z+(b.z-from.z)*k/8;
+          if(!this.walksHere(ax,az,from.verge) || this.roadAt(ax,az)) {clear=false;break;}
+        }
+        if(clear) {best={node:b,dir};score=cost;}
+      }
+    }
+    return best;
   }
 
   decide(person, { go, stand }, random) {
@@ -296,6 +324,11 @@ export class SidewalkCrowd {
       current = next;
     }
     if (path.length) { person.act = 'idle'; go(path); return; }
+    const branch=this.continuation(from,side,person.mind?.destination);
+    if(branch) {
+      person.footward=branch.dir;person.act='idle';
+      go([branch.node,branch.node[branch.dir]]);return;
+    }
     const cross = !from.verge && !from.maidan && this.crossing(from, side);
     if (cross && distance(person, from) < .85) {
       person.streetCrossing = cross;

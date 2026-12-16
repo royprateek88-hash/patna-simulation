@@ -409,8 +409,17 @@ export function realLife(scene, world, quality = {}, paths = []) {
   const layout = new RealCrowdLayout(W, prom, { bands, bandU, stalls, drift, ghats, parked, Fw, chairs: chow.chairs.filter((c) => c.seat), sellers: chow.extras.filter((e) => e.seller) }, quality);
   if (W.unifiedCity) {
     const sidewalk = streetCrowdLayout(W, streetFrontages, quality, roadsideStalls);
+    const posts = W.osm.poi?.pois?.filter(p => p.v === 'police') || [];
     const stream = layout.stream.bind(layout);
     layout.stream = (crowd,focus,t) => {
+      // Sidewalk agents can spawn four 72 m cells away. Preload before
+      // their tiles are populated, with another ~400 m of driving headroom.
+      if (A.loadPatrol && !A.patrolReady) for (const p of posts) {
+        if ((p.x-focus.x)**2 + (p.z-focus.z)**2 < 900**2) {
+          A.loadPatrol();
+          break;
+        }
+      }
       stream(crowd,focus,t);
       W.stationCrowd?.stream(crowd,focus,t);
       sidewalk.stream(crowd, focus, t);

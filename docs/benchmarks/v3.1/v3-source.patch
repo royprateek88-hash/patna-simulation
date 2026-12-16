@@ -1,0 +1,609 @@
+--- a/src/core/collision.js
++++ b/src/core/collision.js
+@@ -1,14 +1,13 @@
+ // Circle and oriented footprint tests shared by walking, driving and traffic.
+ // A prop can sit above a service lane or below a flyover. Callers with a
+ // known body height supply it. Unbounded walls keep their 2D behaviour.
+-export function circleOBB(px, pz, r, o, out, y, height = 1.8) {
++export function circleOBB(px, pz, r, o, out = {}, y, height = 1.8) {
+   if (y !== undefined && (y > o.top || y + height < o.bottom)) return null;
+   const dx = px - o.x, dz = pz - o.z;
+   const u = dx * o.c - dz * o.s, w = dx * o.s + dz * o.c;
+   const cu = Math.max(-o.hw, Math.min(o.hw, u)), cw = Math.max(-o.hl, Math.min(o.hl, w));
+   const nu = u - cu, nw = w - cw, d2 = nu * nu + nw * nw;
+   if (d2 >= r * r) return null;
+-  if (out === undefined) out = {};
+   // The oriented box is only a broad phase for irregular buildings.
+   if (o.footprint) return circleFootprint(px, pz, r, o.footprint, out);
+   let pu, pw;
+--- a/src/core/frame-budget.js
++++ /dev/null
+@@ -1,46 +0,0 @@
+-// Coalescing queue. Each producer retains its data and rechecks relevance
+-// on admission. No callbacks carrying stale scene objects across frames.
+-export const Job = Object.freeze({tile:0, upload:1, plan:2, regional:3, journeys:4, routines:5, graph:6});
+-const delay = [1, 2, 3, 4, 5, 6, 8];
+-
+-export class FrameBudget {
+-  constructor() {
+-    this.deadline = new Float64Array(delay.length);
+-    this.frame = 0;
+-    this.active = false;
+-    this.deferred = this.forced = 0;
+-  }
+-  begin(now = performance.now(), allowance = 5) {
+-    this.active = true;
+-    this.frame++;
+-    this.limit = now + allowance;
+-    this.busy = false;
+-    this.first = -1;
+-    let earliest = Infinity;
+-    for (let i=0;i<delay.length;i++) {
+-      const d=this.deadline[i];
+-      if (d && d<earliest) { this.first=i; earliest=d; }
+-    }
+-  }
+-  take(id, urgent=false) {
+-    if (!this.active) return true; // startup and standalone simulation
+-    const due=this.deadline[id];
+-    if (!urgent && (this.busy || (this.first>=0 && this.first!==id) || performance.now()>this.limit)) {
+-      if (!due || due>this.frame) {
+-        if (!due) this.deadline[id]=this.frame+delay[id];
+-        this.deferred++;
+-        return false;
+-      }
+-      this.forced++;
+-    }
+-    this.busy=true;
+-    this.deadline[id]=0;
+-    return true;
+-  }
+-  end() {
+-    // The producer can lose interest (e.g. a cancelled worker result).
+-    for (let i=0;i<delay.length;i++) if(this.deadline[i]+4<=this.frame) this.deadline[i]=0;
+-    this.active=false;
+-  }
+-}
+-export const frameBudget = new FrameBudget();
+--- a/src/core/obstacle-grid.js
++++ /dev/null
+@@ -1,33 +0,0 @@
+-// Block-local candidates for the read-only obstacle list of one traffic tick.
+-// Match input order so tied leaders and contacts have the same priority.
+-export class ObstacleGrid {
+-  cells=new Map();
+-  pool=[];
+-  begin(list) {
+-    this.list=list.length>=20 ? list : null;
+-    this.cells.clear();
+-  }
+-  query(list,x,z,reach) {
+-    if (list!==this.list || reach>60) return list;
+-    const i=Math.floor(x/96), j=Math.floor(z/96), key=i*1048576+j;
+-    let cell=this.cells.get(key);
+-    if (cell) return cell;
+-    const n=this.cells.size;
+-    if (n>=128) return list;
+-    cell=this.pool[n] ||= [];
+-    const cx=96*i+48, cz=96*j+48;
+-    for(let k=0;k<list.length;k++) {
+-      const o=list[k];
+-      const pad=(o.convoy?1.33:0)+(o.dims?(o.dims.L+o.dims.W)*.5:o.r+.18);
+-      const limit=48+60+pad;
+-      if (Math.abs(o.x-cx)>limit || Math.abs(o.z-cz)>limit) continue;
+-      cell.push(o);
+-    }
+-    this.cells.set(key,cell);
+-    return cell;
+-  }
+-  end() {
+-    for(let i=0;i<this.cells.size;i++) this.pool[i].length=0;
+-    this.list=null;
+-  }
+-}
+--- a/src/gameplay/player.js
++++ b/src/gameplay/player.js
+@@ -675,7 +675,7 @@
+       if (b) apply(b, off);
+     }
+     if (this.rigid) {
+-      for (const v of traffic.near(this.x, this.z, 16, this._contacts ||= [])) resolveVehicles(this,v,traffic.living);
++      for (const v of traffic.near(this.x, this.z, 16)) resolveVehicles(this,v,traffic.living);
+       for (const v of others) resolveVehicles(this,v,traffic.living);
+       return;
+     }
+@@ -686,7 +686,7 @@
+       apply(tmp, (v.x - this.x) * fx + (v.z - this.z) * fz, v);
+       a.x = this.x; a.z = this.z;
+     };
+-    for (const v of traffic.near(this.x, this.z, 13, this._contacts ||= [])) separate(v);
++    for (const v of traffic.near(this.x, this.z, 13)) separate(v);
+     for (const v of others) separate(v);
+   }
+ 
+--- a/src/main.js
++++ b/src/main.js
+@@ -1,4 +1,3 @@
+-import { frameBudget } from './core/frame-budget.js';
+ import { applyImpactDent as dent, repair, syncDents } from './vehicles/damage.js';
+ import { createCareer } from './ui/career.js';
+ import { isUnifiedCity } from './locations/geography.js';
+@@ -1702,11 +1701,7 @@
+       sampleStart = now; sampleCount = lateFrames = jitterFrames = 0;
+     }
+   }
+-  if (!document.hidden) {
+-    frameBudget.begin();
+-    try { drawFrame(dt, advanceSimulation(dt)); }
+-    finally { frameBudget.end(); }
+-  }
++  if (!document.hidden) drawFrame(dt, advanceSimulation(dt));
+   else accumulator = 0;
+   if (!Q.has('capture')) requestAnimationFrame(frame);
+ }
+@@ -1881,9 +1876,7 @@
+ bootMark('prewarmed');
+ if (Q.has('capture') || Q.has('debug')) {
+   // deterministic stepping for headless checks (?debug exposes the same handles during normal play)
+-  window.__step = (dt, keysDown = [], draw = true, present = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); frameBudget.begin(0, Infinity);
+-    try { step(dt,draw,present); } finally { frameBudget.end(); }
+-  };
++  window.__step = (dt, keysDown = [], draw = true, present = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); step(dt,draw,present); };
+   window.__advance = advanceSimulation;
+   window.__press = (c) => once.add(c);
+   window.__game = { scene, living, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
+--- a/src/realmap/ground-detail.js
++++ b/src/realmap/ground-detail.js
+@@ -12,11 +12,10 @@
+ const toHalfFloat = THREE.DataUtils.toHalfFloat;
+ 
+ const N = 128, CELL = 1, WIN = N * CELL;
+-const rings = new Int8Array((N-1)*(N-1)*2);
+-let ringIndex=0;
++const rings = [];
+ for (let r = 0; r < N / 2; r++) for (let x = -r; x <= r; x++) {
+   const step = Math.abs(x) === r ? 1 : 2 * r;
+-  for (let z = -r; z <= r; z += step) { rings[ringIndex++]=x; rings[ringIndex++]=z; }
++  for (let z = -r; z <= r; z += step) rings.push([x, z]);
+ }
+ 
+ export class NearField {
+@@ -53,16 +52,12 @@
+   update(x, z, budget = 900) {
+     const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
+     if (ci !== this.cx || cj !== this.cz) {
+-      // A completed square remains valid in the overlap after translation.
+-      // Invalidation or an incomplete fill always restarts from the centre.
+-      const shift=Math.max(Math.abs(ci-this.cx),Math.abs(cj-this.cz));
+-      const side=this.cursor===rings.length ? Math.max(0,N-1-2*shift) : 0;
+-      this.cx = ci; this.cz = cj; this.cursor = 2*side*side;
++      this.cx = ci; this.cz = cj; this.cursor = 0;
+     }
+     let n = 0;
+     // Resume at the next ring cell while the camera stays in the same metre.
+     while (this.cursor < rings.length && n < budget) {
+-      const dx = rings[this.cursor++], dz = rings[this.cursor++];
++      const [dx, dz] = rings[this.cursor++];
+       const i = ci + dx, j = cj + dz;
+       const a = i & (N - 1), b = j & (N - 1), slot = a * N + b, key = i * 65537 + j;
+       if (this.key[slot] === key) continue;
+--- a/src/sim/dispatch.js
++++ b/src/sim/dispatch.js
+@@ -1,4 +1,3 @@
+-import { frameBudget, Job } from '../core/frame-budget.js';
+ import { Regional } from './regional.js';
+ import { Navigation } from './navigation.js';
+ import { Crew } from './interactions.js';
+@@ -334,8 +333,8 @@
+     for (let i=0;i<u.lights.length;i++) u.lights[i].emissiveIntensity=u.job && (Math.floor(t*6)%2===i)?3:.12;
+   }
+   update(t,dt,focus,obstacles,solids,scene) {
+-    if (this.nav.buildCursor<this.traffic.paths.length && frameBudget.take(Job.graph)) this.nav.warm();
+-    if (t>=this.regional.next && frameBudget.take(Job.regional)) this.regional.update(t,focus);
++    this.nav.warm();
++    this.regional.update(t,focus);
+     if (t>=this.next) { this.next=t+.7; this.plan(t,focus,obstacles); }
+     this.siren=null;
+     for (const u of this.pool) {
+--- a/src/sim/living-world.js
++++ b/src/sim/living-world.js
+@@ -1,4 +1,3 @@
+-import { frameBudget, Job } from '../core/frame-budget.js';
+ import { Journeys } from './journeys.js';
+ import { Routines } from './routines.js';
+ import { priority } from './behaviour.js';
+@@ -288,8 +287,8 @@
+     const start=performance.now();
+     this.t=t; this.focus=focus;
+     this.events.tick(t);
+-    if (t>=this.routines.due && frameBudget.take(Job.routines)) this.routines.background(t);
+-    if (t>=(this.journeys.next || 0) && frameBudget.take(Job.journeys)) this.journeys.update(t);
++    this.routines.background(t);
++    this.journeys.update(t);
+     if (this.fares.jobs.size || this.fares.arrivals.size) this.fares.update(t);
+     this.dispatch.update(t,dt,focus,obstacles,solids,scene);
+     const budget=this.quality.low || this.quality.budget>=2 || this.cost>.65?7:this.quality.balanced?13:20;
+--- a/src/sim/navigation.js
++++ b/src/sim/navigation.js
+@@ -78,34 +78,22 @@
+   }
+   // Coarse directed reachability. Each record bounds the last departure
+   // metre from which the goal could be reached. Ignore temporary obstructions
+-  // here so closures never poison subsequent requests. Moving the goal between adjacent incoming portals
+-  // cannot change predecessor reachability. Cycles back to dest can extend
+-  // its own departure bound beyond the goal, so retain that bound separately.
++  // here so closures never poison subsequent requests. Cache only exact goals.
+   region(dest,goal) {
+     if(this.links.size!==this.index.size) return null;
+     const cached=this.regions.get(dest);
+-    if(cached && goal>=cached.lo && goal<cached.hi) {
+-      cached.last.set(dest,dest.open?Math.max(goal,cached.cycle):dest.len);
+-      this.stats.regionHits=(this.stats.regionHits || 0)+1;
+-      return cached.last;
+-    }
+-    let lo=0,hi=Infinity,cycle=-1;
+-    if(dest.open) for(const edge of this.incoming.get(dest) || []) {
+-      if(edge.to<=goal) lo=Math.max(lo,edge.to);
+-      else hi=Math.min(hi,edge.to);
+-    }
++    if(cached?.goal===goal) return cached.last;
+     const last=new Map([[dest,dest.open?goal:dest.len]]),stack=[dest];
+     while(stack.length) {
+       const p=stack.pop(), until=last.get(p);
+       for(const e of this.incoming.get(p) || []) {
+         if(e.to>until) continue;
+         const bound=e.path.open?e.from:e.path.len;
+-        if(e.path===dest) cycle=Math.max(cycle,bound);
+         if((last.get(e.path) ?? -1)>=bound) continue;
+         last.set(e.path,bound);stack.push(e.path);
+       }
+     }
+-    this.regions.set(dest,{lo,hi,last,cycle});
++    this.regions.set(dest,{goal,last});
+     if(this.regions.size>24) this.regions.delete(this.regions.keys().next().value);
+     return last;
+   }
+@@ -131,6 +119,7 @@
+         s<0 || goal<0 || s>path.len || goal>dest.len || dest.bikesOnly) {
+       this.stats.invalid++; return null;
+     }
++    const target=dest.sample(goal,{});
+     const merge=this.parallel(path,s,dest);
+     if (merge && merge.to<goal && !(this.blocked.get(dest)?.until>t))
+       return {turns:[merge],cost:4+(goal-merge.to)/16,dest,goal};
+@@ -143,7 +132,6 @@
+     }
+     const region=this.region(dest,goal);
+     if(region && (region.get(path) ?? -1)<s) {this.stats.unreachable++;return null;}
+-    const target=dest.sample(goal,{});
+     const queue=[{path,s,cost:0,rank:0,prev:null}], best=new Map();
+     let found, bound=Infinity;
+     // Each directed transfer has a fixed arrival coordinate. A cheaper
+--- a/src/stream/chunks.js
++++ b/src/stream/chunks.js
+@@ -1,4 +1,3 @@
+-import { frameBudget, Job } from '../core/frame-budget.js';
+ // Chunk manager: GPU residency, predictive preloading and chunk events for the streamed world
+ // (contract: src/stream/api.js ChunkManagerAPI).
+ //
+@@ -126,14 +125,9 @@
+     f.x = p.x; f.z = p.z; f.height = p.y; f.speed = Math.hypot(f.vx, f.vz);
+     f.px = p.x + f.vx * LOOKAHEAD_S; f.pz = p.z + f.vz * LOOKAHEAD_S;
+     // the residency pass is cheap but not free: every few frames, or at once after a jump
+-    if (f.teleported || this.dirty || this.tick++ % 4 === 0) this.planPending=true;
+-    if (this.planPending && frameBudget.take(Job.plan, f.teleported || this.dirty || !!this.urgent)) {
+-      this._plan();
+-      this.planPending=false;
+-    }
++    if (f.teleported || this.dirty || this.tick++ % 4 === 0) this._plan();
+     if (this.dirty) { this.dirty = false; for (const s of this.streamers) s.update(p, true); }
+-    if (this.queue?.length && frameBudget.take(Job.upload, f.teleported || this.queue[0].d<=0))
+-      this._upload(this.uploadBytes / (1 + (this.framePressure || 0)));
++    this._upload(this.uploadBytes / (1 + (this.framePressure || 0)));
+   }
+ 
+   _plan() {
+@@ -157,8 +151,7 @@
+       }
+       if (slack < rec.d) rec.d = slack;
+     }
+-    const queue = this.queue ||= [];
+-    queue.length=0;
++    const queue = this.queue = [];
+     for (const rec of this.geos.values()) {
+       if (rec.needed) {
+         rec.lastNeeded = this.clock;
+@@ -189,8 +182,7 @@
+   _upload(bytes) {
+     const queue = this.queue;
+     if (!queue?.length) return;
+-    const batch = this.batch ||= [];
+-    batch.length=0;
++    const batch = [];
+     let sum = 0;
+     while (queue.length && (sum < bytes || !batch.length)) {
+       const rec = queue.shift();
+@@ -201,7 +193,6 @@
+     if (!batch.length) return;
+     const t0 = performance.now();
+     this._pass(batch);
+-    batch.length=0;
+     const ms = performance.now() - t0;
+     this.counters.passMsMax = Math.max(this.counters.passMsMax, ms);
+     // adapt: aim for ~2.5 ms of upload work per frame
+--- a/src/stream/street-tiles.js
++++ b/src/stream/street-tiles.js
+@@ -1,4 +1,3 @@
+-import { frameBudget, Job } from '../core/frame-budget.js';
+ import { settings } from '../core/settings.js';
+ import * as THREE from 'three';
+ import { streetLiftAt } from '../realmap/street-surface.js';
+@@ -62,16 +61,15 @@
+     const dist = (tile, x, z) => Math.hypot(Math.max(tile.x * size - x, x - (tile.x + 1) * size, 0),
+       Math.max(tile.z * size - z, z - (tile.z + 1) * size, 0));
+     for (const t of this.tiles) {
+-      const fromCamera=dist(t, focus.x, focus.z);
+-      t.distance = Math.min(fromCamera, dist(t, actor.x, actor.z),
++      t.distance = Math.min(dist(t, focus.x, focus.z), dist(t, actor.x, actor.z),
+         dist(t, focus.px, focus.pz) + 150,
+         dist(t, actor.x + (actor.vx || 0) * 4, actor.z + (actor.vz || 0) * 4) + 150);
+       t.priority = t.distance;
+       let ahead = Infinity;
+-      if (this.cinematicLookahead) for (const p of this.cinematicLookahead) ahead = Math.min(ahead, dist(t, p.x, p.z));
++      for (const p of this.cinematicLookahead || []) ahead = Math.min(ahead, dist(t, p.x, p.z));
+       // Finish the tiles under the current shot before preparing a remote cut.
+       if (ahead < 110) t.priority = Math.min(t.priority, 185 + ahead);
+-      const viewDistance = Math.max(1, Math.hypot(fromCamera, Math.max(0,focus.height-20)));
++      const viewDistance = Math.max(1, Math.hypot(dist(t,focus.x,focus.z), Math.max(0,focus.height-20)));
+       const pixels = (t.error || 12) * (this.focalPixels || 600) / viewDistance;
+       const radius = t.mesh ? 1450 : 1150;
+       t.wanted = ahead < 110 || t.distance < 420 || (t.distance < radius && pixels > (t.mesh ? 4 : 6) * (1 + .15 * (this.pressure || 0)));
+@@ -108,7 +106,10 @@
+     return !tile || !!tile.published;
+   }
+   coreReady(camera, actor) {
+-    return this.readyAt(camera.x,camera.z) && this.readyAt(actor.x,actor.z);
++    return [camera,actor].every(p => {
++      const tile = this.byKey.get(Math.floor(p.x/this.size) + ':' + Math.floor(p.z/this.size));
++      return !tile || tile.published;
++    });
+   }
+   update(focus, actor) {
+     if (!this.worker && performance.now() >= this.restartAt) this.startWorker();
+@@ -118,9 +119,7 @@
+       this.last = { x: focus.x, z: focus.z }; this.retryAt = performance.now() + 750;
+       this.plan(focus, actor);
+     }
+-    const nextTile=this.warming || this.ready[0]?.tile;
+-    const canWork=nextTile && frameBudget.take(Job.tile,focus.teleported || nextTile.distance<180);
+-    if (canWork && this.warming) {
++    if (this.warming) {
+       const tile = this.warming;
+       if (!tile.mesh) this.warming = null;
+       else {
+@@ -136,7 +135,7 @@
+         }
+       }
+     }
+-    const next = canWork && nextTile===this.ready[0]?.tile && this.ready.shift();
++    const next = !this.warming && this.ready.shift();
+     if (next) {
+       const { tile, data } = next; tile.pending = false;
+       if (tile.wanted) this.install(tile, data);
+--- a/src/vehicles/sweep.js
++++ /dev/null
+@@ -1,46 +0,0 @@
+-// Translational time of impact between two oriented vehicle hulls. Use
+-// the attitude already integrated for this tick. The other hull is at its
+-// current pose because traffic advances one actor at a time.
+-import { Vector3,Quaternion } from 'three';
+-
+-const basis=()=>[new Vector3(),new Vector3(),new Vector3()];
+-const a=basis(), b=basis(), offset=new Vector3(),cross=new Vector3();
+-const yaw=new Quaternion(),up=new Vector3(0,1,0);
+-function orient(v,axes) {
+-  const q=v.rigid?.q || yaw.setFromAxisAngle(up,v.yaw);
+-  axes[0].set(1,0,0).applyQuaternion(q);
+-  axes[1].set(0,1,0).applyQuaternion(q);
+-  axes[2].set(0,0,1).applyQuaternion(q);
+-}
+-function radius(d,axes,n) {
+-  return Math.abs(n.dot(axes[0]))*d.W*.49+Math.abs(n.dot(axes[1]))*d.H*.45+Math.abs(n.dot(axes[2]))*d.L*.5;
+-}
+-let enter,exit;
+-function interval(axis,dx,dz,c,o) {
+-  const r=radius(c.dims,a,axis)+radius(o.dims,b,axis);
+-  const d=offset.dot(axis),speed=dx*axis.x+dz*axis.z;
+-  if(Math.abs(speed)<1e-9) return Math.abs(d)<r;
+-  const t0=(-r-d)/speed,t1=(r-d)/speed;
+-  enter=Math.max(enter,Math.min(t0,t1));
+-  exit=Math.min(exit,Math.max(t0,t1));
+-  return enter<exit;
+-}
+-export function sweepFraction(c,o,dx,dz) {
+-  const limit=c.dims.L+o.dims.L;
+-  if(Math.abs(c.x-o.x)>limit+Math.abs(dx) || Math.abs(c.z-o.z)>limit+Math.abs(dz)) return 1;
+-  orient(c,a);orient(o,b);
+-  const h=c.rigid?.h ?? c.dims.H*.41,k=o.rigid?.h ?? o.dims.H*.41;
+-  offset.set(c.x-o.x,c.y+h-o.y-k,c.z-o.z)
+-    .addScaledVector(a[1],c.dims.H*.53-h).addScaledVector(b[1],k-o.dims.H*.53);
+-  enter=-Infinity;exit=1;
+-  for(let i=0;i<3;i++) {
+-    if(!interval(a[i],dx,dz,c,o) || !interval(b[i],dx,dz,c,o)) return 1;
+-    for(let j=0;j<3;j++) {
+-      cross.crossVectors(a[i],b[j]);
+-      if(cross.lengthSq()>1e-8 && !interval(cross,dx,dz,c,o)) return 1;
+-    }
+-  }
+-  // Existing overlap belongs to the normal discrete solver. Advance just
+-  // inside the patch so it can compute the impulse using the real hull.
+-  return enter<0?1:Math.min(enter+1e-5,(enter+exit)*.5);
+-}
+--- a/src/vehicles/traffic.js
++++ b/src/vehicles/traffic.js
+@@ -1,5 +1,3 @@
+-import { sweepFraction } from './sweep.js';
+-import { ObstacleGrid } from '../core/obstacle-grid.js';
+ import {advanceRigid,releaseCrash} from './rigid-body.js';
+ import { repair, syncDents } from './damage.js';
+ import {limitAcceleration,suspension} from '../sim/handling.js';
+@@ -434,7 +432,7 @@
+     const z0 = Math.floor((z - radius) / CELL), z1 = Math.floor((z + radius) / CELL);
+     for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+       const cell = this.cells.get(i * CELL_STRIDE + j);
+-      if (cell) for (let k=0;k<cell.length;k++) found.push(cell[k]);
++      if (cell) for (const vehicle of cell) found.push(vehicle);
+     }
+     return found;
+   }
+@@ -443,25 +441,16 @@
+     const key = keyAt(v.x, v.z);
+     if (key === v.cell) return;
+     this.unindex(v);
+-    // Small, ordered buckets avoid a Set iterator for each visited cell.
+-    let bucket=this.cells.get(key);
+-    if (!bucket) this.cells.set(key,bucket=this.spareCells?.pop() || []);
+-    bucket.push(v);
++    if (!this.cells.has(key)) this.cells.set(key, new Set());
++    this.cells.get(key).add(v);
+     v.cell = key;
+   }
+ 
+   unindex(v) {
+     const cell = this.cells.get(v.cell);
+     if (cell) {
+-      const index=cell.indexOf(v);
+-      if(index>=0) {
+-        for(let i=index+1;i<cell.length;i++) cell[i-1]=cell[i];
+-        cell.pop();
+-      }
+-      if (!cell.length) {
+-        this.cells.delete(v.cell);
+-        if ((this.spareCells ||= []).length<128) this.spareCells.push(cell);
+-      }
++      cell.delete(v);
++      if (!cell.size) this.cells.delete(v.cell);
+     }
+     v.cell = undefined;
+   }
+@@ -513,7 +502,7 @@
+         }
+       }
+     }
+-    for (const other of this.obstacleGrid?.query(obstacles,v.x,v.z,reach) ?? obstacles) {
++    for (const other of obstacles) {
+       const radius = reach + (other.convoy ? 1.33 : 0) + (other.dims ? (other.dims.L + other.dims.W) * 0.5 : other.r + 0.18);
+       if (Math.abs(v.x - other.x) >= radius || Math.abs(v.z - other.z) >= radius) continue;
+       if (other.dims) {
+@@ -546,45 +535,22 @@
+       w.w *= Math.exp(-dt * 2.4);
+       if (Math.abs(w.w) < 0.02) w.w = 0;
+     }
+-    // Sleeping wrecks stay indexed for other bodies. A fresh impulse resets
+-    // the contact timer and velocities. Keep recovery and retirement live.
+-    if (sp || w.vx || w.vz || w.w || w.t<3 || Math.abs(v.roll || 0)>1e-6 && !v.rigid) {
+-      if (!v.rigid) v.yaw+=w.w*dt;
+-      let remaining=dt;
+-      // Bound impact iterations. The ordinary endpoint solver below stays
+-      // active even when this body has exhausted its sweep budget.
+-      for(let pass=0;pass<3 && remaining>0;pass++) {
+-        const dx=w.vx*remaining,dz=w.vz*remaining,travel=Math.hypot(dx,dz);
+-        let fraction=1,target=null;
+-        if (this.living && travel>.32) {
+-          for(const other of this.near(v.x,v.z,18+travel,this._sweep ||= [])) {
+-            if(other===v || !other.dims) continue;
+-            const at=sweepFraction(v,other,dx,dz);
+-            if(at<fraction) {fraction=at;target=other;}
+-          }
+-        }
+-        const nx=v.x+dx*fraction,nz=v.z+dz*fraction;
+-        if(this.wreckHits?.(nx,nz,v)) {w.vx*=-.2;w.vz*=-.2;break;}
+-        v.x=nx;v.z=nz;
+-        if(!target) break;
+-        resolveVehicles(v,target,this.living);
+-        this.reindex(target);
+-        remaining*=1-fraction;
+-      }
+-      if(v.rigid) {v.vx=w.vx;v.vz=w.vz;}
+-      const path=this.paths[v.lane];
+-      if(sp>0 && path?.nearest) {
+-        const s=path.nearest(v.x,v.z,v.s,24);
+-        const at=path.sample(s,this._wreckPose ||= {});
+-        if(Math.abs(at.y-v.y)<1.2) { v.s=s;if(!v.rigid) v.y=at.y; }
+-      }
+-      if(!v.rigid) v.roll = THREE.MathUtils.lerp(v.roll || 0, -w.w * Math.min(sp, 8) * 0.012, 1 - Math.exp(-dt * 8));
+-      v.distance = (v.distance || 0) + sp * dt; v.wrot = ((v.wrot || 0) + sp * dt / v.wr) % (Math.PI * 2);
+-      this.reindex(v);
+-      if (this.living && sp>0) {
+-        for (const b of this.near(v.x,v.z,18,this._debris ||= [])) {
+-          if (b!==v && resolveVehicles(v,b,this.living)) { this.reindex(b); this.reindex(v); }
+-        }
++    const nx = v.x + w.vx * dt, nz = v.z + w.vz * dt;
++    if (!this.wreckHits || !this.wreckHits(nx, nz, v)) { v.x = nx; v.z = nz; } else { w.vx *= -0.2; w.vz *= -0.2; }
++    if(v.rigid) {v.vx=w.vx;v.vz=w.vz;}
++    const path=this.paths[v.lane];
++    if(sp>0 && path?.nearest) {
++      const s=path.nearest(v.x,v.z,v.s,24);
++      const at=path.sample(s,this._wreckPose ||= {});
++      if(Math.abs(at.y-v.y)<1.2) { v.s=s;if(!v.rigid) v.y=at.y; }
++    }
++    if(!v.rigid) v.yaw += w.w * dt;
++    if(!v.rigid) v.roll = THREE.MathUtils.lerp(v.roll || 0, -w.w * Math.min(sp, 8) * 0.012, 1 - Math.exp(-dt * 8));
++    v.distance = (v.distance || 0) + sp * dt; v.wrot = ((v.wrot || 0) + sp * dt / v.wr) % (Math.PI * 2);
++    this.reindex(v);
++    if (this.living && sp>0) {
++      for (const b of this.near(v.x,v.z,18,this._debris ||= [])) {
++        if (b!==v && resolveVehicles(v,b,this.living)) { this.reindex(b); this.reindex(v); }
+       }
+     }
+     if (this.living && !sp && w.t>10 && this.living.recover(v,focus)) {releaseCrash(v);return;}
+@@ -771,7 +737,7 @@
+         if (g < gap) { gap = g; lead = b; leadV = hd > 0.25 ? b.speed * hd : 0; kind = 'side'; }
+       }
+     }
+-    for (const o of this.obstacleGrid?.query(obstacles,a.x,a.z,60) ?? obstacles) {
++    for (const o of obstacles) {
+       if (o.dims ? !sameLevel(a.y, a.dims.H, o) : Math.abs(o.y - a.y) > 1.9) continue;
+       const dx = o.x - a.x, dz = o.z - a.z; if (dx * dx + dz * dz > 3600) continue;
+       const d = dx * fx + dz * fz; if (d <= 0) continue;
+@@ -886,13 +852,6 @@
+   }
+   // Obstacles expose vehicle dimensions or a pedestrian collision radius.
+   update(dt, obstacles, focus) {
+-    const grid=this.obstacleGrid ||= new ObstacleGrid();
+-    grid.begin(obstacles);
+-    try { this.moveTraffic(dt,obstacles,focus); }
+-    finally { grid.end(); }
+-  }
+-
+-  moveTraffic(dt,obstacles,focus) {
+     this.age += dt;
+     const V = this.vehicles, n = V.length;
+     const bubble = focus && this.bubble;
+@@ -1176,8 +1135,8 @@
+       }
+       // A lane change and a junction share the same footprint check.
+       const previous = this._previousRoom ||= {};
+-      previous.x=oldX; previous.z=oldZ; previous.c=Math.cos(oldYaw); previous.s=Math.sin(oldYaw);
+-      previous.hw=v.dims.W/2+.03; previous.hl=v.dims.L/2+.12;
++      Object.assign(previous, { x:oldX, z:oldZ, c:Math.cos(oldYaw), s:Math.sin(oldYaw),
++        hw:v.dims.W / 2 + .03, hl:v.dims.L / 2 + .12 });
+       this.contactStep=false;
+       if ((turning && this.local && !this.local.clearAt(v)) || !this.roomAt(v, obstacles, .12, true, previous)) {
+         if (this.contactStep) { v.braking=true; continue; }
+@@ -1412,14 +1371,8 @@
+         // Keep its caster, but skip body and seat batches well outside the
+         // view. Keep full batches at dusk and on wet roads for light spill.
+         entry.shadowOnly = false;
+-        if ((this.quality.limited || this.quality.balanced) && d > 6 && d <= 23 && v.renderNear.caster && night <= .03 && WET.wet <= .1) {
+-          // Include the contact quad and interpolation displacement. Keep
+-          // any uncertain instance and its occupants in the colour pass.
++        if (this.quality.limited && d > 6 && d <= 23 && v.renderNear.caster && night <= .03 && WET.wet <= .1) {
+           bounds.radius += 2;
+-          if (!this.quality.limited) {
+-            const drift=v.wasSet?Math.hypot(v.x-v.wasX,v.y-v.wasY,v.z-v.wasZ):0;
+-            bounds.radius=Math.max(bounds.radius,Math.hypot(.85*v.dims.W,.6*v.dims.L,v.dims.H)+1)+drift;
+-          }
+           entry.shadowOnly = !view.intersectsSphere(bounds);
+         }
+         candidates.push(entry);

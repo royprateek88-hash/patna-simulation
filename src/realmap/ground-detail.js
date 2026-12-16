@@ -12,10 +12,11 @@ import { groundSet } from '../render/ground-pbr.js';
 const toHalfFloat = THREE.DataUtils.toHalfFloat;
 
 const N = 128, CELL = 1, WIN = N * CELL;
-const rings = [];
+const rings = new Int8Array((N-1)*(N-1)*2);
+let ringIndex=0;
 for (let r = 0; r < N / 2; r++) for (let x = -r; x <= r; x++) {
   const step = Math.abs(x) === r ? 1 : 2 * r;
-  for (let z = -r; z <= r; z += step) rings.push([x, z]);
+  for (let z = -r; z <= r; z += step) { rings[ringIndex++]=x; rings[ringIndex++]=z; }
 }
 
 export class NearField {
@@ -52,12 +53,16 @@ export class NearField {
   update(x, z, budget = 900) {
     const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
     if (ci !== this.cx || cj !== this.cz) {
-      this.cx = ci; this.cz = cj; this.cursor = 0;
+      // A completed square remains valid in the overlap after translation.
+      // Invalidation or an incomplete fill always restarts from the centre.
+      const shift=Math.max(Math.abs(ci-this.cx),Math.abs(cj-this.cz));
+      const side=this.cursor===rings.length ? Math.max(0,N-1-2*shift) : 0;
+      this.cx = ci; this.cz = cj; this.cursor = 2*side*side;
     }
     let n = 0;
     // Resume at the next ring cell while the camera stays in the same metre.
     while (this.cursor < rings.length && n < budget) {
-      const [dx, dz] = rings[this.cursor++];
+      const dx = rings[this.cursor++], dz = rings[this.cursor++];
       const i = ci + dx, j = cj + dz;
       const a = i & (N - 1), b = j & (N - 1), slot = a * N + b, key = i * 65537 + j;
       if (this.key[slot] === key) continue;

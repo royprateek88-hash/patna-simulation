@@ -279,3 +279,22 @@ export function poseRigid(c, alpha) {
     c.contact.rotation.x = c.slope;
   }
 }
+
+// Promote only the individual body receiving an impulse. A pooled traffic
+// instance has no PlayerVehicle wheel meshes, so create uses the axle track.
+export function promoteCrash(c) {
+  if(c.rigid || !c.wreck) return;
+  c.wheelbase=c.dims.L*.61;
+  c.wheels ||= [];
+  c.slope=c.pitch || 0;
+  c.spin=0;c.vx=c.wreck.vx;c.vz=c.wreck.vz;
+  const b=c.rigid=create(c);
+  b.momentum.y=c.wreck.w*b.inertia.y;
+  b.omega.y=c.wreck.w;
+  c.wreck.controls={drive:0,brake:c.dyn.mass*6,hand:false,delta:c.steer || 0,resist:.7,grip:1};
+}
+
+export function releaseCrash(c) {
+  if(!c.rigid || c.lane===undefined) return;
+  c.rigid=null;c.vx=c.vz=undefined;c.spin=0;c.roll=0;c.pitch=0;
+}

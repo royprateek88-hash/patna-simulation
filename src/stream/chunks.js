@@ -1,3 +1,4 @@
+import { frameBudget, Job } from '../core/frame-budget.js';
 // Chunk manager: GPU residency, predictive preloading and chunk events for the streamed world
 // (contract: src/stream/api.js ChunkManagerAPI).
 //
@@ -125,9 +126,14 @@ export class ChunkManager {
     f.x = p.x; f.z = p.z; f.height = p.y; f.speed = Math.hypot(f.vx, f.vz);
     f.px = p.x + f.vx * LOOKAHEAD_S; f.pz = p.z + f.vz * LOOKAHEAD_S;
     // the residency pass is cheap but not free: every few frames, or at once after a jump
-    if (f.teleported || this.dirty || this.tick++ % 4 === 0) this._plan();
+    if (f.teleported || this.dirty || this.tick++ % 4 === 0) this.planPending=true;
+    if (this.planPending && frameBudget.take(Job.plan, f.teleported || this.dirty || !!this.urgent)) {
+      this._plan();
+      this.planPending=false;
+    }
     if (this.dirty) { this.dirty = false; for (const s of this.streamers) s.update(p, true); }
-    this._upload(this.uploadBytes / (1 + (this.framePressure || 0)));
+    if (this.queue?.length && frameBudget.take(Job.upload, f.teleported || this.queue[0].d<=0))
+      this._upload(this.uploadBytes / (1 + (this.framePressure || 0)));
   }
 
   _plan() {
@@ -151,7 +157,8 @@ export class ChunkManager {
       }
       if (slack < rec.d) rec.d = slack;
     }
-    const queue = this.queue = [];
+    const queue = this.queue ||= [];
+    queue.length=0;
     for (const rec of this.geos.values()) {
       if (rec.needed) {
         rec.lastNeeded = this.clock;
@@ -182,7 +189,8 @@ export class ChunkManager {
   _upload(bytes) {
     const queue = this.queue;
     if (!queue?.length) return;
-    const batch = [];
+    const batch = this.batch ||= [];
+    batch.length=0;
     let sum = 0;
     while (queue.length && (sum < bytes || !batch.length)) {
       const rec = queue.shift();
@@ -193,6 +201,7 @@ export class ChunkManager {
     if (!batch.length) return;
     const t0 = performance.now();
     this._pass(batch);
+    batch.length=0;
     const ms = performance.now() - t0;
     this.counters.passMsMax = Math.max(this.counters.passMsMax, ms);
     // adapt: aim for ~2.5 ms of upload work per frame

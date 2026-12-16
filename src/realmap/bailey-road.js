@@ -341,7 +341,7 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
       for (const [v, home] of borrowed) {
         const win = windows.get(v.lane);
         const ahead = win && v.s < win.hi + 50 && v.s > win.lo - 65;
-        if (ahead || v.wreck || v.jacked || (v.active && !jumped && traffic.inView(v))) {
+        if (ahead || (!jumped && v.mind?.pursuit && win) || v.wreck || v.jacked || (v.active && !jumped && traffic.inView(v))) {
           if (win) win.count++;
           continue;
         }
@@ -351,7 +351,7 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
       // Classify once per refresh instead of repeating visibility tests for every vacancy.
       idle.length = spare.length = 0;
       for (const v of eligible) {
-        if (borrowed.has(v) || v.wreck || v.jacked || v.rank > traffic.densFor(v)) continue;
+        if (borrowed.has(v) || v.mind?.pursuit || v.wreck || v.jacked || v.rank > traffic.densFor(v)) continue;
         if (!v.active) idle.push(v);
         else if ((v.x - focus.x) ** 2 + (v.z - focus.z) ** 2 > 90000 && !traffic.inView(v)) spare.push(v);
       }

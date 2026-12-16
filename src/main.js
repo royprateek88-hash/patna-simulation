@@ -1,4 +1,5 @@
-import { dent, repair } from './vehicles/damage.js';
+import { frameBudget } from './core/frame-budget.js';
+import { applyImpactDent as dent, repair, syncDents } from './vehicles/damage.js';
 import { createCareer } from './ui/career.js';
 import { isUnifiedCity } from './locations/geography.js';
 import * as THREE from 'three';
@@ -34,6 +35,8 @@ import { citySignals } from './realmap/signals.js';
 import { CHECK_SPEED } from './realmap/checkpoints.js';
 import { CockpitArms } from './vehicles/cockpit-arms.js';
 import { Arrest } from './gameplay/arrest.js';
+import { LivingWorld } from './sim/living-world.js';
+import { attachInspector } from './sim/inspector.js';
 import { Police } from './gameplay/police.js';
 import { Z_BLACK, addPlates } from './vehicles/scorpio-s11.js';
 import { randomPlate } from './vehicles/plates.js';
@@ -331,6 +334,8 @@ const police = new Police(scene, traffic, world);
 if (unified) traffic.signals = citySignals(scene, traffic, world);
 if (REAL) hud.minimap = (px, pz, heading, tr, pk) => world.drawMinimap(hud.mg, hud.mapSize, px, pz, heading, tr, pk);
 const sound = new Sound(camera, world, quality);
+const living = REAL && Q.get('living')!=='0' ? new LivingWorld(traffic,crowd,police,ENV,quality,sound) : null;
+if (living && (Q.has('ai') || Q.has('debug'))) attachInspector(living,Q.has('ai'));
 
 // env-life: lights, crowd presence / weather behaviour, traffic and grip follow ENV
 const city = createCityLife({ world, traffic, crowd, weather, envtest: Q.has('envtest') });
@@ -1356,6 +1361,7 @@ function step(dt, draw = true, present = true) {
     o.x = person.x; o.y = person.y; o.z = person.z;
     obstacles.push(o);
   }
+  living?.update(t,dt,focus,obstacles,solidCars,sceneCars);
   traffic.update(dt, obstacles, focus);
   restoreVehicles(focus);
   weather.splash(dt, { car, carActive: mode === 'car', walker, traffic, renderer });   // [wet] tyre spray
@@ -1406,6 +1412,8 @@ function step(dt, draw = true, present = true) {
   };
   if (!captureFocus) threat(car.x, car.y, car.z, car.dims.W, Math.abs(car.speed), car.vx || 0, car.vz || 0, mode === 'car', car.dims, car.yaw);
   life.threats(threats);
+  if (living) for (const u of living.dispatch.pool) if (u.active && u.speed>2)
+    threat(u.x,u.y,u.z,u.dims.W,u.speed,Math.sin(u.yaw)*u.speed,Math.cos(u.yaw)*u.speed,false,u.dims,u.yaw);
   for (const v of traffic.near(focus.x, focus.z, 105, threatNear)) {
     if (!REAL && (Math.abs(v.x) <= 9 || Math.abs(v.y) >= 3)) continue;
     // only moving traffic can frighten anyone: parked and queued cars are not threats
@@ -1448,7 +1456,7 @@ function step(dt, draw = true, present = true) {
     const warning = police.approach ? (police.approach.name || 'Check post') + ' · ' +
       (police.level ? 'Pull over' : CHECK_SPEED + ' km/h') + ' · ' + police.approachDistance + ' m' : '';
     hud.wanted(police.level, police.status, police.progress, police.reason, warning, police.detail);
-    sound.siren(career?.priority || police.nearest,focus,camS.yaw,t);
+    sound.siren(career?.priority || police.nearest || living?.dispatch.siren,focus,camS.yaw,t);
   }
   if (started) career?.update(dt);
   world.update(t, dt);
@@ -1496,7 +1504,7 @@ let cameraInStep = Q.has('capture');
 const walkerShift = { x: 0, y: 0, z: 0, yaw: 0, on: false };
 function blendSubjects(alpha) {
   const lights = traffic.lights ?? traffic.night;
-  for (const p of parked) { blendIn(p, alpha); p.render(0, lights, alpha); }
+  for (const p of parked) { if(p.panelHits) syncDents(p); blendIn(p, alpha); p.render(0, lights, alpha); }
   if (blendIn(walker, alpha)) {
     const now = walker._now, g = walker.group, d = walkerShift;
     d.x = walker.x - now.x; d.y = walker.y - now.y; d.z = walker.z - now.z; d.yaw = walker.yaw - now.yaw; d.on = true;
@@ -1513,6 +1521,7 @@ function releaseSubjects() {
 }
 function drawFrame(dt = t - presentedTime, alpha = 1) {
   if (fullmap.open) return;
+  living?.present?.();
   presentedTime = t;
   const live = !cameraInStep;
   if (live) {
@@ -1693,7 +1702,11 @@ function playFrame(now) {
       sampleStart = now; sampleCount = lateFrames = jitterFrames = 0;
     }
   }
-  if (!document.hidden) drawFrame(dt, advanceSimulation(dt));
+  if (!document.hidden) {
+    frameBudget.begin();
+    try { drawFrame(dt, advanceSimulation(dt)); }
+    finally { frameBudget.end(); }
+  }
   else accumulator = 0;
   if (!Q.has('capture')) requestAnimationFrame(frame);
 }
@@ -1779,6 +1792,18 @@ async function prewarm() {
     });
     createOfficerEyes({ tpl, meshes });
   }
+  // The live crowd enables shadows by distance. Borrow one visible example
+  // per adult depth variant for the existing off-screen shadow render.
+  const depthSamples=new Map();
+  for (const tpl of rigs) if (tpl.adults) tpl.root.traverseVisible(mesh=>{
+    if (!mesh.isSkinnedMesh || mesh.castShadow) return;
+    const name=mesh.material.name;
+    // Three reuses a depth material for consecutive opaque outfits. Drawing
+    // mapped trousers first binds the mapped program for both samples.
+    if (name!=='NPC_Skin' && (name!=='NPC_Trousers' || mesh.material.map)) return;
+    const key=[name, !!mesh.material.map, mesh.geometry.morphAttributes.position?.length || 0].join(':');
+    if (!depthSamples.has(key)) depthSamples.set(key,mesh);
+  });
   const homes = rigs.map((p) => p.root.position.clone());
   rigs.forEach((p, i) => { p.root.position.set((i % 12 - 6) * 1.1, -1.5, -6 - Math.floor(i / 12) * 1.4); guests.add(p.root); });
   camera.add(guests); scene.add(camera);
@@ -1788,7 +1813,9 @@ async function prewarm() {
     if (o.userData.districtProxy) return;
     // During streamed startup only representative tiles need an off-screen
     // upload. Other visible geometry follows the actual spawn camera frustum.
-    const forceUpload = !keepHidden || keepHidden.has(o);
+    // A compile alone leaves Three's first uniform and link-status reads
+    // until the material is drawn. Include opt-in meshes in the 4px pass.
+    const forceUpload = !keepHidden || keepHidden.has(o) || o.userData.warmOnLoad;
     if (forceUpload && !o.visible) { o.visible = true; shown.push(o); }
     if (forceUpload && o.frustumCulled && (o.isMesh || o.isPoints || o.isLine)) {
       o.frustumCulled = false; unculled.push(o);
@@ -1808,10 +1835,12 @@ async function prewarm() {
       dummyGeo.dispose();
     }
     renderer.setRenderTarget(sceneTarget);
+    for (const mesh of depthSamples.values()) mesh.castShadow=true;
     renderer.shadowMap.needsUpdate = true;
     await chunks.quietly(() => renderer.render(scene, camera));
   } finally {
     renderer.setRenderTarget(previous);
+    for (const mesh of depthSamples.values()) mesh.castShadow=false;
     for (const o of shown) o.visible = false;
     for (const o of unculled) o.frustumCulled = true;
     rigs.forEach((p, i) => { guests.remove(p.root); p.root.position.copy(homes[i]); });
@@ -1850,6 +1879,7 @@ await prepareSpawnTiles();
   // Interactive starts can continue with the base cast. Deterministic
   // captures still wait for the full roster when the network is slow.
   const wait = Q.has('capture') ? 8000 : 300;
+  living?.dispatch.prepare();
   await Promise.race([castReady, new Promise(resolve => setTimeout(resolve, wait))]);
 }
 if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) {
@@ -1867,10 +1897,12 @@ if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) {
 bootMark('prewarmed');
 if (Q.has('capture') || Q.has('debug')) {
   // deterministic stepping for headless checks (?debug exposes the same handles during normal play)
-  window.__step = (dt, keysDown = [], draw = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); step(dt,draw); };
+  window.__step = (dt, keysDown = [], draw = true, present = true) => { keys.clear(); keysDown.forEach((c) => keys.add(c)); frameBudget.begin(0, Infinity);
+    try { step(dt,draw,present); } finally { frameBudget.end(); }
+  };
   window.__advance = advanceSimulation;
   window.__press = (c) => once.add(c);
-  window.__game = { scene, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
+  window.__game = { scene, living, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
     city, ENV, sun, post, sound, get pacing() { return { limited, halfRate, refresh, renderScale, budget: quality.budget }; },
     setSceneryFocus(point) {

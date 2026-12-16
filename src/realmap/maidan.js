@@ -98,6 +98,7 @@ function paradeFlag(scene,W,x,z) {
   };
   const flag=new THREE.Mesh(new THREE.PlaneGeometry(4.5,3,28,8).translate(2.28,0,0),cloth);
   flag.rotation.y=-1.34; flag.position.set(x,GROUND+18.42,z);
+  flag.userData.warmOnLoad=true;
   flag.name='Maidan tricolour'; scene.add(flag);
 }
 

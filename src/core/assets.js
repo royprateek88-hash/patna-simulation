@@ -1,3 +1,8 @@
+import { AVATARS, HERO } from './avatar-roster.js';
+import { isUnifiedCity } from '../locations/geography.js';
+import { delivery } from './delivery.js';
+import { loadModels } from './model-pack.js';
+import { CARS } from './car-roster.js';
 import { applyPortrait } from '../pedestrians/portraits.js';
 import { bikes } from '../vehicles/bike-specs.js';
 import { roadBike } from '../vehicles/road-bike.js';
@@ -33,9 +38,7 @@ export const VARIANTS = {
   truck: ['Truck'],
   bike: ['Motorbike_02', 'Motorbike_03', ...Object.keys(bikes)],
 };
-// The player's model (tools/assets/make-hero.mjs): built on the man_pattern body and rig.
-export const HERO = { name: 'hero', body: 'man_pattern' };
-export const AVATARS = ['man_tshirt', 'man_kurta', 'woman_saree', 'man_pattern', 'woman_office', 'man_plain', 'man_kurta2', 'man_kurta'];
+export { AVATARS, HERO };
 
 const ROOT = new URL('../../', import.meta.url).href;
 // every model is Draco-compressed (tools/assets/optimize.mjs); geometry is decoded off the main thread.
@@ -283,7 +286,7 @@ function prepVehicle(node, fix = {}) {
 // Real Indian cars (Sketchfab CC-BY, re-exported with assets/models/cars/<Name>.glb)
 // Motorbike_02 is the 110 cc automatic scooter (Activa / Jupiter class) built by tools/blender/build_scooter.py,
 // carrying the woman rider of the original traffic pack (see bikeRider).
-export const CARS = ['Scorpio', 'ScorpioS11', 'Bolero', 'Thar', 'Roxx', 'Fortuner', 'Creta', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Auto', 'Erick', 'Truck', 'Bus', 'Motorbike_02'];
+export { CARS };
 function ensureBoxUV(g, matrix = null) {
   if (g.attributes.uv) return;
   if (!g.attributes.normal) g.computeVertexNormals();
@@ -543,9 +546,11 @@ async function loadVehicles(quality, requested) {
   const pendingHero = !quality.low && hasHighModel(hero) ? loader.loadAsync(highSource(hero)) : null;
   pendingHero?.catch(() => {}); // The loader below owns fallback and reporting.
 
-  const [g, ...cars] = await Promise.all([
-    loader.loadAsync(ROOT + 'assets/models/traffic.glb'),
-    ...CARS.map((n) => loader.loadAsync(ROOT + `assets/models/cars/${n}.glb`)),
+  const [g, carGroups] = await Promise.all([
+    delivery.traffic ? loadModels(new URL('assets/models/', ROOT), ['traffic'], loader, delivery.traffic, true)
+      .then(([traffic]) => traffic) : loader.loadAsync(ROOT + 'assets/models/traffic.glb'),
+    Promise.all((delivery.cars || [{ ids: CARS }]).map(({ ids, pack }) =>
+      loadModels(new URL('assets/models/cars/', ROOT), ids, loader, pack, true))),
   ]);
   for (const ch of g.scene.children) {
     const name = ch.name.replace(/^veh_/, '');
@@ -555,7 +560,7 @@ async function loadVehicles(quality, requested) {
     // These shells have opaque windows baked into the body texture and no cockpit.
     A.veh[name].exteriorOnly = /^(EV|Hatchback|Luxury|SUV)_/.test(name);
   }
-  cars.forEach((g, i) => {
+  carGroups.flat().forEach((g, i) => {
     const node = g.scene.getObjectByName('veh_' + CARS[i]) || g.scene;
     polishCar(node);
     if (CARS[i] === SCORPIO_S11) finishScorpioS11(node);
@@ -580,7 +585,11 @@ async function loadMotion(url = ROOT + 'assets/anims/crowd-motion.bin.gz') {
     manifest = head.people; samples = new Float32Array(head.total);
     const keyTimes = []; let at = body;
     for (const count of head.times) { keyTimes.push(new Float32Array(data, at, count)); at += count * 4; }
-    const steps = new Int16Array(data, at);
+    const steps = head.bytePlanes ? new Int16Array((data.byteLength-at)/2) : new Int16Array(data, at);
+    if (head.bytePlanes) {
+      const bytes = new Uint8Array(data, at);
+      for (let i = 0; i < steps.length; i++) steps[i] = bytes[i] | bytes[i + steps.length] << 8;
+    }
     let step = 0;
     for (const [offset, count, width, timeIndex, scale] of head.tracks) {
       samples.set(keyTimes[timeIndex], offset);
@@ -635,9 +644,10 @@ async function loadPeople() {
     map.anisotropy=4;
     return map;
   }).catch(()=>null);
+  const group = !npcMode && isUnifiedCity(new URLSearchParams(location.search)) && delivery.adults?.patrol && delivery.pedestrians?.patrol ? 'street' : 'all';
   const fetchCast = () => Promise.all([
-    loadPedestrianCast(ROOT, loader, loadMotion, { adults: true }),
-    loadPedestrianCast(ROOT, loader, loadMotion),
+    loadPedestrianCast(ROOT, loader, loadMotion, { adults: true, group }),
+    loadPedestrianCast(ROOT, loader, loadMotion, { group }),
     new THREE.TextureLoader().loadAsync(ROOT+'assets/pedestrians/adults/constable-face.webp').catch(()=>null),
     portraits,
   ]).then(([ad, ped, faceMap, atlas]) => {
@@ -661,7 +671,9 @@ async function loadPeople() {
   const later = !npcMode;
   const cast = npcMode === 'legacy' || later ? [] : fetchCast();
   const [motion, list, tex, pedestrians, scanReview, adultReview, atlas] = await Promise.all([
-    loadMotion().catch(() => loadMotion()).catch(() => ({})),
+    (delivery.crowd ? loadMotion(ROOT + 'assets/anims/' + delivery.crowd) : loadMotion())
+      .catch(() => loadMotion()).catch(() => ({})),
+    delivery.avatars ? loadModels(new URL('assets/models/crowd/', ROOT), [...AVATARS, HERO.name], loader, delivery.avatars, true) :
     Promise.all([...AVATARS, HERO.name].map(name => {
       const url=ROOT+`assets/models/crowd/${name}.glb`;
       return loader.loadAsync(url).catch(() => loader.loadAsync(url));
@@ -674,6 +686,35 @@ async function loadPeople() {
   // Give the starter vehicle, base actors and map first use of the link.
   // Detailed pedestrians download while the road and scenery are built.
   castDownload = later ? fetchCast() : null;
+  if (group === 'street') {
+    let pending, retryAt = 0;
+    A.loadPatrol = () => {
+      if (pending || performance.now() < retryAt) return pending;
+      pending = Promise.all([
+        streamPedestrians(),
+        loadPedestrianCast(ROOT, loader, loadMotion, { adults: true, group:'patrol' }),
+        loadPedestrianCast(ROOT, loader, loadMotion, { group:'patrol' }),
+      ]).then(([, adults, others]) => {
+        const rigs = [...adults, ...others];
+        if (rigs.length !== delivery.adults.patrol.count + delivery.pedestrians.patrol.count) throw Error('Incomplete patrol roster');
+        for (const rig of rigs) applyPortrait(rig, atlas);
+        for (const rig of rigs) {
+          // Districts can append rigs between the base cast and this group.
+          rig.templateIndex = A.templates.length;
+          A.templates.push(rig);
+          A.pedestrians.push(rig);
+        }
+        A.patrolReady = true;
+        return rigs.length;
+      }).catch(error => {
+        pending = null;
+        retryAt = performance.now() + 15000;
+        console.warn('[pedestrians] patrol streaming failed', error);
+        return 0;
+      });
+      return pending;
+    };
+  }
   A.people = list.map(({scene: root}, i) => {
     const name = AVATARS[i] || HERO.name, own = motion[AVATARS[i] ? name : HERO.body];
     root.traverse(mesh => {
@@ -703,7 +744,12 @@ function pbrSet(name, anisotropy) {
   const set = {};
   for (const [k, suf] of [['map', 'diff'], ['nor', 'nor'], ['rough', 'rough']]) {
     // shared + reference counted; the GPU-compressed KTX2 twin when tools/assets/ktx2.mjs kept one
-    set[k] = sharedTexture(ROOT + `assets/tex/${name}_${suf}.jpg`, { srgb: k === 'map', repeat: true, anisotropy });
+    // Some shaders bind only the colour or normal channels of a set.
+    // Start the texture request when a material actually binds that channel.
+    let handle;
+    Object.defineProperty(set, k, { enumerable: true, get() {
+      return handle ??= sharedTexture(ROOT + `assets/tex/${name}_${suf}.jpg`, { srgb: k === 'map', repeat: true, anisotropy });
+    }});
   }
   return set;
 }
@@ -737,7 +783,10 @@ function loadTextures(anisotropy, real) {
   }));
 }
 async function loadImpostor(name) {
-  const texture = await tl.loadAsync(ROOT + 'assets/tex/impostors/' + name + '.png');
+  const key = 'impostors/' + name + '.png';
+  const original = () => tl.loadAsync(ROOT + 'assets/tex/' + key);
+  const packed = delivery.cards?.[key];
+  const texture = await (packed ? tl.loadAsync(ROOT + 'assets/tex/' + packed).catch(original) : original());
   // The bake stores linear radiance, like the original render target.
   texture.colorSpace = THREE.LinearSRGBColorSpace;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -1035,7 +1084,10 @@ async function loadRoadFonts() {
   if (typeof FontFace === 'undefined' || typeof document === 'undefined') return;
   const faces = [['RXDeva', 'NotoSansDevanagari.ttf'], ['RXHwy', 'Overpass.ttf']];
   await Promise.all(faces.map(async ([family, file]) => {
-    try { const f = new FontFace(family, `url(${ROOT}assets/fonts/${file})`, { weight: '100 900' }); await f.load(); document.fonts.add(f); }
+    const original = `url(${ROOT}assets/fonts/${file})`;
+    const packed = delivery.fonts?.[file];
+    const urls = packed ? `url(${ROOT}assets/fonts/${packed}) format("woff2"), ${original}` : original;
+    try { const f = new FontFace(family, urls, { weight: '100 900' }); await f.load(); document.fonts.add(f); }
     catch (e) { console.warn('font', file, e.message); }
   }));
 }

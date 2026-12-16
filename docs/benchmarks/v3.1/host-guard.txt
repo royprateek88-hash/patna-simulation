@@ -1,0 +1,16 @@
+file:///Users/shashwat/.codex/worktrees/integrate-npc/tools/living-pacing.mjs:36
+  if(process.env.STRICT_HOST && competition()) throw Error('Competing Chromium still active');
+                                                     ^
+
+Error: Competing Chromium still active
+    at file:///Users/shashwat/.codex/worktrees/integrate-npc/tools/living-pacing.mjs:36:54
+
+Node.js v26.4.0
+file:///Users/shashwat/.codex/worktrees/integrate-npc/tools/living-pacing.mjs:36
+  if(process.env.STRICT_HOST && competition()) throw Error('Competing Chromium still active');
+                                                     ^
+
+Error: Competing Chromium still active
+    at file:///Users/shashwat/.codex/worktrees/integrate-npc/tools/living-pacing.mjs:36:54
+
+Node.js v26.4.0

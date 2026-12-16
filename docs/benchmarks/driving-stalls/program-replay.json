@@ -1,0 +1,354 @@
+{
+  "original": {
+    "frames": 1200,
+    "travel": 204.00435599993236,
+    "scale": 1,
+    "uses": [
+      [
+        "Skin",
+        "MeshDepthMaterial",
+        5313,
+        "NPC_Skin"
+      ],
+      [
+        "Eyes_compact",
+        "MeshPhysicalMaterial",
+        401,
+        "NPC_Eyes"
+      ],
+      [
+        "Skin_compact",
+        "MeshPhysicalMaterial",
+        3598,
+        "NPC_Skin"
+      ],
+      [
+        "Mesh",
+        "MeshStandardMaterial",
+        1004,
+        ""
+      ],
+      [
+        "Mesh",
+        "MeshDepthMaterial",
+        7566,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshStandardMaterial",
+        2380,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshStandardMaterial",
+        13007,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshStandardMaterial",
+        1056,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshBasicMaterial",
+        396,
+        ""
+      ],
+      [
+        "houses 21:-30",
+        "MeshStandardMaterial",
+        4,
+        ""
+      ],
+      [
+        "Mesh",
+        "MeshStandardMaterial",
+        48,
+        ""
+      ],
+      [
+        "Skin",
+        "MeshDepthMaterial",
+        9814,
+        "NPC_Skin"
+      ],
+      [
+        "Maidan tricolour",
+        "MeshStandardMaterial",
+        261,
+        ""
+      ],
+      [
+        "chowpati selfie",
+        "MeshDepthMaterial",
+        4,
+        ""
+      ],
+      [
+        "Trousers",
+        "MeshDepthMaterial",
+        4082,
+        "NPC_Trousers"
+      ],
+      [
+        "Mesh",
+        "MeshDepthMaterial",
+        702,
+        ""
+      ]
+    ]
+  },
+  "flag": {
+    "frames": 1200,
+    "travel": 204.00435599993236,
+    "scale": 1,
+    "uses": [
+      [
+        "Skin",
+        "MeshDepthMaterial",
+        5313,
+        "NPC_Skin"
+      ],
+      [
+        "Eyes_compact",
+        "MeshPhysicalMaterial",
+        401,
+        "NPC_Eyes"
+      ],
+      [
+        "Skin_compact",
+        "MeshPhysicalMaterial",
+        3598,
+        "NPC_Skin"
+      ],
+      [
+        "Mesh",
+        "MeshStandardMaterial",
+        1004,
+        ""
+      ],
+      [
+        "Mesh",
+        "MeshDepthMaterial",
+        7566,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshStandardMaterial",
+        2380,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshStandardMaterial",
+        13007,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshStandardMaterial",
+        1056,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshBasicMaterial",
+        396,
+        ""
+      ],
+      [
+        "houses 21:-30",
+        "MeshStandardMaterial",
+        4,
+        ""
+      ],
+      [
+        "Mesh",
+        "MeshStandardMaterial",
+        48,
+        ""
+      ],
+      [
+        "Skin",
+        "MeshDepthMaterial",
+        9814,
+        "NPC_Skin"
+      ],
+      [
+        "chowpati selfie",
+        "MeshDepthMaterial",
+        4,
+        ""
+      ],
+      [
+        "Trousers",
+        "MeshDepthMaterial",
+        4082,
+        "NPC_Trousers"
+      ]
+    ]
+  },
+  "mapped-first": {
+    "frames": 1200,
+    "travel": 204.00435599993236,
+    "scale": 1,
+    "uses": [
+      [
+        "Skin",
+        "MeshDepthMaterial",
+        5313,
+        "NPC_Skin"
+      ],
+      [
+        "Eyes_compact",
+        "MeshPhysicalMaterial",
+        401,
+        "NPC_Eyes"
+      ],
+      [
+        "Skin_compact",
+        "MeshPhysicalMaterial",
+        3598,
+        "NPC_Skin"
+      ],
+      [
+        "Mesh",
+        "MeshStandardMaterial",
+        1004,
+        ""
+      ],
+      [
+        "Mesh",
+        "MeshDepthMaterial",
+        7566,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshStandardMaterial",
+        2380,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshStandardMaterial",
+        13007,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshStandardMaterial",
+        1056,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshBasicMaterial",
+        396,
+        ""
+      ],
+      [
+        "houses 21:-30",
+        "MeshStandardMaterial",
+        4,
+        ""
+      ],
+      [
+        "Mesh",
+        "MeshStandardMaterial",
+        48,
+        ""
+      ],
+      [
+        "Trousers",
+        "MeshDepthMaterial",
+        4082,
+        "NPC_Trousers"
+      ]
+    ]
+  },
+  "final": {
+    "frames": 1200,
+    "travel": 204.00435599993236,
+    "scale": 1,
+    "uses": [
+      [
+        "Skin",
+        "MeshDepthMaterial",
+        5313,
+        "NPC_Skin"
+      ],
+      [
+        "Eyes_compact",
+        "MeshPhysicalMaterial",
+        401,
+        "NPC_Eyes"
+      ],
+      [
+        "Skin_compact",
+        "MeshPhysicalMaterial",
+        3598,
+        "NPC_Skin"
+      ],
+      [
+        "Mesh",
+        "MeshStandardMaterial",
+        1004,
+        ""
+      ],
+      [
+        "Mesh",
+        "MeshDepthMaterial",
+        7566,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshStandardMaterial",
+        2380,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshStandardMaterial",
+        13007,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshStandardMaterial",
+        1056,
+        ""
+      ],
+      [
+        "houses 21:-31",
+        "MeshBasicMaterial",
+        396,
+        ""
+      ],
+      [
+        "houses 21:-30",
+        "MeshStandardMaterial",
+        4,
+        ""
+      ],
+      [
+        "Mesh",
+        "MeshStandardMaterial",
+        48,
+        ""
+      ],
+      [
+        "Mesh",
+        "MeshDepthMaterial",
+        702,
+        ""
+      ]
+    ]
+  }
+}

@@ -644,7 +644,7 @@ export function buildChowpati(scene, W, layout, quality = {}) {
     const sm = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.5, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0 });
     waveMaterial(sm); W.nightSet.push((n) => { sm.emissiveIntensity = n * 0.55; });
     const pg = new THREE.PlaneGeometry(6.2, 1.94).rotateY(-Math.PI / 2).translate(0.1, 1.35, 0).applyMatrix4(o.matrix);
-    scene.add(Object.assign(new THREE.Mesh(pg, sm), { castShadow: true, name: 'chowpati selfie' }));
+    scene.add(Object.assign(new THREE.Mesh(pg, sm), { castShadow: true, name: 'chowpati selfie', userData: { warmOnLoad: true } }));
     // little bulbs outlining it
     const bulbs = [];
     for (let k = 0; k <= 30; k++) for (const y of [0.4, 2.35]) bulbs.push(new THREE.SphereGeometry(0.03, 5, 3).translate(0.05, y, -3.1 + k * 6.2 / 30).toNonIndexed());

@@ -46,6 +46,7 @@ try {
     const query = new URLSearchParams({ debug: '', autostart: '', loc, q, mode: 'custom', hour, weather });
     if (q === 'auto') query.delete('q');
     if (at) query.set('at', at);
+    if (process.argv.includes('--without-ai')) query.set('living','0');
     const { page, net, errors } = await openPage(context, '?' + query);
     try {
       await page.waitForFunction(() => window.__game && !document.getElementById('loading'), null, { timeout: 120000 });
@@ -155,6 +156,8 @@ try {
           met60: late === 0 && mean(times) <= 1000/60,
           fps: 1000 / mean(times), low1: 1000 / mean(times.slice(-Math.ceil(times.length * .01))),
           p95: times[Math.ceil(times.length * .95) - 1], p99: times[Math.ceil(times.length * .99) - 1],
+          ai:g.living && {ms:g.living.totalMs/g.living.steps, peak:g.living.peak, decisions:g.living.decisions,
+            units:g.living.dispatch.pool.filter(u=>u.active).length, events:g.living.events.totals},
           deckTraffic:g.traffic.vehicles.filter(v=>v.active && /^Ashok Rajpath (Science College|BN College)/.test(g.traffic.paths[v.lane]?.name)).length,
           drawCalls: mean(draws), budget: g.pacing.budget, maxPatrols, alertReason, scale: g.pacing.renderScale, missing, nearTraffic, nearPeople,
           distance: Math.hypot(actor.x - startX, actor.z - startZ),

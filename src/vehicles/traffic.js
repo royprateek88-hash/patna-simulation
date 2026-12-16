@@ -1,3 +1,11 @@
+import { sweepFraction } from './sweep.js';
+import { ObstacleGrid } from '../core/obstacle-grid.js';
+import {advanceRigid,releaseCrash} from './rigid-body.js';
+import { repair, syncDents } from './damage.js';
+import {limitAcceleration,suspension} from '../sim/handling.js';
+import {lanePortals} from '../sim/portals.js';
+import { resolveVehicles } from './vehicle-contact.js';
+import { MAX_FARES } from '../sim/fares.js';
 import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import { WET } from '../env/wet.js';
@@ -13,7 +21,7 @@ import { streakTexture } from '../core/tex.js';
 import { auxLampMat, lampLensMat, beamMaterial, beamGeometry } from './vehicle-lamps.js';
 
 const STEP = 0.5;
-const R = rng(77);
+const R = rng(77 ^ (Number(new URLSearchParams(globalThis.location?.search).get('simSeed')) >>> 0));
 const angleDelta = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const CELL = 24;
 const CELL_STRIDE = 4096;
@@ -306,7 +314,7 @@ export class Traffic {
       const far = this.batch(scene, vd, list.length, false);
       for (const v of list) v.renderFar = far;
     }
-    const seatCounts = A.people.flatMap(() => [0, 0]);
+    const seatCounts = A.people.flatMap(() => [MAX_FARES, 0]);
     for (const v of this.vehicles) for (const seat of v.seats) {
       seat.batch = seat.who * 2 + Number(seat.driver);
       seatCounts[seat.batch]++;
@@ -426,7 +434,7 @@ export class Traffic {
     const z0 = Math.floor((z - radius) / CELL), z1 = Math.floor((z + radius) / CELL);
     for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
       const cell = this.cells.get(i * CELL_STRIDE + j);
-      if (cell) for (const vehicle of cell) found.push(vehicle);
+      if (cell) for (let k=0;k<cell.length;k++) found.push(cell[k]);
     }
     return found;
   }
@@ -435,16 +443,25 @@ export class Traffic {
     const key = keyAt(v.x, v.z);
     if (key === v.cell) return;
     this.unindex(v);
-    if (!this.cells.has(key)) this.cells.set(key, new Set());
-    this.cells.get(key).add(v);
+    // Small, ordered buckets avoid a Set iterator for each visited cell.
+    let bucket=this.cells.get(key);
+    if (!bucket) this.cells.set(key,bucket=this.spareCells?.pop() || []);
+    bucket.push(v);
     v.cell = key;
   }
 
   unindex(v) {
     const cell = this.cells.get(v.cell);
     if (cell) {
-      cell.delete(v);
-      if (!cell.size) this.cells.delete(v.cell);
+      const index=cell.indexOf(v);
+      if(index>=0) {
+        for(let i=index+1;i<cell.length;i++) cell[i-1]=cell[i];
+        cell.pop();
+      }
+      if (!cell.length) {
+        this.cells.delete(v.cell);
+        if ((this.spareCells ||= []).length<128) this.spareCells.push(cell);
+      }
     }
     v.cell = undefined;
   }
@@ -477,10 +494,26 @@ export class Traffic {
           const old = this._roomOld ||= {};
           if (boxesOverlap(previous, b, old) && Math.hypot(old.x, old.z) > depth + .0001) continue;
         }
-        if (!moving || push.x * fx + push.z * fz <= .08) return false;
+        if (!moving || push.x * fx + push.z * fz <= .08) {
+          if (previous && this.living) {
+            // The protective skin can reject motion without touching either body.
+            // Reject a purely padded overlap before running the shared 3D
+            // contact solver. Its upright lane bodies fit inside this OBB.
+            a.hw=v.dims.W*.5; a.hl=v.dims.L*.5;
+            if (!boxesOverlap(a,b)) { this.living.nearMiss(v,other); return false; }
+            const start=performance.now();
+            if (resolveVehicles(v,other,this.living)) {
+              this.reindex(other);
+              this.reindex(v);
+              this.contactStep=true;
+            } else this.living.nearMiss(v,other);
+            this.living.collisionMs+=performance.now()-start;
+          }
+          return false;
+        }
       }
     }
-    for (const other of obstacles) {
+    for (const other of this.obstacleGrid?.query(obstacles,v.x,v.z,reach) ?? obstacles) {
       const radius = reach + (other.convoy ? 1.33 : 0) + (other.dims ? (other.dims.L + other.dims.W) * 0.5 : other.r + 0.18);
       if (Math.abs(v.x - other.x) >= radius || Math.abs(v.z - other.z) >= radius) continue;
       if (other.dims) {
@@ -498,19 +531,65 @@ export class Traffic {
   // lane), the driver puts the hazards on and waits; once out of sight it is towed away (respawned elsewhere).
   wreckStep(v, dt, focus) {
     const w = v.wreck;
+
     w.t += dt; v.speed = 0; v.accel = 0; v.braking = true; v.hazard = true; v.sig = 0; v.plan = null;
-    const sp = Math.hypot(w.vx, w.vz), decel = 7.5 * dt;
-    if (sp > decel) { w.vx -= w.vx / sp * decel; w.vz -= w.vz / sp * decel; } else w.vx = w.vz = 0;
-    w.w *= Math.exp(-dt * 2.4);
-    if (Math.abs(w.w) < 0.02) w.w = 0;
-    const nx = v.x + w.vx * dt, nz = v.z + w.vz * dt;
-    if (!this.wreckHits || !this.wreckHits(nx, nz, v)) { v.x = nx; v.z = nz; } else { w.vx *= -0.2; w.vz *= -0.2; }
-    v.yaw += w.w * dt;
-    v.roll = THREE.MathUtils.lerp(v.roll || 0, -w.w * Math.min(sp, 8) * 0.012, 1 - Math.exp(-dt * 8));
-    v.distance = (v.distance || 0) + sp * dt; v.wrot = ((v.wrot || 0) + sp * dt / v.wr) % (Math.PI * 2);
-    this.reindex(v);
+    const sp = Math.hypot(w.vx, w.vz), decel = 7.5 * (1-.27*(this.living?.env.wetness || 0))*dt;
+    if(v.rigid && w.controls) {
+      w.controls.grip=1-.23*(this.living.env.wetness || 0);
+      if(sp>.01 || w.t<3 || v.rigid.omega.lengthSq()>.0004 || Math.abs(v.rigid.vy)>.02) {
+        advanceRigid(v,this.living.dispatch.police.world,dt,w.controls);
+        v.pitch+=v.slope;
+      }
+      w.vx=v.vx; w.vz=v.vz; w.w=v.rigid.omega.y;
+    } else {
+      if (sp > decel) { w.vx -= w.vx / sp * decel; w.vz -= w.vz / sp * decel; } else w.vx = w.vz = 0;
+      w.w *= Math.exp(-dt * 2.4);
+      if (Math.abs(w.w) < 0.02) w.w = 0;
+    }
+    // Sleeping wrecks stay indexed for other bodies. A fresh impulse resets
+    // the contact timer and velocities. Keep recovery and retirement live.
+    if (sp || w.vx || w.vz || w.w || w.t<3 || Math.abs(v.roll || 0)>1e-6 && !v.rigid) {
+      if (!v.rigid) v.yaw+=w.w*dt;
+      let remaining=dt;
+      // Bound impact iterations. The ordinary endpoint solver below stays
+      // active even when this body has exhausted its sweep budget.
+      for(let pass=0;pass<3 && remaining>0;pass++) {
+        const dx=w.vx*remaining,dz=w.vz*remaining,travel=Math.hypot(dx,dz);
+        let fraction=1,target=null;
+        if (this.living && travel>.32) {
+          for(const other of this.near(v.x,v.z,18+travel,this._sweep ||= [])) {
+            if(other===v || !other.dims) continue;
+            const at=sweepFraction(v,other,dx,dz);
+            if(at<fraction) {fraction=at;target=other;}
+          }
+        }
+        const nx=v.x+dx*fraction,nz=v.z+dz*fraction;
+        if(this.wreckHits?.(nx,nz,v)) {w.vx*=-.2;w.vz*=-.2;break;}
+        v.x=nx;v.z=nz;
+        if(!target) break;
+        resolveVehicles(v,target,this.living);
+        this.reindex(target);
+        remaining*=1-fraction;
+      }
+      if(v.rigid) {v.vx=w.vx;v.vz=w.vz;}
+      const path=this.paths[v.lane];
+      if(sp>0 && path?.nearest) {
+        const s=path.nearest(v.x,v.z,v.s,24);
+        const at=path.sample(s,this._wreckPose ||= {});
+        if(Math.abs(at.y-v.y)<1.2) { v.s=s;if(!v.rigid) v.y=at.y; }
+      }
+      if(!v.rigid) v.roll = THREE.MathUtils.lerp(v.roll || 0, -w.w * Math.min(sp, 8) * 0.012, 1 - Math.exp(-dt * 8));
+      v.distance = (v.distance || 0) + sp * dt; v.wrot = ((v.wrot || 0) + sp * dt / v.wr) % (Math.PI * 2);
+      this.reindex(v);
+      if (this.living && sp>0) {
+        for (const b of this.near(v.x,v.z,18,this._debris ||= [])) {
+          if (b!==v && resolveVehicles(v,b,this.living)) { this.reindex(b); this.reindex(v); }
+        }
+      }
+    }
+    if (this.living && !sp && w.t>10 && this.living.recover(v,focus)) {releaseCrash(v);return;}
     const away = !focus || Math.hypot(v.x - focus.x, v.z - focus.z) > 45;
-    if (w.t > 12 && sp === 0 && away && !this.inView(v)) { v.wreck = null; v.hazard = false; this.hide(v); v.respawn = 2 + R() * 3; }
+    if (!this.living && w.t > 12 && sp === 0 && away && !this.inView(v)) { v.wreck = null; v.hazard = false; this.hide(v); v.respawn = 2 + R() * 3; }
   }
 
   place(v) {
@@ -521,6 +600,15 @@ export class Traffic {
   }
 
   hide(v) {
+    this.living?.retire(v);
+    releaseCrash(v);
+    if(v.routeLane!=null) {v.lane=v.routeLane;v.routeLane=null;}
+    v.turnProgress=0;
+    this.living?.fares.release(v);
+    v.damageLevel=0;
+    v.panelHits=v.crush=v.wear=null;
+    v.lateralG=v.rollRate=v.dive=0;
+    if (v.mind) { v.mind=null; v.trip=(v.trip || 0)+1; }
     v.active = false; v.respawn = 6; this.unindex(v);
     v.plan = null; v.sig = 0; v.stuck = 0; v.ghost = 0; v.wait = 0;
     const detail = this.details.get(v);
@@ -574,6 +662,7 @@ export class Traffic {
       }
       return [...ids].sort((a,b) => a-b);
     };
+    this.portals = P[0]?.mainline ? lanePortals(P,hashes,owners,H) : null;
     this.zones = P.map(() => []);
     for (let i = 0; i < P.length; i++) for (const j of neighbours(i)) {
       const pi = P[i], pj = P[j];
@@ -682,7 +771,7 @@ export class Traffic {
         if (g < gap) { gap = g; lead = b; leadV = hd > 0.25 ? b.speed * hd : 0; kind = 'side'; }
       }
     }
-    for (const o of obstacles) {
+    for (const o of this.obstacleGrid?.query(obstacles,a.x,a.z,60) ?? obstacles) {
       if (o.dims ? !sameLevel(a.y, a.dims.H, o) : Math.abs(o.y - a.y) > 1.9) continue;
       const dx = o.x - a.x, dz = o.z - a.z; if (dx * dx + dz * dz > 3600) continue;
       const d = dx * fx + dz * fz; if (d <= 0) continue;
@@ -797,6 +886,13 @@ export class Traffic {
   }
   // Obstacles expose vehicle dimensions or a pedestrian collision radius.
   update(dt, obstacles, focus) {
+    const grid=this.obstacleGrid ||= new ObstacleGrid();
+    grid.begin(obstacles);
+    try { this.moveTraffic(dt,obstacles,focus); }
+    finally { grid.end(); }
+  }
+
+  moveTraffic(dt,obstacles,focus) {
     this.age += dt;
     const V = this.vehicles, n = V.length;
     const bubble = focus && this.bubble;
@@ -867,7 +963,7 @@ export class Traffic {
       const fromFocus = focus ? Math.hypot(v.x - focus.x, v.z - focus.z) : 1e9, far = fromFocus > 60;
       // left the busy stretch around the player: come back in at its other end
       if (bubble && v.lane < bubble.lanes && fromFocus > bubble.reach && !this.inView(v)) { this.hide(v); v.respawn = R() * .5; continue; }
-      if (v.rank > this.densFor(v) + 0.02 && R() < dt && far && !this.inView(v)) { this.hide(v); this.stats.dormant++; continue; }
+      if (!v.mind?.pursuit && v.rank > this.densFor(v) + 0.02 && R() < dt && far && !this.inView(v)) { this.hide(v); this.stats.dormant++; continue; }
       const oldS = v.s, oldLane = v.lane, oldLat = v.lat, oldOff = v.latOff;
       const oldX = v.x, oldZ = v.z, oldYaw = v.yaw, oldPitch = v.pitch, oldSpeed = v.speed, oldSteer = v.steer || 0;
       const path = this.paths[v.lane];
@@ -882,7 +978,7 @@ export class Traffic {
         v.filtT = 3;
       }
       v.filtT -= onRing ? dt * 4 : dt;
-      const ft = v.filtT > 0 ? v.filtSide - v.latBase : 0;
+      const ft = path.borrow && v.mind?.dodge>this.living?.t ? -path.borrow*1.55 : v.filtT > 0 ? v.filtSide - v.latBase : 0;
       v.filt += THREE.MathUtils.clamp(ft - v.filt, -dt * 1.1, dt * 1.1);
       v.latOff = v.latBase + Math.sin(v.ph * (0.13 + v.pers * 0.1)) * v.wAmp + Math.sin(v.ph * 0.031) * v.wAmp * 0.28 + (v.pull || 0) + v.filt;
       let target = v.des * v.pers * (1 + 0.037 * Math.sin(v.ph * 0.21)) * (onRing ? 0.49 : 1) * eSpeed;
@@ -907,12 +1003,14 @@ export class Traffic {
         // Keep two m/s² of comfortable braking distance for the second half.
         v.bendLimit = Math.max(3, Math.sqrt(Math.min(limit2(entry), limit2(exit) + 2 * ahead)));
       }
+      if (v.mind) target *= v.mind.pace*(1-.55*(v.damageLevel || 0));
       target = Math.min(target, v.bendLimit * (1 - .19 * WET.wet));
-      let signalGap = Infinity;
+      let signalGap = Infinity, ignoredRed = Infinity;
       if (path.signals) for (const stop of path.signals) {
         const d = stop.s - v.s - v.dims.L / 2;
         if (stop.phase === 2 || d < -.3 || d > 55) continue;
         if (stop.phase === 1 && d < v.speed * .65 + v.speed ** 2 / 7) continue;
+        if (v.mind?.runRed && stop.phase===0 && d>=0 && d<9) { ignoredRed=Math.min(d,ignoredRed); continue; }
         signalGap = Math.min(signalGap, Math.max(0, d - .8));
         // Reserve reaction distance while acceleration ramps down.
         const room = Math.max(0, signalGap - .65 * v.speed);
@@ -923,10 +1021,13 @@ export class Traffic {
         if (ahead < -10 || ahead > 145) continue;
         // Ease down before the cones, with room for buses to brake in rain.
         const distance = Math.max(0, ahead - 24);
-        target = Math.min(target, Math.sqrt(path.checkSpeed ** 2 + 4.2 * eSpeed * distance));
+        const a=v.mind?.traits;
+        const excess=a && v.mind.ticket<=this.living.t && v.mind.hold<=this.living.t ?
+          Math.max(0,a.urgency*.35+a.aggression*.35-a.compliance*.6-.29):0;
+        target = Math.min(target, Math.sqrt((path.checkSpeed*(1+excess)) ** 2 + 4.2 * eSpeed * distance));
       }
       // Only a patrol approaching from behind on this carriageway gets priority.
-      let yieldLane = false;
+      let yieldLane = v.mind?.state==='yield' && path.mainline && path.adjacent>=0;
       if (path.mainline && path.adjacent >= 0 && this.patrols?.length) {
         for (const unit of this.patrols) {
           if (unit.path !== path || unit.s >= v.s || v.s - unit.s > 52 || Math.abs(unit.y - v.y) > 2.5) continue;
@@ -975,7 +1076,7 @@ export class Traffic {
       // behind something standing still that is not part of the queue (a parked or stopped car) a driver leaves
       // room to steer out round it
       const room = v.leadKind === 'obs' && leadV < 0.5 && v.lead?.dims ? 3 : 0;
-      const cushion = 2.6 + room + Math.max(0, v.speed - leadV) * 0.58 + v.speed * 0.42 * eHead;
+      const cushion = 2.6 + room + Math.max(0, v.speed - leadV) * 0.58 + v.speed * 0.42 * eHead * (v.mind?.spacing ?? 1);
       let safe = Math.sqrt(Math.max(0, leadV * leadV + 2 * eDecel * (v.gap - cushion)));
       // Ease forward at walking pace when a parallel lane change leaves both
       // cars alongside each other. The footprint check still guards each step.
@@ -988,8 +1089,18 @@ export class Traffic {
       // still well off the new lane's line (pulling out round something): roll out slowly, the wheel on lock
       if (v.pullOut && Math.abs(v.lat) < 0.6) v.pullOut = false;
       if (v.pullOut) target = Math.min(target, 2.4 + 5 * (1 - Math.min(1, Math.abs(v.lat) / 3)));
+      if (v.mind) {
+        target=Math.min(target,v.mind.cap);
+        if (v.mind.state==='accident') v.hazard=true;
+      }
+      let edge=v.mind?.route?.turns[0];
+      if(edge && (edge.path!==path || v.s>edge.from+.01)) {
+        v.mind.route=null;edge=null;v.turnProgress=0;
+      }
+      if(edge && edge.from-v.s<24) target=Math.min(target,4);
       if (v.jacked) target = 0;   // being dragged out of it
-      const wantedAccel = THREE.MathUtils.clamp((target - v.speed) * 1.25, -6.3, TYPES[v.type].accel * 0.52);
+      let wantedAccel = THREE.MathUtils.clamp((target - v.speed) * 1.25, -6.3, TYPES[v.type].accel * 0.52);
+      if(this.living && !v.mech) wantedAccel=limitAcceleration(v,wantedAccel,this.living.env.wetness || 0);
       const jerk = v.gap < Math.max(5, v.speed * 0.49) ? 20 : 5.5;
       const a0 = v.accel || 0;
       v.accel = a0 + THREE.MathUtils.clamp(wantedAccel - a0, -jerk * dt, jerk * dt);
@@ -1001,13 +1112,20 @@ export class Traffic {
       if (path.open && v.s + ds >= path.len - 1) { this.hide(v); continue; }
       v.s = path.wrap(v.s + ds);
       // lane changes on straights: overtaking, getting round something stopped, drifting back left
+      const indicating=!!v.sig;
       v.cool -= dt;
-      if (v.plan) {   // indicate first, then go when the gap is there
+      if (edge) {
+        v.plan=null;
+        if(edge.from-oldS<20) v.sig=Math.sign(Math.sin(edge.end.yaw-edge.start.yaw));
+      } else if (v.plan) {   // indicate first, then go when the gap is there
         v.plan.t -= dt;
         if (v.plan.t <= 0) {
           if (Math.abs(v.lat) < 0.5 && (!onRing || v.plan.sq) && this.laneClear(v, v.plan.nl, obstacles, v.plan.sq)) { this.changeLane(v, v.plan.nl, ds); v.pullOut = v.plan.sq; v.pullFrom = v.plan.sq ? v.lead : null; v.plan = null; }
           else if (v.plan.t < -2.5) { v.plan = null; v.sig = 0; }
         }
+      } else if (v.mind?.squeeze && !onRing && path.mainline && path.adjacent>=0 && !v.stopT && !v.pull &&
+                 v.change>=1 && Math.abs(v.lat)<.3 && this.laneClear(v,path.adjacent,obstacles,true)) {
+        v.plan={nl:path.adjacent,t:.22,sq:true,risky:true}; v.cool=6;
       } else if (yieldLane && !onRing && !v.stopT && !v.pull && v.change >= 1 &&
                  Math.abs(v.lat) < .3 && this.laneClear(v, path.adjacent, obstacles)) {
         v.plan = { nl: path.adjacent, t: .55, sq: false };
@@ -1042,29 +1160,66 @@ export class Traffic {
       // along its heading, and the heading only turns as fast as the front wheels allow (kinematic bicycle).
       const prevOff = v.lane !== oldLane ? v.lat + v.latOff : oldLat + oldOff;
       const prevPathYaw = v.pyaw;
-      this.place(v);
-      this.steerAlongPath(v, dt, ds, prevOff, oldYaw, prevPathYaw);
+      const turning=edge && (v.turnProgress || v.s>=edge.from);
+      let f;
+      if(turning) {
+        const len=Math.hypot(edge.end.x-edge.start.x,edge.end.z-edge.start.z);
+        f=Math.min(1,(v.turnProgress || 0)+(v.turnProgress?ds:v.s-edge.from)/len);
+        this.living.dispatch.nav.turn(edge,f,v);
+        const offset=(oldLat+oldOff)*(1-f);
+        v.x+=Math.cos(v.yaw)*offset;v.z-=Math.sin(v.yaw)*offset;
+        v.pyaw=v.yaw; v.s=edge.from;
+        v.steer=THREE.MathUtils.clamp(Math.atan2(angleDelta(v.yaw,oldYaw)*v.dims.L*.6,Math.max(.01,ds)),-.6,.6);
+      } else {
+        this.place(v);
+        this.steerAlongPath(v, dt, ds, prevOff, oldYaw, prevPathYaw);
+      }
       // A lane change and a junction share the same footprint check.
       const previous = this._previousRoom ||= {};
-      Object.assign(previous, { x:oldX, z:oldZ, c:Math.cos(oldYaw), s:Math.sin(oldYaw),
-        hw:v.dims.W / 2 + .03, hl:v.dims.L / 2 + .12 });
-      if (!this.roomAt(v, obstacles, .12, true, previous)) {
+      previous.x=oldX; previous.z=oldZ; previous.c=Math.cos(oldYaw); previous.s=Math.sin(oldYaw);
+      previous.hw=v.dims.W/2+.03; previous.hl=v.dims.L/2+.12;
+      this.contactStep=false;
+      if ((turning && this.local && !this.local.clearAt(v)) || !this.roomAt(v, obstacles, .12, true, previous)) {
+        if (this.contactStep) { v.braking=true; continue; }
         v.s = oldS; v.lane = oldLane; v.lat = oldLat; v.latOff = oldOff;
         this.place(v);
         v.x = oldX; v.z = oldZ; v.pitch = oldPitch; v.yaw = oldYaw; v.steer = oldSteer;
         v.speed = 0; v.accel = -Math.min(5.5, oldSpeed / dt); v.braking = true;
         v.leadKind ||= 'room';
-      } else this.reindex(v);
+      } else {
+        if(turning) {
+          v.turnProgress=f;
+          if(f>=1) {
+            v.routeLane ??= oldLane;
+            v.lane=this.living.dispatch.nav.index.get(edge.dest);v.s=edge.to;
+            v.turnProgress=0;v.lat=-v.latOff;v.sig=0;
+            v.mind.route.turns.shift();this.living.journeys.stats.transfers++;
+          }
+        }
+        this.reindex(v);
+        if (path.checks && v.mind && v.speed>path.checkSpeed*1.1 &&
+            path.checks.some(s=>oldS<s && v.s>=s)) this.living.violation(v,'checkpoint speeding');
+        if (ds>ignoredRed) this.living?.violation(v,'red light');
+        if (!turning && v.mind && v.lane!==oldLane) {
+          v.mind.merge={lane:v.lane,indicating,until:this.age+6};
+        }
+        const merge=v.mind?.merge;
+        if (merge && (Math.abs(v.lat+v.latOff)<1.4 || this.age>merge.until)) {
+          if (v.lane===merge.lane && this.age<=merge.until) this.living.merge(v,merge.indicating);
+          v.mind.merge=null;
+        }
+      }
       // Preserve queues during a red phase. For other prolonged stops,
       // out of sight it quietly respawns, in sight a junction standoff gets nudged through.
       if (!waitingForGreen && v.speed < 0.4 && !(v.stopT > 0)) v.stuck += dt; else v.stuck = 0;
-      if (v.stuck > 6 && !this.inView(v)) { this.hide(v); v.respawn = 0.5 + R(); this.stats.watchdog++; continue; }
+      if (v.stuck > 6 && !v.mind?.pursuit && !(v.mind?.hold>this.living?.t) && !this.inView(v)) { this.hide(v); v.respawn = 0.5 + R(); this.stats.watchdog++; continue; }
       if (v.leadKind === 'zone' && v.speed < 1.5) v.wait += dt; else if (v.speed > 3) v.wait = 0;
       if (v.stuck > STUCK_GHOST && v.leadKind === 'zone') { v.wait += 4; v.stuck = STUCK_GHOST - 3; }
       const travelled = Math.hypot(v.x - oldX, v.z - oldZ);
       const turnRate = angleDelta(v.yaw, oldYaw) / Math.max(dt, 0.001);
       const bank = v.type === 'bike' ? THREE.MathUtils.clamp(-Math.atan(turnRate*v.speed/9.81), -.49, .49) : -turnRate*v.speed*.0034;
-      v.roll = THREE.MathUtils.damp(v.roll || 0, bank, 7, dt);
+      if(this.living && v.type!=='bike') suspension(v,turnRate,dt);
+      else v.roll = THREE.MathUtils.damp(v.roll || 0, bank, 7, dt);
       v.distance = (v.distance || 0) + travelled;
       v.wrot = (v.wrot + travelled / v.wr) % (Math.PI * 2);
     }
@@ -1102,8 +1257,12 @@ export class Traffic {
     const feedFrom = local && (local.filling ? local.lo : Math.max(local.lo, local.s - 123));
     const feedTo = local && (local.filling ? local.hi : Math.min(local.hi, local.s - 55));
     const near = local ? (local.filling ? 18 : 55) : bubble?.near ?? 320;
+    const saved=this.living?.journeys.candidate(v,local);
     for (let tries = 0; tries < 32; tries++) {
-      if (local) {
+      // A journey gets first refusal at its predicted position. It still
+      // has to pass visibility, height, occupancy and streaming guards.
+      if (!tries && saved) v.s=saved.s;
+      else if (local) {
         if (feedTo <= feedFrom) break;
         // Seed busy streets close to the focus first. Fall back to the whole
         // window if these slots are blocked, retaining all clearance checks.
@@ -1130,6 +1289,7 @@ export class Traffic {
       if (focus && !local?.filling && !bubble?.dress && (local || bubble || tries < 28) && this.inView(v)) continue;
       if (!this.roomAt(v, obstacles, 2.5) || (local && !this.local.clearAt(v))) continue;
       v.speed = local ? Math.min(v.des, path.localSpeed) * .55 : v.des * .7; v.active = true; v.stuck = 0; v.ghost = 0; v.plan = null; v.sig = 0; v.steer = 0; v.kp = 0; v.bendTimer = 0; v.pullOut = false;
+      if(!tries && saved) this.living.journeys.resume(v);
       this.reindex(v);
       return;
     }
@@ -1161,15 +1321,17 @@ export class Traffic {
   }
 
   selectDetails(candidates) {
-    if (!this.quality.high || this.age < this.nextDetailScan) return;
+    if (this.age < this.nextDetailScan) return;
     this.nextDetailScan = this.age + 0.17;
     const focalPixels = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov * .5)));
     const minPx = this.quality.ultra ? 64 : 104;
-    const maxN = this.quality.ultra ? 8 : Math.max(0, 5 - (this.quality.budget || 0));
+    const maxN = this.quality.ultra ? 8 : Math.max(1, 5 - (this.quality.budget || 0));
     const scored = (this._detailScored ||= []);
     scored.length = 0;
     for (let i = 0; i < candidates.length; i++) {
       const c = candidates[i], v = c.v;
+      if (v.panelHits && c.d < 55) { scored.push({v,pixels:10000-c.d}); continue; }
+      if (!this.quality.high || v.rigid) continue;
       const span = Math.max(v.dims.H, .73 * v.dims.L);
       const radius = this.details.has(v) ? 1.22 : 1;
       const pixels = focalPixels * span * radius / Math.max(1, c.d);
@@ -1182,6 +1344,7 @@ export class Traffic {
     for (const [v, model] of this.details) {
       if (selected.has(v)) continue;
       model.group.visible = false;
+      repair(model);
       model.group.removeFromParent();
       let list = this.detailPool.get(v.variant);
       if (!list) this.detailPool.set(v.variant, list = []);
@@ -1191,7 +1354,7 @@ export class Traffic {
     for (const v of selected) {
       if (this.details.has(v)) continue;
       const vd = A.veh[v.variant];
-      if (hasHighModel(v.variant) && (!vd.hi || !vd.hiReady)) {
+      if (this.quality.high && hasHighModel(v.variant) && (!vd.hi || !vd.hiReady)) {
         if (this.detailLoads.size < 1 && !this.detailLoads.has(v.variant)) {
           this.detailLoads.add(v.variant);
           loadHi(v.variant).then(async () => {
@@ -1249,8 +1412,14 @@ export class Traffic {
         // Keep its caster, but skip body and seat batches well outside the
         // view. Keep full batches at dusk and on wet roads for light spill.
         entry.shadowOnly = false;
-        if (this.quality.limited && d > 6 && d <= 23 && v.renderNear.caster && night <= .03 && WET.wet <= .1) {
+        if ((this.quality.limited || this.quality.balanced) && d > 6 && d <= 23 && v.renderNear.caster && night <= .03 && WET.wet <= .1) {
+          // Include the contact quad and interpolation displacement. Keep
+          // any uncertain instance and its occupants in the colour pass.
           bounds.radius += 2;
+          if (!this.quality.limited) {
+            const drift=v.wasSet?Math.hypot(v.x-v.wasX,v.y-v.wasY,v.z-v.wasZ):0;
+            bounds.radius=Math.max(bounds.radius,Math.hypot(.85*v.dims.W,.6*v.dims.L,v.dims.H)+1)+drift;
+          }
           entry.shadowOnly = !view.intersectsSphere(bounds);
         }
         candidates.push(entry);
@@ -1286,6 +1455,11 @@ export class Traffic {
         v.type === 'bike' && v.parked ? .14 : (v.roll || 0), 'YXZ');
       q.setFromEuler(e);
       p.set(v.x, v.y + (far ? v.farLift : v.lift), v.z);
+      if (v.rigid && v.wreck) {
+        q.slerpQuaternions(v.rigid.previous,v.rigid.q,alpha);
+        p.set(0,(far?v.farLift:v.lift)-v.rigid.h,0).applyQuaternion(q);
+        p.x+=v.x;p.y+=v.y+v.rigid.h;p.z+=v.z;
+      }
       if (far) sc.fromArray(v.farScale); else sc.set(1, 1, 1);
       carTransform.compose(p, q, sc);
       // signal lamps: indicators blink on the signalling side (both for hazards), fog lamps in dense fog
@@ -1295,7 +1469,7 @@ export class Traffic {
       const shadowOnly = candidates[ci].shadowOnly && group.caster && !useDetail;
       if (shadowOnly) {
         group.caster.setMatrixAt(group.caster.count++, carTransform);
-      } else if (useDetail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night, this.age); }
+      } else if (useDetail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night, this.age,alpha); syncDents(detail,v); }
       else {
         const slot = group.n++;
         group.nearShadow ||= d < 52;

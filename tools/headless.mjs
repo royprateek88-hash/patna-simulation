@@ -26,7 +26,7 @@ export async function launch({ width = 1280, height = 720, scale = 1, mobile = f
 }
 
 // Opens a project page. Returns the page plus what it fetched and logged, for load budgets.
-export async function openPage(context, target, { blockWeather = true, secure = false, shellOnly = false } = {}) {
+export async function openPage(context, target, { blockWeather = true, secure = false, shellOnly = false, sourceRoot = ROOT, transform = null } = {}) {
   const page = await context.newPage();
   const net = { bytes: 0, requests: 0, files: [] }, errors = [], info = [];
   const origin = secure ? 'https://game.local/' : 'http://game.local/';
@@ -36,7 +36,11 @@ export async function openPage(context, target, { blockWeather = true, secure = 
     if (!file.startsWith(ROOT) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: 'not found' });
     if (shellOnly && file === path.join(ROOT, 'src/main.js'))
       return route.fulfill({ contentType: 'text/javascript', body: '' });
-    const body = fs.readFileSync(file);
+    const relative=path.relative(ROOT,file);
+    const source=relative.startsWith('src/') ? path.join(sourceRoot,relative) : file;
+    if (!fs.existsSync(source)) return route.fulfill({status:404,body:'missing source'});
+    const data=fs.readFileSync(source);
+    const body=transform && relative.endsWith('.js') ? Buffer.from(transform(relative,data.toString())) : data;
     net.bytes += body.length; net.requests++; net.files.push([path.relative(ROOT, file), body.length]);
     route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] || 'application/octet-stream', body });
   });
