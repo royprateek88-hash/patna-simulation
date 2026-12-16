@@ -445,8 +445,8 @@ export class VehicleInteractions {
     const breath = Math.sin(this.driverClock * 2.9) * .012;
     // The handlebar is attached to the frame mesh. Carry the rider
     // through the same bank and pitch before solving both arms.
+    if (bike || v.rigid) v.body.getWorldQuaternion(w.group.quaternion);
     if (bike) {
-      v.body.getWorldQuaternion(w.group.quaternion);
       // Ease the left boot down at a stop. Keep the other foot over the brake.
       const planted = 1 - THREE.MathUtils.smoothstep(Math.abs(v.speed), .18, 1.35);
       v.bootDown = THREE.MathUtils.damp(v.bootDown ?? planted, planted, 11, dt);

@@ -12,7 +12,10 @@ import { VehicleDoor } from '../vehicles/door.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
 import { buildInterior } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
-import { PHYSICS_V2, dynamicsFor, stepDynamics, driverControls } from '../vehicles/vehicle-dynamics.js';
+import { repair } from '../vehicles/damage.js';
+import { resolveVehicles } from '../vehicles/vehicle-contact.js';
+import { advanceRigid, strike, poseRigid } from '../vehicles/rigid-body.js';
+import { PHYSICS_3D, PHYSICS_V2, dynamicsFor, stepDynamics, driverControls } from '../vehicles/vehicle-dynamics.js';
 
 const trafficHip = new THREE.Vector3();
 let beamMap, plateMesh;
@@ -211,7 +214,7 @@ export class PlayerVehicle {
       else if (detailedExterior) o.material = detailTrafficBody(o.material);
       if (type === 'bike' && !wheelSet.has(o.name.split('_')[0]) && (k === 'rider' || /component|^Motor/.test(o.material.name))) (this.riderMeshes ||= []).push(o);
     });
-    // wheels go on the chassis group (no body roll), each under a pivot at its centre
+    // Each wheel has its own suspension offset and steering pivot on the chassis.
     const wheelBounds = new Map();
     const meshBox = new THREE.Box3();
     for (const o of wheelObjs) {
@@ -366,6 +369,7 @@ export class PlayerVehicle {
     this.hazard = false;
     // Player cars use rigid-body handling unless ?physics=v1 is requested.
     this.v2 = PHYSICS_V2 && type !== 'bike' && !this.trafficOnly;
+    this.useRigid = this.v2 && PHYSICS_3D;
     this.dyn = dynamicsFor(type, variant); this.yawRate = 0;
   }
   // Q / E: indicate left / right (pressing the same side again cancels), X: hazards
@@ -407,6 +411,7 @@ export class PlayerVehicle {
   }
   dispose() {
     this.trafficRider?.dispose();
+    repair(this);
     this.group.removeFromParent();
     for (const seat of this.passengers || []) seat.occupant?.dispose();
     for (const geometry of this.ownedGeometry) geometry.dispose();
@@ -425,6 +430,7 @@ export class PlayerVehicle {
     const drive = this.driven && !this.interaction;
     const throttle = drive ? inp.up : 0, brake = drive ? inp.down : 0, hand = Boolean(this.interaction || drive && inp.hand);
     const steer = drive ? inp.steer : 0;
+    this.handbrake = hand;
     const oldX = this.x, oldZ = this.z, oldYaw = this.yaw;
     const forward = this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw);
     const lateral = this.vx * Math.cos(this.yaw) - this.vz * Math.sin(this.yaw);
@@ -457,13 +463,13 @@ export class PlayerVehicle {
     if (this.v2) {
       // rigid-body model: forces at the tyres, weight carried by the sprung body (src/vehicles/vehicle-dynamics.js)
       const D = this.dyn, m = D.mass;
-      if (!this.vx && !this.vz) this.yawRate = 0;   // stopped from outside (reset, police): no leftover rotation
-      this.yawRate += this.spin; this.spin = 0;     // aquaplane kicks land on the yaw rate
+      if (!this.rigid && !this.vx && !this.vz) this.yawRate = 0;   // stopped from outside (reset, police): no leftover rotation
+      if (!this.useRigid) { this.yawRate += this.spin; this.spin = 0; }     // aquaplane kicks land on the yaw rate
       const ctl = driverControls(P, m, { throttle, brake, hand, reversing, forward, lateral, pedal: this.pedal, steer: this.steer, vmax, offRoad, aquaK, driven: drive });
       this.steerAngle = ctl.delta;
       ctl.grip = (offRoad ? .68 : this.envGrip !== undefined ? 0.4 + 0.6 * tr : 1 - wet * .17) * aquaK;
       ctl.grade = grade;
-      dyn = stepDynamics(this, dt, ctl);
+      dyn = this.useRigid ? advanceRigid(this, world, dt, ctl) : stepDynamics(this, dt, ctl);
       speed = dyn.u; yawRate = dyn.r;
       this.slip = dyn.rearSlip + dyn.slide * 3;
       const midYaw = oldYaw + (this.yaw - oldYaw) * .5;
@@ -506,7 +512,7 @@ export class PlayerVehicle {
       if (!throttle && !reversing && Math.hypot(this.vx, this.vz) < 0.02) this.vx = this.vz = 0;
     }
     this.braking = Boolean(hand || (stopping && Math.abs(forward) > .15));
-    this.impact = 0; this.impactVehicle = null; this.impactContact = null;
+    this.impact = (this.rigid?.landing || 0) > 4 ? this.rigid.landing : 0; this.impactVehicle = null; this.impactContact = null;
     const steps = Math.max(1, Math.ceil(Math.hypot(this.vx, this.vz) * dt / 0.32));
     for (let i = 0; i < steps; i++) {
       this.x += this.vx * dt / steps; this.z += this.vz * dt / steps;
@@ -517,24 +523,26 @@ export class PlayerVehicle {
     const displacement = (this.x - oldX) * sin + (this.z - oldZ) * cos;
     this.travel = THREE.MathUtils.clamp(displacement, -Math.abs(speed * dt) * 1.1, Math.abs(speed * dt) * 1.1);
     this.yawTravel = this.yaw - oldYaw;
-    const frontY = world.heightAt(this.x + sin * this.frontAxle, this.z + cos * this.frontAxle, this.y);
-    const rearY = world.heightAt(this.x + sin * this.backAxle, this.z + cos * this.backAxle, this.y);
-    const height = THREE.MathUtils.lerp(rearY, frontY, -this.backAxle / this.wheelbase);
-    this.y = THREE.MathUtils.lerp(this.y, height, 1 - Math.exp(-dt * 16));
-    this.slope = THREE.MathUtils.lerp(this.slope || 0, -Math.atan2(frontY - rearY, this.wheelbase), 1 - Math.exp(-dt * 14));
+    if (!this.rigid) {
+      const frontY = world.heightAt(this.x + sin * this.frontAxle, this.z + cos * this.frontAxle, this.y);
+      const rearY = world.heightAt(this.x + sin * this.backAxle, this.z + cos * this.backAxle, this.y);
+      const height = THREE.MathUtils.lerp(rearY, frontY, -this.backAxle / this.wheelbase);
+      this.y = THREE.MathUtils.lerp(this.y, height, 1 - Math.exp(-dt * 16));
+      this.slope = THREE.MathUtils.lerp(this.slope || 0, -Math.atan2(frontY - rearY, this.wheelbase), 1 - Math.exp(-dt * 14));
+    }
     // Weight transfer on a sprung body: the nose dives under braking and squats on throttle, the body
     // leans out of corners, then overshoots a touch and settles on its dampers.
     const S = SUSPENSION[this.type] || SUSPENSION.sedan, h = Math.min(dt, 0.05);
     const aLong = THREE.MathUtils.clamp((this.vf - forward) / dt, -11, 8);
     const aLat = THREE.MathUtils.clamp(yawRate * this.vf, -10, 10);
     this.accelLong=THREE.MathUtils.damp(this.accelLong||0,aLong,9,dt);
-    if (dyn) {
+    if (dyn && !this.rigid) {
       // v2: the body angles are the sprung state that already moved the axle loads; a knock from a
       // collision (a speed change the tyres did not make) shoves the body too
       const knock = THREE.MathUtils.clamp((this.vf - dyn.u) / dt, -40, 40);
       if (Math.abs(knock) > 1) this.dynAxV = (this.dynAxV || 0) + knock * .35;
       this.pitch = -dyn.ax * this.dyn.pitch; this.roll = -dyn.ay * this.dyn.roll;
-    } else {
+    } else if (!this.rigid) {
       const k = S.w * S.w, c = 2 * S.z * S.w;
       this.pitchV = (this.pitchV || 0) + ((-aLong * S.p - this.pitch) * k - (this.pitchV || 0) * c) * h;
       this.rollV = (this.rollV || 0) + ((-aLat * S.r - this.roll) * k - (this.rollV || 0) * c) * h;
@@ -548,7 +556,7 @@ export class PlayerVehicle {
       this.lean = THREE.MathUtils.damp(this.lean, THREE.MathUtils.lerp(parkedLean, movingLean, support), support ? 7 : 3.6, dt);
       if (this.tipped && support > .9 && Math.abs(this.lean) < .12) this.tipped = 0;
     }
-    this.groundVisuals(world);
+    if (!this.rigid) this.groundVisuals(world);
     this.render(dt, night);
   }
 
@@ -600,6 +608,9 @@ export class PlayerVehicle {
   collide(world, traffic, others) {
     const L = this.dims.L, rad = this.dims.W / 2 + 0.05, n = this.type === 'bike' ? 2 : 3;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), tmp = {};
+    const profile = this.rigid?.profile;
+    const bottom = profile ? this.y + profile.bottom : this.y;
+    const height = profile ? profile.height : this.dims.H;
     // A collision is an impulse between two masses with a little restitution, not a stop: a wall or a bus
     // takes it all (the car bounces back a touch, harder hits crumple more and bounce less), while a lighter
     // auto or bike is shoved away and the car carries on with what momentum is left. An off-centre hit spins
@@ -631,7 +642,8 @@ export class PlayerVehicle {
         this.impact = hit; this.impactVehicle = other ?? null; this.impactN = { x: nx, z: nz };
         this.impactContact = { x:this.x + off*fx - nx*rad, z:this.z + off*fz - nz*rad };
       }
-      this.spin += off * (nx * fz - nz * fx) * hit * 0.11 * share;
+      if (this.rigid) strike(this, nx*dv, nz*dv, off, other);
+      else this.spin += off * (nx * fz - nz * fx) * hit * 0.11 * share;
       // the body pitches and rolls with the blow (nose dips on a frontal hit, the cabin rocks on a side hit)
       const jolt = Math.min(hit, 14) * share;
       this.pitchV = (this.pitchV || 0) - (nx * fx + nz * fz) * jolt * 0.09;
@@ -650,11 +662,16 @@ export class PlayerVehicle {
       const off = (k / (n - 1) * 2 - 1) * (L / 2 - rad);
       let cx = this.x + fx * off, cz = this.z + fz * off;
       for (const o of world.near(cz)) {
-        const p = circleOBB(cx, cz, rad, o, tmp, this.y, this.dims.H);
+        const p = circleOBB(cx, cz, rad, o, tmp, bottom, height);
         if (p) { apply(p, off); cx += p.x; cz += p.z; }
       }
       const b = bounds(cx, cz, rad, world, false, undefined, this.y);
       if (b) apply(b, off);
+    }
+    if (this.rigid) {
+      for (const v of traffic.near(this.x, this.z, 16)) resolveVehicles(this,v);
+      for (const v of others) resolveVehicles(this,v);
+      return;
     }
     const a = vehicleBox(this), b = {};
     const separate = (v) => {
@@ -667,22 +684,24 @@ export class PlayerVehicle {
     for (const v of others) separate(v);
   }
 
-  render(dt, night) {
+  render(dt, night, alpha = 1) {
     const g = this.group;
     g.position.set(this.x, this.y, this.z); g.rotation.set(0, this.yaw, 0);
     const cl = (v, m) => Math.max(-m, Math.min(m, v));
-    this.chassis.position.y = this.lift;
-    this.chassis.rotation.x = this.slope || 0;
-    if (this.contact) this.contact.rotation.x = this.chassis.rotation.x;
-    // v2 lets the body really lean and dive (soft springs carry the weight); v1 keeps its stiff limits
-    this.body.rotation.set(cl(this.pitch, this.v2 ? 0.085 : 0.035), 0, this.type === 'bike' ? this.lean : cl(this.roll, this.v2 ? 0.15 : 0.055));
+    if (this.rigid) poseRigid(this, alpha);
+    else {
+      this.chassis.position.set(0, this.lift, 0);
+      this.chassis.rotation.set(this.slope || 0, 0, 0);
+      if (this.contact) this.contact.rotation.x = this.chassis.rotation.x;
+      this.body.rotation.set(cl(this.pitch, this.v2 ? .085 : .035), 0, this.type === 'bike' ? this.lean : cl(this.roll, this.v2 ? .15 : .055));
+    }
     // about 14:1 steering ratio; the pivot z axis points away from the driver, so a left turn is a negative (anticlockwise) angle
     if (this.bars) this.bars.rotation.y = this.steerAngle;
     if (this.steerWheel) this.steerWheel.rotation.z = THREE.MathUtils.clamp(-this.steerAngle * 14, -8.8, 8.8);
     this.interior?.update(this.speed, night);
     for (const w of this.wheels) {
       w.pivot.position.y = w.base.y + (w.roadOffset || 0);
-      if (w.contactY) {
+      if (w.contactY && !this.rigid) {
         if (w.roadOffset === undefined) w.pivot.position.y -= .018 + cl(w.base.z*this.pitch*.25 - w.base.x*this.roll*.26,.014);
         const slope=this.slope||0;
         w.contactY.value=this.y+this.lift+w.pivot.position.y*Math.cos(slope)-w.base.z*Math.sin(slope)-w.r+.004;
@@ -691,7 +710,10 @@ export class PlayerVehicle {
       w.pivot.rotation.y = w.front ? Math.atan2(tangent, 1 - w.pivot.position.x * tangent / this.wheelbase) : 0;
       if (dt > 0 && !this.trafficOnly) {
         const travel = (this.travel - this.yawTravel * w.pivot.position.x) / Math.cos(w.pivot.rotation.y);
-        w.mesh.rotation.x = (w.mesh.rotation.x + travel / w.r) % (Math.PI * 2);
+        if (!this.rigid || w.loaded) w.angularSpeed = travel / (w.r * dt);
+        else w.angularSpeed = (w.angularSpeed || 0) * Math.exp(-dt * .35);
+        if (this.rigid && !w.front && this.handbrake) w.angularSpeed = 0;
+        w.mesh.rotation.x = (w.mesh.rotation.x + w.angularSpeed * dt) % (Math.PI * 2);
       }
       if (this.bars && w.front) {
         w.pivot.position.copy(w.base).sub(this.bars.position);
@@ -717,6 +739,7 @@ export class PlayerVehicle {
     if (lamp && this.driven) {
       lamp.owner = this;
       lamp.rig.position.copy(g.position); lamp.rig.rotation.set(this.slope || 0, this.yaw, 0, 'YXZ');
+      if (this.rigid) lamp.rig.quaternion.copy(g.quaternion).multiply(this.chassis.quaternion);
       lamp.spot.position.set(0, this.lift + 0.9, this.dims.L / 2);
       lamp.spot.target.position.set(0, this.lift - 0.4, this.dims.L / 2 + 22);
       lamp.spot.intensity = night * 70;
