@@ -58,6 +58,7 @@ export class Police {
     this.charge = 0;
     this.hold = 0;
     this.citation = !before && this.level === 1 && (reason === 'speeding' || reason === 'red');
+    if (this.peak>=3 || reason==='patrol') this.arrest?.preload();
     if (!before) this.nextDispatch = this.time + 1.4;
     this.status = LABELS[this.level];
   }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { A } from '../core/assets.js';
+import { groundShoes } from '../people/shoe-contact.js';
 import { Avatar } from '../people/people.js';
 import { surrender, SURRENDER_SECONDS } from '../people/surrender.js';
 
@@ -18,7 +19,14 @@ export class Arrest {
     this.walker=interactions.walker;
   }
 
+  preload() {
+    return this.loading ||= import('../people/ragdoll.js').then(module=>this.physics=module)
+      .catch(error=>{ this.loading=null; console.warn('Using assisted surrender',error); });
+  }
+
   reset() {
+    this.fall=null;
+    this.physical=this.landed=false;
     this.zone?.door?.release(this);
     if (this.patrolDoor) {
       this.patrolDoor.request(this,false);
@@ -61,6 +69,7 @@ export class Arrest {
       this.patrolDoor=source.model.getDoor(-1);
       this.patrolDoor?.request(this,true);
     }
+    this.baseY=origin.y;
     this.source=source;
     this.car=car;
     this.elapsed=this.reach=this.exitTime=0;
@@ -80,8 +89,11 @@ export class Arrest {
     const facing=distance>.18 ? goal : look;
     const angle=Math.atan2(facing.x-pos.x,facing.z-pos.z)-root.rotation.y;
     root.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-dt*14));
-    pos.y=damp(pos.y,this.jobs.world.heightAt(pos.x,pos.z,goal.y),16,dt);
+    const surface=this.jobs.world.walkAt || this.jobs.world.heightAt;
+    this.baseY=damp(this.baseY ?? pos.y,surface(pos.x,pos.z,goal.y),16,dt);
+    pos.y=this.baseY;
     av.move(step/dt,dt,'idle','walk',0,{standing:!step});
+    groundShoes(av,this.jobs.world,goal.y);
     return distance-step;
   }
 
@@ -159,7 +171,8 @@ export class Arrest {
       this.jobs.start({kind:'own',v:car},true,this.zone);
       if (this.jobs.active) this.jobs.active.pulled=this.pulled;
     }
-    police.releaseAt=police.time+SURRENDER_SECONDS;
+    this.physical=this.pulled && !!this.physics;
+    police.releaseAt=police.time+SURRENDER_SECONDS+(this.physical ? this.physics.FALL_SECONDS : 0);
   }
 
   update(dt,police,driving) {
@@ -188,6 +201,22 @@ export class Arrest {
     }
     const pos=this.officer.root.position;
     this.pose(dt,pos,w,0);
-    surrender(w,dt,remaining,this.pulled);
+    if (this.physical) {
+      const {Ragdoll,FALL_SECONDS,RECOVERY_SECONDS}=this.physics;
+      if (!this.fall) this.fall=new Ragdoll(w,this.jobs,this.car,this.zone.side,pos);
+      const fall=this.fall;
+      fall.advance(dt);
+      if (!this.landed && fall.landed) {
+        this.jobs.sound('land',w.x,w.y,w.z);
+        this.landed=true;
+      }
+      if (fall.time>FALL_SECONDS) surrender(w,dt,remaining,true);
+      fall.pose(w);
+      if (fall.time>=FALL_SECONDS+RECOVERY_SECONDS) {
+        this.physical=false;
+        this.fall=null;
+      }
+    } else surrender(w,dt,remaining,this.pulled);
+    groundShoes(w.av,this.jobs.world,w.y,true);
   }
 }

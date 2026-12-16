@@ -780,7 +780,9 @@ function updateCamera(dt) {
     const big = mode === 'car' ? Math.max(car.dims.L, 3.6) : 1.2;
     const boomLoad=mode==='car' ? motionAmount * THREE.MathUtils.clamp((car.accelLong || 0)*.043,-.32,.24) : 0;
     camS.boomLoad=THREE.MathUtils.damp(camS.boomLoad||0,boomLoad,6,dt);
-    const onFootDistance = police.detained ? 3.35 : indoors ? Math.min(2.45 * camS.zoom, 2.65) : 4.2 * camS.zoom;
+    const fall=police.arrest?.fall;
+    const falling=fall ? THREE.MathUtils.smoothstep(fall.time,0,.5)*(1-THREE.MathUtils.smoothstep(fall.time,1.05,1.95)) : 0;
+    const onFootDistance = police.detained ? 3.35+falling*.95 : indoors ? Math.min(2.45 * camS.zoom, 2.65) : 4.2 * camS.zoom;
     const dist = (mode === 'car' ? ((m === 1 ? 2.1 : 1.15) * big + 2.4 + spd * 0.04) * camS.zoom : onFootDistance) + camS.boomLoad;
     const h = (mode === 'car' ? (m === 1 ? 3.6 : 1.45) + car.dims.H * 0.41 : indoors ? 1.45 : 1.9) + camS.uPitch * dist * 0.9;
     const shoulder = mode === 'car' && m === 0 ? .72 * camS.zoom : 0;
@@ -810,8 +812,8 @@ function updateCamera(dt) {
     const ease = 1 - Math.exp(-dt * 18);
     camS.pushX = (camS.pushX || 0) + (pushX - (camS.pushX || 0)) * ease; camS.pushZ = (camS.pushZ || 0) + (pushZ - (camS.pushZ || 0)) * ease;
     camera.position.x += camS.pushX; camera.position.z += camS.pushZ;
-    const lead = mode === 'car' && !interaction && !arrestView ? 4 : .48;
-    look.set(px+fx*lead, py+(police.detained && mode==='foot' ? .89 : mode==='car'&&!interaction ? 1.1+car.dims.H*.3 : 1.40), pz+fz*lead);
+    const lead = mode === 'car' && !interaction && !arrestView ? 4 : .48-falling*.86;
+    look.set(px+fx*lead, py+(police.detained && mode==='foot' ? .89-.41*falling : mode==='car'&&!interaction ? 1.1+car.dims.H*.3 : 1.40), pz+fz*lead);
     if (Q.get('interactCam')==='1' && !reducedMotion && interaction?.pv && camS.idle>1.5) {
       const v=interaction.pv;
       cameraHit.set(v.x, v.y+1.05, v.z);
