@@ -1,3 +1,6 @@
+import { A } from './asset-registry.js';
+import { loadMotion } from './motion-loader.js';
+import { bikeRider } from './occupants.js';
 import { AVATARS, HERO } from './avatar-roster.js';
 import { isUnifiedCity } from '../locations/geography.js';
 import { delivery } from './delivery.js';
@@ -9,18 +12,15 @@ import { roadBike } from '../vehicles/road-bike.js';
 import { commuterBike } from '../vehicles/commuter.js';
 import { roadPaint, crackedGlass } from '../vehicles/finish.js';
 import * as THREE from 'three';
-import { isIOS } from './settings.js';
 import { gltfLoader, initAssetCache, texture as sharedTexture } from './asset-cache.js';
 import { mergeGeometries, mergeVertices } from '../../lib/addons/BufferGeometryUtils.js';
-import { CAR_SEATED_TIME, fallbackMotion, getBones, reach } from '../people/rig.js';
-import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
+import { fallbackMotion } from '../people/rig.js';
 import { checkpointOfficer } from '../pedestrians/constable.js';
 import { loadPedestrianCast } from '../pedestrians/cast.js';
 import { loadScanReview } from '../pedestrians/scan-review.js';
 import { waterNormal } from './tex.js';
-import { SCORPIO_S11, SCORPIO_S11_CABIN, Z_BLACK, finishScorpioS11 } from '../vehicles/scorpio-s11.js';
+import { SCORPIO_S11, Z_BLACK, finishScorpioS11 } from '../vehicles/scorpio-s11.js';
 import { repaintModelPlate } from '../vehicles/plates.js';
-import { FORTUNER_CABIN } from '../vehicles/car-interior.js';
 import { loadFacadePBR } from '../render/house-pbr.js';   // rx-houses: PBR facade scans (texture arrays)
 import { initPBRTextures } from '../realmap/pbr-textures.js';
 import { lampKind, movingPart, buildAux, paintedLamps } from '../vehicles/vehicle-lamps.js';   // lights4
@@ -38,6 +38,8 @@ export const VARIANTS = {
   truck: ['Truck'],
   bike: ['Motorbike_02', 'Motorbike_03', ...Object.keys(bikes)],
 };
+export { A, bikeRider };
+export { occupants, seatedPerson, statueFigure, wearHelmet } from './occupants.js';
 export { AVATARS, HERO };
 
 const ROOT = new URL('../../', import.meta.url).href;
@@ -46,7 +48,6 @@ const ROOT = new URL('../../', import.meta.url).href;
 export const loader = gltfLoader;
 const generated = loader;
 const tl = new THREE.TextureLoader();
-export const A = { veh: {}, people: [], tex: {} };
 
 function progress(msg) {
   const stage = document.getElementById('loadStage');
@@ -242,7 +243,7 @@ function prepVehicle(node, fix = {}) {
   const parts = [...byMat.values()].map(({ mat, gs, wheel, isRider }) => ({
     mat, wheel, gs, rider: isRider || (bike && !wheel && /component|^Motor/.test(mat.name)),
   }));
-  const s = box.getSize(new THREE.Vector3()), c0 = box.getCenter(new THREE.Vector3());
+  const s = box.getSize(new THREE.Vector3());
   const mergeOr = (gs) => gs.length ? mergeGeometries(gs) : null;
   // A true wheel: round side profile and centre at about its radius above the road.
   for (const w of wheels) { const c = w.bb.getCenter(new THREE.Vector3()), sz = w.bb.getSize(new THREE.Vector3()); Object.assign(w, { x: c.x, y: c.y, z: c.z, r: Math.max(sz.y, sz.z) / 2, sy: sz.y, sz: sz.z }); }
@@ -573,53 +574,6 @@ async function loadVehicles(quality, requested) {
 }
 
 // ---------- people ----------
-async function loadMotion(url = ROOT + 'assets/anims/crowd-motion.bin.gz') {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error('Could not load crowd animations');
-  const data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-  const headerLength = new DataView(data).getUint32(0, true);
-  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, headerLength)));
-  const body = 4 + Math.ceil(headerLength / 4) * 4;
-  let manifest = head, samples;
-  if (head.format === 2) {
-    // packed by tools/assets/pack-motion.mjs: shared key times, then 16-bit steps from the previous key
-    manifest = head.people; samples = new Float32Array(head.total);
-    const keyTimes = []; let at = body;
-    for (const count of head.times) { keyTimes.push(new Float32Array(data, at, count)); at += count * 4; }
-    const steps = head.bytePlanes ? new Int16Array((data.byteLength-at)/2) : new Int16Array(data, at);
-    if (head.bytePlanes) {
-      const bytes = new Uint8Array(data, at);
-      for (let i = 0; i < steps.length; i++) steps[i] = bytes[i] | bytes[i + steps.length] << 8;
-    }
-    let step = 0;
-    for (const [offset, count, width, timeIndex, scale] of head.tracks) {
-      samples.set(keyTimes[timeIndex], offset);
-      const unit = scale / 32767, n = count * width, start = offset + count;
-      for (let i = 0; i < n; i++) {
-        if (i >= width) steps[step + i] += steps[step + i - width];
-        samples[start + i] = steps[step + i] * unit;
-      }
-      step += n;
-    }
-  } else samples = new Float32Array(data, body);
-  for (const person of Object.values(manifest)) {
-    for (const [name, clip] of Object.entries(person.clips)) {
-      const tracks = clip.tracks.map(([binding, offset, count]) => {
-        const rotation = binding.endsWith('.quaternion');
-        const Track = rotation ? THREE.QuaternionKeyframeTrack : THREE.VectorKeyframeTrack;
-        const times = samples.subarray(offset, offset + count);
-        const start = offset + count;
-        return new Track(binding, times, samples.subarray(start, start + count * (rotation ? 4 : 3)));
-      });
-      person.clips[name] = new THREE.AnimationClip(name, clip.duration, tracks);
-    }
-    for (const [name, move] of Object.entries(person.combat)) {
-      move.tracks = move.tracks.map(([bone, index]) => [bone, person.clips[name].tracks[index].createInterpolant()]);
-    }
-  }
-  return manifest;
-}
-
 let castDownload = null, castPromise = null;
 // Adds the default pedestrian cast once its download finishes. Resolves with the number of rigs added (0 when
 // the cast is unavailable or already part of the boot load).
@@ -817,191 +771,6 @@ async function loadTrees() {
   const size = box.getSize(new THREE.Vector3());
   const half = Math.max(size.x, size.z, size.y) / 2 * 1.02;
   A.tree = { parts, size, half, cy: size.y / 2, imp, bush };
-}
-
-// Bake a posed avatar into static meshes (for drivers / passengers sitting in open vehicles).
-function bakePose(tpl, clip, t) {
-  const root = SkeletonUtils.clone(tpl.root), mx = new THREE.AnimationMixer(root);
-  const driving = clip === 'drive';
-  mx.clipAction(tpl.clips[driving ? 'sitC' : clip] || tpl.clips.sitC || tpl.clips.idle).play(); mx.setTime(t); root.updateMatrixWorld(true);
-  const out = [], v = new THREE.Vector3(), hips = new THREE.Vector3();
-  const bones = getBones(root);
-  bones.Hips?.getWorldPosition(hips);
-  if (driving) {
-    const goal = new THREE.Vector3(), pole = new THREE.Vector3();
-    for (const [name, side] of [['Left', 1], ['Right', -1]]) {
-      goal.copy(hips).add(new THREE.Vector3(side * 0.19, 0.25, 0.42));   // hands at nine and three on the rim, not at chest height
-      reach(bones[name + 'Arm'], bones[name + 'ForeArm'], bones[name + 'Hand'], goal, pole.set(side * 0.45, -1, -0.18));
-    }
-  }
-  root.traverse((o) => {
-    if (!o.isSkinnedMesh) return;
-    o.skeleton.update();
-    const g = o.geometry.clone(), pos = g.attributes.position;
-    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); o.applyBoneTransform(i, v); pos.setXYZ(i, v.x, v.y, v.z); }
-    if (tpl.portrait) g.setAttribute('faceRest',o.geometry.attributes.position);
-    for (const k of ['skinIndex', 'skinWeight']) g.deleteAttribute(k);
-    g.applyMatrix4(o.matrixWorld).translate(-hips.x, -hips.y, -hips.z); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, o.material); m.name = 'rider'; out.push(m);
-  });
-  return out;
-}
-// A figure frozen in one frame of a clip as a single static geometry (position + normal only): metres,
-// feet at y = 0, facing +z. Monuments cast it in bronze. `hand` is the right hand's position in that frame.
-export function statueFigure(who = 1, clip = 'walk', t = 0.32) {
-  const tpl = A.people?.[who]; if (!tpl) return null;
-  const root = SkeletonUtils.clone(tpl.root), mx = new THREE.AnimationMixer(root);
-  mx.clipAction(tpl.clips[clip] || tpl.clips.idle).play(); mx.setTime(t); root.updateMatrixWorld(true);
-  const parts = [], v = new THREE.Vector3();
-  root.traverse((o) => {
-    if (!o.isSkinnedMesh) return;
-    o.skeleton.update();
-    const src = o.geometry, n = src.attributes.position.count, pos = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { o.getVertexPosition(i, v); v.applyMatrix4(o.matrixWorld); pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z; }
-    let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    if (src.index) g.setIndex(src.index);
-    g = g.toNonIndexed(); g.computeVertexNormals(); parts.push(g);
-  });
-  if (!parts.length) return null;
-  const geo = mergeGeometries(parts, false); geo.computeBoundingBox();
-  const bb = geo.boundingBox, hand = new THREE.Vector3();
-  const bones = getBones(root); bones.RightHand?.getWorldPosition(hand);
-  geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
-  hand.x -= (bb.min.x + bb.max.x) / 2; hand.y -= bb.min.y; hand.z -= (bb.min.z + bb.max.z) / 2;
-  return { geo, hand, height: bb.max.y - bb.min.y };
-}
-// Shared baked poses keep seated drivers and families inexpensive to instance.
-export function seatedPerson(who, pose = 'sitC') {
-  const tpl = who === HERO.name ? A.hero : A.people[who];
-  const poses = tpl.seated ||= new Map();
-  if (!poses.has(pose)) poses.set(pose, bakePose(tpl, pose, CAR_SEATED_TIME));
-  return poses.get(pose);
-}
-
-// Thar's windscreen ends near +0.54 m. The occupant must sit aft of it
-// even when the arm extends or the vehicle is viewed from its front quarter.
-const THAR_CABIN = { front: -0.23, rear: -1.05, roof: 1.76, fore: 0.49, aft: -1.56, side: 0.71, hip: 0.94 };
-// The 5-door Roxx is the Thar stretched 0.40 m behind the B-pillar.
-const ROXX_CABIN = { ...THAR_CABIN, rear: -1.45, aft: -1.96 };
-const poseBoxes = new WeakMap();
-
-function fitSeat(seat, cabin) {
-  const meshes = seatedPerson(seat.who, seat.driver ? 'drive' : 'sitC');
-  let box = poseBoxes.get(meshes);
-  if (!box) {
-    box = new THREE.Box3();
-    for (const { geometry } of meshes) { geometry.computeBoundingBox(); box.union(geometry.boundingBox); }
-    poseBoxes.set(meshes, box);
-  }
-  const s = seat.scale;
-  seat.x = THREE.MathUtils.clamp(seat.x, -cabin.side - box.min.x * s, cabin.side - box.max.x * s);
-  seat.y = Math.min(seat.y, cabin.roof - 0.035 - box.max.y * s);
-  seat.z = THREE.MathUtils.clamp(seat.z, cabin.aft - box.min.z * s, cabin.fore - box.max.z * s);
-  return seat;
-}
-
-// A traffic bike's rider is modelled into the bike (near batch and close-up model both draw that mesh), so
-// the bike's variant fixes who rides it. This is the one identity record for that person: whoever gets off,
-// is pulled off or stands up from the bike is this template, wearing this helmet, never a stand-in.
-// Motorbike_02 is the scooter (red as authored, any scooter colour in traffic) ridden by a woman in a peach saree
-// and red helmet; Motorbike_03 the
-// motorcycle ridden by a man in a white kurta and a sand-coloured helmet.
-const BIKE_RIDERS = { Pulsar150: { who: 3, helmet: 0x202125 }, Classic350: { who: 5, helmet: 0x443427 }, Motorbike_02: { who: 2, helmet: 0xb4302a }, Motorbike_03: { who: 1, helmet: 0xc8ad6e } };
-export const bikeRider = (variant) => BIKE_RIDERS[variant] || { who: 1, helmet: 0x2a2a2a };
-
-// An open-face helmet on an avatar's head bone, placed from the template's rest pose (so it sits right
-// whatever pose the avatar is in when it is put on) and sized in metres whatever the rig's bone scale.
-let helmetGeo, helmetTrim;
-function buildHelmet() {
-  // Extend the shell behind the ears, opening the front above the brow.
-  const shell = new THREE.SphereGeometry(1, 32, 16);
-  const points = shell.attributes.position, rim = [];
-  for (let i = 0; i < points.count; i++) {
-    const az = i % 33 * Math.PI / 16;
-    const front = THREE.MathUtils.smoothstep(Math.sin(az), .16, .65);
-    const angle = Math.floor(i / 33) / 16 * (2.48 - .8 * front);
-    const x = -.97*Math.cos(az)*Math.sin(angle), y = Math.cos(angle), z = 1.09*Math.sin(az)*Math.sin(angle);
-    points.setXYZ(i,x,y,z);
-    if (i >= 528 && i < 560) rim.push(new THREE.Vector3(x,y,z));
-  }
-  shell.computeVertexNormals();
-  helmetGeo = shell;
-  const edge = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rim,true), 64, .033, 6, true);
-  const pivot = new THREE.CylinderGeometry(.115,.115,.075,12).rotateZ(Math.PI/2);
-  helmetTrim = new THREE.Mesh(mergeGeometries([edge,pivot.clone().translate(.965,-.04,.1),pivot.translate(-.965,-.04,.1)]),
-    new THREE.MeshStandardMaterial({ color:0x5e6167, roughness:.42, metalness:.45 }));
-}
-const helmetMats = new Map(), helmetFits = new WeakMap();
-const headBone = (root) => { let head = null; root.traverse((o) => { if (!head && o.isBone && /head/i.test(o.name) && !/top|end/i.test(o.name)) head = o; }); return head; };
-function helmetFit(tpl) {
-  if (helmetFits.has(tpl)) return helmetFits.get(tpl);
-  const head = headBone(tpl.root);
-  let fit = null;
-  if (head) {
-    tpl.root.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(tpl.root), at = head.getWorldPosition(new THREE.Vector3());
-    // centred between the head bone and the crown, a touch forward
-    const world = new THREE.Matrix4().compose(new THREE.Vector3(at.x, (at.y + box.max.y) / 2 + 0.026, at.z + 0.004), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
-    const local = head.matrixWorld.clone().invert().multiply(world);
-    fit = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() };
-    local.decompose(fit.position, fit.quaternion, fit.scale);
-    fit.r = Math.min(0.135, Math.max(0.11, (box.max.y - at.y) * 0.72));
-  }
-  helmetFits.set(tpl, fit);
-  return fit;
-}
-export function wearHelmet(avatar, color) {
-  const head = headBone(avatar.root), fit = helmetFit(avatar.tpl);
-  if (!head || !fit) return null;
-  if (!helmetGeo) buildHelmet();
-  if (!helmetMats.has(color)) helmetMats.set(color, new THREE.MeshStandardMaterial({ color, roughness: 0.32, metalness: 0.05 }));
-  const mesh = new THREE.Mesh(helmetGeo, helmetMats.get(color));
-  mesh.add(helmetTrim.clone());
-  mesh.name = 'helmet'; mesh.castShadow = true;
-  mesh.position.copy(fit.position); mesh.quaternion.copy(fit.quaternion); mesh.scale.copy(fit.scale).multiplyScalar(fit.r);
-  head.add(mesh);
-  mesh.userData.avatar = avatar;
-  return mesh;
-}
-
-export function occupants(variant, type, dims, seed, player = false) {
-  if (type === 'bike') return [];
-  const men = [0, 1, 3, 5, 6];
-  const driver = player ? HERO.name : men[seed % men.length];
-  const w = dims.W, h = dims.H, l = dims.L;
-  const seat = (x, y, z, who, scale = 1, driver = false) => ({ x, y, z, who, scale, driver });
-  if (type === 'auto') {
-    const electric = variant === 'Erick';
-    const cabin = { side: electric ? 0.48 : 0.56, roof: electric ? 1.69 : 1.55, fore: electric ? 0.99 : 0.92, aft: -1.06 };
-    const seats = [seat(0, electric ? 0.83 : 0.74, electric ? 0.41 : 0.32, driver, 0.91, true)];
-    if (seed % 5 !== 0) seats.push(seat(0.23, 0.79, -0.49, seed % 2 ? 2 : 4, 0.90));
-    if (seed % 3 === 0) seats.push(seat(-0.23, 0.79, -0.53, (seed + 1) % 7, 0.90));
-    return seats.map((s) => fitSeat(s, cabin));
-  }
-  if (type === 'bus' || type === 'truck') {
-    const cabin = { roof: h * (type === 'bus' ? 0.78 : 0.94), side: w * 0.34, fore: l * 0.46, aft: type === 'bus' ? -l * 0.46 : l * 0.25 };
-    const seats = [seat(-w * 0.22, h * (type === 'bus' ? 0.54 : 0.61), l / 2 - 1.05, driver, 0.98, true)];
-    if (type === 'bus') {
-      for (let i = 0; i < 7; i++) {
-        if ((seed + i * 13) % 5 < 2) continue;
-        seats.push(seat(w * (i % 2 ? -0.26 : 0.26), h * 0.51, l * 0.26 - i * l * 0.1, (seed + i) % AVATARS.length, 0.96));
-      }
-    }
-    return seats.map((s) => fitSeat(s, cabin));
-  }
-  const classic = variant === SCORPIO_S11;
-  const cabin = classic ? SCORPIO_S11_CABIN : variant === 'Fortuner' ? FORTUNER_CABIN : variant === 'Thar' ? THAR_CABIN : variant === 'Roxx' ? ROXX_CABIN : {
-    front: -l * 0.045, rear: -l * 0.25, roof: h * 0.91, fore: l * 0.14,
-    aft: -l * 0.34, side: w * 0.35, hip: h * 0.46,
-  };
-  const seatX = classic ? .40 : cabin.seatX ?? w * .21;
-  const seats = [seat(-seatX, cabin.hip, cabin.front, driver, 0.92, true)];
-  if (seed % 5 < 3) seats.push(seat(seatX, cabin.hip, cabin.front, seed % 2 ? 4 : 2, 0.91));
-  if (seed % 5 === 1 || seed % 5 === 2) {
-    seats.push(seat(w * 0.19, cabin.hip - 0.03, cabin.rear, (seed + 1) % 7, 0.91));
-    if (seed % 5 === 2) seats.push(seat(-w * 0.19, cabin.hip - 0.03, cabin.rear, (seed + 3) % 7, 0.89));
-  }
-  return seats.map((s) => fitSeat(s, cabin));
 }
 
 export function loadPatnaModule(name) {

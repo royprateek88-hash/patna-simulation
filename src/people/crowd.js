@@ -1,3 +1,4 @@
+import { updateCrowdWeather } from './crowd-weather.js';
 import * as THREE from 'three';
 import { selectAppearance } from '../pedestrians/cast.js';
 import * as C from '../core/config.js';
@@ -1240,115 +1241,7 @@ export class Crowd {
   }
   hide(p) { p.away = true; p.leaving = false; this.freeShelter(p); if (p.v0 !== undefined) { p.v = p.v0; p.v0 = undefined; } p.mode = 'stand'; p.path.length = 0; p.umbO = 0; p.coverO = 0; }
   envTick(dt, focus, camera) {
-    if (camera) {
-      const ncx = camera.position.x, ncz = camera.position.z;
-      if (this._cx !== undefined && Math.hypot(ncx - this._cx, ncz - this._cz) > 60) this._settleTicks = 0;
-      else this._settleTicks = (this._settleTicks || 0) + 1;
-      this._cx = ncx; this._cz = ncz;
-      this._dir = camera.getWorldDirection(this._dir ||= new THREE.Vector3());
-      this._flat = Math.hypot(this._dir.x, this._dir.z);
-      this._camTicks = (this._camTicks || 0) + 1;
-      if (this._camTicks > 4) this._camReady = true;
-    }
-    const E = this.env; if (!E) return;
-    this.envT = (this.envT || 0) - dt;
-    if (this.envFresh) { this.envFresh = false; this.envT = 0; }   // a chunk was just spawned: decide its people now
-    if (this.envT > 0) return;
-    this.envT = 0.4;
-    const cx = this._cx ?? camera.position.x, cz = this._cz ?? camera.position.z;
-    const dir = this._dir ?? camera.getWorldDirection(this._dir ||= new THREE.Vector3()), flat = this._flat ?? Math.hypot(dir.x, dir.z);
-    // weather states with hysteresis
-    this.raining = this.raining ? E.rain > 0.1 : E.rain > 0.22;
-    this.hot = this.hot ? E.heat > 0.3 : E.heat > 0.55;
-    const mix = this.hourMix(E.hour), crowd = Math.max(0, Math.min(1, E.crowd));
-    // a few chai / sattu thelas open at dawn for the walkers (the rest open from 16:00)
-    const hb = (a0, a1, b1, b0) => { const h = E.hour; return h < a0 || h > b0 ? 0 : h < a1 ? THREE.MathUtils.smoothstep(h, a0, a1) : h <= b1 ? 1 : 1 - THREE.MathUtils.smoothstep(h, b1, b0); };
-    const openOf = () => Math.max(E.open, 0.2 * hb(5, 5.6, 9, 10), 0.08 * hb(10, 10.5, 15.5, 16));
-    const businessHours = hb(5.5, 7.5, 20.5, 23) * (1 - 0.65 * E.rain);
-    const thrOf = (p) => {
-      const k = this.kindOf(p);
-      // Pavement traffic modulates by street busyness & daily commercial hours.
-      if (p.ar === 'sidewalk') {
-        const busy = p.busy ?? 0.72;
-        return k === 'keeper' ? Math.max(openOf(), 0.92 * businessHours)
-          : k === 'stall' ? Math.min(1, (0.65 + 0.40 * busy) * businessHours)
-          : Math.min(1, Math.max(crowd * (0.45 + 0.55 * mix.walker), 0.78 * businessHours) * (0.72 + 0.35 * busy));
-      }
-      if (k === 'keeper') return openOf();
-      // customers only at an open thela, more of them the busier it is
-      if (k === 'stall') return p.keeper && p.keeper.away ? 0 : Math.min(1, crowd * 1.3) * (p.keeper ? 1 : E.open);
-      return crowd * (mix[k] ?? 1);
-    };
-    const keepOf = (p) => { const q = p.zone === 'follow' && p.lead ? p.lead : p; if (q.G) return q.G.keep ??= this.hashOf(q.G.mem[0], 1); return q.keep ??= this.hashOf(q, 1); };
-    let changed = false;
-    const all = this.people.concat(this.away);
-    for (const p of all) {
-      const near = Math.abs(p.x - focus.x) < 240 && Math.abs(p.z - focus.z) < 240;
-      // followers go wherever their lead goes
-      if (p.zone === 'follow' && p.lead) {
-        if (p.lead.away && !p.away) { this.hide(p); changed = true; }
-        else if (!p.lead.away && p.away) { p.away = false; p.x = p.lead.x + 0.6; p.z = p.lead.z; p.y = p.lead.y; p.mode = p.lead.mode === 'sit' ? 'sit' : 'follow'; changed = true; }
-        continue;
-      }
-      if (p.exDriver || p.zone === 'road') continue;
-      const want = keepOf(p) < thrOf(p);
-      // first look at a person (just spawned, out of view or at load): unwanted ones never appear at all
-      if (!p.envSeen) { p.envSeen = true; if (!want && !p.away) { this.hide(p); changed = true; continue; } }
-      if (p.away) {
-        if (want && !this.visibleTo(p, cx, cz, dir, flat)) { p.away = false; p.mode = p.G ? (p.G.sit ? 'sit' : 'stand') : 'stand'; p.timer = rr(1, 6); changed = true; }
-        continue;
-      }
-      if (!want && !p.leaving) {
-        if (!near || !this.visibleTo(p, cx, cz, dir, flat)) { this.hide(p); changed = true; continue; }
-        if (this.canAct(p)) this.startLeave(p, cx, cz, this.raining && p.rs === 'run');
-      } else if (p.leaving) {
-        const d = Math.hypot(p.x - cx, p.z - cz);
-        if (want && !this.raining) { p.leaving = false; if (p.v0 !== undefined) { p.v = p.v0; p.v0 = undefined; } p.path.length = 0; p.mode = 'stand'; p.timer = rr(0.5, 3); }
-        else if ((d > 50 && !this.visibleTo(p, cx, cz, dir, flat)) || d > 140) { this.hide(p); changed = true; }
-        continue;
-      }
-      if (!near) continue;
-      // ---- rain: umbrella / shelter / run ----
-      p.rs ??= p.zone === 'kid' ? 'run' : (h => h < 0.32 ? 'umb' : h < 0.64 ? 'cover' : 'run')(this.hashOf(p, 11));
-      const kind = this.kindOf(p);
-      // on the way to a shelter but hemmed in by the people already there: close enough is sheltered;
-      // properly stuck: try somewhere else
-      if (p.shelter && !p.inShelter && p.mode === 'walk') {
-        const moved = Math.abs(p.x - (p.lx ?? 0)) + Math.abs(p.z - (p.lz ?? 0)); p.lx = p.x; p.lz = p.z;
-        p.stuckT = moved < 0.25 ? (p.stuckT || 0) + 0.4 : 0;
-        const d = Math.hypot(p.shelter.x - p.x, p.shelter.z - p.z);
-        if (p.stuckT > 1.6 && d < 4.5) { p.path.length = 0; p.inShelter = true; if (p.v0 !== undefined) p.v = p.v0; p.mode = 'stand'; p.timer = 1e9; p.look = p.shelter.yaw + (this.hashOf(p, 7) - 0.5) * 1.2; p.stuckT = 0; }
-        else if (p.stuckT > 6) { const s = p.shelter; this.freeShelter(p); s.used = s.cap; p.stuckT = 0; p.mode = 'stand'; p.timer = 0.5; }
-      }
-      if (this.raining) {
-        if (kind === 'keeper' || kind === 'stall') { p.inShelter = true; continue; }   // already under the canopy
-        if (p.rs === 'umb') { p.umb = true; continue; }
-        if (!p.shelter && this.canAct(p)) {
-          const s = this.findShelter(p);
-          if (s) {
-            s.used++; p.shelter = s; p.inShelter = false; p.v0 ??= p.v; p.v = p.rs === 'run' ? 3.3 : 1.95;
-            if (p.mode === 'sit') { p.mode = 'stand'; p.y = this.layout ? this.layout.standY(p) : this.world.heightAt(p.x, p.z); }
-            p.mode = 'walk'; p.path = []; p.after = null; p.chat = false; p.phone = 0; this.decide(p);
-          } else this.startLeave(p, cx, cz, p.rs === 'run');
-        }
-        continue;
-      }
-      // the midday sun: the umbrella people open them as sunshades
-      p.umb = this.hot && p.rs === 'umb' && kind !== 'keeper' && kind !== 'stall' && kind !== 'jog' && !p.shelter;
-      if ((kind === 'keeper' || kind === 'stall') && !p.shelter) p.inShelter = false;
-      // ---- heat: many move into the shade (thela canopies, under the flyovers) ----
-      if (this.hot && !p.shelter && !p.umb && kind !== 'keeper' && kind !== 'stall' && kind !== 'jog' && this.hashOf(p, 13) < 0.65 && this.canAct(p) && p.mode !== 'sit') {
-        const s = this.findShelter(p);
-        if (s) { s.used++; p.shelter = s; p.shade = true; p.mode = 'walk'; p.path = []; this.decide(p); }
-        continue;
-      }
-      // ---- the rain has stopped / the sun is lower: back out, one by one ----
-      if (p.shelter && (!p.shade || !this.hot)) {
-        p.relT = (p.relT ?? rr(0.5, 9)) - 0.4;
-        if (p.relT <= 0) { p.relT = undefined; this.freeShelter(p); p.shade = false; if (p.v0 !== undefined) { p.v = p.v0; p.v0 = undefined; } p.mode = 'stand'; p.timer = rr(0.2, 2); p.act = 'idle'; }
-      }
-    }
-    if (changed) { this.people = all.filter((p) => !p.away); this.away = all.filter((p) => p.away); }
+    updateCrowdWeather(this, dt, focus, camera, rr);
   }
   writeUmbrellas(cx, cz) {
     const sh = this.umbShaft, ca = this.umbCanopy, o = this._o, col = this._ucol ||= new THREE.Color();

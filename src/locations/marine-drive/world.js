@@ -1,14 +1,15 @@
+import { installZones } from './zones.js';
 import { registerPoles } from '../../world/streetlight-impact.js';
 import { deckStrips, deckClearance } from '../../realmap/deck-clearance.js';
 import { circleFootprint, circleOBB } from '../../core/collision.js';
 import { cityMedians } from '../../realmap/city-medians.js';
 import { marketSpawn } from '../../realmap/market.js';
-import { drawPatrolMarkers } from '../../ui/hud.js';
+import { installMinimap } from './minimap.js';
 import { isUnifiedCity } from '../geography.js';
 import { cityTransform } from '../patna-junction/geo.js';
 import { templePlazaContains, forecourtContains, templeTrees, autoStandLoop } from '../patna-junction/forecourt.js';
 import { DistrictOverview } from '../../stream/district-overview.js';
-import { maidanOutline, maidanOpen, maidanContains, patchOverview, GOLGHAR_PARK, inGolgharPark } from '../../realmap/landmark-patch.js';
+import { maidanOutline, maidanOpen, patchOverview, GOLGHAR_PARK, inGolgharPark } from '../../realmap/landmark-patch.js';
 import { StreetTiles } from '../../stream/street-tiles.js';
 import { buildingWater, clearWaterBoxes, floodplainMask } from '../../realmap/building-water.js';
 // Real-scale JP Ganga Path world (location "marine-drive", src/locations/marine-drive/index.js). Built from OpenStreetMap (assets/osm/, see tools/osm/).
@@ -16,24 +17,22 @@ import { buildingWater, clearWaterBoxes, floodplainMask } from '../../realmap/bu
 //   addOBB, near, grid, obbs, circles, parked, lampPos, stallSpots, deckAt, heightAt, groundAt,
 //   setNight, setLight, update, treeFocus, updateScenery
 // plus real-map extras: bounds, offRoad, zoneAt, spawn, resetPose, drawMinimap, lanePaths, osm.
-import { WET_MASK } from '../../render/screen-effects.js';
 import * as THREE from 'three';
 import { A, pbrTop } from '../../core/assets.js';
 import { Avatar } from '../../people/people.js';
 import * as TX from '../../core/tex.js';
 import { rng } from '../../core/geo.js';
 import { waveMaterial } from '../../env/city-life.js';
-import { loadCorridorData, loadOSM, Carriageway, RoadIndex, Land, EMB, GROUND, CW_IN, CW_OUT, PARAPET, LANES, ring, linkStreetKey } from '../../realmap/data.js';
-import { Tiles, Streamer, lampSurface } from '../../realmap/batch.js';
+import { loadCorridorData, loadOSM, Carriageway, RoadIndex, Land, WATER_Y, EMB, GROUND, CW_IN, CW_OUT, PARAPET, LANES, ring, linkStreetKey } from '../../realmap/data.js';
+import { Tiles, Streamer } from '../../realmap/batch.js';
 import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets, buildMedianShrubs, roadStudPoints, buildIslandDressing } from '../../realmap/road.js';
 import { buildAtalMedian } from '../../realmap/atal-median.js';
 import * as RX from '../../realmap/road-look.js';   // [rx-road]
 import { buildRealBridges } from '../../realmap/bridges-real.js';   // real-roads
 import { decodeBuildings, decodeStreets, buildStreets, buildStreetSurface, infill, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid, insideFootprint, shopTextures } from '../../realmap/city.js';
-import { Terrain, landTexture, buildWater, buildGhats, ghatHeight, terrainMaterial, riverSeam, terrainGrass } from '../../realmap/terrain.js';
+import { Terrain, buildWater, terrainMaterial, riverSeam, terrainGrass } from '../../realmap/terrain.js';
 import { groundSet, soilMaterial, soilGrass, stoneTextures } from '../../render/ground-pbr.js';   // [rx-ground]
 import { buildGroundDetail } from '../../realmap/ground-detail.js';   // [rx-ground]
-import { WATER_Y } from '../../realmap/data.js';   // [rx-ground]
 import { LEVEL_MAX, waterY } from '../../env/wet.js';
 import { buildLanePaths, cityTrafficRoutes } from '../../realmap/lanes.js';
 import { atalDriveLane, baileyRoad, cityStreetActivity } from '../../realmap/bailey-road.js';
@@ -41,7 +40,6 @@ import { coverTrees } from '../../realmap/settlement-cover.js';
 import { buildTrees, preloadTrees } from '../../realmap/trees.js';
 import { rippleTexture } from '../../world/river.js';
 import { naavMaterial } from '../../world/patna-props.js';
-import { roadPatina } from '../../render/scene-detail.js';
 import { buildLinks, linkAsphaltLift, roundaboutIslands, vehicleLink } from '../../realmap/links.js';
 import { promenadeAt } from '../../realmap/promenade.js';
 import { nearGate } from '../../realmap/maidan.js';
@@ -326,7 +324,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const biscomaunSite = (x,z) => Math.abs(x+314.5)<22 && Math.abs(z-122)<23;
   tanks = tanks.filter(([x,,z]) => !biscomaunSite(x,z));
   signs = signs.filter(({x,z}) => !biscomaunSite(x,z));
-  const tankMesh = add(buildTanks(tanks));
+  add(buildTanks(tanks));
   // The custom frontages carry their own signs on the actual fascia.
   signs = signs.filter(({p}) => !/^(Mona Cinema|Regent Fun Cinemas|Khadi Mall|The Panache|Hotel Maurya Patna|Udyog Bhavan)$/i.test(p?.n));
   const signMeshes = buildSignMeshes(signs);
@@ -919,50 +917,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   for (const [mx, , mz] of golambars.masts) W.addOBB(mx, mz, 0.8, 0.8, 0);   // the high-mast plinth
 
   // ---------- zones: real ghats and neighbourhoods ----------
-  const places = osm.poi.places.filter((p) => /suburb|neighbourhood|quarter|locality/.test(p.k));
-  const ghatNames = river.zones;   // [real-river] OSM ghats + the known ones missing from the extract
-  // well-known landmarks name the area around them (markets, maidans, hospitals, colleges)
-  const landmarks = osm.poi.pois.filter((p) => /market|maidan|chowk|hospital|college|university|park|stadium|mandir|masjid|gurudwara|church|museum|court|secretariat|bhawan|bhavan|golambar|\bmor\b|club/i.test(p.n) && p.n.length < 34);
-  // the named street under the player (Bailey Road, Ashok Rajpath, Fraser Road...): 40 m cells of segments,
-  // sticky while still on it so a cross street at a junction does not flicker the banner
-  const ROAD_W = STREET_WIDTHS, roadGrid = new Map(), rk = (a, b) => a * 100003 + b;
-  for (const st of streets) {
-    if (!st.name || st.cls > 4 || (st.cls>1 && st.br) || /ganga path|marine drive/i.test(st.name)) continue;
-    const name = st.name.replace(/\s*\(.*?\)/g, '').replace(/\s+(flyover|underpass)$/i, '').trim(), half = (st.w || ROAD_W[st.cls]) / 2;
-    for (let i = 0; i + 1 < st.pts.length; i++) {
-      const [ax, az] = st.pts[i], [bx, bz] = st.pts[i + 1], seg = { ax, az, bx, bz, name, half };
-      for (let gx = Math.floor(Math.min(ax, bx) / 40); gx <= Math.floor(Math.max(ax, bx) / 40); gx++)
-        for (let gz = Math.floor(Math.min(az, bz) / 40); gz <= Math.floor(Math.max(az, bz) / 40); gz++) { const k = rk(gx, gz); if (!roadGrid.has(k)) roadGrid.set(k, []); roadGrid.get(k).push(seg); }
-    }
-  }
-  const segDist = (s, x, z) => { const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2)); return Math.hypot(x - s.ax - dx * t, z - s.az - dz * t); };
-  let onRoad = null;
-  const roadAt = (x, z) => {
-    let best = null, bd = Infinity, keep = false;
-    for (let gx = Math.floor(x / 40) - 1; gx <= Math.floor(x / 40) + 1; gx++) for (let gz = Math.floor(z / 40) - 1; gz <= Math.floor(z / 40) + 1; gz++)
-      for (const sg of roadGrid.get(rk(gx, gz)) || []) {
-        const d = segDist(sg, x, z);
-        if (sg.name === onRoad && d < sg.half + 9) keep = true;
-        if (d < sg.half + 3 && d < bd) { bd = d; best = sg.name; }
-      }
-    return (onRoad = keep ? onRoad : best);
-  };
-  W.zoneAt = (z, x) => {
-    if (maidanContains(maidanRing,x,z)) return "Gandhi Maidan";
-    const landmark=W.landmarkAt?.(x,z);
-    if (landmark) return landmark.n;
-    let gb = null, gd = 420;
-    for (const g of ghatNames) { const d = Math.hypot(g.x - x, g.z - z); if (d < gd) { gd = d; gb = g; } }
-    if (gb) return gb.n;
-    let lb = null, ld = 450;
-    for (const p of landmarks) { const d = Math.hypot(p.x - x, p.z - z); if (d < ld) { ld = d; lb = p; } }
-    const road = roadAt(x, z);
-    if (road) return lb && ld < 260 ? `${road} · ${lb.n}` : road;
-    if (lb) return lb.n;
-    let pb = null, pd = 2600;
-    for (const p of places) { const d = Math.hypot(p.x - x, p.z - z); if (d < pd && (!(p.street || p.anchor) || d<650)) { pd = d; pb = p; } }
-    return pb ? pb.n : index.about(x, z) > 1500 ? 'Patna' : 'JP Ganga Path';
-  };
+  const { places, ghatNames } = installZones(W, { osm, river, streets, maidanRing, index });
 
   // ---------- spawning ----------
   const findNamed = (name) => {
@@ -1108,99 +1063,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     W.cityStreetActivity.routes.push(autoStandLoop(cityTransform, GROUND));
   }
 
-  // ---------- minimap ----------
-  const mapCanvas = document.createElement('canvas');
-  {
-    // land raster as an image whose pixel x axis = world x (north) and y axis = world z (east)
-    const Lw = osm.land.w, Lh = osm.land.h, src = osm.land.img.data;
-    mapCanvas.width = Lh; mapCanvas.height = Lw;
-    const g = mapCanvas.getContext('2d'), id = g.createImageData(Lh, Lw);
-    const COLS = [[43, 43, 48], [22, 56, 74], [120, 108, 82], [44, 64, 44], [47, 90, 44], [70, 96, 52], [52, 70, 44], [56, 56, 60], [46, 62, 46]];
-    for (let r = 0; r < Lh; r++) for (let cI = 0; cI < Lw; cI++) {
-      const cls = src[r * Lw + cI], col = COLS[cls] || COLS[0];
-      const px = Lh - 1 - r, py = cI, o = (py * Lh + px) * 4;
-      id.data[o] = col[0]; id.data[o + 1] = col[1]; id.data[o + 2] = col[2]; id.data[o + 3] = 255;
-    }
-    g.putImageData(id, 0, 0);
-    river.paintMinimap(g, osm.land);   // [real-river]
-  }
-  const bGrid = new SpatialGrid(100);
-  for (const b of allB) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of b.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } bGrid.addBox(x0, z0, x1, z1, b); }
-  const sGrid = new SpatialGrid(100);
-  for (const s of streets) for (let i = 0; i + 1 < s.pts.length; i++) { const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1]; sGrid.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz, streetWidth(s)]); }
-  const mappedRoads = new SpatialGrid(100);
-  for (const l of [...links, ...RB.decks]) for (let i = 1; i < l.p.length; i++) {
-    const [ax, az] = l.p[i - 1], [bx, bz] = l.p[i];
-    mappedRoads.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz, l.hw * 2]);
-  }
-  const mapByWidth = new Map(), mapSeen = new Set(), mapQuery = {};
-  W.drawMinimap = (g, S, px, pz, heading, traffic, parked) => {
-    const sc = 0.6;
-    g.save(); g.clearRect(0, 0, S, S);
-    g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2); g.clip();
-    g.fillStyle = '#2b2b30'; g.fillRect(0, 0, S, S);
-    g.translate(S / 2, S / 2); g.rotate(heading); g.scale(-sc, -sc); g.translate(-px, -pz);
-    g.imageSmoothingEnabled = true;
-    g.drawImage(mapCanvas, osm.land.x0, osm.land.z0, osm.land.x1 - osm.land.x0, osm.land.z1 - osm.land.z0);
-    // one path per street width and one for all buildings: a stroke or fill per segment was most of the cost
-    const reach = S / 2 / sc + 14;
-    g.strokeStyle = '#4a4a50'; g.lineCap = 'round';
-    for (const list of mapByWidth.values()) list.length = 0;
-    mapSeen.clear();
-    for (const seg of sGrid.around(px, pz, reach, mapSeen)) {
-      if (!mapByWidth.has(seg[4])) mapByWidth.set(seg[4], []);
-      mapByWidth.get(seg[4]).push(seg);
-    }
-    mapByWidth.forEach((list, width) => {
-      if (!list.length) return;
-      g.lineWidth = width; g.beginPath();
-      for (const [ax, az, bx, bz] of list) { g.moveTo(ax, az); g.lineTo(bx, bz); }
-      g.stroke();
-    });
-    g.fillStyle = '#3c3a40'; g.beginPath();
-    mapSeen.clear();
-    if (W.overview) {
-      const r = W.overview.records;
-      for (const i of W.overview.near(px,pz,reach,mapSeen)) {
-        g.rect(r[i]/10, r[i+1]/10, (r[i+2]-r[i])/10, (r[i+3]-r[i+1])/10);
-      }
-    }
-    else for (const b of bGrid.around(px, pz, reach, mapSeen)) {
-      const pts = b.pts; g.moveTo(pts[0][0], pts[0][1]);
-      for (let k = 1; k < pts.length; k++) g.lineTo(pts[k][0], pts[k][1]);
-      g.closePath();
-    }
-    g.fill();
-    g.strokeStyle = '#6a6d76'; g.lineWidth = CW_OUT - CW_IN;
-    for (let ci = 0; ci < cws.length; ci++) {
-      const c = cws[ci], r = index.query(px, pz, 400, ci, mapQuery); if (!r) continue;
-      g.beginPath();
-      for (let i = Math.max(0, r.i - 120), k = 0; i < Math.min(c.n, r.i + 120); i++, k++) { const off = (CW_IN + CW_OUT) / 2; const x = c.x[i] + c.nx[i] * off, z = c.z[i] + c.nz[i] * off; k ? g.lineTo(x, z) : g.moveTo(x, z); }
-      g.stroke();
-    }
-    g.strokeStyle = '#5e6068';
-    mapSeen.clear();
-    for (const [ax, az, bx, bz, width] of mappedRoads.around(px, pz, reach, mapSeen)) {
-      g.lineWidth = width; g.beginPath(); g.moveTo(ax, az); g.lineTo(bx, bz); g.stroke();
-    }
-    g.fillStyle = '#c9ab80'; for (const gz of ghatZones) { g.beginPath(); g.arc(gz.ex, gz.ez, 12, 0, Math.PI * 2); g.fill(); }
-    if (traffic) for (const v of traffic.vehicles) {
-      if (!v.active || Math.abs(v.z - pz) > 320 || Math.abs(v.x - px) > 320) continue;
-      g.fillStyle = v.type === 'bike' ? '#c9d3e0' : v.type === 'bus' || v.type === 'truck' ? '#f0b040' : '#e8e8e8';
-      g.fillRect(v.x - 1, v.z - 2, 2, 4);
-    }
-    g.fillStyle = '#58c4ff'; for (const p of parked || []) g.fillRect(p.x - 1.2, p.z - 2.2, 2.4, 4.4);
-    drawPatrolMarkers(g, traffic?.patrols, traffic?.age);
-    g.restore();
-    g.save(); g.translate(S / 2, S / 2);
-    g.fillStyle = '#ffffff'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
-    g.beginPath(); g.moveTo(0, -9); g.lineTo(6, 7); g.lineTo(0, 3); g.lineTo(-6, 7); g.closePath(); g.fill(); g.stroke();
-    g.restore();
-    // north marker (the Ganga is to the north)
-    g.save(); g.translate(S / 2, S / 2); g.rotate(heading - Math.PI / 2);
-    g.fillStyle = '#7fd0ff'; g.font = 'bold 11px system-ui'; g.textAlign = 'center'; g.fillText('N · GANGA', 0, -S / 2 + 16);
-    g.restore();
-  };
+  installMinimap(W, { osm, river, allB, streets, links, RB, cws, index, ghatZones });
 
   // [rx-ground] near-camera 3D grass, stones, brick bits, leaves and litter (ground-detail.js). The
   // near field asks: ground height, grass share of the ground splat, debris density, how urban the spot is.
