@@ -23,23 +23,36 @@ export const ASSIST = Number.isFinite(assistParam) && assistParam >= 0 ? Math.mi
 // mu tyre friction, inertia (yaw inertia over m*a*b), rollFront share of lateral load transfer on the
 // front axle (more = more understeer), body natural frequency rad/s and damping ratio for the sprung
 // mass, roll and pitch: body angle in rad per m/s2 of filtered acceleration (visual).
+// 6-DOF only: kRoll and kPitch, radii of gyration over track and wheelbase; rollRate, body roll in
+// degrees per g that anti-roll bars bring the springs up to (none: springs alone).
+// Sources. Mass: kerb plus a driver, from maker listings. h is not published for these vehicles: it is an
+// estimate of 0.355 (hatch), 0.365 (crossover, MPV) and 0.375 (ladder-frame SUV) times the published
+// height, which puts the static stability factor T/2h in NHTSA's ranges for those classes (cars about
+// 1.3-1.5, SUVs 1.0-1.3). Three-wheelers are summed by component, also an estimate. kRoll 0.45 and
+// kPitch 0.52 are the class means of NHTSA's measured inertias (Heydinger et al., SAE 1999-01-1336:
+// roll 0.44-0.46 x track, pitch 0.49-0.54 x wheelbase over seven classes); other types are box estimates.
+// rollRate: passenger cars are typically 3-7 deg/g; buses and trucks are left on their springs.
 export const DYN_TYPE = {
-  hatch: { rear: 1.2, mass: 980, h: .53, front: .61, drive: 'F', mu: 1.0, inertia: 1.05, rollFront: .6, body: 9.4, damp: .46, roll: .0088, pitch: .0050 },
-  sedan: { rear: 1.18, mass: 1250, h: .57, front: .59, drive: 'F', mu: 1.0, inertia: 1.1, rollFront: .58, body: 8.6, damp: .44, roll: .0098, pitch: .0056 },
-  suv: { rear: 1.12, mass: 1850, h: .74, front: .54, drive: 'R', mu: .96, inertia: 1.18, rollFront: .56, body: 7.2, damp: .38, roll: .0130, pitch: .0066 },
-  auto: { rear: 1.08, mass: 430, h: .64, front: .36, drive: 'R', mu: .9, inertia: .95, rollFront: .36, body: 8.0, damp: .36, roll: .0140, pitch: .0062 },
-  bus: { rear: 1.2, mass: 9500, h: 1.18, front: .4, drive: 'R', mu: .86, inertia: 1.35, rollFront: .5, body: 5.4, damp: .36, roll: .0112, pitch: .0052 },
-  truck: { rear: 1.2, mass: 8200, h: 1.12, front: .45, drive: 'R', mu: .86, inertia: 1.3, rollFront: .5, body: 5.6, damp: .36, roll: .0112, pitch: .0052 },
+  hatch: { rear: 1.2, mass: 980, h: .54, front: .61, drive: 'F', mu: 1.0, inertia: 1.05, rollFront: .6, body: 9.4, damp: .46, roll: .0088, pitch: .0050, kRoll: .45, kPitch: .52, rollRate: 4.5 },
+  sedan: { rear: 1.18, mass: 1250, h: .58, front: .59, drive: 'F', mu: 1.0, inertia: 1.1, rollFront: .58, body: 8.6, damp: .44, roll: .0098, pitch: .0056, kRoll: .45, kPitch: .52, rollRate: 5 },
+  suv: { rear: 1.12, mass: 1850, h: .70, front: .54, drive: 'R', mu: .96, inertia: 1.18, rollFront: .56, body: 7.2, damp: .38, roll: .0130, pitch: .0066, kRoll: .45, kPitch: .52, rollRate: 6 },
+  // Bajaj RE: 362-398 kg kerb, 2.00 m wheelbase, 1.15 m rear track, 1.70 m tall (maker). h: engine and
+  // frame near 0.4 m, canopy near 1.1 m and the driver near 0.9 m give about 0.60 m (estimate).
+  auto: { rear: 1.08, mass: 430, h: .60, front: .36, drive: 'R', mu: .9, inertia: .95, rollFront: .36, body: 8.0, damp: .36, roll: .0140, pitch: .0062, kRoll: .52, kPitch: .43 },
+  bus: { rear: 1.2, mass: 9500, h: 1.18, front: .4, drive: 'R', mu: .86, inertia: 1.35, rollFront: .5, body: 5.4, damp: .36, roll: .0112, pitch: .0052, kRoll: .45, kPitch: .52 },
+  truck: { rear: 1.2, mass: 8200, h: 1.12, front: .45, drive: 'R', mu: .86, inertia: 1.3, rollFront: .5, body: 5.6, damp: .36, roll: .0112, pitch: .0052, kRoll: .45, kPitch: .52 },
 };
+// h comments give the published height used for the estimate.
 export const DYN_VARIANT = {
-  Swift: { mass: 900 }, Alto: { mass: 760, h: .55 }, Baleno: { mass: 950 },
-  Creta: { mass: 1320, h: .63, roll: .0108 }, Brezza: { mass: 1220, h: .63, roll: .0108 },
-  Ertiga: { mass: 1200, h: .62, roll: .0105 }, Innova: { mass: 1750, h: .68, front: .54, drive: 'R', roll: .0115 },
-  Scorpio: { mass: 1850, h: .78 }, ScorpioS11: { mass: 1800, h: .78 }, Bolero: { mass: 1650, h: .80, mu: .92, roll: .0138 },
-  Thar: { mass: 1700, h: .80, front: .55, mu: .93, roll: .0135, damp: .5, inertia: 1.3 },   // short wheelbase: damped so it rocks less
-  Roxx: { mass: 1950, h: .77 },
-  Fortuner: { mass: 2100, h: .75, front: .53, inertia: 1.22 },
-  Erick: { mass: 380, h: .66, mu: .86 },
+  Swift: { mass: 900 }, Alto: { mass: 760, h: .54 }, Baleno: { mass: 950, h: .53 },   // 1.53, 1.52, 1.50 m
+  Creta: { mass: 1320, h: .60, roll: .0108 }, Brezza: { mass: 1220, h: .62, roll: .0108 },   // 1.635, 1.685 m
+  Ertiga: { mass: 1200, h: .62, roll: .0105 }, Innova: { mass: 1750, h: .66, front: .54, drive: 'R', roll: .0115 },   // 1.69, 1.795 m
+  Scorpio: { mass: 1850, h: .70 }, ScorpioS11: { mass: 1800, h: .75 }, Bolero: { mass: 1650, h: .71, mu: .92, roll: .0138 },   // 1.87, 1.995, 1.88 m
+  Thar: { mass: 1700, h: .69, front: .55, mu: .93, roll: .0135, damp: .5, inertia: 1.3 },   // 1.844 m; short wheelbase: damped so it rocks less
+  Roxx: { mass: 1950, h: .72 },   // 1.923 m
+  Fortuner: { mass: 2100, h: .69, front: .53, inertia: 1.22 },   // 1.835 m
+  // Battery pack under the seat: about 0.60 m with a driver (estimate).
+  Erick: { mass: 380, h: .60, mu: .86, kRoll: .61, kPitch: .42 },
 };
 export const dynamicsFor = (type, variant) => ({ ...(DYN_TYPE[type] || DYN_TYPE.sedan), ...DYN_VARIANT[variant] });
 
