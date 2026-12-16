@@ -257,7 +257,7 @@ function wallRun(variant, deg, speed) {
 // 5. Kerbs, coasting (tools/kerb-bench.mjs prints the full table). Nothing says which car must climb or roll
 // at which speed, only how the outcomes must be ordered and what energy they can have.
 {
-  const { strike } = await import('./kerb-bench.mjs');
+  const { strike, coast } = await import('./kerb-bench.mjs');
   const { LAYOUTS, layoutCar } = await import('./vehicle-layouts.mjs');
   const { tyreOf } = await import('../src/vehicles/kerb-contact.js');
   const g = 9.81,
@@ -276,6 +276,15 @@ function wallRun(variant, deg, speed) {
   };
   for (const model of ['Swift', 'Fortuner', 'Thar', 'Auto', 'Bus'])
     for (const deg of [0, 45, 90]) for (const v of [3, 5, 8, 12, 17]) for (const hk of [0.15, 0.26]) go(model, deg, v, hk);
+  // A driver braking, steering or on the throttle at the kerb, also while a tyre springs off it.
+  for (const model of ['Swift', 'Fortuner', 'Auto', 'Bus'])
+    for (const deg of [0, 45, 90])
+      for (const v of [3, 6, 9, 12, 17])
+        for (const hk of [0.15, 0.2, 0.26])
+          for (const pedals of [{ hand: true }, { brake: 12000 }, { drive: 6000, delta: 0.4 }]) {
+            const r = strike(model, deg, v, hk, { T: 3, pedals: { ...coast, ...pedals } });
+            assert.ok(Number.isFinite(r.end), [model, deg, v, hk, JSON.stringify(pedals)] + ' leaves a finite state');
+          }
   // A lower kerb costs less speed.
   for (const model of ['Swift', 'Fortuner', 'Thar', 'Auto', 'Bus'])
     for (const v of [8, 12]) {

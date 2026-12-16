@@ -413,6 +413,8 @@ export function stepWheel(c, b, p, ctl, h) {
     p.force += j / h;
     return;
   }
+  // A tyre springing away faster than it unfolds pushes on nothing and grips nothing.
+  if (!(j > 0)) return;
   p.load += (j / h) * mass;
   if (!p.force) b.grounded++;
   note(b, m, j);

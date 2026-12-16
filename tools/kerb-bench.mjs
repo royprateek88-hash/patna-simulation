@@ -14,8 +14,8 @@ const G = 9.81,
   flat = { heightAt: () => 0 };
 export const coast = { drive: 0, brake: 0, hand: false, delta: 0, resist: 0.68, grip: 1, grade: 0 };
 
-// One run. `wheel` overrides the wheel radius, `T` the time watched in s.
-export function strike(model, deg, v, hk, { wheel = 0, T = 4, hz = 240, dt = 1 / 60 } = {}) {
+// One run. `wheel` overrides the wheel radius, `T` the time watched in s, `pedals` what the driver does.
+export function strike(model, deg, v, hk, { wheel = 0, T = 4, hz = 240, dt = 1 / 60, pedals = coast } = {}) {
   const a = (deg * Math.PI) / 180,
     c = layoutCar(model, dynamicsFor, { yaw: a }),
     world = { heightAt: (x, z) => (z > 0 ? hk : 0) };
@@ -31,7 +31,7 @@ export function strike(model, deg, v, hk, { wheel = 0, T = 4, hz = 240, dt = 1 /
   const made = energyWatch(c);
   for (let i = 0; i < T / dt; i++) {
     const [vx, vz] = [c.vx, c.vz];
-    advanceRigid(c, world, dt, coast, hz);
+    advanceRigid(c, world, dt, pedals, hz);
     const b = c.rigid;
     c.x += c.vx * dt;
     c.z += c.vz * dt;
