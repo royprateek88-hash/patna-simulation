@@ -1,6 +1,6 @@
 // Tyres, rims and sills against a kerb: any sudden step in the drivable surface, taken as a block with a
-// vertical face and a level top. While a wheel is near one it gets its own mass and moves along its strut
-// against the spring, damper and bump stop of rigid-body.js. Forces and masses here are per kg of vehicle.
+// vertical face between two planes: the road and the top, which may rise on as a bank. While a wheel is near
+// one it gets its own mass and moves along its strut against the spring, damper and bump stop of rigid-body.js. Forces and masses here are per kg of vehicle.
 //
 // Tyre: a torus, radius r, tread half width HALF. Of all directions m square to the kerb line, the contact acts
 // along the one where tyre and block overlap least, so a tall wheel is pushed back and up through its hub, a
@@ -119,8 +119,21 @@ function findEdge(height, x, z, h0, dx, dz) {
   if (l < 1e-3) return null;
   nx /= l;
   nz /= l;
-  return { x: c1.x, z: c1.z, nx, nz, low, top, at: x * nz - z * nx, over: false };
+  // Slopes of road and top, from points 0.12 and 0.3 m away. A side that is no plane that far out counts as level.
+  const plane = (s, h) => {
+    const at = (a, b) => height(c1.x + s * a * nx - b * nz, c1.z + s * a * nz + b * nx),
+      far = at(0.3, 0),
+      out = (far - h) / 0.3,
+      along = (at(0.3, 0.3) - far) / 0.3;
+    return Math.abs(far - h - 2.5 * (at(0.12, 0) - h)) > 0.03 || Math.hypot(out, along) > 1
+      ? { x: 0, z: 0 }
+      : { x: s * out * nx - along * nz, z: s * out * nz + along * nx };
+  };
+  return { x: c1.x, z: c1.z, nx, nz, low, top, road: plane(1, low), bank: plane(-1, top), at: x * nz - z * nx, over: false };
 }
+const lowAt = (e, x, z) => e.low + (x - e.x) * e.road.x + (z - e.z) * e.road.z,
+  topAt = (e, x, z) => e.top + (x - e.x) * e.bank.x + (z - e.z) * e.bank.z;
+const planeAt = (g, x, z) => g.y + (x - g.x) * g.gx + (z - g.z) * g.gz;
 const beyond = (e, x, z) => (x - e.x) * e.nx + (z - e.z) * e.nz;
 
 // Once a tick, before the solver steps: keep, drop or find the edge each wheel deals with, and give a wheel that
@@ -152,10 +165,13 @@ export function watchKerbs(c, b, height, dt) {
       // Steps climbed so far: standing half on a kerb is not standing on a slope (rigid-body.js grade).
       if (d < 0 !== e.over) (e.over = d < 0), (p.rise += d < 0 ? e.top - e.low : e.low - e.top);
       // The sample under the hub is the better height for the side the wheel is on.
-      if (d > 0.02 && Math.abs(p.ground - e.low) < MIN) e.low = p.ground;
-      if (d < -0.02 && Math.abs(p.ground - e.top) < MIN) e.top = p.ground;
+      const off = p.ground - (d > 0 ? lowAt(e, x, z) : topAt(e, x, z)),
+        fits = Math.abs(off) < MIN;
+      if (fits && d > 0.02) e.low += off;
+      if (fits && d < -0.02) e.top += off;
       const shift = Math.abs(x * e.nz - z * e.nx - e.at);
-      if (Math.abs(d) > c.dims.L + 0.3 || e.top - e.low < MIN) e = null;
+      // Where the surface is no longer what the edge says, it ends.
+      if (Math.abs(d) > c.dims.L + 0.3 || e.top - e.low < MIN || (!fits && Math.abs(d) > 0.15)) e = null;
       else if (shift > 0.6) {
         // Follow the kerb: look again across the line, level with the wheel.
         const ax = x + (0.3 - d) * e.nx,
@@ -174,11 +190,27 @@ export function watchKerbs(c, b, height, dt) {
     }
     if (e && e !== p.edge) e.over = beyond(e, x, z) < 0;
     p.edge = e || null;
+    // Open ground under a live wheel: a plane through this tick's sample. A live tyre cannot follow a jump it
+    // did not roll over, so there the massless wheel takes it back.
+    const g = p.plane;
+    p.plane = null;
+    if (p.live && !e) {
+      if (g && Math.abs(p.ground - planeAt(g, x, z)) > 2 * MIN) p.live.done = true;
+      const gx = (height(x + 0.15, z) - height(x - 0.15, z)) / 0.3,
+        gz = (height(x, z + 0.15) - height(x, z - 0.15)) / 0.3,
+        steep = Math.hypot(gx, gz) > 1;
+      p.plane = { x, z, y: p.ground, gx: steep ? 0 : gx, gz: steep ? 0 : gz };
+    } else if (p.live) {
+      const s = beyond(e, x, z) > 0 ? e.road : e.bank;
+      p.plane = { x, z, y: p.ground, gx: s.x, gz: s.z };
+    }
     if (!e) continue;
     b.edge = e;
     busy = true;
     if (!p.live && Math.abs(beyond(e, x, z)) < r + 0.1 + Math.hypot(u, w) * dt) wake(c, b, p);
   }
+  for (const p of b.points) if (p.live?.done) (p.live = null), p.partner?.live && (p.partner.live = null);
+  for (const p of b.points) if (!p.live) p.torque = 1;
   for (const p of b.points) if (p.live) (busy = true), p.partner && !p.partner.live && wake(c, b, p.partner);
   return busy;
 }
@@ -237,10 +269,10 @@ function wheelVelocity(c, b, p, out) {
 // never gives back more than the spring holds, at any stiffness.
 const soft = (f, k, d, closing, inv, h) => Math.max(0, (h * (f + (d + k * h) * closing)) / (1 + h * (d + k * h) * inv));
 
-// Overlap of the tyre and a block corner, least over the directions from the face normal (0) to straight up.
+// Overlap of the tyre and a block corner, least over the directions from the face normal (0) to square to the top (flat).
 let cosine = 0,
   sine = 0;
-function overlap(e, y, d, core, half) {
+function overlap(e, y, d, core, half, flat) {
   const an = axle.x * e.nx + axle.z * e.nz;
   const gap = (a) => {
     cosine = Math.cos(a);
@@ -248,7 +280,7 @@ function overlap(e, y, d, core, half) {
     return d * cosine + y * sine - core * Math.sqrt(Math.max(0, 1 - (an * cosine + axle.y * sine) ** 2)) - half;
   };
   const N = 8,
-    S = Math.PI / 2 / N;
+    S = flat / N;
   let best = -Infinity,
     at = 0;
   for (let i = 0; i <= N; i++) {
@@ -265,7 +297,7 @@ function overlap(e, y, d, core, half) {
   }
   let a = (lo + hi) / 2;
   if (a < 0.002) a = 0;
-  if (a > Math.PI / 2 - 0.002) a = Math.PI / 2;
+  if (a > flat - 0.002) a = flat;
   return { depth: -gap(a), a };
 }
 
@@ -309,7 +341,12 @@ export function stepWheel(c, b, p, ctl, h) {
   }
   hub.set(c.x + rh.x, c.y + b.h + rh.y, c.z + rh.z);
   const d = e ? beyond(e, hub.x, hub.z) : 1,
-    low = e ? e.low : p.ground;
+    // The nearest point of the edge, and the planes on both sides of it.
+    ex = hub.x - d * (e ? e.nx : 0),
+    ez = hub.z - d * (e ? e.nz : 0),
+    g = p.plane,
+    low = e ? (d > 0 ? lowAt(e, hub.x, hub.z) : lowAt(e, ex, ez)) : g ? planeAt(g, hub.x, hub.z) : p.ground,
+    top = e ? topAt(e, ex, ez) : low;
   // Support fades with roll as in rigid-body.js suspend. A bent tyre never stiffens again as the car rights
   // itself, for that would make energy: it starts unbent where it lies (sink) and recovers 0.1 m/s.
   const want = clamp((nb.y - 0.45) / 0.19, 0, 1);
@@ -323,7 +360,7 @@ export function stepWheel(c, b, p, ctl, h) {
   L.bent = false;
   p.force = p.load = 0;
   p.torque = 1;
-  p.ground = e && d < 0 ? e.top : low;
+  p.ground = e && d < 0 ? topAt(e, hub.x, hub.z) : low;
   // A contact along m: pt is set, `bend` what the tyre gives, `pinch` where the rim begins.
   const press = (bend, pinch, level) => {
     rp.set(pt.x - c.x, pt.y - c.y - b.h, pt.z - c.z);
@@ -360,10 +397,11 @@ export function stepWheel(c, b, p, ctl, h) {
   {
     const y = hub.y - low,
       out = Math.min(0, d);
-    m.set(0, 1, 0);
     if (out && y > 0) m.set(e.nx * out, y, e.nz * out).normalize();
+    else if (e) m.set(-e.road.x, 1, -e.road.z).normalize();
+    else m.set(g ? -g.gx : 0, 1, g ? -g.gz : 0).normalize();
     const share = Math.sqrt(Math.max(0, 1 - m.dot(axle) ** 2)),
-      sunk = core * share + t.half - (out ? Math.hypot(out, y) : y);
+      sunk = core * share + t.half - (out ? Math.hypot(out, y) : y * m.y);
     if (again) L.sink = Math.max(0, sunk);
     if (sunk < L.sink) L.sink = Math.max(0, sunk);
     const bend = sunk - L.sink,
@@ -376,7 +414,8 @@ export function stepWheel(c, b, p, ctl, h) {
     }
   }
   if (!e) return;
-  let { depth, a } = overlap(e, hub.y - e.top, d, core, t.half);
+  const square = Math.PI / 2 + Math.atan(e.bank.x * e.nx + e.bank.z * e.nz);
+  let { depth, a } = overlap(e, hub.y - top, d, core, t.half, square);
   // A tyre that comes to life already inside the block, as in a tumble, starts unbent there.
   const bite = L.fade + (1 - L.fade) * Math.cos(a) ** 2;
   if ((fresh && depth > 0.03) || (again && L.bite < bite)) L.base = Math.max(0, depth);
@@ -392,15 +431,16 @@ export function stepWheel(c, b, p, ctl, h) {
   }
   L.bent = true;
   m.set(e.nx * Math.cos(a), Math.sin(a), e.nz * Math.cos(a));
-  const share = support(),
-    flat = a === Math.PI / 2;
+  const flat = a === square;
+  if (flat) m.set(-e.bank.x, 1, -e.bank.z).normalize();
+  const share = support();
   if (!flat) {
     // On the kerb line, or on the face where the tyre reaches it first: with the car upright and sideways that
     // is the lower edge of the tread, about half way up a 0.26 m kerb.
     const off = beyond(e, pt.x, pt.z);
     pt.x -= off * e.nx;
     pt.z -= off * e.nz;
-    pt.y = a ? e.top : clamp(pt.y, low, e.top);
+    pt.y = a ? top : clamp(pt.y, low, top);
   }
   if (L.pinch === undefined) {
     L.pinch = 0.3 * r * share + 0.03 * (1 - share);
@@ -493,8 +533,9 @@ export function hullKerb(c, b, p, h) {
   rp.applyQuaternion(b.q);
   pt.set(c.x + rp.x, c.y + b.h + rp.y, c.z + rp.z);
   const d = e ? beyond(e, pt.x, pt.z) : 1,
-    under = e ? e.top - pt.y : 0,
-    level = e ? (d > 0 ? e.low : e.top) : p.sample,
+    under = e ? topAt(e, pt.x - d * e.nx, pt.z - d * e.nz) - pt.y : 0,
+    foot = e ? lowAt(e, pt.x, pt.z) : 0,
+    level = e ? (d > 0 ? foot : topAt(e, pt.x, pt.z)) : p.sample,
     ground = Math.abs(p.sample - level) < 0.06 ? p.sample : level;
   if (p.held && (!e || d < 0) && pt.y - lift > ground) p.held = false;
   else if (e && d > 0 && !p.held && raise) {
@@ -506,7 +547,7 @@ export function hullKerb(c, b, p, h) {
   if (!e || d > 0 || under <= 0 || -d >= under) return void (p.hit = p.hit && d < 0.06);
   // Stopped by the face, it may still stand on the level below.
   p.face = true;
-  p.ground = Math.abs(p.sample - e.low) < 0.06 ? p.sample : e.low;
+  p.ground = Math.abs(p.sample - foot) < 0.06 ? p.sample : foot;
   p.give = Math.min(-d, 0.09);
   m.set(e.nx, 0, e.nz);
   const closing = -bodyVelocity(c, b, rp, vel).dot(m);
@@ -551,12 +592,13 @@ export function bellyKerb(c, b, h) {
       continue;
     }
     rp.lerpVectors(A, B, a / (a - z));
-    const depth = (e.top - (c.y + b.h + rp.y)) * nb.y;
+    const top = topAt(e, c.x + rp.x, c.z + rp.z),
+      depth = (top - (c.y + b.h + rp.y)) * nb.y;
     if (depth <= 0) l.clear = true;
     else if (l.clear && nb.y > 0.5) {
       l.give = Math.min(depth, 0.09);
       m.copy(nb);
-      pt.set(c.x + rp.x, e.top, c.z + rp.z);
+      pt.set(c.x + rp.x, top, c.z + rp.z);
       const closing = -bodyVelocity(c, b, rp, vel).dot(m);
       arm.crossVectors(rp, m);
       const j = Math.min(110 * h, soft(540 * l.give, 540, 29, closing, 1 + arm.dot(spinOf(b, arm, turn)), h));

@@ -276,6 +276,22 @@ function wallRun(variant, deg, speed) {
   };
   for (const model of ['Swift', 'Fortuner', 'Thar', 'Auto', 'Bus'])
     for (const deg of [0, 45, 90]) for (const v of [3, 5, 8, 12, 17]) for (const hk of [0.15, 0.26]) go(model, deg, v, hk);
+  // Kerbs at the foot of a bank or a falling verge, as below Ganga Path (slope 0.75). A coasting car never holds
+  // more energy than it came with. The exception is older than the kerb model: the solver leans wheel loads back
+  // by 0.45 at most, so nose-on a 0.75 bank pushes a car up with or without a kerb. The kerb must not add to that.
+  for (const model of ['Swift', 'Fortuner', 'Auto', 'Bus'])
+    for (const deg of [0, 20, 45, 70, 90])
+      for (const v of [4, 7, 12, 17])
+        for (const bank of [-0.25, 0.1, 0.25, 0.75]) {
+          const bare = bank > 0.45 ? strike(model, deg, v, 0, { T: 3, bank }) : null;
+          for (const hk of [0.1, 0.2]) {
+            const r = strike(model, deg, v, hk, { T: 3, bank }),
+              made = r.most - Math.max(r.start, bare?.most ?? 0);
+            kerb.bank = Math.max(kerb.bank ?? -Infinity, made);
+            // 1 J/kg is 0.1 m of height, the limit of impact-test.mjs.
+            assert.ok(made < 1, [model, deg, v, hk, bank] + ' bank energy ' + made.toFixed(2));
+          }
+        }
   // A driver braking, steering or on the throttle at the kerb, also while a tyre springs off it.
   for (const model of ['Swift', 'Fortuner', 'Auto', 'Bus'])
     for (const deg of [0, 45, 90])

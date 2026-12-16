@@ -14,11 +14,12 @@ const G = 9.81,
   flat = { heightAt: () => 0 };
 export const coast = { drive: 0, brake: 0, hand: false, delta: 0, resist: 0.68, grip: 1, grade: 0 };
 
-// One run. `wheel` overrides the wheel radius, `T` the time watched in s, `pedals` what the driver does.
-export function strike(model, deg, v, hk, { wheel = 0, T = 4, hz = 240, dt = 1 / 60, pedals = coast } = {}) {
+// One run. `wheel` overrides the wheel radius, `T` the time watched in s, `pedals` what the driver does,
+// `bank` the slope of the ground behind the kerb (rise over run).
+export function strike(model, deg, v, hk, { wheel = 0, T = 4, hz = 240, dt = 1 / 60, pedals = coast, bank = 0 } = {}) {
   const a = (deg * Math.PI) / 180,
     c = layoutCar(model, dynamicsFor, { yaw: a }),
-    world = { heightAt: (x, z) => (z > 0 ? hk : 0) };
+    world = { heightAt: (x, z) => (z > 0 ? hk + bank * z : 0) };
   if (wheel) for (const w of c.wheels) w.r = w.base.y = wheel;
   for (let i = 0; i < 90; i++) advanceRigid(c, flat, dt, coast, hz);
   // The nearest corner starts 0.6 m from the kerb.
@@ -27,7 +28,7 @@ export function strike(model, deg, v, hk, { wheel = 0, T = 4, hz = 240, dt = 1 /
   const s = deg === 90 ? 0 : 1;
   c.vx = v * Math.sin(a) * s;
   c.vz = s ? v * Math.cos(a) : v;
-  const r = { start: energy(c), peak: 0, hop: 0, up: 1, gain: -Infinity, crossed: false, exit: 0 };
+  const r = { start: energy(c), most: 0, peak: 0, hop: 0, up: 1, gain: -Infinity, crossed: false, exit: 0 };
   const made = energyWatch(c);
   for (let i = 0; i < T / dt; i++) {
     const [vx, vz] = [c.vx, c.vz];
@@ -39,6 +40,7 @@ export function strike(model, deg, v, hk, { wheel = 0, T = 4, hz = 240, dt = 1 /
     r.hop = Math.max(r.hop, c.y);
     r.up = Math.min(r.up, b.up);
     r.gain = Math.max(r.gain, made());
+    r.most = Math.max(r.most, energy(c));
     if (!r.crossed && b.points.every((p) => c.z + p.anchor.clone().applyQuaternion(b.q).z > 0)) (r.crossed = true), (r.exit = Math.hypot(c.vx, c.vz));
   }
   r.end = energy(c);

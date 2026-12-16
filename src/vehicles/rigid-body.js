@@ -54,6 +54,7 @@ function create(c) {
         edge: null,
         live: null,
         torque: 1,
+        plane: null,
       }),
     );
   }
@@ -269,8 +270,9 @@ function contact(c, b, ctl, p, step) {
   // At crawling speed use a damped contact instead of a singular slip angle.
   const low = clamp((3 - Math.abs(u)) * 0.5, 0, 1);
   const lateral = tyre.fy * (1 - low) + low * clamp(-w * p.weight * 45, -grip, grip);
-  // A live wheel has already pushed its load into the strut.
-  f.set(s * tyre.fx + z * lateral - load * b.gradeX, p.live ? 0 : load, z * tyre.fx - s * lateral - load * b.gradeZ);
+  // A live wheel has already pushed its load into the strut, square to its own ground.
+  const lift = p.live ? 0 : load;
+  f.set(s * tyre.fx + z * lateral - lift * b.gradeX, lift, z * tyre.fx - s * lateral - lift * b.gradeZ);
   force.add(f);
   torque.add(tmp.crossVectors(r, f));
   if (!front) c.slip = Math.max(c.slip, Math.abs(w) + (lock || tyre.spin ? 3 : 0));
