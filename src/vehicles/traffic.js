@@ -502,6 +502,9 @@ export class Traffic {
   // knocked loose slides the same way, then simply stays where it stopped.
   wreckStep(v, dt, focus, obstacles) {
     const w = v.wreck, parked = v.parked;
+    // Taken by the player (main.js adoptParked) while still sliding: a PlayerVehicle
+    // carries on from here. Drawing this record again would show its hidden row slot.
+    if (parked && v.gone) { v.wreck = null; loose.delete(v); return; }
     w.t += dt;
     if (!parked) { v.speed = 0; v.accel = 0; v.braking = true; v.hazard = true; v.sig = 0; v.plan = null; }
     const sp = Math.hypot(w.vx, w.vz), decel = 7.5 * dt;

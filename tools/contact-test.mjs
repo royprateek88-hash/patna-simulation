@@ -325,6 +325,20 @@ try {
     const ms = performance.now() - start;
     const parkedRun = { moved, top, rest: !parked.wreck && !loose.has(parked), impacts: heard.filter((e) => e.b === parked).length, impact, ms };
     g.world.parked.splice(g.world.parked.indexOf(parked), 1);
+    // Taken while it still slides (main.js adoptParked): the record stops and its row slot stays hidden.
+    let drawn = 0;
+    const taken = { ...parked, x: 7, z: -840, yaw: 0, wreck: null, row: { draw: () => drawn++ } };
+    g.world.parked.push(taken);
+    __press('KeyR');
+    tick();
+    Object.assign(c, { x: 7, y: 0, z: -858, yaw: 0, rigid: null, vx: 0, vz: 9 });
+    for (let i = 0; i < 300 && !taken.wreck; i++) tick();
+    const slid = !!taken.wreck;
+    taken.gone = true;
+    g.world.parked.splice(g.world.parked.indexOf(taken), 1);
+    const before = drawn;
+    for (let i = 0; i < 30; i++) tick();
+    parkedRun.taken = { slid, drawnAfter: drawn - before, loose: loose.has(taken) };
     // The promenade wall through PlayerVehicle.collide at 45 degrees.
     __press('KeyR');
     tick();
@@ -366,6 +380,7 @@ try {
   assert.deepEqual(errors, []);
   assert.ok(r.parkedRun.moved > 1 && r.parkedRun.top > 2 && r.parkedRun.rest, 'a parked car takes the hit, slides, then rests');
   assert.equal(r.parkedRun.impacts, 1, 'one crash into the parked car, one impact event');
+  assert.ok(r.parkedRun.taken.slid && r.parkedRun.taken.drawnAfter === 0 && !r.parkedRun.taken.loose, 'a parked car taken while sliding is not drawn again');
   assert.ok(r.wall.impacts === 1 && r.wall.against === 'static', 'one wall crash, one impact event');
   assert.ok(r.order.kept > 5 && r.order.impacts === 1, 'a crash into the player car is not lost to update order');
   console.log('PASS browser: struck parked car, one event per crash, wall through PlayerVehicle, update order');
