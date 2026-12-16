@@ -47,7 +47,17 @@ export class PhysicsEvents {
     // second car strikes it, so each body keeps one record per partner.
     this.pairs = new Map();
     this.misses = new Map();
-    this.totals = { margin: 0, nearMiss: 0, contact: 0, impact: 0, immobilised: 0, mobile: 0, detached: 0, obstacle: 0, cleared: 0 };
+    this.totals = {
+      margin: 0,
+      nearMiss: 0,
+      contact: 0,
+      impact: 0,
+      immobilised: 0,
+      mobile: 0,
+      detached: 0,
+      obstacle: 0,
+      cleared: 0,
+    };
     this.obstacles = new Map();
     // Set to the LivingWorld instance, or anything with contact() and nearMiss().
     this.mind = null;
@@ -80,7 +90,19 @@ export class PhysicsEvents {
     e.a = a;
     e.b = b || null;
     e.against = b ? (b.dims ? 'vehicle' : b.kind || 'person') : 'static';
-    e.closing = e.slip = e.impulse = e.ma = e.mb = e.dvA = e.dvB = e.meff = e.energy = e.crushA = e.crushB = e.gap = 0;
+    e.closing =
+      e.slip =
+      e.impulse =
+      e.ma =
+      e.mb =
+      e.dvA =
+      e.dvB =
+      e.meff =
+      e.energy =
+      e.crushA =
+      e.crushB =
+      e.gap =
+        0;
     e.damaging = false;
     e.cause = '';
     return e;
@@ -111,7 +133,23 @@ export class PhysicsEvents {
   // point along the normal. One crash spans several ticks: the pair reports an
   // `impact` at first touch and again only when a later peak is clearly harder.
   // Fixed surfaces have b = null and are told apart by `against`.
-  contact(a, b, point, normal, closing, impulse, ma, mb, slip = 0, crushA = 0, crushB = 0, restitution = 0, against = '', meff = 0, energy = -1) {
+  contact(
+    a,
+    b,
+    point,
+    normal,
+    closing,
+    impulse,
+    ma,
+    mb,
+    slip = 0,
+    crushA = 0,
+    crushB = 0,
+    restitution = 0,
+    against = '',
+    meff = 0,
+    energy = -1
+  ) {
     const key = b || against || 'static',
       hit = this.pair(this.pairs, a, key);
     this.totals.contact++;
@@ -178,7 +216,8 @@ export class PhysicsEvents {
   }
   obstaclesNear(x, z, radius, out = []) {
     out.length = 0;
-    for (const o of this.obstacles.values()) if (Math.abs(o.x - x) < radius && Math.abs(o.z - z) < radius) out.push(o);
+    for (const o of this.obstacles.values())
+      if (Math.abs(o.x - x) < radius && Math.abs(o.z - z) < radius) out.push(o);
     return out;
   }
 }
