@@ -89,8 +89,8 @@ export class VehicleInteractions {
     return !crowds || !this.crowd.nearby(x, z, ground, radius + .29).some(p => p.mode !== 'flee');
   }
 
-  route(v, end) {
-    const w = this.walker, start = toLocal(v, w.x, w.z), half = v.dims.L / 2;
+  route(v, end, w = this.walker) {
+    const start = toLocal(v, w.x, w.z), half = v.dims.L / 2;
     const edge = v.dims.W / 2 + w.r + .11;
     const clearSegment = (a, b) => {
       const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / .22);
@@ -303,7 +303,7 @@ export class VehicleInteractions {
     return true;
   }
 
-  start(target, exiting = false) {
+  start(target, exiting = false, arrest = null) {
     if (this.active || !target?.v?.dims || target.v.interaction) return false;
     if (target.kind === 'parked') {
       // an empty parked car: make sure a door can be reached before it becomes a drivable vehicle
@@ -321,14 +321,21 @@ export class VehicleInteractions {
     // a driver is pulled out of the driver's door; when that side is blocked (the median, a car alongside)
     // the passenger door is used instead and whoever sits in front of it gets out first
     const sides = occupied && v.type !== 'bike' ? [-1, 1] : v.type === 'bike' || v.type === 'auto' ? [nearSide, -nearSide] : [-1, 1];
-    let chosen;
+    let chosen=arrest;
     for (const side of sides) {
+      if (chosen) break;
       chosen = this.access(v,side,exiting,pv,sealed);
       if (!chosen && occupied && cabin && !sealed && side > 0) chosen = this.access(v,side,exiting,pv,true);
       if (chosen) break;
     }
     if (!chosen) { this.message('No room to use the door or mount'); return false; }
     const j = { target, v, pv, occupied, exiting, ...chosen, phase: pv ? (exiting ? 'reach' : 'approach') : 'stop', elapsed: 0, age: 0, progress: 0, support: exiting ? 1 : 0, origin: new THREE.Vector3(v.x, v.y, v.z) };
+    if (arrest) {
+      j.arrest=true;
+      j.phase='transfer';
+      j.progress=1;
+      j.door?.request(j,true);
+    }
     this.active = j;
     v.interaction = j;
     if (!pv) v.jacked = true;
@@ -842,7 +849,7 @@ export class VehicleInteractions {
       if (j.elapsed>.74 && Math.abs(v.lean)<.20) this.next(j,'transfer');
       else if (j.elapsed>1.8) this.finish(j,false);
     } else if (j.phase === 'transfer') {
-      const fraction = clamp(j.elapsed / (j.fade ? .78 : j.profile.transfer), 0, 1);
+      const fraction = clamp(j.elapsed / (j.pulled ? .68 : j.fade ? .78 : j.profile.transfer), 0, 1);
       j.support = j.exiting ? 1 - smoothstep(fraction,.3,1) : Math.max(j.support,smoothstep(fraction,0,.65));
       j.progress = j.exiting ? 1-ease(fraction) : ease(fraction);
       this.transfer(j,w.av,j.progress,dt);
@@ -851,7 +858,7 @@ export class VehicleInteractions {
         this.sound(j.exiting ? 'land' : v.type === 'bike' ? 'mount' : 'seat',at.x,y+.3,at.z);
       }
       if (fraction >= 1) {
-        if (j.door) this.close(j,true); else this.finish(j,true);
+        if (j.door && !j.arrest) this.close(j,true); else this.finish(j,true);
       }
     } else if (j.phase === 'recover') {
       const recovery = j.recovery;

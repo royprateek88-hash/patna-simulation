@@ -40,6 +40,7 @@ export class Police {
   get searchSeconds() { return 8 + 2 * this.level; }
 
   get progress() {
+    if (this.status === 'Police stop' && !this.citation && this.arrest) return null;
     if (this.status === 'Police stop') return this.hold / STOP_SECONDS;
     if (this.status === 'Searching') return this.charge / this.searchSeconds;
     return null;
@@ -137,7 +138,7 @@ export class Police {
 
   createUnit() {
     const pcol = new THREE.Color(0xe3e6e6);
-    const model = new PlayerVehicle(this.scene,'suv','Bolero',{ traffic:true, detailed:false, paint:pcol });
+    const model = new PlayerVehicle(this.scene,'suv','Bolero',{ traffic:true, patrol:true, detailed:false, paint:pcol });
     const { W,H,L } = model.dims;
     const mount = new THREE.Mesh(new THREE.BoxGeometry(W*.66,.075,.24),new THREE.MeshStandardMaterial({color:0x161c21,roughness:.46}));
     const roof = new THREE.Box3().setFromObject(model.body).max.y;
@@ -152,14 +153,14 @@ export class Police {
     model.body.add(mount);
     this.markBolero(model);
     const driver = occupants('Bolero','suv',model.dims,this.units.length)[0];
+    const seat = driver && new THREE.Group();
     if (driver) {
-      const seat = new THREE.Group();
       seat.position.set(driver.x,driver.y,driver.z); seat.scale.setScalar(driver.scale);
       for (const mesh of seatedPerson(driver.who,'drive')) seat.add(mesh.clone());
       model.body.add(seat);
     }
     model.group.visible = false;
-    const unit = { model, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 };
+    const unit = { model, seat, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 };
     this.units.push(unit);
     return unit;
   }
@@ -241,7 +242,7 @@ export class Police {
       this.dispatch(route,solids,camera,focus);
       this.nextDispatch = this.time + Math.max(2,5-this.level*.5);
     }
-    let near = null, nearest = Infinity, contact = false;
+    let near = null, nearest = Infinity, contact = null;
     const stopSpeed = focus.speed < (carMode ? 1.75 : .75);
     const block = this.obstacles;
     block.length = 0;
@@ -276,6 +277,7 @@ export class Police {
         target = Math.min(target,Math.sqrt(8*safe));
       }
       if (!u.path.straight(u.s)) target = Math.min(target,9.5);
+      if (stopSpeed && !this.citation && d<14 && this.canReach(u,focus)) target=0;
       const oldSpeed=u.speed, desired=THREE.MathUtils.clamp((target-u.speed)*1.9,-8,4.5);
       u.accel += THREE.MathUtils.clamp(desired-u.accel,-22*dt,16*dt);
       u.speed = Math.max(0,u.speed+u.accel*dt);
@@ -295,7 +297,7 @@ export class Police {
       u.lights[1].emissiveIntensity = pulse===6 || pulse===8 ? strong : .15;
       if (Math.abs(focus.y-u.y)<2) {
         if (d<nearest) { nearest=d; near=u; }
-        if (!contact && stopSpeed && d<(carMode?14:12) && this.canReach(u,focus)) contact=true;
+        if (!contact && stopSpeed && (this.citation || u.speed<.65) && d<(carMode?14:12) && this.canReach(u,focus)) contact=u;
       }
     }
 
@@ -306,7 +308,7 @@ export class Police {
         if(!agent || agent.away || agent.hp<=0 || agent.mode!=='stand' ||
            Math.abs(agent.x-focus.x)>10 || Math.abs(agent.z-focus.z)>10) continue;
         if(Math.hypot(agent.x-focus.x,agent.z-focus.z)<(carMode?9:4) && this.canReach(agent,focus)) {
-          atPost=true; break;
+          atPost=agent; break;
         }
       }
     }
@@ -318,7 +320,9 @@ export class Police {
     if (atPost || contact) {
       this.hold = (this.hold ?? 0)+dt;
       this.status = 'Police stop';
-      if (this.hold >= STOP_SECONDS) {
+      const ready = this.citation || !this.arrest ? this.hold >= STOP_SECONDS
+        : this.arrest.approach(dt,contact || atPost,focus,carMode);
+      if (ready) {
         if (this.citation) {
           this.clear();
           return 'ticket';
@@ -328,6 +332,7 @@ export class Police {
         this.status='Busted';
         this.nearest=null;
         this.releaseAt=this.time+2.5;
+        this.arrest?.detain(this);
         for (const unit of this.active) {
           unit.speed=0;unit.accel=0;unit.braking=true;
           unit.model.showTraffic(unit,this.traffic.night);
@@ -336,6 +341,7 @@ export class Police {
         return 'detained';
       }
     } else {
+      if (this.arrest?.source) this.arrest.reset();
       this.hold=0;
       this.status = inContact ? (this.level===1 ? 'Police responding' : LABELS[this.level]) :
         this.time-this.lastReport>7 ? 'Searching' : LABELS[this.level];
@@ -352,8 +358,10 @@ export class Police {
   }
 
   get detail() {
+    if (this.detained && this.arrest?.jobs.active?.arrest) return 'In custody';
     if (this.detained) return 'Release in ' + Math.ceil(this.releaseAt - this.time) + 's';
     if (!this.level) return '';
+    if (this.status === 'Police stop' && !this.citation && this.arrest) return this.arrest.reach ? 'Hands up' : 'Officer approaching';
     if (this.status === 'Police stop') return (this.citation ? 'Traffic ticket · ' : 'Detention · ') + Math.ceil(STOP_SECONDS - this.hold) + 's';
     if (this.status === 'Searching') return 'Next star clears in ' + Math.ceil(this.searchSeconds - this.charge) + 's';
     const n = this.active.length;
@@ -361,6 +369,7 @@ export class Police {
   }
 
   clear() {
+    this.arrest?.reset();
     while (this.active.length) this.retire(this.active.at(-1));
     this.releaseAt=0; this.approach=null;
     this.peak=0; this.citation=false;

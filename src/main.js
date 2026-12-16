@@ -33,6 +33,7 @@ import { impactEffects } from './render/impact.js';
 import { citySignals } from './realmap/signals.js';
 import { CHECK_SPEED } from './realmap/checkpoints.js';
 import { CockpitArms } from './vehicles/cockpit-arms.js';
+import { Arrest } from './gameplay/arrest.js';
 import { Police } from './gameplay/police.js';
 import { Z_BLACK, addPlates } from './vehicles/scorpio-s11.js';
 import { randomPlate } from './vehicles/plates.js';
@@ -597,7 +598,7 @@ const keys = new Set();
 const once = new Set();
 function pressAction(code) {
   // Browsers may require a fresh keyboard or touch gesture after suspension.
-  if (code === 'KeyH' && started && mode === 'car' && !fullmap.open && settings.sound) {
+  if (code === 'KeyH' && !police.detained && started && mode === 'car' && !fullmap.open && settings.sound) {
     if (!sound.on) sound.toggle();
     else if (sound.ctx?.state !== 'running') sound.wake();
   }
@@ -727,6 +728,13 @@ function updateCamera(dt) {
       camS.yaw += ad(want, camS.yaw + camS.uYaw) * Math.min(1, dt * 2.6);
     }
   }
+  // Frame the arrest from outside the open door, even from cockpit view.
+  if (police.detained && !reducedMotion) {
+    const side=police.arrest.zone?.side;
+    const desired=side ? car.yaw-side*1.04 : walker.yaw+.75;
+    camS.yaw+=ad(desired,camS.yaw+camS.uYaw)*(1-Math.exp(-dt*5));
+    camS.uPitch=THREE.MathUtils.damp(camS.uPitch,0,6,dt);
+  }
   let yaw = camS.yaw + camS.uYaw;
   if (mode === 'car' && camS.mode === 0 && camS.idle > 1.6) {
     // Start with a view of the flank. Once the driver sets off, settle into the lane view.
@@ -739,7 +747,7 @@ function updateCamera(dt) {
   const spd = mode === 'car' ? car.speed : walker.speed;
   let fov = 55;
   const indoors = mode === 'foot' && (world.playerHome?.indoors(px, pz, py) || world.stationHome?.indoors(px,pz,py));
-  const m = mode === 'car' ? camS.mode : (camS.mode === 2 || (indoors && camS.mode !== 5) ? 0 : camS.mode);
+  const m = police.detained ? 0 : mode === 'car' ? camS.mode : (camS.mode === 2 || (indoors && camS.mode !== 5) ? 0 : camS.mode);
   const first = m === 5;
   car.driver.visible = false;
   walker.group.visible = !first && !walker.av.faded;
@@ -771,7 +779,7 @@ function updateCamera(dt) {
     const big = mode === 'car' ? Math.max(car.dims.L, 3.6) : 1.2;
     const boomLoad=mode==='car' ? motionAmount * THREE.MathUtils.clamp((car.accelLong || 0)*.043,-.32,.24) : 0;
     camS.boomLoad=THREE.MathUtils.damp(camS.boomLoad||0,boomLoad,6,dt);
-    const onFootDistance = indoors ? Math.min(2.45 * camS.zoom, 2.65) : 4.2 * camS.zoom;
+    const onFootDistance = police.detained ? 3.35 : indoors ? Math.min(2.45 * camS.zoom, 2.65) : 4.2 * camS.zoom;
     const dist = (mode === 'car' ? ((m === 1 ? 2.1 : 1.15) * big + 2.4 + spd * 0.04) * camS.zoom : onFootDistance) + camS.boomLoad;
     const h = (mode === 'car' ? (m === 1 ? 3.6 : 1.45) + car.dims.H * 0.41 : indoors ? 1.45 : 1.9) + camS.uPitch * dist * 0.9;
     const shoulder = mode === 'car' && m === 0 ? .72 * camS.zoom : 0;
@@ -802,7 +810,7 @@ function updateCamera(dt) {
     camS.pushX = (camS.pushX || 0) + (pushX - (camS.pushX || 0)) * ease; camS.pushZ = (camS.pushZ || 0) + (pushZ - (camS.pushZ || 0)) * ease;
     camera.position.x += camS.pushX; camera.position.z += camS.pushZ;
     const lead = mode === 'car' && !interaction ? 4 : .48;
-    look.set(px+fx*lead, py+(mode==='car'&&!interaction ? 1.1+car.dims.H*.3 : 1.40), pz+fz*lead);
+    look.set(px+fx*lead, py+(police.detained && mode==='foot' ? .89 : mode==='car'&&!interaction ? 1.1+car.dims.H*.3 : 1.40), pz+fz*lead);
     if (Q.get('interactCam')==='1' && !reducedMotion && interaction?.pv && camS.idle>1.5) {
       const v=interaction.pv;
       cameraHit.set(v.x, v.y+1.05, v.z);
@@ -1131,6 +1139,8 @@ walker.onStep = (pos, _side, event) => {
 crowd.pool.onStep = pos => {
   if (sound.on && mode === 'foot' && sound.ears?.distanceToSquared(pos) < 25) sound.play(footSurface(pos), pos, .08);
 };
+police.arrest = new Arrest(scene, interactions);
+
 function resetCar() {
   if (mode !== 'car' || interactions.active || police?.detained || wasted) return;
   if (REAL) {
@@ -1254,7 +1264,7 @@ function step(dt, draw = true, present = true) {
     if (once.has('KeyE')) car.signal && hud.toast(car.signal(-1));
     if (once.has('KeyX')) car.toggleHazard && hud.toast(car.toggleHazard());
   }
-  if (mode === 'car' && once.has('KeyH') && hornCd <= 0) { sound.horn(car); crowd.hearHorn(car.x,car.y,car.z,t); hornCd = .45; }
+  if (!police.detained && mode === 'car' && once.has('KeyH') && hornCd <= 0) { sound.horn(car); crowd.hearHorn(car.x,car.y,car.z,t); hornCd = .45; }
   hornCd -= dt;
   envCore.updateEnv(dt);
   applyNight();
@@ -1302,7 +1312,7 @@ function step(dt, draw = true, present = true) {
     }
   }
   punchCd -= dt;
-  if (once.has('Escape') && interactions.active) interactions.cancel();
+  if (once.has('Escape') && interactions.active && !police.detained) interactions.cancel();
   const interactEdge=once.has('KeyF');
   const interactQuiet=t-(interactions.lastInput ?? -1)>.23;
   if (interactEdge) interactions.lastInput=t;
@@ -1369,12 +1379,12 @@ function step(dt, draw = true, present = true) {
     if (car.impact > 5 && police.active.includes(car.impactVehicle)) police.report('patrol', car.impact > 8 ? 3 : 2);
     else if (car.impact > 10 && car.impactVehicle?.dims && car.speed > 6) police.report('collision');
   } else police.approach = null;
-  if (interactions.active && (wasted > 0 || hp <= 0 || police?.detained)) interactions.cancel();
+  if (interactions.active && (wasted > 0 || hp <= 0)) interactions.cancel();
   const beforeMode = mode;
   const interacting = interactions.update(dt,mode,car,inputCache,camS.yaw + camS.uYaw,solidCars);
   for (const p of parked) if (p.npc && !(p.interaction?.phase === 'vacate' && p.interaction.npcStand)) poseOccupant(p,dt);
   if (mode === 'foot') {
-    if (!interacting && beforeMode === 'foot') walker.update(dt, inputCache, camS.yaw + camS.uYaw, world, traffic, solidCars, crowd.nearby(walker.x, walker.z, walker.y, 1.6));
+    if (!police.detained && !interacting && beforeMode === 'foot') walker.update(dt, inputCache, camS.yaw + camS.uYaw, world, traffic, solidCars, crowd.nearby(walker.x, walker.z, walker.y, 1.6));
     if (punchAt > 0) {
       punchAt -= dt;
       if (punchAt <= 0) {
@@ -1399,7 +1409,7 @@ function step(dt, draw = true, present = true) {
     if (v.speed > 2) threat(v.x, v.y, v.z, v.dims.W, v.speed, Math.sin(v.yaw) * v.speed, Math.cos(v.yaw) * v.speed, false);
   }
   if (cameraInStep && !captureFocus) updateCamera(dt);
-  const ev = crowd.update(t, dt, threats, focus, mode === 'foot' && !wasted && !interactions.active ? walker : null, traffic, solidCars, camera, present);
+  const ev = crowd.update(t, dt, threats, focus, mode === 'foot' && !police.detained && !wasted && !interactions.active ? walker : null, traffic, solidCars, camera, present);
   for (const e of ev) {
     if (e.type === 'hitPlayer') {
       hp -= e.dmg; sound.crash(2.4); flash = 0.35; walker.flinch = 1;
@@ -1422,14 +1432,16 @@ function step(dt, draw = true, present = true) {
   if (police) {
     const response=police.update(dt,focus,mode==='car',sceneCars,camera);
     if (response==='detained') {
-      if (interactions.active) interactions.cancel();
-      car.vx=car.vz=0; car.spin=0; walker.speed=0; keys.clear();
+      walker.vx=walker.vz=walker.vy=walker.speed=walker.av.pt=punchAt=0;
+      walker.ground=true;
+      clearInput();
       const fine = career?.fine(police.peak * 200);
       hud.toast('Bihar Police · '+police.reason+(fine ? ' · −₹'+fine : ''),3);
     } else if (response==='ticket') {
       const fine = career?.fine(250);
       hud.toast('Traffic stop complete · '+(fine ? '−₹'+fine : 'Warning issued'),3);
     } else if (response==='cleared') hud.toast('Police alert cleared');
+    if (police.detained) police.arrest.update(dt,police,mode==='car');
     const warning = police.approach ? (police.approach.name || 'Check post') + ' · ' +
       (police.level ? 'Pull over' : CHECK_SPEED + ' km/h') + ' · ' + police.approachDistance + ' m' : '';
     hud.wanted(police.level, police.status, police.progress, police.reason, warning, police.detail);

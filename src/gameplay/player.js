@@ -263,7 +263,7 @@ export class PlayerVehicle {
     // the Fortuner shell is empty inside: the player's own one gets a modelled cabin (wheel included)
     if (detailed && !this.trafficOnly) this.interior = buildInterior(variant, src);
     this.steerWheel = steeringPivot(src);
-    this.hasCabinDoors = !this.trafficOnly && /^(hatch|sedan|suv|car|bus|truck)$/.test(type);
+    this.hasCabinDoors = (!this.trafficOnly || !!options.patrol) && /^(hatch|sedan|suv|car|bus|truck)$/.test(type);
     this.doors = new Map();
     if (this.hasCabinDoors) for (const [side, name] of [[-1,'driver'],[1,'passenger']]) {
       const prefix = variant === SCORPIO_S11 ? 's11_' : 'front_';
