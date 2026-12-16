@@ -13,7 +13,7 @@ import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
 import { buildInterior } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
 import { repair, queueDent } from '../vehicles/damage.js';
-import { resolveVehicles, resolvePole, resolveStatic, trip, shellWidth } from '../vehicles/vehicle-contact.js';
+import { resolveVehicles, resolvePole, resolveStatic, reportKerb, shellWidth } from '../vehicles/vehicle-contact.js';
 import { advanceRigid, poseRigid } from '../vehicles/rigid-body.js';
 import { PHYSICS_3D, PHYSICS_V2, dynamicsFor, stepDynamics, driverControls } from '../vehicles/vehicle-dynamics.js';
 
@@ -517,6 +517,7 @@ export class PlayerVehicle {
     if (now === undefined || this.impactT !== now) { this.impact = 0; this.impactVehicle = null; this.impactContact = null; this.impactT = now; }
     const landing = this.rigid?.landing || 0;
     if (landing > 4 && landing > this.impact) { this.impact = landing; this.impactVehicle = null; this.impactContact = null; }
+    if (this.rigid) reportKerb(this, traffic?.physics);
     const steps = Math.max(1, Math.ceil(Math.hypot(this.vx, this.vz) * dt / 0.32));
     for (let i = 0; i < steps; i++) {
       this.x += this.vx * dt / steps; this.z += this.vz * dt / steps;
@@ -678,22 +679,6 @@ export class PlayerVehicle {
         } else other.speed = along > 0.35 ? Math.max(other.speed * 0.9, Math.min(j, 16) * along) : other.speed * (hit > 3 ? 0.35 : 0.6);
       }
     };
-    let onKerb = false;
-    const edge = this._edge ||= { n: 0, off: 0, x: 0, z: 0, top: 0 };
-    edge.n = edge.off = 0;
-    // A raised median stops a slow tyre. A fast car trips on its edge and rides
-    // over, so whatever stands on the median is in reach. Every sample on the
-    // edge is collected, then the edge acts once at their middle.
-    const kerb = (o, p, off) => {
-      onKerb = true;
-      if (bottom > o.kerb - .06 || this.onKerb) return true;
-      const d = Math.hypot(p.x, p.z) || 1, nx = p.x / d, nz = p.z / d;
-      const hit = -(this.vx * nx + this.vz * nz);
-      if (d > rad) { this.onKerb = true; return true; }   // set down on top of it
-      if (hit < 4.2 && !this.tripping) return false;
-      edge.n++; edge.off += off; edge.x = nx; edge.z = nz; edge.top = o.kerb;
-      return true;
-    };
     for (let k = 0; k < n; k++) {
       let off = (k / (n - 1) * 2 - 1) * (L / 2 - rad);
       if (crush) off += k === 0 ? Math.min(crush.rear, L / 2 - rad) : k === n - 1 ? -Math.min(crush.front, L / 2 - rad) : 0;
@@ -702,22 +687,14 @@ export class PlayerVehicle {
         // Let the vehicle contact pass below handle both bumpers.
         if (this.rigid && (o.parkedCar || o.pole)) continue;
         const p = circleOBB(cx, cz, rad, o, tmp, bottom, height);
-        if (!p || this.rigid && o.kerb && kerb(o, p, off)) continue;
+        // A kerb is ground to a rigid car: its tyres and sills meet it in kerb-contact.js.
+        if (!p || this.rigid && o.kerb) continue;
         apply(p, off); cx += p.x; cz += p.z;
       }
       const b = bounds(cx, cz, rad, world, false, undefined, this.y);
-      if (b && !(this.rigid && b.kerb !== undefined && kerb(b, b, off))) apply(b, off);
+      if (b && !(this.rigid && b.kerb !== undefined)) apply(b, off);
     }
     if (this.rigid) {
-      // The edge holds the body every tick until it has risen clear or moved away.
-      this.tripping = edge.n > 0;
-      if (edge.n) {
-        const off = edge.off / edge.n;
-        point.x = this.x + off*fx - edge.x*rad; point.y = edge.top; point.z = this.z + off*fz - edge.z*rad;
-        wall.x = edge.x; wall.z = edge.z;
-        trip(this, point, wall, Math.abs(edge.x * fz - edge.z * fx), edge.top - this.y, physics);
-      }
-      this.onKerb = onKerb && this.onKerb;
       for (const o of world.near(this.z)) if (o.pole) resolvePole(this, world, o.pole, physics);
       for (const v of traffic.near(this.x, this.z, 16)) resolveVehicles(this,v,physics);
       for (const v of others) resolveVehicles(this,v,physics);

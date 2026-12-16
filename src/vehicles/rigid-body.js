@@ -3,6 +3,7 @@
 import { Vector3, Quaternion, Euler } from 'three';
 import { tyreForce } from './vehicle-dynamics.js';
 import { queueDent } from './damage.js';
+import { watchKerbs, cornerKerb, clearStrike, stepWheel, settleWheel, hullKerb, bellyKerb } from './kerb-contact.js';
 
 const G = 9.81,
   clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -49,6 +50,10 @@ function create(c) {
         load: 0,
         travel: 0,
         ground: 0,
+        rise: 0,
+        edge: null,
+        live: null,
+        torque: 1,
       }),
     );
   }
@@ -84,11 +89,19 @@ function create(c) {
         [1, H * 0.49, 0.46],
         [0.78, H * 0.97, 0.32],
       ]) {
-        hull.push({ local: new Vector3(side * x * body, y - h, end * z * L), ground: 0 });
+        const ends = points.filter((p) => p.front === end > 0),
+          near = ends.find((p) => p.anchor.x * side > 0) || ends[0];
+        hull.push({ local: new Vector3(side * x * body, y - h, end * z * L), ground: 0, low: y === 0.16 ? y : 0, near });
       }
     }
+  const belly = [-1, 1].map((side) => {
+    const [front, back] = [true, false].map((f) => points.filter((p) => p.front === f).find((p) => p.anchor.x * side >= 0) || points.find((p) => p.front === f));
+    return { x: side * track * 0.3, front, back, clear: false };
+  });
   return {
     q,
+    belly,
+    strike: clearStrike({}),
     profile: { bottom: 0, height: H },
     previous: q.clone(),
     momentum: new Vector3(),
@@ -136,23 +149,29 @@ export function pushAt(c, rr, j, s = 1) {
   angularVelocity(b);
 }
 
-function sample(c, b, world) {
+function sample(c, b, world, dt) {
   b.floor = road(world, c.x, c.z, b.level);
   if (Math.abs(b.floor - b.level) < 0.65 || b.grounded) b.level = b.floor;
   for (const p of b.points) {
     r.copy(p.anchor).applyQuaternion(b.q);
     p.ground = road(world, c.x + r.x, c.z + r.z, b.level);
   }
+  b.kerb = watchKerbs(c, b, (x, z) => road(world, x, z, b.level), dt);
   // Wheel springs normally keep the hull clear. Sample hull points when one
   // comes near the road, at full compression and during hard landings.
   // Starting late would let a corner sink and then spring out.
   let low = 0;
   for (const p of b.hull) low = Math.min(low, r.copy(p.local).applyQuaternion(b.q).y);
-  b.checkHull = b.up < 0.94 || c.y + b.h + low < b.floor + 0.3 || c.y < b.floor - 0.09 || b.vy < -2;
+  b.checkHull = b.kerb || b.up < 0.94 || c.y + b.h + low < b.floor + 0.3 || c.y < b.floor - 0.09 || b.vy < -2;
   if (b.checkHull)
     for (const p of b.hull) {
       r.copy(p.local).applyQuaternion(b.q);
-      p.ground = road(world, c.x + r.x, c.z + r.z, b.level);
+      p.ground = p.sample = road(world, c.x + r.x, c.z + r.z, b.level);
+      if (p.low && !b.edge && (Math.abs(c.vx) > 0.02 || Math.abs(c.vz) > 0.02)) {
+        const x = c.x + r.x + c.vx * dt,
+          z = c.z + r.z + c.vz * dt;
+        if (Math.abs(road(world, x, z, b.level) - p.near.ground) > 0.04) cornerKerb(c, b, p, (x, z) => road(world, x, z, b.level), x, z);
+      }
     }
 }
 
@@ -197,7 +216,7 @@ function suspend(c, b, p) {
 // returns energy and never makes it.
 function antiRoll(c, b, p) {
   const q = p.partner;
-  if (!q || p.anchor.x > 0 || (!p.spring && !q.spring)) return;
+  if (!q || p.live || p.anchor.x > 0 || (!p.spring && !q.spring)) return;
   const [heavy, light] = p.travel >= q.travel ? [p, q] : [q, p];
   if (!heavy.spring) return;
   const load = p.bar * (heavy.travel - light.travel);
@@ -222,7 +241,7 @@ function load(p) {
 function contact(c, b, ctl, p, step) {
   const load = p.force,
     d = c.dyn;
-  p.load = load * d.mass;
+  p.load = load * d.mass + (p.live ? p.load : 0);
   if (!load) return;
   b.grounded++;
   r.copy(p.anchor).applyQuaternion(b.q);
@@ -244,13 +263,14 @@ function contact(c, b, ctl, p, step) {
   const grip = load * d.mu * ctl.grip * (front ? 1 : d.rear) * clamp(1.12 - (0.12 * load) / (G * p.weight), 0.65, 1.14);
   const resist = ctl.resist * p.weight;
   const stop = Math.min((Math.abs(u) * p.weight) / step, brake * share + resist + (lock ? grip * 0.8 : 0));
-  const demand = drive * share - Math.sign(u) * stop;
+  const demand = (drive * share - Math.sign(u) * stop) * p.torque;
   tyre.spin = 0;
   tyreForce(tyre, demand, grip, w, u, brake > 0, lock, front);
   // At crawling speed use a damped contact instead of a singular slip angle.
   const low = clamp((3 - Math.abs(u)) * 0.5, 0, 1);
   const lateral = tyre.fy * (1 - low) + low * clamp(-w * p.weight * 45, -grip, grip);
-  f.set(s * tyre.fx + z * lateral - load * b.gradeX, load, z * tyre.fx - s * lateral - load * b.gradeZ);
+  // A live wheel has already pushed its load into the strut.
+  f.set(s * tyre.fx + z * lateral - load * b.gradeX, p.live ? 0 : load, z * tyre.fx - s * lateral - load * b.gradeZ);
   force.add(f);
   torque.add(tmp.crossVectors(r, f));
   if (!front) c.slip = Math.max(c.slip, Math.abs(w) + (lock || tyre.spin ? 3 : 0));
@@ -297,15 +317,18 @@ export function advanceRigid(c, world, dt, ctl, hz = 240) {
   c.spin = 0;
   c.slip = 0;
   b.landing = 0;
-  sample(c, b, world);
+  clearStrike(b);
+  sample(c, b, world, dt);
+  if (b.points.every((p) => p.rise === b.points[0].rise)) for (const p of b.points) p.rise = 0;
   let front = 0,
     back = 0,
     bankMoment = 0,
     span = 0;
   for (const p of b.points) {
-    if (p.front) front += (p.ground * p.weight) / c.dyn.front;
-    else back += (p.ground * p.weight) / (1 - c.dyn.front);
-    bankMoment += p.anchor.x * (p.ground - b.floor);
+    const y = p.ground - p.rise;
+    if (p.front) front += (y * p.weight) / c.dyn.front;
+    else back += (y * p.weight) / (1 - c.dyn.front);
+    bankMoment += p.anchor.x * (y - b.floor);
     span += p.anchor.x * p.anchor.x;
   }
   const long = clamp((front - back) / c.wheelbase, -0.45, 0.45);
@@ -315,7 +338,8 @@ export function advanceRigid(c, world, dt, ctl, hz = 240) {
   b.gradeX = s * long + z * bank;
   b.gradeZ = z * long - s * bank;
   c.slope = -Math.atan(long);
-  const n = Math.ceil(dt * hz - 1e-6),
+  // The hub on its tyre and a folding rim are stiff: near a kerb the solver takes four steps for one.
+  const n = Math.ceil(dt * hz - 1e-6) * (b.kerb ? 4 : 1),
     step = dt / n;
   for (let i = 0; i < n; i++) {
     angularVelocity(b);
@@ -325,10 +349,13 @@ export function advanceRigid(c, world, dt, ctl, hz = 240) {
     b.grounded = 0;
     b.hullTouch = false;
     b.clock = (b.clock || 0) + step;
-    for (const p of b.points) suspend(c, b, p);
+    for (const p of b.points) if (p.live) stepWheel(c, b, p, ctl, step);
+      else suspend(c, b, p);
     for (const p of b.points) antiRoll(c, b, p);
-    for (const p of b.points) load(p);
+    for (const p of b.points) if (!p.live) load(p);
     for (const p of b.points) contact(c, b, ctl, p, step);
+    if (b.kerb) bellyKerb(c, b, step);
+    if (b.checkHull) for (const p of b.hull) hullKerb(c, b, p, step);
     if (b.checkHull) for (const p of b.hull) hullContact(c, b, p);
     if (b.grounded || b.hullTouch) {
       if (b.airTime > 0.06) b.landing = Math.max(b.landing, -b.vy);
@@ -346,10 +373,22 @@ export function advanceRigid(c, world, dt, ctl, hz = 240) {
     angularVelocity(b, half, mid);
     turn(b.q, mid, step);
     angularVelocity(b);
+    if (b.kerb) {
+      // The caller moves the car by its final velocity. Near a kerb the way covered in between counts.
+      c.x += c.vx * step;
+      c.z += c.vz * step;
+      for (const p of b.points) if (p.live) settleWheel(c, b, p, step);
+    }
     forward.set(0, 0, 1).applyQuaternion(b.q);
     const heading = Math.atan2(forward.x, forward.z);
     c.yaw += Math.atan2(Math.sin(heading - c.yaw), Math.cos(heading - c.yaw));
   }
+  if (b.kerb) {
+    c.x -= c.vx * dt;
+    c.z -= c.vz * dt;
+  }
+  for (const p of b.points) if (p.live?.rest > 0.1 && !(p.partner?.live && !(p.partner.live.rest > 0.1))) p.live.done = true;
+  for (const p of b.points) if (p.live?.done) (p.live = null), (p.torque = 1);
   b.up = normal.copy(up).applyQuaternion(b.q).y;
   b.roof = b.up < 0 && b.hullTouch;
   c.yawRate = b.omega.y;

@@ -200,78 +200,18 @@ export function resolveStatic(c, point, n, events, against = 'static', part = 1)
   return closing;
 }
 
-// A tyre or sill reaching a raised kerb edge at speed. Sideways, the sill
-// catches on the edge and the body pivots about it (the tripped rollover); the
-// caller keeps the edge acting each tick until the body is up or away. Nose
-// first, the tyre climbs: the edge pushes through the wheel centre, along a
-// normal tilted up by the kerb height. Both stops are fully plastic.
-// `side` is 1 for a broadside slide and 0 for a square approach, `top` the
-// edge height above the tyre contact patch.
-const own = new Vector3(),
-  up = new Vector3(0, 1, 0),
-  face = new Vector3(),
-  lift = new Vector3();
-// The kerb face presses on the tyre sidewall over its whole height, so the
-// horizontal arrest acts at mid height (`face`), while the edge on top (`ra`)
-// carries the body. Each can only push: this is the exact two-contact plastic
-// solution, with both, either or neither acting. Returns the impulses.
-const arrested = { n: 0, u: 0 };
-function arrest(c, m) {
-  velocity(c, face, va);
-  const vn = va.dot(normal);
-  velocity(c, ra, va);
-  const vu = va.y;
-  const knn = inverseMass(c, face, normal, m),
-    kuu = inverseMass(c, ra, up, m);
-  moment.crossVectors(face, normal);
-  const knu = spinOf(c.rigid, moment, spin).dot(lift.crossVectors(ra, up)) / m,
-    det = knn * kuu - knu * knu;
-  let jn = (-vn * kuu + vu * knu) / det,
-    ju = (-vu * knn + vn * knu) / det;
-  if (!(det > 1e-12 && jn >= 0 && ju >= 0)) {
-    jn = Math.max(0, -vn / knn);
-    ju = 0;
-    if (vu + knu * jn < 0) {
-      jn = 0;
-      ju = Math.max(0, -vu / kuu);
-    }
-  }
-  arrested.n = jn;
-  arrested.u = ju;
-  return arrested;
+// Reports what the tyres, rims and sills did at a kerb in this tick (kerb-contact.js). Only a rim or the body
+// reaching the stone is an impact.
+export function reportKerb(c, events) {
+  const s = c.rigid.strike,
+    m = massOf(c);
+  if (!(s.closing > 0) || !s.j) return;
+  pt.set(s.x / s.j, s.y / s.j, s.z / s.j);
+  normal.set(s.jx, s.jy, s.jz).normalize();
+  record(c, null, s.closing, 1, events?.t);
+  events?.contact(c, null, pt, normal, s.closing, s.j * m, m, Infinity, 0, 0, 0, 0, 'static', (s.j * m) / s.closing);
 }
-export function trip(c, point, n, side, top, events) {
-  const m = massOf(c),
-    body = c.rigid,
-    r = c.wheels?.[0]?.r || 0.33;
-  pt.set(point.x, point.y, point.z);
-  ra.set(pt.x - c.x, pt.y - c.y - body.h, pt.z - c.z);
-  face.copy(ra).setY(ra.y - top / 2);
-  normal.set(n.x, 0, n.z);
-  velocity(c, face, va);
-  const closing = -va.dot(normal);
-  velocity(c, ra, va);
-  if (closing <= 0 && va.y >= 0) return 0;
-  const before = kinetic(c, m),
-    { n: jn, u: ju } = arrest(c, m);
-  // The rolling tyre meets the edge `top` above its contact patch and climbs:
-  // the push passes through the wheel centre.
-  const rise = clamp((r - clamp(top, 0, r)) / r, 0, 1);
-  lift.copy(normal).multiplyScalar(Math.sqrt(1 - rise * rise)).setY(rise);
-  velocity(c, ra, va);
-  const climb = Math.max(0, -va.dot(lift)) / inverseMass(c, ra, lift, m);
-  // A blend of two energy-safe impulses cannot add energy either.
-  impulse.copy(normal).multiplyScalar(jn * side);
-  apply(c, face, 1 / m);
-  impulse.copy(up).multiplyScalar(ju * side).addScaledVector(lift, climb * (1 - side));
-  apply(c, ra, 1 / m);
-  const j = Math.hypot(jn * side + climb * (1 - side) * lift.x * normal.x + climb * (1 - side) * lift.z * normal.z, impulse.y);
-  if (closing > 0) {
-    record(c, null, closing, 1, events?.t);
-    events?.contact(c, null, pt, normal, closing, j, m, Infinity, 0, 0, 0, 0, 'static', j / closing, before - kinetic(c, m));
-  }
-  return closing;
-}
+const own = new Vector3();
 
 function overlapping(within = 0) {
   delta.subVectors(a.center, b.center);
