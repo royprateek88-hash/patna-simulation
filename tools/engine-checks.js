@@ -186,7 +186,11 @@ export async function runEngineChecks(win, scenario) {
     g.setSceneryFocus(source);
     step(30);
     assert(!traffic.vehicles.some(onBailey), 'Bailey Road did not return borrowed vehicles to the main pool');
-    assert(![...g.crowd.people, ...g.crowd.away].some(p => p.sidewalk), 'Bailey Road crowd was retained after leaving');
+    // The start (Patna Junction, 5.7 km away) has its own verge walkers on local lanes since 27f0412, so "no
+    // sidewalk walker anywhere" no longer means "Bailey Road let go": check the Bailey walkers themselves, and
+    // that nobody is still walking a pavement near Bailey Road.
+    assert(![...g.crowd.people, ...g.crowd.away].some(p => people.includes(p) || p.sidewalk && Math.hypot(p.x - x, p.z - z) < 1000),
+      'Bailey Road crowd was retained after leaving');
     g.setSceneryFocus(null);
     notes.push('Mixed traffic on both road levels, sidewalk clearance, and pool reuse');
   } else if (scenario === 'simulation-junction') {
