@@ -403,6 +403,9 @@ export function stepWheel(c, b, p, ctl, h) {
     const share = Math.sqrt(Math.max(0, 1 - m.dot(axle) ** 2)),
       sunk = core * share + t.half - (out ? Math.hypot(out, y) : y * m.y);
     if (again) L.sink = Math.max(0, sunk);
+    // The massless wheel stops at the end of its stroke and the road may stand higher. The new tyre does not
+    // start with that much bend in it.
+    if (fresh) L.sink = Math.max(0, sunk - rest - 0.01);
     if (sunk < L.sink) L.sink = Math.max(0, sunk);
     const bend = sunk - L.sink,
       fade = L.fade;
