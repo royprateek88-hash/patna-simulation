@@ -2,6 +2,7 @@ import { Matrix4, Vector3, Mesh, MeshStandardMaterial } from 'three';
 import { circleOBB } from '../core/collision.js';
 import { dynamicsFor } from '../vehicles/vehicle-dynamics.js';
 import { queueDent } from '../vehicles/damage.js';
+import { resolveStatic } from '../vehicles/vehicle-contact.js';
 
 // The pole mesh pivots about its own footing. Keep every other instance
 // untouched, including the shared emissive material on the lamp heads.
@@ -96,9 +97,11 @@ export function hitPole(world, p, c, nx, nz, speed) {
   return Math.min(0.9, 5 / severity);
 }
 
-// Lane traffic knocked off its line slides as a flat box. True stops it.
-const push = {};
-export function poleAt(world, x, z, v) {
+// Lane traffic knocked off its line slides as a flat box. The contact solver
+// takes the impulse at the mast. True means a standing mast stopped it here.
+const push = {},
+  at = { x: 0, y: 0, z: 0 };
+export function poleAt(world, x, z, v, events) {
   const w = v.wreck,
     speed = Math.hypot(w.vx, w.vz);
   if (speed < 0.1) return false;
@@ -117,11 +120,12 @@ export function poleAt(world, x, z, v) {
       const c = { dims: v.dims, dyn: v.dyn || dynamicsFor(v.type, v.variant), x, z, yaw: v.yaw };
       const part = hitPole(world, o.pole, c, n.x, n.z, hit);
       if (o.pole.pusher) o.pole.pusher = o.pole.hitter = v;
-      queueDent(v, { x: o.x, y: v.y + 0.55, z: o.z }, n, hit * 0.85, 1, 'pole');
+      at.x = o.x + n.x * 0.15;
+      at.y = v.y + 0.55;
+      at.z = o.z + n.z * 0.15;
+      queueDent(v, at, n, hit * 0.85, 1, 'pole');
+      resolveStatic(v, at, n, events, 'pole', part);
       if (!o.broken) return true;
-      w.vx += n.x * hit * part;
-      w.vz += n.z * hit * part;
-      w.w += (n.x * fz - n.z * fx) * off * hit * part * 0.12;
     }
   }
   return false;

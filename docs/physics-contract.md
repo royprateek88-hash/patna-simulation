@@ -29,7 +29,7 @@ Files: physics owns `src/physics/*`, `src/vehicles/{rigid-body,vehicle-dynamics,
 | Mind to physics | `physics.obstaclesNear(x,z,r,out)` | Wrecks and displaced props that occupy road space |
 | Shared | `v.mech` | `{drivable, power, brake, steer, pull, tyres[4], cause}`. Factors from 0 to 1. Written by physics. |
 
-`impact` carries `closing`, `slip` (m/s), `impulse` (N·s), `ma`, `mb` (kg), `dvA`, `dvB` (m/s), `energy` (J absorbed), `crushA`, `crushB` (m), `point`, `normal`, `against` (`vehicle`, `static`, `pole`, `prop`, `person`) and `damaging`. Events are pooled. Copy what you keep.
+`impact` carries `closing`, `slip` (m/s), `impulse` (normal, N·s), `ma`, `mb` (kg), `meff` (effective mass at the contact point along the normal, kg), `dvA`, `dvB` (m/s), `energy` (J of kinetic energy the solver removed), `crushA`, `crushB` (m), `point`, `normal`, `against` (`vehicle`, `static`, `pole`, `prop`, `person`) and `damaging`. Events are pooled. Copy what you keep. Walls, kerbs and masts have `b = null`; a pair is deduplicated per partner, so a car pinned on a wall while another car strikes it reports both. `nearMiss` is reported at most once per pair every 3 s.
 
 ## Three kinds of closeness
 

@@ -9,6 +9,8 @@
 // no functional damage at 4 km/h (UN R42) and the crush model starts here too.
 export const ELASTIC_SPEED = 1.1;
 const SAME_HIT = 0.25;
+// A second close pass by the same two bodies within this time is the same near miss.
+const SAME_MISS = 3;
 
 const blank = () => ({
   id: 0,
@@ -26,6 +28,7 @@ const blank = () => ({
   mb: 0,
   dvA: 0,
   dvB: 0,
+  meff: 0,
   energy: 0,
   crushA: 0,
   crushB: 0,
@@ -40,7 +43,10 @@ export class PhysicsEvents {
     this.serial = 0;
     this.t = 0;
     this.listeners = new Map();
+    // Body to { partner or surface kind: hit }. A car can rest on a wall while a
+    // second car strikes it, so each body keeps one record per partner.
     this.pairs = new Map();
+    this.misses = new Map();
     this.totals = { margin: 0, nearMiss: 0, contact: 0, impact: 0, immobilised: 0, mobile: 0, detached: 0, obstacle: 0, cleared: 0 };
     this.obstacles = new Map();
     // Set to the LivingWorld instance, or anything with contact() and nearMiss().
@@ -53,7 +59,18 @@ export class PhysicsEvents {
   }
   begin(t) {
     this.t = t;
-    if (this.pairs.size) for (const [key, hit] of this.pairs) if (t - hit.last > SAME_HIT) this.pairs.delete(key);
+    for (const [a, hits] of this.pairs) {
+      for (const [b, hit] of hits) if (t - hit.last > SAME_HIT) hits.delete(b);
+      if (!hits.size) this.pairs.delete(a);
+    }
+    for (const [a, seen] of this.misses) {
+      for (const [b, at] of seen) if (t - at > SAME_MISS) seen.delete(b);
+      if (!seen.size) this.misses.delete(a);
+    }
+  }
+  // The record for a pair in either order, or null.
+  pair(map, a, b) {
+    return map.get(a)?.get(b) ?? (b && typeof b === 'object' ? map.get(b)?.get(a) : undefined);
   }
   take(type, a, b) {
     const e = this.ring[this.serial % this.ring.length];
@@ -63,7 +80,7 @@ export class PhysicsEvents {
     e.a = a;
     e.b = b || null;
     e.against = b ? (b.dims ? 'vehicle' : b.kind || 'person') : 'static';
-    e.closing = e.slip = e.impulse = e.ma = e.mb = e.dvA = e.dvB = e.energy = e.crushA = e.crushB = e.gap = 0;
+    e.closing = e.slip = e.impulse = e.ma = e.mb = e.dvA = e.dvB = e.meff = e.energy = e.crushA = e.crushB = e.gap = 0;
     e.damaging = false;
     e.cause = '';
     return e;
@@ -79,25 +96,33 @@ export class PhysicsEvents {
     this.totals.margin++;
   }
   // Bodies passed close by at speed without touching. The mind decides whether
-  // anybody noticed.
+  // anybody noticed. One report per pair every few seconds.
   nearMiss(a, b, gap = 0) {
+    if (this.pair(this.misses, a, b) !== undefined) return null;
+    if (!this.misses.has(a)) this.misses.set(a, new Map());
+    this.misses.get(a).set(b, this.t);
     this.mind?.nearMiss(a, b);
     const e = this.take('nearMiss', a, b);
     e.gap = gap;
     return this.send(e);
   }
   // Called by the contact solver once per resolved contact. `impulse` is the
-  // solved magnitude in N·s. One crash spans several ticks: the pair reports an
+  // solved normal impulse in N·s and `meff` the effective mass at the contact
+  // point along the normal. One crash spans several ticks: the pair reports an
   // `impact` at first touch and again only when a later peak is clearly harder.
-  contact(a, b, point, normal, closing, impulse, ma, mb, slip = 0, crushA = 0, crushB = 0, restitution = 0, against = '') {
-    const known = this.pairs.get(a)?.b === b ? a : b && this.pairs.get(b)?.b === a ? b : null;
-    const hit = known && this.pairs.get(known);
+  // Fixed surfaces have b = null and are told apart by `against`.
+  contact(a, b, point, normal, closing, impulse, ma, mb, slip = 0, crushA = 0, crushB = 0, restitution = 0, against = '', meff = 0, energy = -1) {
+    const key = b || against || 'static',
+      hit = this.pair(this.pairs, a, key);
     this.totals.contact++;
     if (hit) {
       hit.last = this.t;
       if (closing < hit.peak * 1.6) return null;
       hit.peak = closing;
-    } else this.pairs.set(a, { b, peak: closing, last: this.t });
+    } else {
+      if (!this.pairs.has(a)) this.pairs.set(a, new Map());
+      this.pairs.get(a).set(key, { peak: closing, last: this.t });
+    }
     const e = this.take('impact', a, b);
     if (against) e.against = against;
     e.point.x = point.x;
@@ -113,8 +138,10 @@ export class PhysicsEvents {
     e.mb = mb;
     e.dvA = impulse / ma;
     e.dvB = Number.isFinite(mb) && mb > 0 ? impulse / mb : 0;
-    // Work done by the contact along the normal: J·v/2 less what rebounds.
-    e.energy = 0.5 * impulse * closing * (1 - restitution);
+    e.meff = meff;
+    // Kinetic energy the contact removed, measured by the solver when it can,
+    // otherwise the work along the normal: J·v/2 less what rebounds.
+    e.energy = energy >= 0 ? energy : 0.5 * impulse * closing * (1 - restitution);
     e.crushA = crushA;
     e.crushB = crushB;
     e.damaging = closing > ELASTIC_SPEED && (crushA > 0 || crushB > 0);
