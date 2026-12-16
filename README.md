@@ -2,11 +2,19 @@
 
 An open-world simulation of Patna that runs in the browser. You can drive, walk or fly the full 21 km of J.P. Ganga Path (Marine Drive) and continue into the city to Patna Junction and Mahavir Mandir in a single session, with no reloads or teleports. Roads, buildings, bridges, ghats and the railway come from OpenStreetMap. The game also simulates traffic, crowds, trains, weather and time of day.
 
-**Play:** [patnasimulation.site](https://patnasimulation.site)
+[Playable stage](https://ganga-path-stage.vercel.app) · [Developer guide](PROJECT.md) · [Simulation and physics](docs/simulation-guide.md) · [Test checklist](CHECKLIST.md)
 
-It is built with Three.js and plain ES modules. There is no build step, it needs no server-side code, and it is hosted as static files on Vercel.
+The browser runs the simulation locally using Three.js and ES modules. Serve the checkout directly for development. The stage build packs assets for delivery. The public site remains in maintenance mode.
 
----
+## Where to start
+
+| Task | First file to open |
+| --- | --- |
+| Follow startup, input and the simulation tick | [src/main.js](src/main.js) |
+| Understand an NPC decision or a police dispatch | [src/sim/living-world.js](src/sim/living-world.js) |
+| Trace an impact from contact to recovery | [Simulation guide](docs/simulation-guide.md) |
+| Change a district or its streaming boundaries | [Location registry](src/locations/index.js) and [streaming API](src/stream/api.js) |
+| Build a playable release and measure downloads | [Delivery checks](docs/benchmarks/downloads/README.md) |
 
 ## Contents
 
@@ -220,6 +228,8 @@ src/core/                  shared primitives: config, settings, geometry, textur
 src/render/                post-processing, car reflections, ground and house PBR, scene detail
 src/env/                   time, weather, sky and clouds, sunlight, wet surfaces, city life by hour
 src/audio/                 the mixer (index.js), engines, foley, ambience and synthesis
+src/sim/                   decisions, journeys, routing, incidents and emergency dispatch
+src/physics/               shared contact events and blocked-road state
 src/vehicles/              player and traffic vehicles, lamps, shadows, plates, cabin and doors
 src/people/                pedestrians, crowd, rigs, retargeting, far-LOD people
 src/gameplay/              the player (car and on foot), interactions, inspection, police, player home
@@ -338,21 +348,16 @@ Downloads before play: about 53 MB on High. The largest items are car models (7.
 
 ## Deployment
 
-Production is a static Vercel project. `vercel.json` sets the caching headers: `src/` and `index.html` revalidate on every visit, `lib/` is cached as immutable, and `assets/` is cached for a week with stale-while-revalidate. `.vercelignore` keeps `tools/` and `ref/` out of the upload.
-
-Deploy only what is committed, so untracked local files never ship:
+The root [Vercel configuration](vercel.json) serves `maintenance/`. The playable stage is a separate project. Build into a fresh directory outside the checkout. The commands below only produce and verify local files.
 
 ```sh
-git push origin HEAD:main
-dir=$(mktemp -d) && git archive HEAD | tar -x -C "$dir" && cd "$dir" \
-  && vercel link --yes --project ganga-path && vercel --prod --yes --archive=tgz
+out=$(mktemp -d)
+node tools/build-game.mjs "$out/game"
+node tools/check-motion-delivery.mjs "$out/game"
+BUILD="$out/game" PATROL=1 node tools/download-check.mjs
 ```
 
-Then confirm that production serves the new code, for example by comparing a changed file:
-
-```sh
-curl -fsS https://patnasimulation.site/src/main.js | shasum
-```
+The builder needs the dependencies in `tools/`, FFmpeg, cwebp and Python FontTools with Brotli support. It writes a versioned code directory and keeps the original assets for fallback. See the [download report](docs/benchmarks/downloads/README.md) for the cache and failure tests.
 
 ---
 

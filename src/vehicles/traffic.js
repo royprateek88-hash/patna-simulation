@@ -1,10 +1,10 @@
-import { sweepFraction } from './sweep.js';
+import { stepWreck } from './wreck-motion.js';
 import { ObstacleGrid } from '../core/obstacle-grid.js';
-import {advanceRigid,releaseCrash} from './rigid-body.js';
+import { releaseCrash } from './rigid-body.js';
 import { repair, syncDents } from './damage.js';
-import {limitAcceleration,suspension} from '../sim/handling.js';
-import {lanePortals} from '../sim/portals.js';
-import { resolveVehicles, resolveStatic, loose } from './vehicle-contact.js';
+import { limitAcceleration, suspension } from '../sim/handling.js';
+import { lanePortals } from '../sim/portals.js';
+import { resolveVehicles, loose } from './vehicle-contact.js';
 import { MAX_FARES } from '../sim/fares.js';
 import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
@@ -528,99 +528,8 @@ export class Traffic {
     return true;
   }
 
-  // Knocked off its line: the car skids and spins to rest on its tyres (it no longer follows the lane), the
-  // driver puts the hazards on and waits; once out of sight it is towed away (respawned elsewhere). A parked car
-  // knocked loose slides the same way, then simply stays where it stopped.
-  wreckStep(v, dt, focus, obstacles) {
-    const w = v.wreck, parked = v.parked;
-    // Taken by the player (main.js adoptParked) while still sliding: a PlayerVehicle
-    // carries on from here. Drawing this record again would show its hidden row slot.
-    if (parked && v.gone) { v.wreck = null; loose.delete(v); return; }
-    w.t += dt;
-    if (!parked) { v.speed = 0; v.accel = 0; v.braking = true; v.hazard = true; v.sig = 0; v.plan = null; }
-    const sp = Math.hypot(w.vx, w.vz), decel = 7.5 * (1-.27*(this.living?.env.wetness || 0))*dt;
-    if(v.rigid && w.controls) {
-      w.controls.grip=1-.23*(this.living.env.wetness || 0);
-      if(sp>.01 || w.t<3 || v.rigid.omega.lengthSq()>.0004 || Math.abs(v.rigid.vy)>.02) {
-        advanceRigid(v,this.living.dispatch.police.world,dt,w.controls);
-        v.pitch+=v.slope;
-      }
-      w.vx=v.vx; w.vz=v.vz; w.w=v.rigid.omega.y;
-    } else {
-      if (sp > decel) { w.vx -= w.vx / sp * decel; w.vz -= w.vz / sp * decel; } else w.vx = w.vz = 0;
-      w.w *= Math.exp(-dt * 2.4);
-      if (Math.abs(w.w) < 0.02) w.w = 0;
-    }
-    // Sleeping wrecks stay indexed for other bodies. A fresh impulse resets
-    // the contact timer and velocities. Keep recovery and retirement live.
-    if (sp || w.vx || w.vz || w.w || w.t<3 || Math.abs(v.roll || 0)>1e-6 && !v.rigid) {
-      if (!v.rigid) v.yaw+=w.w*dt;
-      let remaining=dt;
-      // Bound impact iterations. The ordinary endpoint solver below stays
-      // active even when this body has exhausted its sweep budget.
-      for(let pass=0;pass<3 && remaining>0;pass++) {
-        const dx=w.vx*remaining,dz=w.vz*remaining,travel=Math.hypot(dx,dz);
-        let fraction=1,target=null;
-        if (!parked && this.living && travel>.32) {
-          for(const other of this.near(v.x,v.z,18+travel,this._sweep ||= [])) {
-            if(other===v || !other.dims) continue;
-            const at=sweepFraction(v,other,dx,dz);
-            if(at<fraction) {fraction=at;target=other;}
-          }
-        }
-        const nx=v.x+dx*fraction,nz=v.z+dz*fraction;
-        const wall = this.wreckHits?.(nx, nz, v);
-        if (!wall) { v.x = nx; v.z = nz; }
-        else if (wall.x !== undefined) {
-          // A kerb, parapet or building: the same contact solver as the player's car.
-          v.x = nx + wall.x; v.z = nz + wall.z;
-          const d = Math.hypot(wall.x, wall.z) || 1, n = this._wallN ||= { x: 0, y: 0, z: 0 }, at = this._wallAt ||= {};
-          n.x = wall.x / d; n.z = wall.z / d;
-          at.x = v.x - n.x * v.dims.W / 2; at.y = v.y + .5; at.z = v.z - n.z * v.dims.W / 2;
-          resolveStatic(v, at, n, this.physics);
-        }
-        if (wall) {
-          if (v.rigid) { w.vx=v.vx; w.vz=v.vz; w.w=v.rigid.omega.y; }
-          break;
-        }
-        if(!target) break;
-        resolveVehicles(v,target,this.physics ?? this.living);
-        this.reindex(target);
-        remaining*=1-fraction;
-      }
-      if(v.rigid) {v.vx=w.vx;v.vz=w.vz;}
-      const path=this.paths[v.lane];
-      if(sp>0 && path?.nearest) {
-        const s=path.nearest(v.x,v.z,v.s,24);
-        const at=path.sample(s,this._wreckPose ||= {});
-        if(Math.abs(at.y-v.y)<1.2) { v.s=s;
-          v.lat=(v.x-at.x)*Math.cos(at.yaw)-(v.z-at.z)*Math.sin(at.yaw)-v.latOff;
-          if(!v.rigid) v.y=at.y; }
-      }
-      if(!v.rigid) v.roll = THREE.MathUtils.lerp(v.roll || 0, -w.w * Math.min(sp, 8) * 0.012, 1 - Math.exp(-dt * 8));
-      v.distance = (v.distance || 0) + sp * dt; v.wrot = ((v.wrot || 0) + sp * dt / v.wr) % (Math.PI * 2);
-      if (!parked) this.reindex(v);
-      if (sp>0) {
-        for (const b of this.near(v.x,v.z,18,this._debris ||= [])) {
-          if (b!==v && resolveVehicles(v,b,this.physics ?? this.living)) { this.reindex(b); if (!parked) this.reindex(v); }
-        }
-      }
-    }
-    if (sp>0 && obstacles) for (const b of obstacles) if (b !== v && b.dims) resolveVehicles(v,b,this.physics);
-    if (parked) {
-      if (v.obb) { v.obb.x = v.x; v.obb.z = v.z; v.obb.c = Math.cos(v.yaw); v.obb.s = Math.sin(v.yaw); }
-      v.row?.draw();
-      if (!sp && !w.w) { v.wreck = null; loose.delete(v); }
-      return;
-    }
-    const o = w.o ||= { kind: 'wreck', hw: v.dims.W / 2, hl: v.dims.L / 2 };
-    o.x = v.x; o.y = v.y; o.z = v.z; o.yaw = v.yaw;
-    this.physics?.block(v, o);
-    if (this.living && !sp && w.t>10 && this.living.recover(v,focus)) {
-      this.physics?.unblock(v); releaseCrash(v); return;
-    }
-    const away = !focus || Math.hypot(v.x - focus.x, v.z - focus.z) > 45;
-    if (!this.living && w.t > 12 && sp === 0 && away && !this.inView(v)) { v.wreck = null; v.hazard = false; this.hide(v); v.respawn = 2 + R() * 3; }
+  wreckStep(vehicle, dt, focus, obstacles) {
+    stepWreck(this, vehicle, dt, focus, obstacles, R);
   }
 
   place(v) {
