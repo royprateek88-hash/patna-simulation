@@ -11,7 +11,21 @@ try {
     const tick=(n,keys=[])=>{while(n--) __step(1/60,keys,false);};
     const origin={x:v.x-3*Math.cos(v.yaw),z:v.z+3*Math.sin(v.yaw),y:v.y,yaw:v.yaw,hp:4,mode:'stand'};
     world.cityPosts=[{agent:origin}];
+    // Stop a real patrol behind the Fortuner and check its driver can
+    // leave, approach, and abort if the driver escapes before the latch.
+    const unit=p.createUnit();
+    Object.assign(unit,{x:v.x-7*Math.sin(v.yaw),y:v.y,z:v.z-7*Math.cos(v.yaw),yaw:v.yaw,speed:0,active:true});
+    unit.model.group.visible=true;
+    unit.model.showTraffic(unit,0);
+    p.active.push(unit);
+    const a=p.arrest;
+    for(let i=0;i<290 && !a.reach;i++) a.approach(1/60,unit,v,true);
+    check(a.reach>0 && !unit.seat.visible && a.officer.root.visible,'patrol did not dismount');
+    p.retire(unit);
     p.report('patrol',3);
+    p.update(1/60,{...v,speed:10},true,[],g.camera);
+    check(!a.source && unit.seat.visible && !a.officer.root.visible && !p.detained,'drive-away');
+    p.nextDispatch=p.time+20;
     let opening=false,frames=0;
     while(!p.detained && frames++<360){
       tick(1);
@@ -28,7 +42,11 @@ try {
     tick(50,keys);
     check(g.mode==='foot' && !g.jack,'still seated');
     const {x,z}=w;
-    tick(90,keys);
+    const low=w.av.bones.Head.getWorldPosition(w.group.position.clone()).y-w.y;
+    tick(19,keys);
+    const braced=w.av.bones.Head.getWorldPosition(w.group.position.clone()).y-w.y;
+    check(braced<low-.2,'no landing reaction '+[low,braced]);
+    tick(71,keys);
     check(w.x===x && w.z===z && !w.av.pt,'movement while detained');
     const h=name=>w.av.bones[name].getWorldPosition(w.group.position.clone()).y-w.y;
     const pose=['Hips','LeftLeg','RightLeg','Head','LeftHand','RightHand'].map(h);
@@ -42,7 +60,7 @@ try {
     check(p.detained && h('LeftLeg')<.19 && h('RightHand')>h('Head'),'on foot surrender');
     tick(180);
     check(!p.detained,'foot release');
-    return {frames,pose};
+    return {frames,pose,braced,patrolDoors:unit.model.doors.size};
   });
   assert.deepEqual(errors,[]);
   console.log(result);

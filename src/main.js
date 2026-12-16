@@ -729,14 +729,15 @@ function updateCamera(dt) {
     }
   }
   // Frame the arrest from outside the open door, even from cockpit view.
-  if (police.detained && !reducedMotion) {
+  const arrestView = police.detained || (police.arrest?.reach > 0 && mode==='car' && !reducedMotion);
+  if (arrestView && !reducedMotion) {
     const side=police.arrest.zone?.side;
     const desired=side ? car.yaw-side*1.04 : walker.yaw+.75;
-    camS.yaw+=ad(desired,camS.yaw+camS.uYaw)*(1-Math.exp(-dt*5));
+    camS.yaw+=ad(desired,camS.yaw+camS.uYaw)*(1-Math.exp(-dt*10));
     camS.uPitch=THREE.MathUtils.damp(camS.uPitch,0,6,dt);
   }
   let yaw = camS.yaw + camS.uYaw;
-  if (mode === 'car' && camS.mode === 0 && camS.idle > 1.6) {
+  if (!arrestView && mode === 'car' && camS.mode === 0 && camS.idle > 1.6) {
     // Start with a view of the flank. Once the driver sets off, settle into the lane view.
     if (car.speed > 1.4) camS.departed = true;
     const target = camS.departed ? 0 : -.27;
@@ -747,7 +748,7 @@ function updateCamera(dt) {
   const spd = mode === 'car' ? car.speed : walker.speed;
   let fov = 55;
   const indoors = mode === 'foot' && (world.playerHome?.indoors(px, pz, py) || world.stationHome?.indoors(px,pz,py));
-  const m = police.detained ? 0 : mode === 'car' ? camS.mode : (camS.mode === 2 || (indoors && camS.mode !== 5) ? 0 : camS.mode);
+  const m = arrestView ? 0 : mode === 'car' ? camS.mode : (camS.mode === 2 || (indoors && camS.mode !== 5) ? 0 : camS.mode);
   const first = m === 5;
   car.driver.visible = false;
   walker.group.visible = !first && !walker.av.faded;
@@ -809,7 +810,7 @@ function updateCamera(dt) {
     const ease = 1 - Math.exp(-dt * 18);
     camS.pushX = (camS.pushX || 0) + (pushX - (camS.pushX || 0)) * ease; camS.pushZ = (camS.pushZ || 0) + (pushZ - (camS.pushZ || 0)) * ease;
     camera.position.x += camS.pushX; camera.position.z += camS.pushZ;
-    const lead = mode === 'car' && !interaction ? 4 : .48;
+    const lead = mode === 'car' && !interaction && !arrestView ? 4 : .48;
     look.set(px+fx*lead, py+(police.detained && mode==='foot' ? .89 : mode==='car'&&!interaction ? 1.1+car.dims.H*.3 : 1.40), pz+fz*lead);
     if (Q.get('interactCam')==='1' && !reducedMotion && interaction?.pv && camS.idle>1.5) {
       const v=interaction.pv;

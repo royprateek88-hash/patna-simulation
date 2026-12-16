@@ -39,15 +39,16 @@ try {
     tick(1);
     check(p.level===5 && document.querySelectorAll('#wantedStars .lit').length===5,'star cap');
     Object.assign(car,point(1));tick(70);
-    check(p.status==='Police stop' && p.progress>0,'no stop '+p.status+' '+site.agent?.mode);
+    check(p.status==='Police stop' && p.hold>0 && p.arrest.source && !p.detained,'no stop '+p.status+' '+site.agent?.mode);
     Object.assign(car,point(-25));tick(1);
-    check(!p.hold,'stop timer not interrupted');
-    Object.assign(car,point(1));tick(240);
+    check(!p.hold && !p.arrest.source && !p.detained,'approach not interrupted');
+    Object.assign(car,point(1));
+    for(let i=0;i<360 && !p.detained;i++) tick(1);
     check(p.detained && !p.level && p.status==='Busted','arrest '+p.status);
     check(document.querySelector('#wanted').dataset.state==='Busted','HUD state');
     check(!document.querySelector('#prompt').textContent,'interaction while detained');
-    tick(165);
-    check(!p.detained && !p.active.length && !p.status,'release');
+    tick(360);
+    check(!p.detained && !p.active.length && !p.status && __game.mode==='foot','release');
     // A stationary walker on the same pavement can be detained on foot.
     const officer=site.agent;
     const walker={x:officer.x+tx,y:officer.y,z:officer.z+tz,speed:0};

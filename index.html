@@ -289,6 +289,7 @@ body.touch #wpDist{left:calc(12px + var(--safe-left));top:calc(clamp(84px,calc(v
   @keyframes arrestReveal{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
 }
 body:has(#wanted[data-state="Busted"]) #c{filter:grayscale(.8) contrast(1.08)}
+body:has(#wanted[data-state="Busted"]) :is(#storyBadge,#mapWrap,#zoneBox,#speedo,#clock,#tip){visibility:hidden}
 #prompt{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);font:700 14px var(--body);letter-spacing:.14em;
   background:rgba(0,0,0,.65);padding:9px 16px;border-left:3px solid var(--acc);opacity:0;transition:opacity .2s;text-transform:uppercase}
 #toast{position:absolute;left:22px;top:20px;max-width:520px;font:600 14px/1.4 var(--body);background:rgba(0,0,0,.7);padding:10px 14px;

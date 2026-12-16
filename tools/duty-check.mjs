@@ -79,16 +79,17 @@ try {
     p.report('red');
     // Stand at a real post in the separate police test. Here inject a
     // nearby officer to test the actual career charge and HUD deterministically.
-    const post={agent:{x:g.car.x,z:g.car.z,y:g.car.y,hp:3,mode:'stand'}};
+    // Place the officer on the pavement outside the driver's door.
+    const post={agent:{x:v.x-2.5*Math.cos(v.yaw),z:v.z+2.5*Math.sin(v.yaw),y:v.y,hp:3,mode:'stand'}};
     g.world.cityPosts.push(post);
     tick(65);
     check(p.status==='Police stop' && document.getElementById('wantedDetail').textContent.includes('ticket'),'missing ticket');
     tick(170);
     check(c.state.cash===6700 && !p.detained && !p.level,'minor offence');
     p.report('vehicle',2);
-    tick(240);
-    check(p.detained && c.state.cash===6300,'detention fine');
-    tick(160);
+    for(let i=0;i<360 && !p.detained;i++) tick(1);
+    check(p.detained && c.state.cash===6300,'detention fine '+[p.status,p.hold,c.state.cash]);
+    tick(360);
     g.world.cityPosts.pop();
     check(!p.detained && !p.level && !p.active.length,'incomplete release');
     return c.state.records.watch;

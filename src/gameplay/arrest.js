@@ -88,6 +88,10 @@ export class Arrest {
   approach(dt, source, target, driving) {
     const car=driving ? target : null;
     if (this.source!==source || this.car!==car) this.reset();
+    if (car?.rigid && (car.rigid.up<.6 || car.rigid.airTime>.1) || car && Math.abs(car.lean || 0)>.65) {
+      if (this.source) this.reset();
+      return false;
+    }
     if (this.jobs.active || (source.model && source.speed>.65)) {
       if (this.source) this.reset();
       return false;
