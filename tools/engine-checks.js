@@ -186,9 +186,10 @@ export async function runEngineChecks(win, scenario) {
     g.setSceneryFocus(source);
     step(30);
     assert(!traffic.vehicles.some(onBailey), 'Bailey Road did not return borrowed vehicles to the main pool');
-    // The start (Patna Junction, 5.7 km away) has its own verge walkers on local lanes since 27f0412, so "no
-    // sidewalk walker anywhere" no longer means "Bailey Road let go": check the Bailey walkers themselves, and
-    // that nobody is still walking a pavement near Bailey Road.
+    // The fixture start (Digha Ghat on Ganga Path, 5.7 km away) has its own sidewalk walkers since 27f0412:
+    // verge walkers on local lanes, and at times street-layout walkers on its own frontages, 180-320 m from the
+    // car. So "no sidewalk walker anywhere" no longer means "Bailey Road let go": check the Bailey walkers
+    // themselves, and that nobody is still walking a pavement near Bailey Road.
     assert(![...g.crowd.people, ...g.crowd.away].some(p => people.includes(p) || p.sidewalk && Math.hypot(p.x - x, p.z - z) < 1000),
       'Bailey Road crowd was retained after leaving');
     g.setSceneryFocus(null);
