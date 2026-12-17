@@ -254,12 +254,24 @@ export class Avatar {
     const digit=this.bones[side+'HandMiddle1'] || this.bones[side+'HandIndex1'];
     hand.getWorldPosition(current);
     const palmLength=digit ? THREE.MathUtils.clamp(digit.getWorldPosition(palm).distanceTo(current)*.68,.035,.075) : .056;
-    fingers.set(0,-1,0).addScaledVector(outside,-.14).normalize();
+    // Follow the line of the reach instead of forcing the fingers straight
+    // down as the hinged handle arcs away from the shoulder.
+    arm.getWorldPosition(upper);
+    fingers.subVectors(handle,upper).normalize().addScaledVector(Y,-.32).normalize();
     wristGoal.copy(handle).addScaledVector(outside,.032).addScaledVector(fingers,-palmLength);
     pole.copy(outside).multiplyScalar(.38).addScaledVector(Y,-.91);
     reach(arm,fore,hand,wristGoal,pole,influence);
     hand.getWorldPosition(current);
     if (digit) {
+      // Keep the palm within a comfortable bend of the forearm. The
+      // fingers curl around the handle without an inverted wrist.
+      fore.getWorldPosition(lower);
+      target.subVectors(current,lower).normalize();
+      const bend=target.angleTo(fingers);
+      if (bend>.82) {
+        q.setFromUnitVectors(target,fingers);
+        fingers.copy(target).applyQuaternion(pq.identity().slerp(q,.82/bend));
+      }
       digit.getWorldPosition(palm).sub(current).normalize();
       hand.getWorldQuaternion(pq);
       q.setFromUnitVectors(palm,fingers).multiply(pq);

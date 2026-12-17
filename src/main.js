@@ -795,7 +795,9 @@ function poseOccupant(v, dt) {
   v.body.localToWorld(seatedHip.copy(person.position));
   model.position.copy(seatedHip); model.rotation.set(0,v.yaw,0,'YXZ'); model.scale.setScalar(person.scale);
   a.move(0,dt);
-  const opening = v.interaction?.phase === 'open' ? .17 : 0;
+  const job = v.interaction;
+  const opening = job?.phase === 'open' ? .17 * THREE.MathUtils.smoothstep(job.elapsed,0,.22)
+    : job?.phase === 'vacate' ? .17 * (1-THREE.MathUtils.smoothstep(job.elapsed,0,.48)) : 0;
   a.seatPose(v.type === 'bike' ? 'bike' : 'car',1,seatedHip,-opening,opening,-opening * 2);
   a.seatedGaze(a.gt,-opening*2);
   for (const seat of v.passengers || []) {

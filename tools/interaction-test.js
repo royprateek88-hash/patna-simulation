@@ -40,11 +40,34 @@ button.addEventListener('click',async()=>{
       return;
     }
     const phases=new Set(), doorStates=new Set();
+    const {shoeGap}=await win.Function('return import("/src/people/shoe-contact.js")')();
+    const previousHands=new Map();
+    const checkMotion=(av,phase)=>{
+      av.root.updateMatrixWorld(true);
+      for (const i of [0,1]) {
+        const gap=shoeGap(av,i,g.world,g.car.y);
+        assert(gap>=-.005,'Shoe below road in '+phase+' by '+(-gap).toFixed(3)+' m');
+      }
+      for (const side of ['Left','Right']) {
+        const hand=av.bones[side+'Hand'];
+        const position=hand.getWorldPosition(av.root.position.clone());
+        const old=previousHands.get(hand);
+        if (old) {
+          assert(old.position.distanceTo(position)<.15,'Hand jumped in '+phase);
+          assert(old.rotation.angleTo(hand.quaternion)<.42,'Wrist snapped in '+phase);
+        }
+        previousHands.set(hand,{position,rotation:hand.quaternion.clone()});
+      }
+    };
     let maxGrip=0, count=0;
     const step=(low=false)=>{
       if(low) win.__advance(.082); else win.__step(1/60,[],false);
       const j=g.jack;
       if(j) phases.add(j.phase);
+      if(name==='takeover' && j?.door && ['reach','open','vacate','transfer','close'].includes(j.phase)) {
+        checkMotion(player,j.phase);
+        if(j.pv.npc) checkMotion(j.pv.npc.avatar,j.phase);
+      } else previousHands.clear();
       if (v.type === 'bike' && j) {
         for (const bone of Object.values(player.bones)) {
           assert(Number.isFinite(bone.position.lengthSq() + bone.quaternion.lengthSq()), 'Invalid '+bone.name+' in '+j.phase);

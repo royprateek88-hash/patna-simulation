@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundShoes } from '../people/shoe-contact.js';
 import { bounds } from './player.js';
 import { circleOBB, vehicleBox } from '../core/collision.js';
 import { cabinAperture } from '../vehicles/cabin-entry.js';
@@ -192,9 +193,12 @@ export class VehicleInteractions {
       if (rider && spot) j.flee = { side:j.side, door:j.door, spot, queue:[rider], cur:null, t:0, done:false, own:false };
     }
     if (j.flee && !j.flee.done && !j.released) {
-      const aside = toWorld(v, j.stand.x + j.side * .15, j.stand.z + (j.flee.spot.z < j.stand.z - .5 ? .5 : -.7));
+      // Step out of the passenger's path and return as they clear the sill.
+      const move = smoothstep(j.flee.t,0,.37) * (1-smoothstep(j.flee.t,.78,1.15));
+      const aside = toWorld(v, j.stand.x + j.side * .15 * move,
+        j.stand.z + (j.flee.spot.z < j.stand.z - .5 ? .5 : -.7) * move);
       this.prepareWalker(target.set(aside.x, this.world.heightAt(aside.x, aside.z, v.y), aside.z), v.yaw - j.side * Math.PI * .49, dt, 1);
-      w.x = aside.x; w.z = aside.z;
+      groundShoes(av,this.world,v.y);
       if (v.npc) this.seated(v, dt);
       j.elapsed = 0;
       return;
@@ -229,15 +233,22 @@ export class VehicleInteractions {
     const lean = smoothstep(T, 0, REACH * .8) * (1 - smoothstep(T, REACH + .15, REACH + HAUL * .6));
     av.bones.Spine?.rotateX(.5 * lean);
     av.root.position.x += Math.sin(heading) * .24 * lean; av.root.position.z += Math.cos(heading) * .24 * lean;
-    av.root.updateMatrixWorld(true);
+    groundShoes(av,this.world,v.y);
     if (npc && !j.released) {
       const grabW = smoothstep(T, .05, REACH) * (1 - smoothstep(T, REACH + HAUL * .8, REACH + HAUL));
       const chest = npc.avatar.bones.Spine2 || npc.avatar.bones.Spine1 || npc.avatar.bones.Spine;
-      const neck = npc.avatar.bones.Neck || chest;
+      // Keep the two grips on their respective sides of the jacket
+      // even as the driver's shoulders turn through the opening.
       if (chest && grabW > 0) {
         npc.avatar.root.updateMatrixWorld(true);
-        av.handTo('Right', chest.getWorldPosition(grip), grabW);
-        av.handTo('Left', neck.getWorldPosition(wrist), grabW);
+        const yaw = av.root.rotation.y, dx = .145*Math.cos(yaw), dz = -.145*Math.sin(yaw);
+        chest.getWorldPosition(grip);
+        wrist.copy(grip);
+        grip.x -= dx; grip.z -= dz;
+        wrist.x += dx; wrist.z += dz;
+        wrist.y += .065;
+        av.handTo('Right', grip, grabW);
+        av.handTo('Left', wrist, grabW);
       }
     }
     w.x = back.x; w.z = back.z; w.y = this.world.heightAt(back.x, back.z, v.y);
@@ -443,6 +454,7 @@ export class VehicleInteractions {
         if (!inside) av.feet.forEach((f,i)=>{ if (f.ankle) av.footTo(i,standingFeet[i],.92); });
       }
     }
+    if (!inside) groundShoes(av,this.world,j.pv.y);
     return av.contactHand(side,grip,normal,amount);
   }
 
@@ -590,7 +602,9 @@ export class VehicleInteractions {
     let k = 0; while (k < 3 && u > knots[k + 1]) k++;
     const t0 = (u - knots[k]) / (knots[k + 1] - knots[k]), t = lerp(t0, ease(t0), .6);
     const outward = lerp(turn[k], turn[k + 1], t);
-    const towardCar = -s * Math.PI * .49;
+    // Evicted occupants keep turning outwards, rather than spinning
+    // back towards the seat in the last step of a forced exit.
+    const towardCar = (npc || j.pulled ? s : -s) * Math.PI * .49;
     const facing = v.yaw + (k === 0 ? lerp(towardCar, s * Math.PI * outward, ease(t0)) : s * Math.PI * outward);
     const grow = smoothstep(u, .25, .7);
     if (npc) {
@@ -623,6 +637,10 @@ export class VehicleInteractions {
     this.stepFoot(av, outer, standingFeet[outer], plantOuter, well, u, [.0, .14], [.60, .84], sillTop);
     this.bodyPoint(v, footKey.set(seat.x - s * .12, a.floor + .10, seat.z + .55), well);
     this.stepFoot(av, inner, standingFeet[inner], plantInner, well, u, [.14, .28], [.44, .70], sillTop);
+    // Match the seated pose at the handoff to driving. Passengers have
+    // their own seated animation and never reach for the steering wheel.
+    if (!npc || npc === v.npc) this.drivingHands(v,av,smoothstep(u,.74,1));
+    if (u < .75) groundShoes(av,this.world,v.y);
     if (!npc) {
       this.walker.x = av.root.position.x; this.walker.z = av.root.position.z;
       this.walker.y = Math.max(ground, av.root.position.y);
@@ -778,7 +796,7 @@ export class VehicleInteractions {
         this.close(j,false);
       } else {
         // let go as the door swings wide so the body eases back to its stance before stepping in
-        const contact=j.exiting ? 1-smoothstep(door.angle,.36,.57) : 1-smoothstep(door.angle,.55,.97);
+        const contact=j.exiting ? 1-smoothstep(door.angle,.19,.83) : 1-smoothstep(door.angle,.40,1.01);
         this.handle(j,w.av,contact,j.exiting,true);
         if (angleBefore===0 && door.angle>0) this.sound('hinge',at.x,y+.75,at.z);
         if (door.state==='open') {
@@ -882,8 +900,14 @@ export class VehicleInteractions {
       // pushed shut from outside, the hand lets go over the last part of the swing (no snap back to the stance)
       // pulled shut from the seat, the arm reaches toward a wide-open door without the body sliding out to
       // it; the grip only engages fully once the door has swung within reach
-      const release = seated ? 1 - .12 * smoothstep(door.angle,.30,.62)
-        : door.state!=='closing' && door.state!=='closed' ? 1 : smoothstep(door.angle,.06,.5);
+      const closing = door.state==='closing';
+      if (closing && !door.step(dt,amount=>this.sweepClear(v,door,amount))) {
+        door.request(j,true);
+        this.next(j,'unblock');
+        return true;
+      }
+      const release = seated ? smoothstep(door.angle,0,.65) * (1 - .12 * smoothstep(door.angle,.30,.62))
+        : door.state!=='closing' && door.state!=='closed' ? 1 : smoothstep(door.angle,.025,.67);
       const contact=ease(j.elapsed / .24) * release;
       const error=this.handle(j,w.av,contact,seated,true);
       if (door.state==='closed' && j.flee && !j.flee.done) {
@@ -892,11 +916,6 @@ export class VehicleInteractions {
       } else if (door.state==='closed') {
         if (!j.closeSound) this.sound('close',at.x,y+.65,at.z);
         this.finish(j,j.completed);
-      } else if (door.state==='closing') {
-        if (!door.step(dt,amount=>this.sweepClear(v,door,amount))) {
-          door.request(j,true);
-          this.next(j,'unblock');
-        } else this.handle(j,w.av,release,seated,!seated);
       } else if (door.state==='open' || door.state==='opening') {
         // from the seat the arm swings it shut without the body following it out
         if (seated ? j.elapsed>.24 : contact>.94 && (error<.045 || !j.completed)) door.request(j,false);
@@ -917,6 +936,6 @@ export class VehicleInteractions {
     if (distance < .13 && j.route.length > 1) j.route.shift();
     this.walker.update(dt, {...input, mx:0,mz:0,run:false,crouch:false,guarding:false,jump:false,goal:{...pos,yaw}}, cameraYaw, this.world, this.traffic, solids, this.crowd.nearby(w.x,w.z,w.y,1.65));
     if (j.phase === 'approach' && j.route.length === 1 && distance < .16) this.next(j,'align');
-    if (j.phase === 'align' && distance < .095 && Math.abs(angle(w.yaw,yaw)) < .12 && j.elapsed > .08) this.next(j,'reach');
+    if (j.phase === 'align' && distance < .095 && Math.abs(angle(w.yaw,yaw)) < .12 && j.elapsed > .08) { groundShoes(w.av,this.world,v.y); this.next(j,'reach'); }
   }
 }
