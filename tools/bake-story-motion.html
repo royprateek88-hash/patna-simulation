@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Bake story motion</title>
+<script type="importmap">{"imports":{"three":"../lib/three.module.min.js"}}</script>
+<button id="bake">Bake story motion</button>
+<script type="module">
+// The story cast's clips that the crowd pack does not already carry for the free-roam roster
+// (node tools/assets/bake-story-motion.mjs drives this page, then packs the result with pack-motion.mjs):
+//   every story base rig: UAL Interact
+//   teen (not in the free-roam roster, so the shipped crowd pack drops him): the full story set
+// Retargeting, key reduction and file layout are exactly tools/bake-crowd-motion.html's (crowd tolerances).
+import * as THREE from 'three';
+import { loader } from '../src/core/assets.js';
+import { retargetClip } from '../src/people/retarget.js';
+
+const ROOT = new URL('../', location.href).href;
+const BASES = ['man_pattern', 'man_kurta', 'woman_saree', 'man_tshirt', 'man_plain', 'man_kurta2', 'teen'];
+const FULL = ['teen'];
+const EXTRA = { walk2: ['walk2'], talk: ['talk_hard'], phone: ['phone_call', 20], sitC: ['sit_chair'], sitG: ['sit_ground'] };
+const UAL = { ual1: { crouch: 'Crouch_Idle_Loop', talkI: 'Idle_Talking_Loop', sitI: 'Sitting_Idle_Loop', sitT: 'Sitting_Talking_Loop', walkM: 'Walk_Loop', sprint: 'Sprint_Loop', idle2: 'Idle_Loop', interact: 'Interact' },
+  ual2: { eat: 'Consume', fold: 'Idle_FoldArms_Loop', rail: 'Idle_Rail_Loop', phoneI: 'Idle_TalkingPhone_Loop', carry: 'Walk_Carry_Loop', yes: 'Yes' } };
+
+async function templates() {
+  const [xb, list, extra, ual] = await Promise.all([
+    loader.loadAsync(ROOT + 'tools/sources/Xbot.glb'),
+    Promise.all(BASES.map((n) => loader.loadAsync(ROOT + 'assets/models/crowd/' + n + '.glb'))),
+    Promise.all(Object.entries(EXTRA).map(async ([k, [f, fps = 30]]) => {
+      const g = await loader.loadAsync(ROOT + `tools/sources/anims/${f}.glb`);
+      return { k, scene: g.scene, clip: g.animations[0], fps };
+    })),
+    Promise.all(Object.entries(UAL).map(async ([f, m]) => {
+      const g = await loader.loadAsync(ROOT + `tools/sources/anims/${f}.glb`);
+      const rest = g.animations.find((a) => a.name === 'A_TPose');
+      return Object.entries(m).map(([k, n]) => ({ k, scene: g.scene, clip: g.animations.find((a) => a.name === n), rest }));
+    })),
+  ]);
+  return list.map((g, i) => {
+    const root = g.scene, name = BASES[i], full = FULL.includes(name), clips = {};
+    if (full) {
+      for (const n of ['idle', 'walk', 'run']) clips[n] = retargetClip(root, xb.scene, xb.animations.find((a) => a.name === n), 30);
+      for (const e of extra) clips[e.k] = retargetClip(root, e.scene, e.clip, e.fps);
+    }
+    for (const e of ual.flat()) if (e.clip && (full || e.k === 'interact')) clips[e.k] = retargetClip(root, e.scene, e.clip, 30, { restClip: e.rest });
+    // the crowd's men walk on the UAL male walk (bake-crowd-motion.html)
+    if (clips.walkM) { clips.walk = clips.walkM; delete clips.walkM; }
+    return { name, clips };
+  });
+}
+
+// tools/bake-crowd-motion.html's reduce() at the crowd (non-npc) tolerances
+function reduce(track) {
+  const times = track.times, values = track.values, stride = track.getValueSize();
+  const last = times.length - 1, keep = new Set([0, last]), pending = [[0, last]], q = new Float32Array(4);
+  while (pending.length) {
+    const [lo, hi] = pending.pop();
+    let split = -1, worst = stride === 4 ? 1 - Math.cos(.0006 / 2) : .00015 ** 2;
+    for (let j = lo + 1; j < hi; j++) {
+      const f = (times[j] - times[lo]) / (times[hi] - times[lo]);
+      let error = 0;
+      if (stride === 4) {
+        THREE.Quaternion.slerpFlat(q, 0, values, lo * 4, values, hi * 4, f);
+        let dot = 0, len = 0, ref = 0;
+        for (let k = 0; k < 4; k++) { const v = values[j * 4 + k]; dot += q[k] * v; len += q[k] ** 2; ref += v * v; }
+        error = 1 - Math.abs(dot) / Math.sqrt(len * ref);
+      } else for (let k = 0; k < stride; k++) {
+        error += (values[j * stride + k] - THREE.MathUtils.lerp(values[lo * stride + k], values[hi * stride + k], f)) ** 2;
+      }
+      if (error > worst) { worst = error; split = j; }
+    }
+    if (split >= 0) { keep.add(split); pending.push([lo, split], [split, hi]); }
+  }
+  const keys = [...keep].sort((a, b) => a - b);
+  return [Float32Array.from(keys, i => times[i]), Float32Array.from(keys.flatMap(i => Array.from(values.subarray(i * stride, (i + 1) * stride))))];
+}
+
+async function bake() {
+  const people = await templates(), manifest = {}, chunks = [];
+  let length = 0;
+  for (const { name, clips } of people) {
+    const entries = {};
+    for (const [id, clip] of Object.entries(clips)) {
+      const tracks = clip.tracks.map(track => {
+        const [times, values] = reduce(track), offset = length;
+        chunks.push(times, values); length += times.length + values.length;
+        return [track.name, offset, times.length];
+      });
+      entries[id] = { duration: clip.duration, tracks };
+    }
+    // gaits are measured at load time (src/story/cast.js); the story set has no combat moves
+    manifest[name] = { clips: entries, gaits: {}, combat: {} };
+  }
+  const json = new TextEncoder().encode(JSON.stringify(manifest));
+  const data = new Blob([new Uint32Array([json.length]), json, new Uint8Array((4 - json.length % 4) % 4), ...chunks]);
+  return new Response(data.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+}
+window.bakeStoryMotion = async () => {
+  const bytes = new Uint8Array(await (await bake()).arrayBuffer());
+  let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+document.querySelector('#bake').onclick = async event => {
+  const button = event.currentTarget; button.disabled = true;
+  try {
+    const link = document.createElement('a'); link.href = URL.createObjectURL(await bake());
+    link.download = 'story-motion.bin.gz'; link.click();
+  } finally { button.disabled = false; }
+};
+window.__ready = true;
+</script>

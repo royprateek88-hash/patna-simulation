@@ -68,11 +68,18 @@ try {
     console.log('Race approach', result);
     assert.ok(result.from > 15 && result.max > 2 && result.stage === 1, JSON.stringify(result));
   }
+  // Older saves can still finish the original two-stop opening.
+  await page.evaluate(async () => {
+    const { fresh, saveKey } = await import('/src/gameplay/career.js');
+    const run = { id: 'welcome', i: 0, left: 0, elapsed: 0, hits: 0, alerted: false };
+    localStorage.setItem(saveKey, JSON.stringify({ ...fresh(), run }));
+  });
+  await page.reload();
+  await ready();
   await board();
+  if (process.env.CAREER_SCREEN) await page.screenshot({ path: process.env.CAREER_SCREEN });
   await act('join');
   assert.equal(await page.evaluate(() => __game.car.variant), 'Motorbike_03');
-  if (process.env.CAREER_SCREEN) await page.screenshot({ path: process.env.CAREER_SCREEN });
-  await act('story');
   await page.evaluate(async () => {
     await __game.fullmap.ready();
     __step(1 / 30, [], true);

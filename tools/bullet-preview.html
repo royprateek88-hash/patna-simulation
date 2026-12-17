@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Bullet 350 Preview — Patna Simulation</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #1c2228; color: #eef2f5; font: 13px/1.4 system-ui, sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #hud {
+      position: fixed; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      padding: 8px 12px; border-radius: 10px; background: rgba(18, 22, 27, 0.78); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12); z-index: 10;
+    }
+    #hud button, #hud select {
+      background: #2b343d; color: #eef2f5; border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 6px; padding: 4px 9px; cursor: pointer; font: inherit;
+    }
+    #hud button:hover { background: #394450; }
+    #hud button.active { background: #c5913d; color: #111; border-color: #e4b663; font-weight: 600; }
+    #hud label { display: inline-flex; align-items: center; gap: 5px; color: #cad3db; }
+    #stats { font-family: monospace; font-size: 12px; color: #9fb0be; margin-left: 4px; }
+  </style>
+  <script type="importmap">{"imports":{"three":"../lib/three.module.min.js"}}</script>
+</head>
+<body>
+  <div id="hud">
+    <strong style="margin-right:4px">Bullet 350</strong>
+    <button data-view="front34">3/4 Front</button>
+    <button data-view="side">Side (Exhaust)</button>
+    <button data-view="left">Side (Left)</button>
+    <button data-view="rear">Rear</button>
+    <button data-view="top">Top</button>
+    <label>Paint
+      <select id="paint">
+        <option value="0x15171b">Classic Black</option>
+        <option value="0x5c1419">Madras Maroon</option>
+        <option value="0x2d3c28">Squadron Olive</option>
+        <option value="0x1b3459">Royal Blue</option>
+        <option value="0xffffff">Raw White (primary)</option>
+      </select>
+    </label>
+    <label>LOD
+      <select id="lod">
+        <option value="near">Detailed</option>
+        <option value="far">Traffic (far_)</option>
+      </select>
+    </label>
+    <label>Steer <input id="steer" type="range" min="-35" max="35" value="0" style="width:80px"></label>
+    <label><input id="spin" type="checkbox"> Spin wheels</label>
+    <span id="stats">Loading…</span>
+  </div>
+  <canvas id="c"></canvas>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from '../lib/addons/GLTFLoader.js';
+    import { DRACOLoader } from '../lib/addons/DRACOLoader.js';
+    import { RGBELoader } from '../lib/addons/RGBELoader.js';
+
+    const Q = new URLSearchParams(location.search);
+    if (Q.get('hud') === '0') document.getElementById('hud').style.display = 'none';
+
+    const canvas = document.getElementById('c');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9fb0bc);
+
+    // Environment reflections from repo HDRI
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const hdr = await new RGBELoader().loadAsync('./sources/kloppenheim_06_puresky.hdr');
+      scene.environment = pmrem.fromEquirectangular(hdr).texture;
+      scene.environmentIntensity = 0.9;
+      hdr.dispose();
+      pmrem.dispose();
+    } catch (e) {
+      console.warn('HDR fallback:', e);
+      scene.add(new THREE.HemisphereLight(0xfff8ee, 0x3b444b, 1.4));
+    }
+
+    const sun = new THREE.DirectionalLight(0xfff5e4, 2.6);
+    sun.position.set(4.5, 7.5, 5.0);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 20;
+    sun.shadow.camera.left = -2;
+    sun.shadow.camera.right = 2;
+    sun.shadow.camera.top = 2;
+    sun.shadow.camera.bottom = -2;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
+
+    const fill = new THREE.DirectionalLight(0xcfe0ff, 0.85);
+    fill.position.set(-4, 2.5, -3);
+    scene.add(fill);
+
+    // Ground studio floor + subtle grid
+    const ground = new THREE.Mesh(
+      new THREE.CircleGeometry(12, 64).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0x6c747b, roughness: 0.9, metalness: 0.05 })
+    );
+    ground.receiveShadow = true;
+    scene.add(ground);
+    const grid = new THREE.GridHelper(6, 12, 0x454e56, 0x566068);
+    grid.position.y = 0.001;
+    scene.add(grid);
+
+    // Load Bullet350.glb with local Draco decoder
+    const draco = new DRACOLoader().setDecoderPath('../lib/draco/');
+    const loader = new GLTFLoader().setDRACOLoader(draco);
+    const gltf = await loader.loadAsync('../assets/models/bikes/Bullet350.glb');
+
+    // Assemble fork steering pivot exactly as src/vehicles/road-bike.js does
+    const FORK_Z = 0.455;
+    const nearRoot = new THREE.Group();
+    const farRoot = new THREE.Group();
+    const forkNear = new THREE.Group(); forkNear.position.z = FORK_Z;
+    const forkFar = new THREE.Group(); forkFar.position.z = FORK_Z;
+    nearRoot.add(forkNear);
+    farRoot.add(forkFar);
+
+    const primaryMats = new Set();
+    const wheelNodes = { near: [], far: [] };
+    let nearTris = 0, farTris = 0;
+
+    for (const part of [...gltf.scene.children]) {
+      const isFar = part.name.startsWith('far_');
+      const key = part.name.replace(/^far_/, '');
+      const clone = part.clone(true);
+      clone.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        if (o.material?.name === 'primary') primaryMats.add(o.material);
+        const tris = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+        if (isFar) farTris += tris;
+        else {
+          nearTris += tris;
+          if (key === 'head' || key === 'tail') farTris += tris;
+        }
+      });
+      if (key === 'head' || key === 'tail') {
+        const cloneFar = clone.clone(true);
+        clone.position.z -= FORK_Z * (key === 'head' ? 1 : 0);
+        if (key === 'head') { forkNear.add(clone); cloneFar.position.z -= FORK_Z; forkFar.add(cloneFar); }
+        else { nearRoot.add(clone); farRoot.add(cloneFar); }
+        continue;
+      }
+      const targetRoot = isFar ? farRoot : nearRoot;
+      const targetFork = isFar ? forkFar : forkNear;
+      if (['bars', 'cowl', 'guard'].includes(key)) {
+        clone.position.z -= FORK_Z;
+        targetFork.add(clone);
+      } else if (key === 'wheel0') {
+        clone.position.z -= FORK_Z;
+        targetFork.add(clone);
+        wheelNodes[isFar ? 'far' : 'near'].push(clone);
+      } else {
+        if (key === 'wheel1') wheelNodes[isFar ? 'far' : 'near'].push(clone);
+        targetRoot.add(clone);
+      }
+    }
+    scene.add(nearRoot);
+    scene.add(farRoot);
+    farRoot.visible = false;
+
+    const statsEl = document.getElementById('stats');
+    function updateStats() {
+      const lod = document.getElementById('lod').value;
+      statsEl.textContent = `${lod === 'far' ? 'Traffic LOD' : 'Detailed'} | Near: ${nearTris} tris | Far: ${farTris} tris`;
+    }
+
+    // Orbit camera state
+    const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.05, 100);
+    const orbit = { theta: 0.72, phi: 1.32, radius: 2.55, target: new THREE.Vector3(0, 0.56, 0) };
+    function applyCamera() {
+      const st = Math.sin(orbit.theta), ct = Math.cos(orbit.theta);
+      const sp = Math.sin(orbit.phi), cp = Math.cos(orbit.phi);
+      camera.position.set(
+        orbit.target.x + orbit.radius * sp * st,
+        orbit.target.y + orbit.radius * cp,
+        orbit.target.z + orbit.radius * sp * ct,
+      );
+      camera.lookAt(orbit.target);
+    }
+
+    const PRESETS = {
+      front34: { theta: -0.74, phi: 1.32, radius: 2.85, target: [0, 0.64, 0.04] },
+      side:    { theta: -Math.PI / 2, phi: 1.46, radius: 2.95, target: [0, 0.64, 0.0] },
+      left:    { theta: Math.PI / 2, phi: 1.46, radius: 2.95, target: [0, 0.64, 0.0] },
+      rear:    { theta: Math.PI - 0.44, phi: 1.30, radius: 2.65, target: [0, 0.64, -0.10] },
+      top:     { theta: 0.01, phi: 0.22, radius: 3.0, target: [0, 0.50, 0.0] },
+    };
+    function setView(name) {
+      const p = PRESETS[name] || PRESETS.front34;
+      orbit.theta = p.theta; orbit.phi = p.phi; orbit.radius = p.radius;
+      orbit.target.set(...p.target);
+      applyCamera();
+      document.querySelectorAll('#hud button[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+    }
+
+    // Pointer orbit + wheel zoom
+    let drag = null;
+    canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey }; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointerup', () => { drag = null; });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag.x = e.clientX; drag.y = e.clientY;
+      if (drag.pan) {
+        const right = new THREE.Vector3().subVectors(camera.position, orbit.target).cross(camera.up).normalize();
+        orbit.target.addScaledVector(right, dx * 0.002 * orbit.radius);
+        orbit.target.y += dy * 0.002 * orbit.radius;
+      } else {
+        orbit.theta -= dx * 0.007;
+        orbit.phi = Math.max(0.12, Math.min(Math.PI * 0.48, orbit.phi - dy * 0.007));
+      }
+      applyCamera();
+    });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      orbit.radius = Math.max(0.9, Math.min(8.0, orbit.radius * (1 + e.deltaY * 0.001)));
+      applyCamera();
+    }, { passive: false });
+
+    // HUD controls
+    const paintSel = document.getElementById('paint');
+    const applyPaint = (hex) => {
+      for (const m of primaryMats) { m.color.setHex(Number(hex)); m.needsUpdate = true; }
+    };
+    paintSel.addEventListener('change', () => applyPaint(paintSel.value));
+    const paintParam = { black: '0x15171b', maroon: '0x5c1419', olive: '0x2d3c28', blue: '0x1b3459', white: '0xffffff' }[Q.get('paint')];
+    if (paintParam) paintSel.value = paintParam;
+    applyPaint(paintSel.value);
+
+    const lodSel = document.getElementById('lod');
+    const applyLod = (val) => {
+      nearRoot.visible = val !== 'far';
+      farRoot.visible = val === 'far';
+      updateStats();
+    };
+    lodSel.addEventListener('change', () => applyLod(lodSel.value));
+    if (Q.get('lod') === 'far') lodSel.value = 'far';
+    applyLod(lodSel.value);
+
+    const steerInput = document.getElementById('steer');
+    steerInput.addEventListener('input', () => {
+      const ang = (Number(steerInput.value) * Math.PI) / 180;
+      forkNear.rotation.y = ang;
+      forkFar.rotation.y = ang;
+    });
+
+    document.querySelectorAll('#hud button[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+    setView(Q.get('view') || 'front34');
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.__preview = { setView, applyPaint, applyLod, scene, nearRoot, farRoot, camera, orbit, render: () => renderer.render(scene, camera) };
+
+    const spinBox = document.getElementById('spin');
+    let last = performance.now();
+    function tick(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (spinBox.checked) {
+        for (const w of [...wheelNodes.near, ...wheelNodes.far]) w.rotation.x += dt * 4.5;
+      }
+      renderer.render(scene, camera);
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+    window.__ready = true;
+  </script>
+</body>
+</html>

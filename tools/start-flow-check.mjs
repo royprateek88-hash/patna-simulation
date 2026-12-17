@@ -21,6 +21,7 @@ try {
       await story.click();
     }
     await page.waitForFunction(() => window.__game && !document.getElementById('loading'));
+    if (choice !== 'Free Roam') await page.waitForFunction(() => __game.story?.current?.id === 'train' && __game.story.clock > .2, null, {timeout: 30000});
     const data = await page.evaluate(() => ({
       mode: __game.mode,
       run: __game.career.state.run?.id,
@@ -33,11 +34,12 @@ try {
     assert.equal(data.intro, 0);
     if (choice === 'Free Roam') {
       assert.equal(data.mode, 'foot');
+      assert.equal(await page.evaluate(() => !!__game.story?.active), false);
       assert.equal(data.target, undefined);
     } else {
-      assert.equal(data.mode, 'car');
-      assert.equal(data.run, 'welcome');
-      assert.equal(data.target, 'Patna Junction');
+      assert.equal(data.mode, 'foot');
+      assert.equal(data.run, 'arrival');
+      assert.equal(data.target, undefined);
     }
     assert.deepEqual(errors, []);
     await page.close();

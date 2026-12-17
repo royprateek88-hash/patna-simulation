@@ -1,0 +1,49 @@
+<!doctype html><html><body style="margin:0;background:#888">
+<canvas id="c"></canvas>
+<script type="importmap">{"imports":{"three":"../lib/three.module.min.js"}}</script>
+<script type="module">
+// Story cast check (src/story/cast.js): every body, every clip, the pose overlays.
+//   python -m http.server 5332 --bind 127.0.0.1, then open /tools/story-cast-test.html
+//   ?raw=man_kurta,man_tshirt   compare source crowd models instead (front and back)
+import * as THREE from 'three';
+const c = document.getElementById('c');
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, preserveDrawingBuffer: true }); r.setSize(1400, 700);
+r.outputColorSpace = THREE.SRGBColorSpace;
+const s = new THREE.Scene(); s.background = new THREE.Color(0x9aa4ad);
+s.add(new THREE.HemisphereLight(0xffffff, 0x556655, 2.0)); const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(2, 4, 5); s.add(d);
+const cam = new THREE.PerspectiveCamera(30, 2, 0.1, 100); cam.position.set(0, 1.1, 9); cam.lookAt(0, 0.9, 0);
+const Q = new URLSearchParams(location.search);
+window.__cam = (x, y, z, lx = 0, ly = .9, lz = 0, fov = 30) => { cam.position.set(x, y, z); cam.fov = fov; cam.updateProjectionMatrix(); cam.lookAt(lx, ly, lz); };
+if (Q.get('raw')) {
+  const { GLTFLoader } = await import('../lib/addons/GLTFLoader.js');
+  const { DRACOLoader } = await import('../lib/addons/DRACOLoader.js');
+  const L = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('../lib/draco/'));
+  const names = Q.get('raw').split(',');
+  for (let i = 0; i < names.length; i++) for (const back of [0, 1]) {
+    const g = await L.loadAsync(`../assets/models/${names[i].includes('/') ? names[i] : 'crowd/' + names[i]}.glb`);
+    g.scene.position.x = (i * 2 + back - names.length + .5) * .8; g.scene.rotation.y = back * Math.PI; s.add(g.scene);
+  }
+  r.render(s, cam);
+  window.__render = () => r.render(s, cam);
+  window.__ready = true;
+} else {
+  const cast = await import('../src/story/cast.js');
+  const ids = (Q.get('ids') || cast.CAST.join(',')).split(',');
+  const t0 = performance.now();
+  await cast.loadCast(ids);
+  const loadMs = performance.now() - t0;
+  const bodies = ids.map((id, i) => {
+    const b = cast.spawnBody(id, s);
+    b.group.position.x = (i - (ids.length - 1) / 2) * .9;
+    return b;
+  });
+  window.__bodies = bodies;
+  window.__report = () => ({ loadMs, bodies: bodies.map((b, i) => ({ id: ids[i], clips: b.clips, bones: ['Head', 'RightHand', 'LeftHand', 'Hips', 'Spine2'].filter((n) => b.bone(n)) })) });
+  // play a clip on every body and advance t seconds, then draw
+  window.__play = (clip, t = .6, opts = {}) => { for (const b of bodies) b.play(clip, { fade: 0, ...opts }); window.__step(t); };
+  window.__step = (t, speed = 0) => { for (let k = 0; k < Math.round(t * 30); k++) for (const b of bodies) b.update(1 / 30, { speed }); r.render(s, cam); };
+  window.__pose = (name, w) => { for (const b of bodies) b.pose(name, w); };
+  window.__render = () => r.render(s, cam);
+  window.__ready = true;
+}
+</script></body></html>

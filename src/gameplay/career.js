@@ -60,15 +60,18 @@ function route(id, title, ride, reward, seconds, path, line, extra = {}) {
     })),
   };
 }
+// Keep in-progress saves from the original two-stop introduction playable.
+const welcome = route('welcome', 'Patna Mein Swagat', 'Fortuner', 2500, 0, '=junction =driveWest',
+  'Chabi Junction pe hai. Fortuner Marine Drive tak pahucha do.');
 export const story = [
   route(
-    'welcome',
-    'Patna Mein Swagat',
-    'Fortuner',
+    'arrival',
+    'Naya Shehar',
+    'Classic350',
     2500,
     0,
     '=junction =driveWest',
-    'Chabi Junction pe hai. Fortuner Marine Drive tak pahucha do.',
+    'Train, Patna Junction, aur Mama ji ke ghar ka pehla din.',
   ),
   route(
     'rush',
@@ -294,6 +297,7 @@ export function restore(raw) {
 export function mission(s) {
   const r = s.run;
   if (!r) return null;
+  if (r.id === 'welcome') return welcome;
   if (r.id === 'help' && ['market', 'west', 'boring', 'dak', 'bailey', 'canal', 'fraser'].includes(r.from))
     return encounter(r.from);
   return story.slice(0, s.chapter + 1).find(m => m.id === r.id) || jobs.find(m => m.id === r.id);
@@ -323,10 +327,10 @@ export function completeStop(s, m) {
   };
   s.cleanStreak = grade === 'S' || grade === 'A' ? s.cleanStreak + 1 : 0;
   s.bestStreak = Math.max(s.cleanStreak, s.bestStreak);
-  const replay = story.includes(m) && story[s.chapter] !== m;
+  const replay = m === welcome ? s.chapter > 0 : story.includes(m) && story[s.chapter] !== m;
   const payout = (replay ? Math.floor(m.reward / 3) : m.reward) + (s.home ? 250 : 0);
   s.cash += payout;
-  if (story[s.chapter] === m) {
+  if (story[s.chapter] === m || (m === welcome && !s.chapter)) {
     s.chapter++;
     s.rep += 10;
   } else if (!replay) s.rep += 3;

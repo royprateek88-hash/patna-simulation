@@ -1,0 +1,43 @@
+// Controlled checkpoint integration. Skip dialogue and place the actor at each playable objective.
+import assert from 'node:assert/strict';
+import { launch, openPage } from './headless.mjs';
+
+const { browser, context } = await launch({ width: 960, height: 540 });
+try {
+  const { page, errors } = await openPage(context, '?capture&live=0&mode=custom&q=low&loc=marine-drive&hour=14');
+  page.on('console', m => { if (m.type() === 'error') console.error(m.text(), m.location().url); });
+  page.on('pageerror', e => console.error(e.stack));
+  await page.waitForFunction(() => window.__game?.career && !document.querySelector('#loading'), null, { timeout: 120000 });
+  await page.keyboard.press('j');
+  await page.locator('[data-do="join"]').click();
+  await page.locator('[data-do="story"]').click();
+  await page.waitForFunction(() => __game.story?.current?.id === 'train');
+  const seen = new Set();
+  for (let i = 0; i < 1600; ++i) {
+    const status = await page.evaluate(i => {
+      const g = __game, s = g.story, scene = s.current?.id;
+      if (!s.active) return null;
+      const state = [scene, s.mode, g.mode].join('/');
+      if (s.mode === 'playable') {
+        const p = scene === 'walkToAuto' ? s.places.autoStand :
+          g.mode === 'car' ? s.places.chaiStall.park : s.places.chaiStall.counter;
+        Object.assign(g.mode === 'car' ? g.car : g.walker, { x: p.x, z: p.z, speed: 0, vx: 0, vz: 0 });
+        __press('KeyF');
+      } else if (s.mode === 'cutscene') {
+        if (s.current?.skippable === false) s.ui.advance();
+        else s.skipScene();
+      }
+      for (let j = 0; j < 16; j++) __step(1 / 30, [], j === 15 && i % 10 === 0);
+      return state;
+    }, i);
+    if (!status) break;
+    if (!seen.has(status)) console.log(status);
+    seen.add(status);
+  }
+  for (const id of ['walkToAuto/playable/foot', 'bulletRide/playable/car', 'bulletRide/playable/foot'])
+    assert.ok(seen.has(id), id);
+  assert.deepEqual(await page.evaluate(() => [__game.story.active, __game.career.state.chapter, __game.career.state.run]), [false, 1, null]);
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+}

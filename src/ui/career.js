@@ -222,6 +222,53 @@ export function createCareer(game) {
     apply();
     save();
   }
+  let storyPlaying = false;
+  function startCineChapter(item, isReplay = false, resumeScene = null) {
+    if (!game.story || storyPlaying) return;
+    storyPlaying = true;
+    active = true;
+    const startedAt = performance.now();
+    if (!isReplay && !resumeScene) {
+      s.run = { id: item.id, i: 0, left: 0, elapsed: 0, hits: 0, alerted: false, scene: null };
+      save();
+    }
+    if (!panel.hidden) toggle();
+    game.story.play(item.id, {
+      resume: resumeScene ?? undefined,
+      onScene: (sceneId) => {
+        if (!isReplay && s.run?.id === item.id) { s.run.scene = sceneId; save(); }
+      },
+      onDone: (res) => {
+        storyPlaying = false;
+        if (res?.completed) {
+          const elapsed = Math.round(((performance.now() - startedAt) / 1000) * 100) / 100;
+          const prev = s.records[item.id];
+          s.records[item.id] = { wins: (prev?.wins || 0) + 1, time: Math.min(prev?.time ?? Infinity, elapsed), grade: 'S' };
+          const payout = (isReplay ? Math.floor(item.reward / 3) : item.reward) + (s.home ? 250 : 0);
+          s.cash += payout;
+          if (!isReplay && story[s.chapter] === item) {
+            s.chapter++;
+            s.rep += 10;
+            s.cleanStreak++;
+            s.bestStreak = Math.max(s.cleanStreak, s.bestStreak);
+          }
+          s.run = null;
+          save();
+          result = row(item.title, 'Part complete · +' + money(payout), '<b class="medal">S</b>');
+          hud.toast(item.title + ' · +' + money(payout), 5);
+        } else {
+          s.run = null;
+          save();
+          hud.toast('Story paused · J se dobara shuru karo', 4);
+        }
+      },
+    }).catch((err) => {
+      storyPlaying = false;
+      s.run = null;
+      save();
+      console.error('[career story]', err);
+    });
+  }
   panel.onclick = (e) => {
     const a = e.target.closest('button')?.dataset.do;
     if (!a || !panel.contains(e.target) || e.target.closest('button').disabled) return;
@@ -249,12 +296,15 @@ export function createCareer(game) {
         s.home = true;
       });
     else if (!m) {
-      if (!game.driving && !game.nearCar && !(a === 'join' && s.run)) notice = 'Gaadi ke paas aao.';
-      else if (game.driving && game.car.speed > 1.5) notice = 'Pehle gaadi roko.';
+      const cineItem = a === 'story' ? story[s.chapter] : a === 'replay-0' ? story[0] : a === 'join' && s.run?.id === 'arrival' ? story[0] : null;
+      const isCine = !!(cineItem?.id === 'arrival' && game.story);
+      if (!isCine && !game.driving && !game.nearCar && !(a === 'join' && s.run)) notice = 'Gaadi ke paas aao.';
+      else if (!isCine && game.driving && game.car.speed > 1.5) notice = 'Pehle gaadi roko.';
       else if (a === 'join') {
         active = true;
+        if (s.run?.id === 'arrival' && game.story) return startCineChapter(story[0], false, s.run.scene);
         if (s.run) start(mission(s), true);
-        else swap(s.ride);
+        else if (game.driving || game.nearCar) swap(s.ride);
         save();
         if (s.run) return toggle();
       } else if (a === 'leave') {
@@ -283,6 +333,7 @@ export function createCareer(game) {
         const replay = a.startsWith('replay-') ? Number(a.slice(7)) : -1;
         const item = a === 'retry' ? retry : replay >= 0 && replay < s.chapter ? story[replay]
           : a === 'story' ? story[s.chapter] : a === 'help' ? offer : jobs.find((j) => j.id === a);
+        if (item?.id === 'arrival' && game.story) return startCineChapter(item, replay >= 0);
         if (item && (!s.health || !s.fuel)) notice = 'Garage · Repair or refuel first';
         else if (item?.service && police?.level) notice = 'Pehle wanted level clear karo.';
         else if (item && s.rep >= (item.rep || 0)) {
@@ -431,6 +482,8 @@ export function createCareer(game) {
     },
     enterStory() {
       active = true;
+      if (game.story && (s.run?.id === 'arrival' || (!s.run && story[s.chapter]?.id === 'arrival')))
+        return startCineChapter(story[0], false, s.run?.scene);
       if (s.run) start(mission(s), true);
       else if (story[s.chapter]) start(story[s.chapter]);
       else { swap(s.ride); tab = 1; }
