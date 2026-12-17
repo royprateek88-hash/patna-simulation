@@ -540,7 +540,7 @@ async function finishHighModel(name, pending) {
       }
     });
     h.updateMatrixWorld(true);
-    debadge(h, name);
+    debadge(h, name, true);
     polishCar(h, true);
     fitRegistrations(h, name);
     A.veh[name].hi = h;

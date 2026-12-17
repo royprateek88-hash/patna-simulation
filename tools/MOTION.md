@@ -29,3 +29,7 @@ Open [interaction tests](http://localhost:5330/tools/interaction-test.html) for 
 Press **F3** in game or add `?inspect=1` to see the skeleton, planted feet, door handles, seat and hinge anchors, nearby NPC states, animation blend weights, frame and CPU time, and GPU timing when supported by WebGL. `motion=0` reduces camera movement, `shake=0` disables camera shake, and `interactCam=1` enables optional interaction framing. The game honors the browser's reduced-motion setting.
 
 The two marked crossing fixtures are on compact-map access spurs. Pedestrians wait at the shoulder and check approach speeds before crossing. The real-scale map keeps its source road layout.
+
+## Vehicle appearance checks
+
+Run `node tools/car-views.mjs /tmp/cars-base` and `node tools/car-views.mjs /tmp/cars-high --high` from the project root. Each sheet has twelve orbit views, two elevated views, the grille and hatch, both front hubs, four open-door angles and two cabin views. The high run requests the detailed model where available. Use `ONLY=Swift,Alto` for a subset. The tool checks wheel-cap attachment on all four wheels of the affected cars. Inspect the images for remaining marks, clearance and trim alignment. These are isolated renders under neutral lighting.

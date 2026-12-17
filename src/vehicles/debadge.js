@@ -4,7 +4,7 @@ import { mergeGeometries } from '../../lib/addons/BufferGeometryUtils.js';
 // Emblems often share one primitive with the chrome grille or painted hatch.
 // Only drop complete islands inside a measured box. Cutting by triangle
 // centre would also punch holes through the surrounding sheet metal.
-// [height, signed depth, half width, half height, depth tolerance]
+// [height, signed depth, half width, half height, depth tolerance, optional lateral centre]
 const slots = {
   Fortuner: [
     [0.96, 2.3, 0.112, 0.09, 0.052],
@@ -49,6 +49,91 @@ const slots = {
   ],
 };
 
+// Horn-pad centre, face slope and radius in the imported cabin, separate
+// from the rolling wheel hubs. Some reduced meshes omit the steering wheel.
+const horns = {
+  Alto: [-0.288, 0.885, 0.256, 0.5, 0.041],
+  Baleno: [-0.33, 0.977, 0.314, 0.63, 0.046],
+  Brezza: [-0.34, 1.063, 0.294, 0.6, 0.045],
+  Creta: [-0.36, 1.074, 0.376, 0.57, 0.046],
+  Ertiga: [-0.33, 0.981, 0.58, 0.58, 0.046],
+  Innova: [-0.344, 1.12, 0.492, 0.55, 0.048],
+  Scorpio: [-0.38, 1.205, 0.383, 0.52, 0.047],
+  Swift: [-0.33, 0.953, 0.319, 0.53, 0.044],
+};
+const caps = new Set(['Alto', 'Baleno', 'Swift', 'Ertiga', 'Creta', 'Brezza', 'Scorpio', 'Fortuner', 'Innova']);
+const hubFinish = new THREE.MeshStandardMaterial({ color: 0x363739, metalness: 0.55, roughness: 0.38 });
+const hornFinish = new THREE.MeshStandardMaterial({ color: 0x242427, roughness: 0.84 });
+const capProfile = new THREE.LatheGeometry(
+  [
+    [0, 0.003],
+    [0.72, 0.002],
+    [0.93, 0.001],
+    [1, -0.002],
+    [1, -0.02],
+    [0, -0.02],
+  ]
+    .reverse()
+    .map(([x, y]) => new THREE.Vector2(x, y)),
+  32
+).rotateZ(-Math.PI / 2);
+
+// The component around a badge can be a single textured triangle. Cap the
+// centre at its actual outboard surface, retaining the lug nuts and rim.
+function fitHubs(root, groups) {
+  const pt = new THREE.Vector3();
+  for (const [name, parts] of groups) {
+    const box = new THREE.Box3();
+    for (const { bounds } of parts) box.union(bounds);
+    const hub = box.getCenter(new THREE.Vector3());
+    const side = Math.sign(hub.x);
+    const radius = Math.min(0.039, (box.max.y - box.min.y) * 0.059);
+    let face = -Infinity;
+    for (const { mesh, transform } of parts) {
+      const pos = mesh.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        pt.fromBufferAttribute(pos, i).applyMatrix4(transform);
+        const y = pt.y - hub.y,
+          z = pt.z - hub.z;
+        if (y * y + z * z < radius * radius) face = Math.max(face, side * pt.x);
+      }
+    }
+    if (!Number.isFinite(face)) continue;
+    const cap = new THREE.Mesh(capProfile, hubFinish);
+    cap.name = name + '_plain_cap';
+    cap.position.copy(hub);
+    cap.position.x = side * (face + 0.002);
+    cap.scale.set(1, radius, radius);
+    if (side < 0) cap.rotation.y = Math.PI;
+    root.add(cap);
+  }
+}
+
+// Debossed hatch and trim lettering separate from the central badge.
+const lettering = {
+  Fortuner: [[1.02, -2.27, 0.134, 0.042, 0.128, 0.525]],
+  Scorpio: [
+    [1.14, -2.21, 0.163, 0.046, 0.139, 0.475],
+    [1.14, -2.21, 0.138, 0.046, 0.139, -0.47],
+    [0.748, -2.2, 0.144, 0.049, 0.14, 0.48],
+  ],
+  Swift: [[1.03, -1.93, 0.105, 0.038, 0.09, 0.475]],
+  Baleno: [[0.966, -1.918, 0.12, 0.042, 0.112, 0.393]],
+  Alto: [[0.89, -1.655, 0.103, 0.044, 0.102, 0.387]],
+  Brezza: [[1.076, -1.99, 0.316, 0.04, 0.075]],
+  Creta: [
+    [0.98, -2.15, 0.333, 0.035, 0.073],
+    [0.828, -2.064, 0.089, 0.036, 0.115, -0.578],
+  ],
+  Ertiga: [
+    [0.87, -2.17, 0.143, 0.048, 0.12, 0.5],
+    [0.87, -2.17, 0.143, 0.048, 0.12, -0.5],
+  ],
+  Innova: [
+    [0.813, -2.3, 0.117, 0.046, 0.146, -0.565],
+    [0.85, -2.3, 0.135, 0.046, 0.146, 0.545],
+  ],
+};
 // Some logos are embossed directly into the grille. A flush unbranded
 // insert covers the relief on both levels of detail without cutting the body.
 const inserts = {
@@ -123,15 +208,22 @@ function fitInsert(root, [y, z, w, h, slope]) {
   insert.position.set(0, y, z);
   root.add(insert);
 }
-export function debadge(root, id) {
+export function debadge(root, id, high = false) {
   if (!Object.hasOwn(slots, id)) return;
   root.updateMatrixWorld(true);
   const inverse = root.matrixWorld.clone().invert();
   const point = new THREE.Vector3();
   const remove = [];
+  const groups = new Map();
+  const regions = [...slots[id], ...(lettering[id] ?? [])];
+  const horn = horns[id];
+  if (horn) {
+    const [x, y, z, , r] = horn;
+    regions.push([y, z, r, 0.043, 0.047, x]);
+  }
   root.traverse((mesh) => {
     if (!mesh.isMesh) return;
-    if (/(?:^|_)(logo|emblem|badge)(?:\.|_|$)/i.test(mesh.name + '_' + mesh.material.name)) {
+    if (/(?:^|_)(logo|emblem|badge)(?:\d|\.|_|$)/i.test(mesh.name + '_' + mesh.material.name)) {
       remove.push(mesh);
       return;
     }
@@ -139,10 +231,19 @@ export function debadge(root, id) {
     const transform = new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld);
     geo.boundingBox || geo.computeBoundingBox();
     const bounds = geo.boundingBox.clone().applyMatrix4(transform);
-    const boxes = slots[id].filter(
-      ([y, z, w, h, d]) =>
-        bounds.max.x >= -w &&
-        bounds.min.x <= w &&
+    if (caps.has(id)) {
+      for (let obj = mesh; obj !== root; obj = obj.parent) {
+        const name = obj.name.match(/^wheel\d+/)?.[0];
+        if (!name) continue;
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push({ mesh, bounds, transform });
+        return;
+      }
+    }
+    const boxes = regions.filter(
+      ([y, z, w, h, d, x = 0]) =>
+        bounds.max.x >= x - w &&
+        bounds.min.x <= x + w &&
         bounds.min.y <= y + h &&
         bounds.max.y >= y - h &&
         bounds.min.z <= z + d &&
@@ -154,8 +255,8 @@ export function debadge(root, id) {
     let count = 0;
     for (let i = 0; i < pos.count; i++) {
       point.fromBufferAttribute(pos, i).applyMatrix4(transform);
-      for (const [y, z, w, h, d] of boxes) {
-        if (Math.abs(point.x) <= w && Math.abs(point.y - y) <= h && Math.abs(point.z - z) <= d) {
+      for (const [y, z, w, h, d, x = 0] of boxes) {
+        if (Math.abs(point.x - x) <= w && Math.abs(point.y - y) <= h && Math.abs(point.z - z) <= d) {
           inside[i] = 1;
           count++;
           break;
@@ -202,5 +303,15 @@ export function debadge(root, id) {
     }
   });
   for (const mesh of remove) mesh.removeFromParent();
+  fitHubs(root, groups);
+  if (horn && (high || ['Baleno', 'Brezza', 'Innova', 'Swift'].includes(id))) {
+    const [x, y, z, slope, r] = horn;
+    const pad = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14), hornFinish);
+    pad.name = 'int_horn_pad';
+    pad.scale.set(r, r, 0.014);
+    pad.rotation.x = Math.atan(slope);
+    pad.position.set(x, y, z - 0.004);
+    root.add(pad);
+  }
   for (const dimensions of inserts[id] ?? []) fitInsert(root, dimensions);
 }

@@ -97,6 +97,18 @@ try {
           )
             throw Error(id + ' opaque window ' + [x, z] + ' ' + JSON.stringify(samples));
         }
+        const controls = car.steerWheel.getObjectByName('int_wheel_switches');
+        if (!controls) throw Error(id + ' switches do not follow the rim');
+        if (id.startsWith('EV_')) {
+          const digits = car.model.getObjectByName('int_speed').geometry.attributes.uv;
+          car.interior.update(20, 1);
+          const value = [0, 4, 8].map((index) => Math.floor(11 * digits.getX(index)));
+          if (value.join(',') !== '10,7,2') throw Error(id + ' wrong digital speed at 20 m/s');
+          const version = digits.version;
+          car.interior.update(20, 0);
+          if (version !== digits.version) throw Error(id + ' uploaded unchanged digits');
+          car.interior.update(0, 0);
+        }
         g.camS.mode = 5;
         testCareer.updateCamera(1 / 60);
         window.__step(1 / 60, [], true);
