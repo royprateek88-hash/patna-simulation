@@ -97,6 +97,8 @@ export async function buildChaiStall(game, place = {}) {
     raghuStand: mk(-0.5, 1.05, PI - 0.15),
     mamaStand: mk(0.45, 1.05, PI + 0.15),
     camCounter: mk(1.85, 2.5, -0.7, 1.48),
+    camPair: mk(0, 3.05, 0, 1.48),
+    pairFocus: mk(-.025, 1.05, 0, 1.32),
     camWide: mk(3.6, 4.4, -0.8, 1.85),
     camRiver: mk(-2.4, 3.2, 0.6, 1.55),
   };

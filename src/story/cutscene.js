@@ -21,7 +21,7 @@ export const GRADES = {
   dawn: { tint: [.93, .975, 1.06], saturation: .84, bloom: 1.12, threshold: 1, lens: 1.2, warmth: .15 },
   dusk: { tint: [1.07, 1.0, .9], saturation: 1.04, bloom: 1.2, threshold: .95, lens: 1.3, warmth: .55 },
   // warm sepia, soft vignette, lifted blacks (the lift comes from the low threshold bloom and warmth)
-  memory: { tint: [1.16, 1.0, .74], saturation: .46, bloom: 1.9, threshold: .78, lens: 2.6, warmth: .9, memory: true },
+  memory: { tint: [1.05, 1.0, .94], saturation: .91, bloom: 1.14, threshold: .96, lens: 1.28, warmth: .25, memory: true },
   night: { tint: [.97, .995, 1.065], saturation: 1.1, bloom: 1.1, threshold: 1, lens: 1.2, warmth: 0 },
 };
 

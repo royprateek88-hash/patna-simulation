@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { A } from '../../core/asset-registry.js';
 import {
-  Owned, Batch, box, cyl, rod, rbox, metreUV, canvasTex, speckle, glowTex,
+  Owned, Batch, box, cyl, rod, metreUV, canvasTex, speckle, glowTex,
   groundFn, Frame, footprintHeight, drape, gridPlane, loadGLTF, rng, TAU, tint, place as placeGeo,
 } from './kit.js';
 
@@ -17,7 +17,7 @@ function mudPathTex() {
     g.fillStyle = '#9a7a52'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 180; i++) {
       g.fillStyle = i % 2 ? 'rgba(115,86,52,0.22)' : 'rgba(182,152,108,0.18)';
-      g.fillRect(Math.random() * w, 0, 2 + Math.random() * 14, h);
+      g.fillRect(Math.random() * w, Math.random()*h, 1 + Math.random() * 5, Math.random()*9);
     }
     speckle(g, w, h, 8000, 0.25, 2.2);
   }, { repeat: true });
@@ -181,7 +181,7 @@ export async function buildVillage(game, place = {}) {
   const tx = -3.1, tz = 0.6, ty = ground(f.wx(tx, tz), f.wz(tx, tz)) - cy;
   const cartWood = own.std({ color: 0x744b2b, roughness: 0.85 });
   const redCloth = own.std({ color: 0xb82924, roughness: 0.9 });
-  const glassMat = own.std({ color: 0xd9eef2, roughness: 0.12, transparent: true, opacity: 0.42 });
+  const glassMat = own.std({ color: 0xd9eef2, roughness: 0.12, transparent: true, opacity: 0.2 });
   const puriMat = own.std({ color: 0xd9a048, roughness: 0.65 });
   const steelMat = own.std({ color: 0xc2c6c9, metalness: 0.85, roughness: 0.26 });
 
@@ -196,7 +196,15 @@ export async function buildVillage(game, place = {}) {
   B.add(steelMat, box(0.66, 0.02, 1.0, tx, ty + 0.86, tz + 0.18));
   for (const sx of [-0.32, 0.32]) for (const sz of [-0.32, 0.68]) B.add(steelMat, box(0.025, 0.44, 0.025, tx + sx, ty + 1.08, tz + sz));
   B.add(glassMat, box(0.62, 0.42, 0.96, tx, ty + 1.08, tz + 0.18));
-  B.add(puriMat, rbox(0.52, 0.22, 0.84, 0.06).translate(tx, ty + 0.99, tz + 0.18));
+  const foodRand = rng(982);
+  // One batched, shallow pyramid of shells behind the glass.
+  for (let layer=0;layer<4;layer++) {
+    for(let i=0;i<9-layer;i++) for(let j=0;j<14-layer;j++){
+      const x=tx+(i-4+layer*.5)*.061, z=tz+.18+(j-6.5+layer*.5)*.062;
+      const shell = new THREE.SphereGeometry(.03,7,5).scale(1,.85+foodRand()*.16,1);
+      B.add(puriMat, shell.translate(x,ty+.9+layer*.05,z));
+    }
+  }
   B.add(redCloth, placeGeo(new THREE.SphereGeometry(0.22, 12, 10).scale(1, 1.08, 1), tx + 0.02, ty + 1.02, tz - 0.62));
   B.add(terraMat, cyl(0.11, 0.09, 0.08, 12, tx + 0.02, ty + 1.24, tz - 0.62));
   for (let k = 0; k < 3; k++) B.add(steelMat, cyl(0.09, 0.075, 0.11, 12, tx + 0.26, ty + 0.91, tz - 0.38 + k * 0.22));
@@ -257,11 +265,30 @@ export async function buildVillage(game, place = {}) {
     return m.geometry;
   };
 
-  const mParts = [];
-  for (let k = 0; k < 3; k++) mParts.push(tint(new THREE.PlaneGeometry(0.45, 0.92).translate(0, 0.46, 0).rotateY(k * PI / 3), 0x4b7429));
-  for (let k = 0; k < 4; k++) {
-    const a = k * PI / 2;
-    mParts.push(tint(new THREE.DodecahedronGeometry(0.11, 0).scale(1.15, 0.72, 1.15).translate(Math.cos(a) * 0.12, 0.94 + (k % 2) * 0.06, Math.sin(a) * 0.12), k % 2 ? 0xf2c928 : 0xe3b419));
+  // Tapered, bent leaves with visible space between the stems. Reuse
+  // one clump per field instead of solid intersecting green billboards.
+  function blades(n, height, width, spread, color) {
+    const parts=[];
+    for(let i=0;i<n;i++){
+      const a=i*2.4, x=Math.sin(a), z=Math.cos(a), h=height*(.5+.5*foodRand());
+      const g=new THREE.PlaneGeometry(width,h,1,2);
+      const p=g.attributes.position;
+      for(let j=0;j<p.count;j++){
+        const t=p.getY(j)/h+.5;
+        p.setXYZ(j,p.getX(j)*(1-.97*t),t*h,spread*(.18+t*t)*(.6+.4*foodRand()));
+      }
+      g.rotateY(a).translate(x*spread*.32,0,z*spread*.32);
+      g.computeVertexNormals();
+      parts.push(tint(g,color));
+    }
+    return parts;
+  }
+  const mParts = blades(14,.83,.092,.21,0x55812f);
+  for(let k=0;k<6;k++){
+    const x=Math.cos(k*2.4)*.17,z=Math.sin(k*2.4)*.17,h=.8+foodRand()*.35;
+    mParts.push(tint(cyl(.006,.013,h,4,x,h/2,z),0x627933));
+    for(let i=0;i<4;i++) mParts.push(tint(new THREE.IcosahedronGeometry(.034,0)
+      .scale(1,.64,1).translate(x+Math.sin(i*2.4)*.042,h-i*.028,z+Math.cos(i*2.4)*.042),i%2?0xffcf21:0xffe756));
   }
   const mustardGeo = buildCropGeo(mParts);
   const mustardSpots = [];
@@ -287,10 +314,11 @@ export async function buildVillage(game, place = {}) {
   if (mustardIM.instanceColor) mustardIM.instanceColor.needsUpdate = true;
   group.add(mustardIM);
 
-  const wParts = [];
-  for (let k = 0; k < 3; k++) {
-    wParts.push(tint(new THREE.PlaneGeometry(0.42, 0.88).translate(0, 0.44, 0).rotateY(k * PI / 3), 0x8b8c3b));
-    wParts.push(tint(new THREE.CylinderGeometry(0.025, 0.032, 0.18, 5).translate(Math.cos(k * 2.1) * 0.09, 0.92, Math.sin(k * 2.1) * 0.09), 0xd8b45c));
+  const wParts=blades(15,.86,.053,.20,0xa09c44);
+  for(let k=0;k<9;k++){
+    const x=Math.cos(k*2.4)*.2,z=Math.sin(k*2.4)*.2,h=.66+foodRand()*.33;
+    wParts.push(tint(cyl(.005,.01,h,4,x,h/2,z),0xb4a74e));
+    wParts.push(tint(cyl(.004,.022,.16,5,x,h+.06,z),0xe9ba59));
   }
   const wheatGeo = buildCropGeo(wParts);
   const wheatSpots = [];
@@ -311,7 +339,7 @@ export async function buildVillage(game, place = {}) {
   if (wheatIM.instanceColor) wheatIM.instanceColor.needsUpdate = true;
   group.add(wheatIM);
 
-  const grassGeo = buildCropGeo([0, 1].map((k) => tint(new THREE.PlaneGeometry(0.45, 0.32).translate(0, 0.15, 0).rotateY(k * PI / 2), 0x5c7c32)));
+  const grassGeo = buildCropGeo(blades(22,.34,.035,.21,0x658135));
   const grassSpots = [];
   for (let z = -12; z <= 30; z += 0.65) {
     const pc = pathCenter(z);
@@ -337,10 +365,10 @@ export async function buildVillage(game, place = {}) {
   const anchors = {
     thela: mk(-3.1, 0.6, PI / 2),
     hawkerThela: mk(-3.95, 0.5, PI / 2),
-    raghuThela: mk(-2.05, 0.25, -PI / 2),
-    girlThela: mk(-2.05, 0.95, -PI / 2 - 0.15),
-    camThela: mk(-0.15, -2.1, -0.5, ground(f.wx(-0.15, -2.1), f.wz(-0.15, -2.1)) + 1.45),
-    camThelaTight: mk(-0.85, -1.0, -0.4, ground(f.wx(-0.85, -1.0), f.wz(-0.85, -1.0)) + 1.42),
+    raghuThela: mk(-1.91, 0.14, -2.46),
+    girlThela: mk(-2.54, -.85, .56),
+    camThela: mk(-2.27, -2.45, -0.5, ground(f.wx(-2.27, -2.45), f.wz(-2.27, -2.45)) + 1.45),
+    camThelaTight: mk(-2.45, -2.25, -0.4, ground(f.wx(-2.45, -2.25), f.wz(-2.45, -2.25)) + 1.42),
     fieldWalkStart: mk(0.45, 5.2, 0.05),
     fieldWalkMid: mk(0.75, 13.0, -0.05),
     fieldWalkEnd: mk(0.4, 21.0, 0.0),

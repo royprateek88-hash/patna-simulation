@@ -379,7 +379,10 @@ export function createStory(game) {
         const name = line.name ?? NAMES[line.who] ?? line.who ?? '';
         const shown = ui.say({ who: name, id: line.who, text: words, kind: line.kind ?? 'say', duration, voice: line.voice });
         const voiced = line.voice ? audio.voice(line.voice) : null;
-        return bound(Promise.all([shown, voiced]));
+        const speaker = actors.get(line.who)?.body;
+        const finish = line.kind !== 'think' && line.kind !== 'offscreen'
+          ? speaker?.speak?.(words, duration, line.kind) : null;
+        return bound(Promise.all([shown, voiced])).finally(() => finish?.());
       },
       fade(to = 'black', seconds = .8) { return bound(ui.fade(to, own.instant ? 0 : seconds)); },
       grade(name) { setGrade(name); },

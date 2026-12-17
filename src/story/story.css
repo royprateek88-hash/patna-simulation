@@ -40,7 +40,7 @@ body.story-cine #hud, body.story-cine #touch, body.story-cine #storyBadge { visi
 
 /* ---------------------------------------------------------------- memory grade */
 .st-memory { position: absolute; inset: 0; opacity: 0; transition: opacity 1.4s ease }
-.st-memory[data-on] { opacity: .3 }
+.st-memory[data-on] { opacity: .15 }
 .st-memory i { position: absolute; inset: 0 }
 .st-memory .tint { background: #8a5a2b; mix-blend-mode: color; opacity: .5 }
 .st-memory .warm { background: linear-gradient(180deg, #ffd9a0 0%, #f2b36b 55%, #b9763d 100%); mix-blend-mode: soft-light; opacity: .7 }

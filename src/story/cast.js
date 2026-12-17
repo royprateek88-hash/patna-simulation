@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { A } from '../core/asset-registry.js';
 import { gltfLoader } from '../core/asset-cache.js';
 import { loadMotion } from '../core/motion-loader.js';
+import { holdProp } from './hand-props.js';
+import { perform, speak } from './performance.js';
 import { Avatar } from '../people/avatar.js';
 import { measureGaits, fallbackMotion, reach } from '../people/rig.js';
 import { applyPortrait } from '../pedestrians/portraits.js';
@@ -37,7 +39,7 @@ const CLIPS = {
 const FALLBACK = { sprint: 'run', run: 'walk', stroll: 'walk', carry: 'walk', walk: 'stroll', phoneTalk: 'phone', phone: 'talkIdle',
   talk: 'talkIdle', sitTalk: 'sitIdle', sitIdle: 'sitCar', sitGround: 'sitIdle', consume: 'interact', interact: 'yes', foldArms: 'idle' };
 const GAITS = { walk2: 1, walk: 1, run: 1, sprint: 1, carry: 1 };
-const OVERLAYS = ['hug', 'lookDown', 'pranam', 'wave'];
+const OVERLAYS = ['hug', 'lookDown', 'pranam', 'wave', 'shock', 'warm', 'frown', 'lowerPhone'];
 
 let crowdMotion = null, storyMotion = null, atlas = null;
 const templates = new Map(), ready = new Map();   // id -> Promise<template>, id -> template
@@ -221,6 +223,12 @@ class Body {
   }
 
   // speed (m/s): a walking or running clip then steps at the ground speed instead of its own cadence
+  sip(delay = 0) {
+    if (this.held?.userData.prop === 'chaiCup') this.sipAt = this.time - this.heldAt + delay;
+  }
+
+  speak(words, duration, kind) { return speak(this, words, duration, kind); }
+
   update(dt, { speed = 0 } = {}) {
     this.time += dt;
     const gait = GAITS[this.key] && this.tpl.gaits[this.key];
@@ -236,7 +244,9 @@ class Body {
       const w = this.weights[o] = damp(this.weights[o], this.targets[o], 7, dt);
       if (w < .002 && this.targets[o] === 0) this.weights[o] = 0;
     }
-    if (OVERLAYS.some((o) => this.weights[o] > 0) || Object.keys(this.reaches).length) this.overlay();
+    perform(this, dt);
+    if (this.gesture > .002 || OVERLAYS.some((o) => this.weights[o] > 0) || Object.keys(this.reaches).length) this.overlay();
+    this.handPose?.();
   }
 
   bone(name) { return this.bones[name] || null; }
@@ -256,9 +266,16 @@ class Body {
     if (typeof k === 'number') object.scale.setScalar(k / s); else object.scale.fromArray(k).divideScalar(s);
     object.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
     this.attached.add(object);
+    if (['paanipuriPlate', 'phone', 'chaiCup'].includes(object.userData.prop)) {
+      this.held = object;
+      this.heldAt = this.time;
+      this.sipAt = this.id === 'raghu' ? .25 : Infinity;
+      this.handPose = holdProp(this, object);
+    }
   }
   detach(object) {
     if (!this.attached.delete(object)) return;
+    if (this.held === object) { this.handPose = this.held = null; this.bite = 0; }
     object.removeFromParent();
   }
 
@@ -285,22 +302,32 @@ class Body {
       reach(b[side + 'Arm'], b[side + 'ForeArm'], b[side + 'Hand'], point, pole, weight);
     };
     const chestY = () => this.group.worldToLocal((b.Spine2 || b.Spine1 || b.Hips).getWorldPosition(v2)).y;
+    if (this.gesture > .002 && (!this.attached.size || this.gestureSide === 'Left')) {
+      const sign = this.gestureSide === 'Left' ? 1 : -1;
+      arm(this.gestureSide, local(sign * .24, chestY() - .12 + .12 * this.gesture, .34), this.gesture, sign * .7, -1, -.1);
+    }
+    // The suitcase stays in his right hand as he feels for the missing glasses.
+    if (w.shock > 0 && !this.reaches.Left) {
+      const head = this.group.worldToLocal(b.Head.getWorldPosition(v2));
+      arm('Left', local(head.x + .158, head.y - .06, head.z + .145), w.shock, 1, -.8, .1);
+    }
     if (w.pranam > 0) {
       // bow from the waist toward the elder's feet; both hands reach to the ground just ahead
       const k = w.pranam;
       turn(b.Spine, lat, .42 * k); turn(b.Spine1, lat, .34 * k); turn(b.Spine2, lat, .2 * k);
       turn(b.Neck, lat, -.12 * k); turn(b.Head, lat, .18 * k);
-      arm('Left', local(.09, .1, .55), k, .5, .2, -.8);
-      arm('Right', local(-.09, .1, .55), k, -.5, .2, -.8);
+      arm('Left', local(.225, .1, .495), k, .5, .2, -.8);
+      arm('Right', local(-.225, .1, .495), k, -.5, .2, -.8);
     }
     if (w.hug > 0) {
       // arms ringed round someone standing ~.3 m in front: hands meet on their back (one over the shoulder,
       // one under the arm), elbows wide; chin turned past their shoulder
       const k = w.hug, y = chestY();
       turn(b.Spine2, lat, .1 * k);
-      turn(b.Head, up, .32 * k);
-      arm('Left', local(.07, y + .06, .44), k, 1, .05, -.25);
-      arm('Right', local(-.09, y - .12, .42), k, -1, -.15, -.25);
+      turn(b.Head, up, .42 * k);
+      b.Spine1.rotateZ(.21 * k);
+      arm('Left', local(.07, y + .105, .39), k, 1, .05, -.25);
+      arm('Right', local(-.09, y - .105, .39), k, -1, -.15, -.25);
     }
     if (w.lookDown > 0) {
       const k = w.lookDown;

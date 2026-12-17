@@ -284,16 +284,16 @@ function paanipuriPlate() {
   const dona = new THREE.LatheGeometry(prof, 24);
   { const p = dona.attributes.position; for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)), r = Math.hypot(p.getX(i), p.getZ(i)); p.setY(i, p.getY(i) + Math.sin(a * 9) * 0.003 * r / 0.078); } dona.computeVertexNormals(); }
   const puris = [];
-  const spots = [[0, 0], [0.032, 0.012], [-0.03, 0.016], [0.006, -0.034], [-0.012, 0.036]];
-  spots.forEach(([x, z], i) => {
-    const s = new THREE.SphereGeometry(0.018, 14, 10, 0, PI * 2, i === 0 ? 0.6 : 0, PI); s.scale(1, 0.78, 1);
-    puris.push(s.translate(x, 0.008 + (i === 0 ? 0.004 : 0), z));
-  });
-  const fill = [new THREE.CircleGeometry(0.009, 10).rotateX(-PI / 2).translate(0, 0.024, 0)];   // the cracked one, filled with pani
-  return assemble('paanipuriPlate', [[leaf, [dona]], [puri, puris], [pani, fill, { shadow: false }]],
-    // held flat on the left palm
-    { bone: 'LeftHand', position: [0, 0.06, 0.05], rotation: [PI / 2, 0, 0] },
-    { mounts: { right: { bone: 'RightHand', position: [0, 0.06, 0.05], rotation: [PI / 2, 0, 0] } } });
+  const spots = [[.027, .026], [.027,-.026], [-.022,.034], [-.022,-.032]];
+  for (const [x,z] of spots) puris.push(new THREE.SphereGeometry(.023,16,12).scale(1,.9,1).translate(x,.016,z));
+  const plate = assemble('paanipuriPlate', [[leaf, [dona]], [puri, puris]], { bone: 'LeftHand' });
+  const shell = new THREE.SphereGeometry(.024,20,14,0,PI*2,.48,PI-.48);
+  const filling = new THREE.CircleGeometry(.011,16).rotateX(-PI/2).translate(0,.020,0);
+  const bite = assemble('filled', [[puri,[shell]],[pani,[filling]]], {});
+  bite.name = 'filled puri';
+  bite.position.set(-.048,.05,0);
+  plate.add(bite);
+  return plate;
 }
 
 // ---------------------------------------------------------------- helmet: open-face (ISI) with peak

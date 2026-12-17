@@ -367,6 +367,8 @@ export class Actor {
       const facing = this.seated ? euler.setFromQuaternion(this.group.getWorldQuaternion(q2), 'YXZ').y : this.yaw;
       want = THREE.MathUtils.clamp(angleTo(facing, Math.atan2(p.x - this.x, p.z - this.z)), -1.05, 1.05);
     }
+    const gaze = this.body.avatar?.gaze;
+    if (gaze?.isVector3) gaze.x += THREE.MathUtils.clamp((want - this.lookYaw) * .13 + want * .023, -.065, .065);
     this.lookYaw = THREE.MathUtils.damp(this.lookYaw, want, 5, dt);
     if (Math.abs(this.lookYaw) < .002) { this.headBase = null; return; }
     (this.headBase ||= new THREE.Quaternion()).copy(head.quaternion);

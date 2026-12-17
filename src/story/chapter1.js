@@ -99,7 +99,7 @@ export default {
       setup(ctx) {
         ctx.set?.run?.(ctx.places.trainApproach, { speed: 15, loop: true, start: 180 });
         const raghu = ctx.actor('raghu');
-        raghu.seat(ctx.set, 'windowSeat', { clip: 'phone' });
+        raghu.seat(ctx.set, 'windowSeat', { clip: 'sitIdle' });
         raghu.lookAt(null);
         const phone = raghu.attach('phone', 'RightHand');
         phone.userData?.notify?.({ from: '❤️', text: 'Patna pahunch gaye?', time: '7:12' });
@@ -114,7 +114,7 @@ export default {
           anchor: 'set',
           pose: [-.34, 2.62, 1.46],
           look: raghu,
-          aim: [0.05, 1.44, 0.16],
+          aim: [0.05, .96, 0.16],
           lens: 35,
           dof: 0.95,
           duration: 2.2,
@@ -153,8 +153,8 @@ export default {
       setup(ctx) {
         ctx.set?.run?.(ctx.places.trainApproach, { speed: 14, loop: true, start: 260 });
         const raghu = ctx.actor('raghu');
-        raghu.seat(ctx.set, 'windowSeat', { clip: 'phone' });
-        raghu.attach('phone', 'RightHand');
+        raghu.seat(ctx.set, 'windowSeat', { clip: 'sitIdle' });
+        if (!raghu.props.has('phone')) raghu.attach('phone', 'RightHand');
       },
       async run(ctx) {
         const raghu = ctx.actor('raghu');
@@ -173,13 +173,13 @@ export default {
         await ph.close();
 
         // Close-up on Raghu's half-smile as he gazes back out the window
-        raghu.lookAt('windowOut');
+        raghu.pose('lowerPhone').pose('warm', .9).lookAt('windowOut');
         raghu.play('sitIdle', { fade: 0.3 });
         await ctx.shot({
           anchor: 'set',
           pose: [[-0.32, 2.48, 1.46], [-0.43, 2.5, 1.35]],
           look: raghu,
-          aim: [-0.02, 1.52, 0.04],
+          aim: [-0.02, 1.09, 0.04],
           lens: 48,
           dof: 1.0,
           duration: 2.8,
@@ -192,7 +192,7 @@ export default {
         await ctx.fade('white', 0.9);
       },
       end(ctx) {
-        ctx.actor('raghu').detach('phone');
+        ctx.actor('raghu').pose('lowerPhone', 0).pose('warm', 0).detach('phone')?.userData.dispose?.();
         ctx.ambience('trainCabin', false, { fade: 0.5 });
       },
     },
@@ -217,9 +217,9 @@ export default {
         hawker.play('interact');
         const raghu = ctx.actor('raghu', s.raghuThela);
         raghu.attach('paanipuriPlate', 'LeftHand');
-        raghu.play('consume');
+        raghu.play('idle', { fade: 0 });
         const girl = ctx.actor('girl', s.girlThela);
-        girl.play('talkIdle');
+        girl.lookAt(raghu).pose('warm', .72).play('idle');
       },
       async run(ctx) {
         const s = ctx.set.anchors;
@@ -234,19 +234,22 @@ export default {
           ctx.shot({
             pose: [s.camThela, s.camThelaTight],
             look: raghu,
-            aim: [0, 1.48, 0],
-            lens: 48,
+            aim: [0, 1.35, .1],
+            lens: 42,
             dof: 'follow',
-            duration: 3.4,
+            duration: 4.1,
             ease: 'inOut',
           }),
         );
+        raghu.pose('warm', .8).lookAt(girl);
         await ctx.say('raghu', 'Ek aur teekha! Dekhte hain kaun pehle haar maanta hai.', { voice: 'ch1_s4_raghu_01' });
-        girl.play('yes', { loop: false, then: 'talkIdle' });
+        girl.play('yes', { loop: false, then: 'idle' });
         await ctx.say('girl', 'Haan haan, bade hero bano... kal toh train mein hi bhaag rahe ho.', { name: '', voice: 'ch1_s4_girl_01' });
 
         // Beat B: Walking beside the golden mustard & wheat fields — filmed strictly from behind / cropped side
-        raghu.detach('paanipuriPlate');
+        raghu.lookAt(null);
+        raghu.detach('paanipuriPlate')?.userData.dispose?.();
+        girl.lookAt(null).pose('warm', .1);
         raghu.place(s.fieldWalkStart);
         girl.place(s.girlWalkStart);
         const walkBoth = ctx.parallel(
@@ -263,8 +266,12 @@ export default {
           }),
         ).catch(handleSceneCancellation);
         await ctx.wait(1.4);
+        girl.lookAt(raghu).pose('frown', .38);
         await ctx.say('girl', 'Patna bada shehar hai, Raghu. Bhool mat jaana.', { name: '', voice: 'ch1_s4_girl_02' });
+        girl.lookAt(null).pose('frown', 0);
+        raghu.lookAt(girl);
         await ctx.say('raghu', 'Arre, Patna kya poora Bihar bhi humko badal nahi sakta. Jaldi milenge.', { voice: 'ch1_s4_raghu_02' });
+        raghu.lookAt(null);
         await walkBoth;
 
         // Closing golden silhouette frame before snapping back to Patna Junction
@@ -285,7 +292,8 @@ export default {
         ctx.music('off');
         ctx.ambience('village', false, { fade: 0.4 });
         ctx.grade('day');
-        ctx.actor('raghu').detach('paanipuriPlate');
+        ctx.actor('girl').lookAt(null).pose('warm', 0).pose('frown', 0);
+        ctx.actor('raghu').pose('warm', 0).lookAt(null).detach('paanipuriPlate')?.userData.dispose?.();
         ctx.actors?.get?.('girl')?.hide?.();
       },
     },
@@ -309,7 +317,8 @@ export default {
         const s = ctx.set?.anchors;
         const raghu = ctx.actor('raghu');
         raghu.detach('phone');
-        raghu.detach('paanipuriPlate');
+        raghu.lookAt(null);
+        raghu.detach('paanipuriPlate')?.userData.dispose?.();
         if (s) raghu.place(s.vestibule);
         raghu.attach('suitcase', 'RightHand', { mount: 'lift' });
         raghu.attach('duffel', 'Spine2', { mount: 'shoulder' });
@@ -355,6 +364,7 @@ export default {
         // Teen steps in to steady the suitcase
         await teen.moveTo(offsetFrom(s.doorOut, 0.65, 0, .55), { speed: 1.2, face: raghu });
         await teen.play('interact', { loop: false, hold: 0.8, then: 'idle' });
+        raghu.lookAt(teen);
         await ctx.say('teen', 'Sambhaal ke bhaiya, bhaari lagta hai!', { voice: 'ch1_s5_teen_01' });
 
         // Raghu's internal thought + laugh, puts on goggles
@@ -364,6 +374,7 @@ export default {
         raghu.attach('suitcase', 'RightHand', { mount: 'roll' });
         await ctx.say('raghu', 'Shukriya chhote! Chalta hoon.', { voice: 'ch1_s5_raghu_02' });
 
+        raghu.lookAt(null);
         // Cut to forecourt arch: Raghu struts out in a great mood, goggles on
         await ctx.fade('black', 0.45);
         raghu.place(p.forecourt);
@@ -392,7 +403,7 @@ export default {
         ctx.cue('stinger', { gain: 0.85, at: 0.05 });
         ctx.cue('runSteps', { gain: 0.8, at: 0.1 });
 
-        raghu.lookAt(pp);
+        raghu.lookAt(pp).pose('shock');
         // Keep the escape running through Raghu's reaction and the station reveal.
         pp.moveTo(p.pickpocketFlee, { speed: 5.5, clip: 'sprint' })
           .then(() => pp.hide())
@@ -406,8 +417,10 @@ export default {
           blend: 0.15,
         });
 
+        raghu.pose('shock', 0).pose('frown');
         await ctx.say('raghu', 'Arre—?! Mera chashma! ...Wah Patna, kya welcome diya hai!', { voice: 'ch1_s5_raghu_04' });
 
+        raghu.pose('frown', 0);
         // Satellite rise over Patna Junction & the city
         raghu.lookAt(null);
         ctx.ambience('station', false, { fade: 2.0 });
@@ -433,7 +446,7 @@ export default {
         ctx.ambience('station', false, { fade: 0.3 });
         ctx.music('off');
         const raghu = ctx.actor('raghu');
-        raghu.detach('goggles');
+        raghu.pose('shock', 0).pose('frown', 0).detach('goggles');
         mountLuggage(raghu);
         raghu.place(p.snatchPoint);
         raghu.face(p.autoStand).catch(handleSceneCancellation);
@@ -666,17 +679,21 @@ export default {
         // Side reveal + feet-touch (pranam)
         await raghu.moveTo(offsetFrom(s.hugSpot, 0.0, 0, 0.65), { speed: 1.35, face: mamaji });
         await mamaji.face(raghu);
+        raghu.pose('warm', .88);
+        mamaji.pose('warm', .85);
         await ctx.say('raghu', 'Surprise Mama ji! Pair laagu.', { voice: 'ch1_s8_raghu_03' });
+        mamaji.pose('lookDown', .75);
         raghu.pose('pranam', 1);
         raghu.play('crouch', { loop: true, fade: 0.25 });
         await ctx.shot({
-          pose: [offsetFrom(s.hugSpot, 2.4, 1.18, .15)],
+          pose: [offsetFrom(s.hugSpot, 2.75, .94, .15)],
           look: raghu,
-          aim: [0, 0.7, 0.3],
+          aim: [0, .5, .3],
           lens: 46,
           duration: 1.8,
           blend: 0.3,
         });
+        mamaji.pose('lookDown', 0);
         raghu.pose('pranam', 0);
         raghu.play('idle', { fade: 0.3 });
         // Follow him back up before Mama speaks. The feet-touch framing crops both faces.
@@ -691,8 +708,9 @@ export default {
         await ctx.say('mamaji', 'Arre Raghu?! Chhe saal baad seedha gate pe! Jeete raho beta!', { voice: 'ch1_s8_mama_02' });
 
         // Warm hug — framed tight at shoulder level
-        await raghu.moveTo(offsetFrom(s.hugSpot, 0, 0, 0.42), { speed: 1.0, face: mamaji });
+        await raghu.moveTo(offsetFrom(s.hugSpot, 0, 0, 0.275), { speed: .8, face: mamaji });
         raghu.pose('hug', 1);
+        await ctx.wait(.14);
         mamaji.pose('hug', 1);
         await ctx.shot({
           pose: [offsetFrom(s.hugSpot, 2.2, 1.48, 0.28)],
@@ -717,8 +735,10 @@ export default {
         ctx.ambience('house', false, { fade: 0.3 });
         const raghu = ctx.actor('raghu');
         const mamaji = ctx.actor('mamaji');
+        mamaji.pose('lookDown', 0);
         raghu.pose('pranam', 0); raghu.pose('hug', 0);
         mamaji.pose('hug', 0);
+        mamaji.pose('warm', 0); raghu.pose('warm', 0);
         raghu.detach('cigarette'); raghu.detach('suitcase'); raghu.detach('duffel');
         ctx.actors?.get?.('autoDriver')?.hide?.();
         if (ctx.vehicles?.has?.('Auto')) ctx.vehicle('Auto').pv.group.visible = false;
@@ -838,25 +858,27 @@ export default {
         ctx.cue('chaiPour', { gain: 0.85 });
         raghu.attach('chaiCup', 'RightHand');
         mamaji.attach('chaiCup', 'RightHand');
-        raghu.play('consume');
-        mamaji.play('talkIdle');
+        raghu.play('idle');
+        mamaji.lookAt(raghu).pose('warm', .6).play('idle');
 
         await ctx.shot({
-          pose: [s.camCounter, s.camWide],
-          look: raghu,
-          aim: [0.35, 1.45, 0],
+          pose: [s.camCounter, s.camPair],
+          look: [s.pairFocus],
           lens: 40,
           duration: 3.4,
           blend: 0.5,
         });
 
+        raghu.lookAt(mamaji).pose('warm', .7);
+        await ctx.shot({ pose: [s.camRiver], look: mamaji, aim: [0, 1.36, .2], lens: 53, duration: .38, blend: .38 });
         await ctx.say('mamaji', 'Dekh Raghu... yeh shehar pehle thoda tedha lagta hai, par ek baar apna bana lo toh chhodta nahi.', { voice: 'ch1_s10_mama_01' });
-        raghu.play('yes', { loop: false, then: 'talkIdle' });
+        await ctx.shot({ pose: [s.camPair], look: [s.pairFocus], lens: 40, duration: .4, blend: .4 });
+        mamaji.body.sip?.(.35);
         await ctx.say('raghu', 'Sahi bole Mama ji. Chashma gaya toh kya hua... nazar toh abhi bhi tez hai!', { voice: 'ch1_s10_raghu_01' });
 
         await ctx.parallel(
           ctx.shot({
-            pose: [s.camWide, offsetFrom(s.camRiver, 1.5, 0.5, 1.5)],
+            pose: [s.camPair, s.camWide, offsetFrom(s.camRiver, 1.5, 0.5, 1.5)],
             look: mamaji,
             lens: 28,
             toLens: 22,
@@ -876,8 +898,7 @@ export default {
       end(ctx) {
         ctx.ambience('riverMorning', false, { fade: 0.4 });
         ctx.music('off');
-        ctx.actor('raghu').detach('chaiCup');
-        ctx.actors?.get?.('mamaji')?.detach?.('chaiCup');
+        for (const id of ['raghu', 'mamaji']) ctx.actor(id).lookAt(null).pose('warm', 0).detach('chaiCup')?.userData.dispose?.();
         ctx.actors?.get?.('hawker')?.hide?.();
       },
     },
