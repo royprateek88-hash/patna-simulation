@@ -57,6 +57,8 @@ The [fictional officer’s facial texture](assets/pedestrians/adults/constable-f
 
 The player (`assets/models/crowd/hero.glb`, built by `tools/assets/make-hero.mjs`) is "indian man in pattern shirt" (body, rig and wardrobe) wearing the face and hair texture of "Indian Man", both CC BY 4.0 by ar.jethin; the shirt is recoloured to a plain one and the skin roughness changed.
 
+The story cast (`assets/models/story/*.glb`, built by `tools/assets/make-story-cast.mjs`) recolours the models above without changing their meshes or rigs: Raghu is the player's recipe ("indian man in pattern shirt" with the "Indian Man" face, CC BY 4.0) with a crimson shirt; Mama ji is "Indian Man In Kurta" (Sketchfab Free Standard licence) with a cream kurta and greyed hair, and `mamaji-face.webp` is his tile of the pedestrian face atlas with the moustache and brows greyed; the girl is "Indian Woman in Saree" (Sketchfab Free Standard licence) with the print re-dyed; the pickpocket is "Indian Man In Tshirt" (CC BY 4.0) in dark clothes; the auto driver is "Indian Man" (CC BY 4.0) in khaki; the hawker is "Indian Man In Kurta (2)" (Sketchfab Free Standard licence) in an indigo kurta; the teen is "Indian Teenager" (CC BY 4.0) unchanged. All by ar.jethin. Their extra clips (`assets/anims/story-motion.bin.gz`, `tools/assets/bake-story-motion.mjs`) are the same retargets as the crowd's, plus Quaternius UAL "Interact" (CC0).
+
 All of these are decimated, and their animations are retargeted from the three.js Xbot (Mixamo clips). The runtime crowd meshes atlas the original wardrobe, skin and normal maps. The distant crowd atlas contains renders of these same avatars.
 
 ## Mocap animations (Sketchfab, CC BY 4.0)
@@ -67,7 +69,7 @@ These are retargeted onto the avatars above; only the skeleton motion is used, r
 - "man sitting" by Ace-of_spades
 
 ## Quaternius Universal Animation Library (CC0)
-`tools/sources/anims/ual1.glb` and `ual2.glb` are trimmed from it (Universal Animation Library 1 and 2, Standard, by Quaternius, CC0 1.0): rail lean, fold arms, eating, crouch, seated talk, formal walk, yes/no, phone idle, second idle loop (Idle_Loop), punches (Punch_Jab, Punch_Cross, Melee_Hook), hit reactions (Hit_Chest, Hit_Head), knock-back and fall (Hit_Knockback, Death01), get-up (LayToIdle), and the dive-roll used to dodge cars (Roll; Jump_Start and Jump_Land are baked as well), and the men's locomotion: the walk of every male crowd template and the player (Walk_Loop) and their sprint (Sprint_Loop). Women keep the Xbot walk. Fight footwork, the stance, lunges and the guard are procedural IK layered on these clips.
+`tools/sources/anims/ual1.glb` and `ual2.glb` are trimmed from it (Universal Animation Library 1 and 2, Standard, by Quaternius, CC0 1.0): rail lean, fold arms, eating, crouch, seated talk, formal walk, yes/no, phone idle, second idle loop (Idle_Loop), a reach-and-use gesture for the story cast (Interact), punches (Punch_Jab, Punch_Cross, Melee_Hook), hit reactions (Hit_Chest, Hit_Head), knock-back and fall (Hit_Knockback, Death01), get-up (LayToIdle), and the dive-roll used to dodge cars (Roll; Jump_Start and Jump_Land are baked as well), and the men's locomotion: the walk of every male crowd template and the player (Walk_Loop) and their sprint (Sprint_Loop). Women keep the Xbot walk. Fight footwork, the stance, lunges and the guard are procedural IK layered on these clips.
 
 ## Poly Haven (CC0)
 - Tree: tree_small_02 by Rico Cilliers (thinned LOD1)

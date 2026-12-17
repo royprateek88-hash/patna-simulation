@@ -68,13 +68,15 @@ const requestedCar = (Q.has('capture') || Q.get('start') === 'drive' ? Q.get('ca
 // else Marine Drive (the compact 3 km world on iPhone/iPad). ?map=compact still opens the compact world.
 const unified = isUnifiedCity(Q);
 let career;
+// story mode (src/story/): loaded on first use; owns the camera and input during its cutscenes
+let story = null;
 const selected = chooseLocation(Q, settings.location, !unified && isIOS);
 // The connected city starts in one place: Marine Drive, unless the URL names another (?loc=, for testing).
 const spawnId = unified ? chooseLocation(Q, null).id : selected.id;
 const LOC = unified ? chooseLocation(new URLSearchParams('loc=marine-drive')) : selected;
 const REAL = LOC !== COMPACT;
 const rememberSpawn = id => { settings.location = id; saveSettings(); };
-const showTitle = unified && !Q.has('capture') && !Q.has('autostart');
+const showTitle = unified && !Q.has('capture') && !Q.has('autostart') && !Q.has('story');
 const showCinematic = showTitle && Q.get('intro') !== '0';
 if (!unified) createLocationPicker({ current: selected, query: Q, remember: rememberSpawn });
 
@@ -351,7 +353,7 @@ const city = createCityLife({ world, traffic, crowd, weather, envtest: Q.has('en
 // shortcuts into Custom mode; G opens the Environment panel.
 const envCore = createEnvCore({ query: Q });
 const envPanel = createEnvPanel(envCore, hud);
-hud.onEnvButton = () => career?.scriptedSky ? hud.toast('Mission time and weather are fixed') : envPanel.toggle();
+hud.onEnvButton = () => career?.scriptedSky || story?.active ? hud.toast('Mission time and weather are fixed') : envPanel.toggle();
 window.__env = { ENV, core: envCore, panel: envPanel };
 weather.onCycle = (preset) => { envCore.preset(preset); envPanel?.syncSliders(); };
 let night = 0, gold = 0;
@@ -590,7 +592,7 @@ const touch = createTouch({
 });
 // leaving the game (Esc out of mouse look, another window) pauses it
 document.addEventListener('pointerlockchange', () => {
-  if (!career?.open && !document.pointerLockElement && started && !fullmap.open && !envPanel.open && !Q.has('capture')) menu.toggle(true);
+  if (!career?.open && !story?.locksInput && !document.pointerLockElement && started && !fullmap.open && !envPanel.open && !Q.has('capture')) menu.toggle(true);
 });
 
 // ---------- input ----------
@@ -605,6 +607,8 @@ function pressAction(code) {
   once.add(code);
 }
 addEventListener('keydown', (e) => {
+  // a story cutscene takes the keyboard (Esc skips the scene); during its playable parts it only listens
+  if (story?.active && !menu.open && !career?.open && story.key(e)) return;
   if (career && (career.open || e.code==='KeyJ')) {
     if (!e.repeat && (e.code==='KeyJ'||e.code==='Escape')) { e.preventDefault(); career.toggle(); }
     return;
@@ -638,7 +642,7 @@ const lockPointer = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {
 canvas.addEventListener('pointerdown', (e) => {
   const p = viewportPoint(e);
   dragging = true; dragId = e.pointerId; lx = p.x; ly = p.y;
-  if (e.pointerType === 'mouse' && started && !document.pointerLockElement && !Q.has('capture')) lockPointer();
+  if (e.pointerType === 'mouse' && started && !story?.locksInput && !document.pointerLockElement && !Q.has('capture')) lockPointer();
 });
 addEventListener('pointerup', (e) => { if (e.pointerId === dragId) dragging = false; });
 addEventListener('pointercancel', (e) => { if (e.pointerId === dragId) dragging = false; });
@@ -988,8 +992,11 @@ function step(dt, draw = true, present = true) {
   if (fullmap.step(once, keys)) return;   // pause map open: the sim waits
   if (menu.open || career?.open) return;
   t += dt;
+  // during a story cutscene the player's keys do nothing; the city still runs on this tick
+  const storyLock = !!story?.locksInput;
+  if (storyLock) once.clear();
   traffic.physics.begin(t); traffic.physics.mind = traffic.living || null;
-  if (career?.scriptedSky && (once.has('KeyT') || once.has('KeyG') || once.has('KeyY'))) {
+  if ((career?.scriptedSky || story?.active) && (once.has('KeyT') || once.has('KeyG') || once.has('KeyY'))) {
     once.delete('KeyT'); once.delete('KeyG'); once.delete('KeyY');
     hud.toast('Mission time and weather are fixed');
   }
@@ -1057,6 +1064,10 @@ function step(dt, draw = true, present = true) {
     inputCache.run ||= Math.hypot(thumb.x, thumb.y) > .94;
     inputCache.crouch ||= mode === 'foot' && thumb.crouch;
   }
+  if (storyLock) {
+    inputCache.up = inputCache.down = inputCache.steer = inputCache.mx = inputCache.mz = 0;
+    inputCache.hand = inputCache.run = inputCache.crouch = inputCache.jog = false;
+  }
   inputCache.jump = once.has('Space');
   inputCache.guarding = mode === 'foot' && (punchCd > 0 || k('KeyE'));
   if (career?.stalled) { inputCache.up=inputCache.down=0; inputCache.hand=true; }
@@ -1072,6 +1083,10 @@ function step(dt, draw = true, present = true) {
   }
   punchCd -= dt;
   if (once.has('Escape') && interactions.active && !police.detained) interactions.cancel();
+  if (story?.active) {
+    story.input(once);
+    if (story.blocksVehicles) once.delete('KeyF');   // story rides are given, not taken
+  }
   const interactEdge=once.has('KeyF');
   const interactQuiet=t-(interactions.lastInput ?? -1)>.23;
   if (interactEdge) interactions.lastInput=t;
@@ -1098,9 +1113,10 @@ function step(dt, draw = true, present = true) {
   if (career?.escort) sceneCars.push(career.escort);
   for (const v of sceneCars) solidCars.push(v);
   if (police) for (const v of police.active) solidCars.push(v);
+  if (story?.active) for (const v of story.obstacles) solidCars.push(v);
   for (const v of solidCars) obstacles.push(v);
-  if (mode === 'foot') obstacles.push(walker);
-  const focus = captureFocus || (mode === 'car' ? car : walker);
+  if (mode === 'foot' && !storyLock) obstacles.push(walker);
+  const focus = captureFocus || story?.focus || (mode === 'car' ? car : walker);
   let walkers = 0;
   for (const person of crowd.people) {
     if (Math.abs(person.z - focus.z) > 75 || Math.abs(person.x - focus.x) > 38) continue;
@@ -1145,7 +1161,7 @@ function step(dt, draw = true, present = true) {
   const interacting = interactions.update(dt,mode,car,inputCache,camS.yaw + camS.uYaw,solidCars);
   for (const p of parked) if (p.npc && !(p.interaction?.phase === 'vacate' && p.interaction.npcStand)) poseOccupant(p,dt);
   if (mode === 'foot') {
-    if (!police.detained && !interacting && beforeMode === 'foot') walker.update(dt, inputCache, camS.yaw + camS.uYaw, world, traffic, solidCars, crowd.nearby(walker.x, walker.z, walker.y, 1.6));
+    if (!police.detained && !interacting && !storyLock && beforeMode === 'foot') walker.update(dt, inputCache, camS.yaw + camS.uYaw, world, traffic, solidCars, crowd.nearby(walker.x, walker.z, walker.y, 1.6));
     if (punchAt > 0) {
       punchAt -= dt;
       if (punchAt <= 0) {
@@ -1172,7 +1188,7 @@ function step(dt, draw = true, present = true) {
     if (v.speed > 2) threat(v.x, v.y, v.z, v.dims.W, v.speed, Math.sin(v.yaw) * v.speed, Math.cos(v.yaw) * v.speed, false);
   }
   if (cameraInStep && !captureFocus) updateCamera(dt);
-  const ev = crowd.update(t, dt, threats, focus, mode === 'foot' && !police.detained && !wasted && !interactions.active ? walker : null, traffic, solidCars, camera, present);
+  const ev = crowd.update(t, dt, threats, focus, mode === 'foot' && !storyLock && !police.detained && !wasted && !interactions.active ? walker : null, traffic, solidCars, camera, present);
   for (const e of ev) {
     if (e.type === 'hitPlayer') {
       hp -= e.dmg; sound.crash(2.4); flash = 0.35; walker.flinch = 1;
@@ -1210,6 +1226,7 @@ function step(dt, draw = true, present = true) {
     hud.wanted(police.level, police.status, police.progress, police.reason, warning, police.detail);
     sound.siren(career?.priority || police.nearest || living?.dispatch.siren,focus,camS.yaw,t);
   }
+  if (story?.active) story.update(dt);
   if (started) career?.update(dt);
   world.update(t, dt);
   if (lampN > 0.05 || lampSlots.some(slot => slot.gain > 0)) updateLampLights(focus.x, focus.z, dt);
@@ -1224,7 +1241,11 @@ function step(dt, draw = true, present = true) {
   }
   hud.zone(zoneName,dt);
   hud.speedo(mode === 'car');
-  if (mode === 'car') {
+  const storyPrompt = story?.active ? story.hudPrompt : null;
+  if (storyPrompt != null) {
+    if (mode === 'car') hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6, vehicleName(car.variant) || carName(car.type));
+    hud.prompt(storyPrompt);
+  } else if (mode === 'car') {
     hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6,
       vehicleName(car.variant) || carName(car.type));
     hud.prompt(police.detained || touch.state.active || interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
@@ -1278,7 +1299,8 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   const live = !cameraInStep;
   if (live) {
     blendSubjects(alpha);
-    updateCamera(Math.max(.001, dt));
+    // story actors and vehicles are posed every drawn frame; in a cutscene the story also places the camera
+    if (!(story?.active && story.present(Math.max(.001, dt), alpha))) updateCamera(Math.max(.001, dt));
     // Refresh shadows promptly when camera moves or orbits; throttle completely stationary ambient updates to ~30 Hz.
     const ms = performance.now();
     if (!quality.low && nightShadows) {
@@ -1299,10 +1321,10 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
     const drift = position.distanceTo(shadowCarPosition) + Math.abs(ad(rotation.y, shadowCarYaw)) * driverCar.dims.L / 2;
     if (shadowCar !== driverCar || drift >= shadowTexel * (quality.low && quality.budget ? 1.5 : .5)) renderer.shadowMap.needsUpdate = true;
   }
-  if (sound.on) sound.update(Math.max(0, dt), envAudio(mode === 'car' ? car : walker));
+  if (sound.on) sound.update(Math.max(0, dt), envAudio(story?.focus || (mode === 'car' ? car : walker)));
   traffic.writeMatrices(live ? alpha : 1);
   world.treeFocus(camera.position.x, camera.position.z);
-  const sceneryFocus = captureFocus || (mode === 'foot' ? walker : car);
+  const sceneryFocus = captureFocus || story?.focus || (mode === 'foot' ? walker : car);
   world.updateScenery(camera, dt, sceneryFocus);
   sourceOverlay.update(sceneryFocus);
   if (streaming) {
@@ -1650,7 +1672,7 @@ if (Q.has('capture') || Q.has('debug')) {
   window.__press = (c) => once.add(c);
   window.__game = { scene, living, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
-    city, ENV, sun, post, sound, get pacing() { return { limited, halfRate, refresh, renderScale, budget: quality.budget }; },
+    city, ENV, sun, post, sound, get story() { return story; }, playStory: (id, options) => startStory(id, options), get pacing() { return { limited, halfRate, refresh, renderScale, budget: quality.budget }; },
     setSceneryFocus(point) {
       if (!Q.has('capture')) return;
       if (point) hideArms();
@@ -1867,13 +1889,97 @@ if (!Q.has('capture')) {
   last = performance.now();
   requestAnimationFrame(frame);
 }
+// ---------- story mode ----------
+// What the story runtime may touch in the game (src/story/index.js createStory). Control changes go through
+// these so the player's car, walker, HUD and camera stay consistent with the rest of this file.
+let storyHome = null, storyFov = null;
+const storyHandles = {
+  scene, camera, world, traffic, crowd, walker, sound, hud, post, envCore, weather, sky, renderer, quality, fullmap, touch, police, life, canvas,
+  query: Q, reducedMotion,
+  get car() { return car; }, get mode() { return mode; }, get t() { return t; },
+  get night() { return traffic.lights ?? traffic.night; },
+  applyNight: () => applyNight(),
+  syncEnv: () => envPanel.syncSliders(),
+  updateSunShadow: (x, y, z) => updateSunShadow(x, y, z),
+  // cutscene on: input released, HUD and touch controls away, the walker hidden; off: back to play
+  cutscene(on) {
+    clearInput();
+    if (on) {
+      if (document.pointerLockElement) document.exitPointerLock();
+      storyFov ??= camera.fov;
+      walker.group.visible = false;
+      if (interactions.active) interactions.cancel();
+    } else {
+      walker.group.visible = mode === 'foot';
+      if (storyFov != null) { camera.fov = storyFov; camera.updateProjectionMatrix(); storyFov = null; }
+      touch.setMode(mode);
+    }
+    document.getElementById('hud').classList.toggle('hidden', on || !started);
+    touch.show(!on && started && !menu.open && !fullmap.open);
+  },
+  // the player on foot at a pose (null: where the walker is, or beside the car when driving)
+  toFoot(pose) {
+    if (mode === 'car') {
+      car.setDriven(false);
+      Object.assign(car, { vx: 0, vz: 0, speed: 0, vf: 0 });
+      pose ??= { x: car.x - Math.cos(car.yaw) * (car.dims.W / 2 + .6), z: car.z + Math.sin(car.yaw) * (car.dims.W / 2 + .6), yaw: car.yaw };
+    }
+    mode = 'foot';
+    if (pose) {
+      walker.x = pose.x; walker.z = pose.z;
+      walker.y = pose.y ?? world.walkAt(pose.x, pose.z, walker.y);
+      if (pose.yaw != null) walker.yaw = pose.yaw;
+    }
+    walker.vx = walker.vz = walker.vy = walker.speed = 0; walker.ground = true;
+    walker.group.position.set(walker.x, walker.y, walker.z); walker.group.rotation.set(0, walker.yaw, 0);
+    remember(walker);
+    walker.group.visible = !story?.locksInput;
+    touch.setMode(mode);
+    camS.init = false;
+  },
+  // the player rides a story vehicle (a PlayerVehicle the story built); the own car is kept for later
+  toVehicle(v) {
+    if (!parked.includes(v)) parked.push(v);
+    if (mode === 'car' && car !== v) car.setDriven(false);
+    if (car !== v) { storyHome ??= car; car = v; }
+    mode = 'car';
+    v.setDriven(true);
+    remember(v);
+    walker.group.visible = false;
+    touch.setMode(mode);
+    camS.init = false;
+  },
+  // a story vehicle leaves the player's control (the story keeps and disposes it)
+  releaseVehicle(v) {
+    const i = parked.indexOf(v);
+    if (i >= 0) parked.splice(i, 1);
+    if (car === v) {
+      v.setDriven(false);
+      car = storyHome && parked.includes(storyHome) ? storyHome : parked[0] ?? storyHome;
+      storyHome = null;
+      mode = 'foot';
+    }
+  },
+  resetCamera(yaw) {
+    camS.init = false; camS.uYaw = 0; camS.uPitch = 0; camS.idle = 9; camS.cine = null;
+    if (yaw != null) camS.yaw = yaw;
+  },
+};
+async function startStory(id, options = {}) {
+  const runtime = await import('./story/index.js');
+  story ??= runtime.createStory(storyHandles);
+  const chapter = typeof id === 'string' ? await runtime.loadChapter(id) : id;
+  return story.play(chapter, options);
+}
 if (unified) career=createCareer({
   world, scene, traffic, fullmap, hud, police, env:envCore, original:startingCar,
   cinema:!reducedMotion, sync:()=>envPanel.syncSliders(),
   get car(){return car;}, get driving(){return mode==='car';},
   get nearCar(){return Math.abs(walker.y-car.y)<3 && Math.hypot(walker.x-car.x,walker.z-car.z)<7;},
   get down(){return wasted>0;}, get busy(){return interactions.active;},
-  allowed:()=>started&&!menu.open&&!fullmap.open&&!envPanel.open&&!interactions.active&&!wasted&&!police?.detained,
+  allowed:()=>started&&!menu.open&&!fullmap.open&&!envPanel.open&&!interactions.active&&!wasted&&!police?.detained&&!story?.active,
+  // story mode: story.play('arrival', { onDone, onScene, resume }) starts a chapter (src/story/index.js)
+  story:{ play:(id,options)=>startStory(id,options), get active(){return !!story?.active;}, get current(){return story;} },
   pause(open){
     clearInput(); sound.pause(open); touch.show(!open);
     if(open && document.pointerLockElement) document.exitPointerLock();
@@ -1897,5 +2003,7 @@ if (unified) career=createCareer({
 loadProgress(1, 'Ready');
 bootMark('ready');
 if (unified || Q.has('autostart') || Q.has('capture')) begin();
+// ?story=arrival[&scene=<id>] plays a chapter straight after loading (testing without the career screen)
+if (Q.has('story') && !Q.has('capture')) startStory(Q.get('story') || 'arrival', { from: Q.get('scene') || undefined }).catch(error => console.error('[story]', error));
 if (Q.has('capture')) document.getElementById('loading')?.remove();
 else fadeAway(document.getElementById('loading'), 800);

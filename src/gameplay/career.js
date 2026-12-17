@@ -62,13 +62,13 @@ function route(id, title, ride, reward, seconds, path, line, extra = {}) {
 }
 export const story = [
   route(
-    'welcome',
-    'Patna Mein Swagat',
-    'Fortuner',
+    'arrival',
+    'Naya Shehar',
+    'Classic350',
     2500,
     0,
     '=junction =driveWest',
-    'Chabi Junction pe hai. Fortuner Marine Drive tak pahucha do.',
+    'Train, Patna Junction, aur Mama ji ke ghar ka pehla din.',
   ),
   route(
     'rush',
