@@ -50,11 +50,11 @@ export function createDirector(story) {
     if (typeof anchor === 'string') return resolvePoint(story, anchor);
     return anchor;
   }
-  function subjectPoint(out, target, offset) {
+  function subjectPoint(out, target, offset, frame = target) {
     // an actor's face height, a vehicle's cabin height, offset in the subject's own frame
     const base = target.isActor ? [0, target.height, 0] : target.isStoryVehicle ? [0, 1.05, 0] : [0, 0, 0];
     const o = offset ?? base;
-    return toFrame(out, { x: o[0], y: o[1], z: o[2] }, { x: target.x, y: target.y, z: target.z, yaw: target.yaw });
+    return toFrame(out, { x: o[0], y: o[1], z: o[2] }, frame);
   }
   function markToVector(m, frame, out) {
     if (m?.isActor || m?.isStoryVehicle) return subjectPoint(out, m);
@@ -115,16 +115,28 @@ export function createDirector(story) {
     pose(s, 0, eye, aim);
     return world.streetTiles.readyAt(eye.x, eye.z) && world.streetTiles.readyAt(aim.x, aim.z);
   }
+  // Both ends of a chase shot must use the same interpolated pose as the
+  // rendered root. Streaming readiness still uses simulation coordinates.
+  const displayed = {};
   // camera position and aim point at shot time t
-  function pose(s, t, outEye, outAim) {
+  function pose(s, t, outEye, outAim, presenting = false) {
+    let frame = s.follow;
+    if (presenting && frame?.group && !frame.seated && (frame.isActor || frame.isStoryVehicle)) {
+      const {position, rotation} = frame.group;
+      displayed.x = position.x;
+      displayed.y = position.y;
+      displayed.z = position.z;
+      displayed.yaw = rotation.y;
+      frame = displayed;
+    }
     const u = s.duration ? s.ease(clamp(t / s.duration, 0, 1)) : 1;
-    if (s.target) subjectPoint(outAim, s.target, s.spec.aim);
+    if (s.target) subjectPoint(outAim, s.target, s.spec.aim, s.target === s.follow ? frame : s.target);
     else sampleCurve(s.look, u, outAim);
     if (s.pose) sampleCurve(s.pose, u, outEye);
     else {
       // chase: an offset in the followed subject's frame (default behind and above its shoulder)
-      const o = s.spec.offset ?? [0, 2.1, -5.2], f = s.follow;
-      toFrame(outEye, { x: o[0], y: o[1], z: o[2] }, { x: f.x, y: f.y, z: f.z, yaw: f.yaw });
+      const o = s.spec.offset ?? [0, 2.1, -5.2];
+      toFrame(outEye, { x: o[0], y: o[1], z: o[2] }, frame);
     }
     return u;
   }
@@ -153,7 +165,7 @@ export function createDirector(story) {
       const s = shot;
       if (!s) return false;
       const t = Math.max(0, Math.min(s.duration, s.local - (1 - alpha) * story.tick * (s.local < s.duration ? 1 : 0)));
-      const u = pose(s, t, eye, aim);
+      const u = pose(s, t, eye, aim, true);
       if (s.target && !s.attached) {
         // a followed subject is tracked with a little lag, like an operator would
         if (!s.smoothed) { smoothAim.copy(aim); s.smoothed = true; }

@@ -227,18 +227,20 @@ export default {
         const girl = ctx.actor('girl');
         ctx.ambience('village', true, { gain: 0.75, fade: 0.8 });
         ctx.music('flashback', true);
-        await ctx.fade('clear', 0.9);
 
         // Beat A: Paanipuri date at the thela. Camera is behind girl's shoulder so her face is never seen.
-        await ctx.shot({
-          pose: [s.camThela, s.camThelaTight],
-          look: raghu,
-          aim: [0, 1.48, 0],
-          lens: 48,
-          dof: 'follow',
-          duration: 3.4,
-          ease: 'inOut',
-        });
+        await ctx.parallel(
+          ctx.fade('clear', 0.9),
+          ctx.shot({
+            pose: [s.camThela, s.camThelaTight],
+            look: raghu,
+            aim: [0, 1.48, 0],
+            lens: 48,
+            dof: 'follow',
+            duration: 3.4,
+            ease: 'inOut',
+          }),
+        );
         await ctx.say('raghu', 'Ek aur teekha! Dekhte hain kaun pehle haar maanta hai.', { voice: 'ch1_s4_raghu_01' });
         girl.play('yes', { loop: false, then: 'talkIdle' });
         await ctx.say('girl', 'Haan haan, bade hero bano... kal toh train mein hi bhaag rahe ho.', { name: '', voice: 'ch1_s4_girl_01' });
@@ -331,13 +333,13 @@ export default {
 
         ctx.cue('trainBrake', { gain: 0.7 });
         ctx.ambience('station', true, { gain: 0.85, fade: 0.8 });
-        await ctx.fade('clear', 0.8);
         ctx.cue('paChime', { gain: 0.8 });
         ctx.cue('paAnnouncement', { gain: 0.7, at: 0.9 });
 
         // Hawker passes on platform while Raghu wrestles his heavy bags down the steps
         hawker.moveTo(offsetFrom(s.doorOut, 5.5, 0, 1.2), { speed: 1.0, clip: 'stroll' }).catch(() => {});
         await ctx.parallel(
+          ctx.fade('clear', 0.8),
           ctx.shot({
             pose: [s.camDoor, offsetFrom(s.doorOut, 1.25, 1.55, 2.8)],
             look: raghu,
@@ -754,18 +756,20 @@ export default {
         const raghu = ctx.actor('raghu');
         const mamaji = ctx.actor('mamaji');
 
-        await ctx.fade('clear', 0.6);
         ctx.cue('bulletStart', { gain: 0.9 });
         ctx.ambience('riverMorning', true, { gain: 0.5, fade: 1.5 });
 
-        await ctx.shot({
-          pose: [offsetFrom(bullet, 2.8, 1.35, 3.2)],
-          look: bullet,
-          aim: [0, 1.05, 0],
-          lens: 36,
-          duration: 1.6,
-          blend: 0.4,
-        });
+        await ctx.parallel(
+          ctx.fade('clear', 0.6),
+          ctx.shot({
+            pose: [offsetFrom(bullet, 2.8, 1.35, 3.2)],
+            look: bullet,
+            aim: [0, 1.05, 0],
+            lens: 36,
+            duration: 1.6,
+            blend: 0.4,
+          }),
+        );
         await ctx.say('mamaji', 'Chalo bhanje, aaj tum Bullet chalao. Seedha Marine Drive chalte hain chai peene!', { voice: 'ch1_s9_mama_01' });
 
         await ctx.playable({

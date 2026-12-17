@@ -2113,6 +2113,18 @@ async function runOpening() {
     delete loading.dataset.choosing;
     bootMark('chosen');
     loading.dataset.entering = 'true';
+    // Build Junction behind the title loader, before the train starts moving.
+    // Leave free roam and later checkpoints on their usual streaming path.
+    if (storySelected && !career.state.run?.scene && world.prepareStationSpawn && world.streetTiles) {
+      loadProgress(.978, 'Preparing Patna Junction');
+      const { cityTransform } = await import('./locations/patna-junction/geo.js');
+      world.streetTiles.setCinematicLookahead([cityTransform.origin]);
+      let deadline;
+      try {
+        await Promise.race([world.prepareStationSpawn(), new Promise(resolve => { deadline = setTimeout(resolve, 5500); })]);
+      } catch (error) { console.warn('[story station]', error); }
+      finally { clearTimeout(deadline); }
+    }
     if (storySelected) career.enterStory();
     const actor = mode === 'foot' ? walker : car;
     for (const vehicle of traffic.near(actor.x, actor.z, 30)) traffic.hide(vehicle);

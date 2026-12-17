@@ -1,11 +1,14 @@
 // Live browser playthrough. Only keyboard input controls the player.
 import assert from 'node:assert/strict';
 import { launch, openPage } from './headless.mjs';
-import { mkdirSync } from 'node:fs';
+import { fullResolution } from './benchmarks/drive-full-resolution.mjs';
+import { observeStoryFrames, stats } from './benchmarks/story-frames.mjs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 const out = process.argv[2] || '/tmp/patna-story';
 mkdirSync(out, { recursive: true });
-const { browser, context } = await launch({ width: 1100, height: 640 });
+const check = process.argv.includes('--timing') ? 'timing' : process.argv.includes('--visual') ? 'visual' : null;
+const { browser, context } = await launch(check ? { width: 1280, height: 720 } : { width: 1100, height: 640 });
 // Optional checkpoint fixture for reproducing the drive independently.
 const resume = process.argv.includes('--resume-bike');
 if (resume) {
@@ -16,11 +19,18 @@ if (resume) {
     [saveKey, JSON.stringify({ ...fresh(), run })]
   );
 }
+if (check)
+  await context.addInitScript(() => {
+    let n = 77;
+    Math.random = () => (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296;
+  });
 const started = Date.now();
 try {
   const { page, errors } = await openPage(
     context,
-    '?debug&live=0&q=balanced&loc=marine-drive&mode=custom&hour=14'
+    '?debug&live=0&q=balanced&loc=marine-drive&mode=custom&hour=14' +
+      (check ? '&simSeed=77&traffic=48&weather=clear' : ''),
+    check ? { transform: fullResolution } : {}
   );
   page.on('pageerror', (e) => console.log(e.stack));
   page.on('console', (m) => {
@@ -29,14 +39,18 @@ try {
   page.on('response', (r) => {
     if (r.status() >= 400) console.log(r.status(), r.url());
   });
+  await page.locator('#playStory').waitFor({ state: 'visible', timeout: 120000 });
+  const chosen = Date.now();
   await page.locator('#playStory').click({ timeout: 120000 });
   await page.waitForFunction(() => window.__game?.story?.current && !document.querySelector('#loading'), null, {
     timeout: 60000,
   });
+  console.log('Story ready after selection (ms)', Date.now() - chosen);
   let held = [],
     before,
     next = 0,
     index = 1;
+  if (check) await page.evaluate(observeStoryFrames, check);
   const seen = new Set();
   let guided = false;
   while (Date.now() - started < 900000) {
@@ -103,7 +117,10 @@ try {
         frame.hp,
         frame.guide
       );
-      await page.screenshot({ path: out + '/' + Math.round(elapsed) + '-' + frame.state.split('/')[0] + '.jpg' });
+      if (!check)
+        await page.screenshot({
+          path: out + '/' + Math.round(elapsed) + '-' + frame.state.split('/')[0] + '.jpg',
+        });
       seen.add(frame.state);
       next = elapsed + (frame.state.includes('playable') ? 4 : 3);
       before = frame.state;
@@ -111,6 +128,21 @@ try {
     if (frame.chapter === 1) break;
     if (errors.length) throw Error(errors.join('\n'));
     await page.waitForTimeout(frame.state.includes('playable') ? 55 : 350);
+  }
+  if (check) {
+    const data = await page.evaluate(() => window.storyFrames);
+    writeFileSync(out + '/frames.json', JSON.stringify(data));
+    if (check === 'timing') {
+      const groups = Object.groupBy(data.frames, (f) => f[0]);
+      console.table({
+        total: stats(data.frames),
+        ...Object.fromEntries(
+          Object.entries(groups)
+            .filter(([, rows]) => rows.length > 1)
+            .map(([key, rows]) => [key, stats(rows)])
+        ),
+      });
+    } else console.log('Flash candidates', data.flashes);
   }
   if (!resume) assert.ok(seen.has('walkToAuto/playable/foot'));
   for (const state of ['bulletRide/playable/car', 'bulletRide/playable/foot', 'chaiEnding/cutscene/foot'])

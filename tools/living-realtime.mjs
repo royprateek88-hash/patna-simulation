@@ -13,8 +13,12 @@ const {browser,context}=await launch({width:1280,height:720});
 try {
   await context.addInitScript(n=>{Math.random=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);},Number(seed));
   const query=new URLSearchParams({debug:'',autostart:'',mode:'custom',loc,simSeed:seed,traffic:density,weather,hour,q:'balanced'});
+  if (mode === 'drive') query.set('start', 'drive');
   const {page,errors}=await openPage(context,'?'+query,{sourceRoot:process.env.PATNA_BASE,transform:locked?(file,s)=>fullResolution(file,deep?hook(file,s):s):deep?hook:null});
   await page.waitForFunction(()=>window.__game && !document.getElementById('loading'),null,{timeout:180000});
+  if (mode === 'drive' || mode === 'walk') {
+    assert.equal(await page.evaluate(() => __game.mode), mode === 'drive' ? 'car' : 'foot', 'Benchmark spawn mismatch');
+  }
   const cdp=await context.newCDPSession(page),heap=async()=>(await cdp.send('Runtime.getHeapUsage')).usedSize/1048576;
   let held=[];
   await page.exposeFunction('controls',async keys=>{
@@ -87,12 +91,16 @@ try {
     const names=Object.keys(costs);
     const start=performance.mark('drive-origin').startTime;
     const warm=[],steady=[];
+    // Never block the frame observer on a Playwright round trip. Serialize
+    // key transitions independently and check that no draws were merged.
+    let input = Promise.resolve(), mergedDraws = 0;
     let last=start,next=start;
     try {
       while(last-start<seconds*1000){
         await new Promise(requestAnimationFrame);
         if(performance.now()-start>seconds*1000+15000) throw Error('render stalled');
         if(prevDraw===draws) continue;
+        mergedDraws += draws - prevDraw - 1;
         prevDraw=draws;
         const now=performance.now();
         times.push(now-last);last=now;
@@ -137,9 +145,10 @@ try {
             if(Math.abs(adjust)>.035) keys+=adjust>0?'a':'d';
           }
         }
-        if(control!==keys) {control=keys;await window.controls([...keys]);}
+        if(control!==keys) {control=keys;input=input.then(()=>window.controls([...keys]));}
       }
     } finally {renderer.render=render;}
+    await input;
     times.sort((a,b)=>a-b);
     const mean=a=>a.reduce((s,t)=>s+t,0)/a.length;
     function distribution(arr){
@@ -150,7 +159,7 @@ try {
         above:[16.67,20,25,33.34,50,100,250].map(ms=>[ms,arr.filter(n=>n>ms).length])};
     }
     const tasks=await window.driveProbe?.finish();
-    return {programUses:window.programUses,tasks,epoch:start,firstFive:distribution(warm),afterFive:distribution(steady),worstFrames,costs:Object.fromEntries(names.map(n=>[n,totals[n]/times.length])),frames:times.length,seconds:(last-start)/1000,simSeconds:l.t-t0,fps:1000/mean(times),
+    return {mergedDraws,programUses:window.programUses,tasks,epoch:start,firstFive:distribution(warm),afterFive:distribution(steady),worstFrames,costs:Object.fromEntries(names.map(n=>[n,totals[n]/times.length])),frames:times.length,seconds:(last-start)/1000,simSeconds:l.t-t0,fps:1000/mean(times),
       low1:1000/mean(times.slice(-Math.ceil(times.length*.01))),p95:times[Math.ceil(times.length*.95)-1],
       p99:times[Math.ceil(times.length*.99)-1],worst:times.at(-1),travel,displacement:Math.hypot(a.x-x0,a.z-z0),
       districts:[...districts],missing,initial,events:l.events.totals,disposition:l.events.disposition,outcomes:l.events.outcomes,

@@ -213,3 +213,43 @@ Run these from the repository root with the tools dependencies and Chromium inst
 - `node tools/story-playthrough.mjs /tmp/patna-ride --resume-bike` seeds a separate browser context with the Bullet checkpoint to test cast restoration and the final ride.
 
 The driver reads the chapter's route marks. Traffic can obstruct it. Review the last frame and position if a run stalls. Screenshot capture affects timing, so use the performance tools for FPS measurements.
+
+### Frame pacing and camera diagnostics
+
+Run one browser at a time on an idle host. Keep the tab foregrounded. These runs use the checkout via Playwright with a fresh profile. The story modes below use Balanced at 1280 × 720, seed 77, traffic setting 48 and the existing full-resolution benchmark override. The script still controls the chapter's weather and time.
+
+```sh
+node tools/story-camera-check.mjs
+node tools/story-playthrough.mjs /tmp/story-timing --timing
+node tools/story-playthrough.mjs /tmp/story-visual --visual
+ORDER=BBB STRICT_HOST=1 LOCK_FULL=1 node tools/living-pacing.mjs drive 35 77 48 clear 15
+ORDER=BBB STRICT_HOST=1 LOCK_FULL=1 node tools/living-pacing.mjs walk 35 77 48 rain 21
+```
+
+- Camera check projects a moving subject into the actual director camera at four simulated display rates. It checks relative motion, independently of GPU speed.
+- Timing records main scene render intervals, including scene changes and intentional holds, after Story Mode starts. Each row in `frames.json` contains the incoming scene, elapsed milliseconds and drawing buffer width. These are CPU submission intervals. OS presentation may differ.
+- Visual adds a 48 × 27 sample of the WebGL canvas after compositing. The fourth value is mean luminance. Inspect flash candidates where a single frame jumps more than 35 levels between similar neighbours. Readback changes performance. Local shimmer, DOM overlays and persistent changes need separate inspection.
+- For driving or walking traces repeat a single run with `ORDER=B PROFILE=deep`. Reject comparisons with nonzero `overlap` or `mergedDraws`. The host monitor detects competing headless browsers. Check other apps separately. Keep profiler runs separate from FPS results.
+
+### M4 observations, 17 December 2026
+
+These are local headless Chromium observations with Metal. The host also ran other apps, including background compilation. They are insufficient to certify sustained 60 FPS or a 55 FPS 1% low. The 1% low uses the reciprocal of the mean of the slowest 1% of intervals. All story measurements include holds and transitions after entry.
+
+| Full keyboard playthrough | FPS | 1% low | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Interpolated chase camera, original fades | 59.14 | 20.77 | 18.8 | 23.2 | 1631 |
+| Reveal incoming shots during fades | 59.61 | 27.76 | 18.8 | 22.0 | 985 |
+| Also prepare Junction before fresh story | 59.71 | 31.02 | 19.1 | 21.8 | 548 |
+
+One run per revision. Final run recorded 27,994 intervals at width 1280. Entry took 3.47 s from selection in the final run. Earlier selection times were not recorded. Station preparation moves work into loading. Train peak fell from 985 to 65 ms after this change. The largest remaining gaps were the flashback and platform transitions at 548 and 292 ms. The final playable Bullet ride averaged 59.95 FPS with a 44.07 FPS 1% low and an 88 ms maximum.
+
+The separate visual pass after the fade change and before station preloading sampled 26,199 intervals with no large isolated brightness reversals. This cannot rule out local flicker. The controlled chase test found up to 29.17 px of vehicle framing error before interpolation, below 0.01 px afterwards at all four rates.
+
+Three 35 s trials per scenario including the first five seconds, median of each metric. No detected competing headless browser and no merged draws.
+
+| Scenario | FPS | 1% low | p95 ms | p99 ms | Worst across runs, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Marine Drive, driving, clear afternoon | 61.10 | 48.31 | 18.1 | 19.2 | 59.4 |
+| Junction, walking, rainy night | 63.97 | 41.42 | 20.1 | 22.8 | 90.3 |
+
+The free-roam tests characterize the host and game independently of story changes. Earlier runs before correcting the spawn and input observer are excluded. In separate deep profiles, average renderer submission took 6.87 ms driving and 6.39 ms walking. Crowd updates took 0.84 and 2.64 ms respectively. One 84 ms driving interval included 18.5 ms in game callbacks, 10.2 ms GPU time and 51 idle profiler samples. CPU and GPU durations overlap. Another 28.7 ms frame included a 10.7 ms shader status read during shadows. Neither observation explains all outliers. The walking profile did not reproduce the 90 ms spike.
