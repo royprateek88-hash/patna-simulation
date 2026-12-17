@@ -75,7 +75,7 @@ const LOC = unified ? chooseLocation(new URLSearchParams('loc=marine-drive')) : 
 const REAL = LOC !== COMPACT;
 const rememberSpawn = id => { settings.location = id; saveSettings(); };
 const showTitle = unified && !Q.has('capture') && !Q.has('autostart');
-const showCinematic = showTitle && Q.get('intro') !== '0';
+const showCinematic = showTitle && Q.has('debug') && ['1', 'full'].includes(Q.get('intro'));
 if (!unified) createLocationPicker({ current: selected, query: Q, remember: rememberSpawn });
 
 let cinematicActive = false;
@@ -1522,7 +1522,7 @@ function begin(event) {
   document.getElementById('hud').classList.remove('hidden');
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
   if (event?.isTrusted && settings.sound && !sound.on && !Q.has('capture')) sound.toggle();
-  if (!Q.has('capture') && !Q.has('autostart')) {
+  if (!storySelected && !Q.has('capture') && !Q.has('autostart')) {
     const controls = mode === 'foot' ? 'WASD walk to the car · F get in · C camera · M map' : 'W/S drive · F get out · C camera · M map · Esc menu';
     const touchHelp = mode === 'foot' ? 'Walk to the car with the left stick · Tap Get in' : 'Hold wheel to drive · turn to steer · release to coast';
     hud.toast(touch.state.active ? touchHelp : controls, 4);
@@ -1699,6 +1699,7 @@ if (Q.has('capture') || Q.has('debug')) {
     // one display frame of `seconds` through the real play path (blended poses, camera per frame)
     frame(seconds) { cameraInStep = false; drawFrame(seconds, advanceSimulation(seconds)); cameraInStep = Q.has('capture'); } };
 }
+let storySelected = false;
 async function runOpening() {
   if (!showTitle) return;
   const loading = document.getElementById('loading');
@@ -1862,14 +1863,23 @@ async function runOpening() {
 
   loading.dataset.choosing = 'true';
   startEl.classList.remove('hidden');
-  const playCity = document.getElementById('playCity');
-  playCity.hidden = false;
+  const modes = document.getElementById('modes');
+  const storyButton = document.getElementById('playStory');
+  const entry = career.entry;
+  storyButton.querySelector('strong').textContent = entry.title;
+  storyButton.querySelector('small').textContent = entry.detail;
+  modes.hidden = false;
   await new Promise(resolve => {
-    playCity.addEventListener('click', () => {
+    function choose(event) {
+      const button = event.target.closest('button');
+      if (!button) return;
+      modes.removeEventListener('click', choose);
+      storySelected = button === storyButton;
       if (settings.sound) { if (!sound.on) sound.toggle(); else sound.wake(); }
       resolve();
-    }, { once: true });
-    playCity.focus({ preventScroll: true });
+    }
+    modes.addEventListener('click', choose);
+    document.getElementById('playCity').focus({ preventScroll: true });
   }).then(async () => {
     cinema?.end();
     cinematicActive = false;
@@ -1877,6 +1887,7 @@ async function runOpening() {
     delete loading.dataset.choosing;
     bootMark('chosen');
     loading.dataset.entering = 'true';
+    if (storySelected) career.enterStory();
     const actor = mode === 'foot' ? walker : car;
     for (const vehicle of traffic.near(actor.x, actor.z, 30)) traffic.hide(vehicle);
     camS.init = false;
@@ -1887,15 +1898,6 @@ async function runOpening() {
     await prepareSpawnTiles();
     clearInput();
   });
-}
-await runOpening();
-readyDents(car, renderer);   // a crash in the first second of play costs no more than a later one
-if (!Q.has('capture')) {
-  loadProgress(.985, mode === 'foot' ? 'Entering Patna' : 'Starting the engine');
-  step(1 / 60);
-  await new Promise(resolve => requestAnimationFrame(resolve));
-  last = performance.now();
-  requestAnimationFrame(frame);
 }
 if (unified) career=createCareer({
   world, scene, traffic, fullmap, hud, police, env:envCore, original:startingCar,
@@ -1924,6 +1926,15 @@ if (unified) career=createCareer({
     return car;
   },
 });
+await runOpening();
+readyDents(car, renderer);   // a crash in the first second of play costs no more than a later one
+if (!Q.has('capture')) {
+  loadProgress(.985, mode === 'foot' ? 'Entering Patna' : 'Starting the engine');
+  step(1 / 60);
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  last = performance.now();
+  requestAnimationFrame(frame);
+}
 loadProgress(1, 'Ready');
 bootMark('ready');
 if (unified || Q.has('autostart') || Q.has('capture')) begin();

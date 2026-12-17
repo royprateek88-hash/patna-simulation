@@ -19,7 +19,7 @@ for (const [width, height, mobile] of [
       Object.defineProperty(navigator, 'deviceMemory', { value: w === 640 ? 2 : 8 });
       Object.defineProperty(navigator, 'connection', { value: { saveData: w === 960, effectiveType: '4g' } });
     }, width);
-    const { page, errors, net } = await openPage(context, '?debug', { shellOnly: true });
+    const { page, errors, net } = await openPage(context, '?debug&intro=1', { shellOnly: true });
     if (calm) await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate(async () => {
       const { createLoadingBar } = await import('./src/ui/loading.js');

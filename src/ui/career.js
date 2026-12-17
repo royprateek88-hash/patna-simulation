@@ -418,6 +418,21 @@ export function createCareer(game) {
   });
   return {
     toggle,
+    get entry() {
+      const item = mission(s) || story[s.chapter];
+      return {
+        title: s.run || s.chapter ? 'Continue Story' : 'Story Mode',
+        detail: item ? item.title : 'All chapters complete · Jobs & garage',
+      };
+    },
+    enterStory() {
+      active = true;
+      if (s.run) start(mission(s), true);
+      else if (story[s.chapter]) start(story[s.chapter]);
+      else { swap(s.ride); tab = 1; }
+      intro = 0;
+      display = 0;
+    },
     fine(amount) {
       if (!active) return 0;
       const paid = Math.min(s.cash, amount);

@@ -23,7 +23,7 @@ export function createLoadingBar() {
   if (
     film &&
     !query.has('capture') &&
-    query.get('intro') !== '0' &&
+    query.has('debug') && ['1', 'full'].includes(query.get('intro')) &&
     !query.has('autostart') &&
     !reduced.matches &&
     !connection?.saveData &&

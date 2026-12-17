@@ -337,6 +337,23 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
 body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnReveal .42s ease-out both}
 @keyframes spawnReveal{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){#cineTitle>div{filter:none;letter-spacing:-.07em}#cineTitle{transition:none}body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:none}}
+#start:has(#modes:not([hidden])){
+  justify-content:center;gap:clamp(18px,7vh,76px);--acc:#ffbf59;
+  background:linear-gradient(90deg,#060c12ec,rgba(7,14,21,.68) 36%,transparent 83%),
+    linear-gradient(0deg,#070e17a8,transparent 72%),url("./assets/ui/loading/kurji.webp") center/cover;
+}
+#start:has(#modes:not([hidden])) :is(h1,.menu){margin:0;padding:0}
+#start:has(#modes:not([hidden])) h1{font-style:italic;font-size:clamp(42px,min(15vw,14vh),132px)}
+#start:has(#modes:not([hidden])) h1 span{font:800 .22em/2 var(--body);letter-spacing:.38em;padding-left:.3em}
+#modes:not([hidden]){display:grid;width:min(380px,100%);gap:6px}
+#modes button{position:relative;display:grid;gap:3px;text-align:left;background:#08111adc;color:#fff;
+  font:600 clamp(17px,3vh,23px)/1.15 var(--body);padding:13px 44px 13px 18px;cursor:pointer;
+  border:0;border-left:3px solid #ffffff55;border-radius:0}
+#modes small{font:500 13px/1.35 var(--body);opacity:.8}
+#modes button:after{content:"›";position:absolute;right:18px;top:50%;transform:translateY(-54%);font-size:1.5em}
+#modes button:hover,#modes:not(:has(button:hover)) button:focus{background:var(--acc);color:#10161c;border-color:#fff}
+#modes button:focus-visible{outline:2px solid white;outline-offset:2px}
+@media(max-height:430px){#modes button{padding-block:8px}}
 </style>
 <link rel="stylesheet" href="./src/ui/career.css">
 <link rel="stylesheet" href="./src/ui/loading.css">
@@ -391,10 +408,13 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
 <div id="start">
   <h1>Patna <span>Simulation</span></h1>
   <div class="menu">
-    <button id="playCity" type="button" class="go" hidden>Play</button>
+    <div id="modes" hidden>
+      <button id="playCity" type="button"><strong>Free Roam</strong><small>Explore Patna</small></button>
+      <button id="playStory" type="button"><strong>Story Mode</strong><small></small></button>
+    </div>
     <h2 id="locationLabel" hidden>Choose your starting point</h2>
     <div id="places" role="group" aria-labelledby="locationLabel" hidden></div>
-    <div class="devNotice">We’re still working on Patna Simulation. You can play while we make improvements.</div>
+
   </div>
 </div>
 

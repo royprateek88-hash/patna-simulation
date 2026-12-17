@@ -38,7 +38,7 @@ From the repository root, start a static server with Python 3.
 python3 -m http.server 5330 --bind 127.0.0.1
 ```
 
-Open [localhost:5330](http://localhost:5330/) and select **Play**. The browser loads ES modules and workers over HTTP. Opening the HTML file directly skips that server and can prevent the game from starting.
+Open [localhost:5330](http://localhost:5330/) and select **Free Roam** to explore or **Story Mode** to start the first mission. **Continue Story** resumes your saved progress. The browser loads ES modules and workers over HTTP. Opening the HTML file directly skips that server and can prevent the game from starting.
 
 Running the game requires no npm install or build step. The [development tools](REFERENCE.md#testing-and-benchmarks) use Node.js and Chromium for automated checks.
 

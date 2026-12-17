@@ -1,6 +1,6 @@
 # Patna Simulation opening
 
-Before the live opening, the loader shows a still of JP Ganga Path near Kurji. A muted 10-second orbit rendered in the game plays once while assets load. Desktop uses a 1280 × 720 clip and touch uses 768 × 432. Reduced motion, data saver, slow networks and constrained devices retain the still. Loading never waits for the movie. Begin starts the live sequence and Skip intro opens the car picker.
+Normal startup uses a still of JP Ganga Path near Kurji. Free Roam and Story Mode go straight into play. Returning players can continue a saved mission. The old loading film and opening sequence are only available for development with `?debug&intro=1` or `?debug&intro=full`.
 
 Run `node tools/loading-shot.mjs` with FFmpeg installed to recapture the still and both video sizes. Run `node tools/loading-check.mjs /tmp/patna-loading` for responsive layout, progress, playback, fallback and error checks. The captures use a test progress value. Run `node tools/intro-ux-check.mjs` for the live transition into gameplay.
 

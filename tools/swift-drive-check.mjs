@@ -13,8 +13,6 @@ try {
     return route.abort('connectionreset');
   });
   page.setDefaultTimeout(100000);
-  await page.locator('#cineBegin').waitFor();
-  await page.keyboard.press('Escape');
   await page.locator('#playCity').click();
   await page.waitForFunction(() => window.__game && !document.getElementById('loading'));
   await page.keyboard.down('w');

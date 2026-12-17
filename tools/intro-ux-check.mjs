@@ -10,7 +10,7 @@ try {
     { expected: 'calm', reduce: 'reduce', city: 'marine-drive', key: 'Space' },
   ];
   for (const [i, { expected, reduce, city, key }] of variants.entries()) {
-    const { page, errors, net } = await openPage(context, '?debug&q=low&live=0&loc=' + city);
+    const { page, errors, net } = await openPage(context, '?debug&intro=1&q=low&live=0&loc=' + city);
     await page.emulateMedia({ reducedMotion: reduce });
     let navigations = 0;
     page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
