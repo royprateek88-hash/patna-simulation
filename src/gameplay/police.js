@@ -269,7 +269,8 @@ export class Police {
     }
     let near = null, nearest = Infinity, contact = null;
     const dismountRange = 14;
-    const stopSpeed = focus.speed < (carMode ? 1.75 : .75);
+    const stopSpeed = Math.abs(focus.speed) < (carMode ? 1.75 : .75);
+    const deployed = this.arrest?.source;
     const block = this.obstacles;
     block.length = 0;
     for (const o of solids) block.push(o);
@@ -304,6 +305,9 @@ export class Police {
       }
       if (!u.path.straight(u.s)) target = Math.min(target,9.5);
       if (stopSpeed && d<dismountRange && this.canReach(u,focus)) target=0;
+      // The patrol stays parked while its driver is outside, even if
+      // the pursuit controller changes lanes or the suspect starts rolling.
+      if (deployed === u) u.speed = u.accel = target = 0;
       const oldSpeed=u.speed, desired=THREE.MathUtils.clamp((target-u.speed)*1.9,-8,4.5);
       u.accel += THREE.MathUtils.clamp(desired-u.accel,-22*dt,16*dt);
       u.speed = Math.max(0,u.speed+u.accel*dt);
@@ -344,6 +348,19 @@ export class Police {
         }
       }
     }
+    // Hold the same officer through a short loss of contact. Never
+    // advance the latch or arrest timer while the suspect is moving.
+    if (deployed && deployed !== (contact || atPost) &&
+        (this.active.includes(deployed) || deployed === post || deployed.av) &&
+        Math.abs(focus.speed) < (carMode ? 4 : 2) &&
+        Math.hypot(deployed.x-focus.x,deployed.z-focus.z) < dismountRange+2 &&
+        Math.abs(deployed.y-focus.y)<1.6 && !this.arrest.jobs.active) {
+      this.contactGap = (this.contactGap || 0) + dt;
+      if (this.contactGap < .65) {
+        this.status = 'Police stop';
+        return null;
+      }
+    } else this.contactGap = 0;
     const inContact = atPost || nearest < 53+9*this.level;
     if (inContact && carMode && focus.speed > 8 && this.level < 5) {
       this.chaseTime += dt;
@@ -403,6 +420,7 @@ export class Police {
 
   clear() {
     this.arrest?.reset();
+    this.contactGap=0;
     while (this.active.length) this.retire(this.active.at(-1));
     this.releaseAt=0; this.approach=null; this.alertPost=null;
     this.peak=0; this.citation=false;

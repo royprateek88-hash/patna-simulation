@@ -48,7 +48,7 @@ export class Ragdoll {
       const body=this.body(shape,mid,rot,mass/(Math.PI*r*r*(2*half+4*r/3)));
       const bone=bones[name];
       const inv=rot.clone().invert();
-      const segment={body,bone,name,offset:a.clone().sub(mid).applyQuaternion(inv),
+      const segment={body,bone,name,animated:new THREE.Quaternion(),offset:a.clone().sub(mid).applyQuaternion(inv),
         bind:inv.multiply(bone.getWorldQuaternion(new THREE.Quaternion()))};
       this.segments.push(segment);
       if (base) {
@@ -80,7 +80,9 @@ export class Ragdoll {
     }
     // The boots catch as the shoulder is pulled out of the door. Apply
     // the impulse off centre so the two door sides produce mirrored rolls.
-    const outward=forward.clone().negate();
+    // The forced exit ends facing out of the cabin. Derive the pull
+    // from the door, independent of the final animated heading.
+    const outward=new THREE.Vector3(side*Math.cos(car.yaw),0,-side*Math.sin(car.yaw));
     for (const {body,name} of this.segments) {
       const v=outward.clone().multiplyScalar(name.endsWith('Foot') ? .08 : .71);
       v.y=-.58;
@@ -167,7 +169,10 @@ export class Ragdoll {
     const blend=1-smoothstep(this.time,FALL_SECONDS,FALL_SECONDS+RECOVERY_SECONDS);
     if (!blend) return;
     const root=walker.group;
-    for (const {body,bone,offset,bind} of this.segments) {
+    // Solve the complete physics hierarchy first. Using an already
+    // blended parent here counter-rotates each child during recovery.
+    for (const {body,bone,offset,bind,animated} of this.segments) {
+      animated.copy(bone.quaternion);
       body.getOrientationTo(orientation);
       q.copy(orientation);
       if (body===this.pelvis) {
@@ -178,7 +183,10 @@ export class Ragdoll {
       }
       bone.parent.getWorldQuaternion(parent);
       q.multiply(bind).premultiply(parent.invert());
-      bone.quaternion.slerp(q,blend);
+      bone.quaternion.copy(q).normalize();
+    }
+    if (blend<1) for (const {bone,animated} of this.segments) {
+      bone.quaternion.slerp(animated,1-blend);
     }
     // Rotation interpolation can sweep a knee or foot through the road
     // between two valid poses. Project the blended skeleton onto the plane.

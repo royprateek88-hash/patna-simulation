@@ -30,6 +30,12 @@ try {
     p.nextDispatch=p.time+20;
     for(let i=0;i<90;i++) p.update(1/60,foot,false,[],g.camera);
     check(a.source===unit && !unit.seat.visible,'officer stayed seated at 13 m');
+    // A short speed spike must not reseat an officer mid-stride.
+    const elapsed=a.elapsed;
+    for(let i=0;i<12;i++) p.update(1/60,{...foot,speed:1},false,[],g.camera);
+    check(a.source===unit && a.officer.root.visible && !unit.seat.visible && !p.detained,'officer disappeared');
+    p.update(1/60,foot,false,[],g.camera);
+    check(a.elapsed>elapsed,'patrol exit restarted');
     p.clear();
     Object.assign(unit,{x:v.x-7*Math.sin(v.yaw),y:v.y,z:v.z-7*Math.cos(v.yaw),yaw:v.yaw,speed:0,active:true});
     unit.model.group.visible=true;
@@ -70,7 +76,16 @@ try {
     check(opening && p.arrest.zone.door.state==='open','missing door sequence '+[v.doors.size,opening,p.arrest.zone?.door?.state,p.arrest.zone?.door?.angle,p.arrest.reach,frames,g.mode,g.jack?.phase]);
     check(p.arrest.pulled && g.jack?.arrest,'missing forced exit');
     const keys=['KeyW','KeyE','KeyF','Space','KeyR'];
-    tick(50,keys);
+    const previous=new Map();
+    let maxStep=0;
+    function sampleMotion() {
+      for(const name of ['Head','Hips','LeftHand','RightHand','LeftFoot','RightFoot','LeftArm','RightArm']){
+        const pos=w.av.bones[name].getWorldPosition(w.group.position.clone());
+        if(previous.has(name)) maxStep=Math.max(maxStep,previous.get(name).distanceTo(pos));
+        previous.set(name,pos);
+      }
+    }
+    for(let i=0;i<79;i++){tick(1,keys);sampleMotion();}
     check(g.mode==='foot' && !g.jack,'still seated');
     const {x,z}=w;
     const low=w.av.bones.Head.getWorldPosition(w.group.position.clone()).y-w.y;
@@ -78,7 +93,7 @@ try {
     let minimum=Infinity, samples=0;
     const track=n=>{
       while (n--) {
-        tick(1,keys);
+        tick(1,keys);sampleMotion();
         for (const av of [w.av,a.officer]) {
           av.root.updateMatrixWorld(true);
           for (const side of [0,1]) {
@@ -94,6 +109,7 @@ try {
     const braced=w.av.bones.Head.getWorldPosition(w.group.position.clone()).y-w.y;
     check(braced<low-.2,'no landing reaction '+[low,braced]);
     track(135);
+    check(maxStep<.18,'joint snapped during extraction or recovery '+maxStep);
     check(a.landed && !a.fall,'missing road contact or stale simulation');
     check(w.x===x && w.z===z && !w.av.pt,'movement while detained');
     const h=name=>w.av.bones[name].getWorldPosition(w.group.position.clone()).y-w.y;
@@ -109,7 +125,7 @@ try {
     check(p.detained && h('LeftLeg')<.19 && h('RightHand')>h('Head'),'on foot surrender');
     tick(180);
     check(!p.detained,'foot release');
-    return {frames,pose,braced,minimum,samples,patrolDoors:unit.model.doors.size};
+    return {maxStep,frames,pose,braced,minimum,samples,patrolDoors:unit.model.doors.size};
   });
   assert.deepEqual(errors,[]);
   console.log(result);

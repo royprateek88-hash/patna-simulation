@@ -91,6 +91,8 @@ try {
         opened = false;
       for (let i = 0; i < 600 && !police.detained; i++) {
         __step(1 / 60, ['Space'], false);
+        if (exited && (police.arrest.source !== unit || !police.arrest.officer.root.visible || unit.seat.visible))
+          throw new Error('Patrol officer disappeared before detention at tick ' + i);
         exited ||= police.arrest.source === unit && !unit.seat.visible;
         opened ||= police.arrest.zone?.door?.angle > 0.01;
       }

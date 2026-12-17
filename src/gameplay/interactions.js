@@ -634,9 +634,9 @@ export class VehicleInteractions {
     const plantInner = this.bodyPoint(v, footKey.set(s * (a.body + .26), 0, zP - .16), cabinPlant2);
     plantInner.y = ground + .085;
     const sillTop = v.body.localToWorld(footKey.set(s * a.body, a.sill + .16, zP)).y;
-    this.stepFoot(av, outer, standingFeet[outer], plantOuter, well, u, [.0, .14], [.60, .84], sillTop);
+    this.stepFoot(av, outer, standingFeet[outer], plantOuter, well, u, j.pulled ? [0,.24] : [.0, .14], j.pulled ? [.53,.94] : [.60, .84], sillTop);
     this.bodyPoint(v, footKey.set(seat.x - s * .12, a.floor + .10, seat.z + .55), well);
-    this.stepFoot(av, inner, standingFeet[inner], plantInner, well, u, [.14, .28], [.44, .70], sillTop);
+    this.stepFoot(av, inner, standingFeet[inner], plantInner, well, u, j.pulled ? [.06,.31] : [.14, .28], j.pulled ? [.35,.77] : [.44, .70], sillTop);
     // Match the seated pose at the handoff to driving. Passengers have
     // their own seated animation and never reach for the steering wheel.
     if (!npc || npc === v.npc) this.drivingHands(v,av,smoothstep(u,.74,1));
@@ -876,9 +876,12 @@ export class VehicleInteractions {
       if (j.elapsed>.74 && Math.abs(v.lean)<.20) this.next(j,'transfer');
       else if (j.elapsed>1.8) this.finish(j,false);
     } else if (j.phase === 'transfer') {
-      const fraction = clamp(j.elapsed / (j.pulled ? .68 : j.fade ? .78 : j.profile.transfer), 0, 1);
+      const fraction = clamp(j.elapsed / (j.pulled ? 1.16 : j.fade ? .78 : j.profile.transfer), 0, 1);
       j.support = j.exiting ? 1 - smoothstep(fraction,.3,1) : Math.max(j.support,smoothstep(fraction,0,.65));
-      j.progress = j.exiting ? 1-ease(fraction) : ease(fraction);
+      // Each sill crossing already has its own easing. Avoid speeding
+      // through the centre of the pull with a second smoothstep.
+      const progress = j.pulled ? lerp(fraction,ease(fraction),.15) : ease(fraction);
+      j.progress = j.exiting ? 1-progress : progress;
       this.transfer(j,w.av,j.progress,dt);
       if (!j.contactSound && fraction > .70) {
         j.contactSound=true;

@@ -38,7 +38,7 @@ export class Arrest {
     if (this.source?.av) this.source.av.root.visible=true;
     if (this.officer) this.officer.root.visible=false;
     this.source=this.zone=this.car=this.path=null;
-    this.elapsed=this.reach=this.exitTime=0;
+    this.elapsed=this.reach=this.exitTime=this.blocked=0;
     this.pulled=false;
   }
 
@@ -79,7 +79,7 @@ export class Arrest {
     this.baseY=origin.y;
     this.source=source;
     this.car=car;
-    this.elapsed=this.reach=this.exitTime=0;
+    this.elapsed=this.reach=this.exitTime=this.blocked=0;
     this.officer.root.position.set(origin.x,origin.y,origin.z);
     this.officer.root.rotation.set(0,source.yaw || 0,0,'YXZ');
     return true;
@@ -173,7 +173,25 @@ export class Arrest {
     this.officer.handTo(side<0?'Right':'Left',grip,smoothstep(this.reach,0,.32));
     if (this.reach<.32 || !door.request(this,true)) return false;
     if (!door.angle) this.jobs.sound('hinge',goal.x,goal.y+.75,goal.z);
-    if (!door.step(dt,a=>this.jobs.sweepClear(car,door,a))) { this.reset(); return false; }
+    if (!door.step(dt,a=>this.jobs.sweepClear(car,door,a))) {
+      // Wait out passing traffic. If blocked, walk around the car
+      // from our actual position rather than replaying the patrol exit.
+      this.blocked+=dt;
+      if (this.blocked>=.5) {
+        this.blocked=0;
+        const alternate=this.jobs.access(car,-side,true,car);
+        const path=alternate && !alternate.door?.owner &&
+          this.jobs.route(car,alternate.stand,{x:pos.x,y:pos.y,z:pos.z,r:.29},source.model ? source : null);
+        if (path) {
+          door.release(this);
+          this.zone=alternate;
+          this.path=path;
+          this.reach=0;
+        }
+      }
+      return false;
+    }
+    this.blocked=0;
     if (door.state!=='open') return false;
     door.release(this);
     return true;
