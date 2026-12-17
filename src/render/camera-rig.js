@@ -103,23 +103,29 @@ export function createCameraRig({
     const inTransfer = interaction && ['transfer', 'recover', 'close'].includes(interaction.phase);
     const tgt = mode === 'car' ? car : walker;
     const inside = inTransfer ? THREE.MathUtils.smoothstep(interaction.progress, 0.1, 0.83) : 0;
-    const followY = inTransfer ? THREE.MathUtils.lerp(walker.y, interaction.pv.y, inside) : tgt.y;
+    // A sealed cabin switches rigs while invisible. Track the exit
+    // point throughout the fade so the camera never follows that jump.
+    const exit = inTransfer && interaction.fade && interaction.arrest ? interaction.stand : null;
+    const baseX = exit ? car.x + Math.cos(car.yaw)*exit.x + Math.sin(car.yaw)*exit.z : walker.x;
+    const baseZ = exit ? car.z - Math.sin(car.yaw)*exit.x + Math.cos(car.yaw)*exit.z : walker.z;
+    const followY = exit ? car.y : inTransfer ? THREE.MathUtils.lerp(walker.y, interaction.pv.y, inside) : tgt.y;
     // follow height is low-passed so stairs / kerbs don't shake the view
     if (camS.py === undefined || !camS.init) camS.py = followY;
     camS.py += (followY - camS.py) * Math.min(1, dt * (mode === 'car' ? 9 : 4.5));
-    const px = inTransfer ? THREE.MathUtils.lerp(walker.x, interaction.pv.x, inside) : tgt.x;
-    const pz = inTransfer ? THREE.MathUtils.lerp(walker.z, interaction.pv.z, inside) : tgt.z;
+    const px = inTransfer ? THREE.MathUtils.lerp(baseX, interaction.pv.x, inside) : tgt.x;
+    const pz = inTransfer ? THREE.MathUtils.lerp(baseZ, interaction.pv.z, inside) : tgt.z;
     const py = camS.py;
     camS.idle += dt;
     const exteriorOnly = exteriorOnlyCar();
     if (exteriorOnly && camS.mode === 5) camS.mode = 2;
-    if (mode === 'car') {
+    const arrestView = police.detained || (police.arrest?.reach > 0 && mode === 'car' && !reducedMotion);
+    if (mode === 'car' && (!arrestView || reducedMotion)) {
       camS.yaw += angleDelta(car.yaw, camS.yaw) * Math.min(1, dt * 3.4);
       if (camS.idle > 1.6) {
         camS.uYaw *= Math.exp(-dt * 2.2);
         camS.uPitch += (0 - camS.uPitch) * Math.min(1, dt * 1.5);
       }
-    } else {
+    } else if (mode === 'foot') {
       if (camS.idle > 1.6 && walker.speed > 0.5 && inputCache.mz > 0)
         camS.yaw += angleDelta(walker.yaw, camS.yaw + camS.uYaw) * Math.min(1, dt * 1.4);
       // a carjack: swing round to a three-quarter view from behind and outside the door, so the door
@@ -139,11 +145,11 @@ export function createCameraRig({
         camS.yaw += angleDelta(want, camS.yaw + camS.uYaw) * Math.min(1, dt * 2.6);
       }
     }
-    // Frame the arrest from outside the open door, even from cockpit view.
-    const arrestView = police.detained || (police.arrest?.reach > 0 && mode === 'car' && !reducedMotion);
+    // A rear chase view puts the arresting officer between the lens
+    // and the driver. Hold a side view until the transfer is over.
     if (arrestView && !reducedMotion) {
       const side = police.arrest.zone?.side;
-      const desired = side ? car.yaw - side * 1.04 : walker.yaw + 0.75;
+      const desired = side ? car.yaw - side * 1.53 : walker.yaw + 0.75;
       camS.yaw += angleDelta(desired, camS.yaw + camS.uYaw) * (1 - Math.exp(-dt * 10));
       camS.uPitch = THREE.MathUtils.damp(camS.uPitch, 0, 6, dt);
     }
@@ -247,7 +253,7 @@ export function createCameraRig({
       const h =
         (mode === 'car' ? (m === 1 ? 3.6 : 1.45) + car.dims.H * 0.41 : indoors ? 1.45 : 1.9) +
         camS.uPitch * dist * 0.9;
-      const shoulder = mode === 'car' && m === 0 ? 0.72 * camS.zoom : 0;
+      const shoulder = mode === 'car' && m === 0 && !arrestView ? 0.72 * camS.zoom : 0;
       const footRise =
         mode === 'foot' && !inTransfer
           ? Math.sin(walker.phase * 4 * Math.PI) * Math.min(0.027, spd * 0.009) * motionAmount

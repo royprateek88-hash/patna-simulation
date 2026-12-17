@@ -138,7 +138,17 @@ export class VehicleInteractions {
     const clearSide = side * (v.dims.W / 2 + this.walker.r + .07);
     const stand = { x: clearSide, z: z + (door ? -.18 : fade ? .10 : -.11), side };
     const at = toWorld(v, stand.x, stand.z);
-    if (!this.pointClear(v, at.x, at.z, this.walker.r, .25, true)) return null;
+    if (!this.pointClear(v, at.x, at.z, this.walker.r, .25, true)) {
+      // A stopped patrol can overlap the front corner of a narrow auto.
+      // Step back along its open side, checking the new landing and route.
+      if (!exiting || door || v.type !== 'auto') return null;
+      const offset = [.25,.45,.65].find(back => {
+        const spot = toWorld(v, stand.x, stand.z-back);
+        return this.pointClear(v,spot.x,spot.z,Math.max(this.walker.r,.29),.25,true);
+      });
+      if (!offset) return null;
+      stand.z -= offset;
+    }
     if (door) {
       for (const opening of [.15,.36,.58,.80,1.01]) {
         if (!this.sweepClear(v,door,opening)) return null;
@@ -505,7 +515,7 @@ export class VehicleInteractions {
     }
   }
 
-  drivingHands(v, av, influence = 1) {
+  drivingHands(v, av, influence = 1, releasing = false) {
     const bike = v.type === 'bike', wheel = v.steerWheel;
     if (bike && v.bikeFit) return av.bikeContacts(v, influence);
     for (const [name, side] of [['Left',1],['Right',-1]]) {
@@ -523,7 +533,12 @@ export class VehicleInteractions {
         grip.z -= side * (v.steerAngle || 0) * .12;
         v.body.localToWorld(grip);
       }
-      av.handTo(name, grip, influence);
+      // During extraction the shoulder turns past the wheel. Interpolate
+      // the wrist target instead of blending across opposing elbow rotations.
+      if (releasing && influence > 0 && influence < 1) {
+        av.bones[name+'Hand'].getWorldPosition(wrist);
+        av.handTo(name, wrist.lerp(grip,influence), 1);
+      } else av.handTo(name, grip, influence);
       if (bike) {
         const scooter = profileFor(v) === profiles.scooter;
         foot.set(side * v.dims.W * .23, scooter ? .43 : .35, v.driver.position.z + (scooter ? .39 : -.09));
@@ -574,6 +589,7 @@ export class VehicleInteractions {
         }
       }
       if (npc) return;
+      if (j.arrest) groundShoes(av,this.world,v.y);
       this.walker.x = av.root.position.x; this.walker.z = av.root.position.z;
       this.walker.y = Math.max(ground, av.root.position.y);
     }
@@ -639,7 +655,7 @@ export class VehicleInteractions {
     this.stepFoot(av, inner, standingFeet[inner], plantInner, well, u, j.pulled ? [.06,.31] : [.14, .28], j.pulled ? [.35,.77] : [.44, .70], sillTop);
     // Match the seated pose at the handoff to driving. Passengers have
     // their own seated animation and never reach for the steering wheel.
-    if (!npc || npc === v.npc) this.drivingHands(v,av,smoothstep(u,.74,1));
+    if (!npc || npc === v.npc) this.drivingHands(v,av,smoothstep(u,j.pulled ? .68 : .74,1),j.pulled);
     if (u < .75) groundShoes(av,this.world,v.y);
     if (!npc) {
       this.walker.x = av.root.position.x; this.walker.z = av.root.position.z;
@@ -876,11 +892,13 @@ export class VehicleInteractions {
       if (j.elapsed>.74 && Math.abs(v.lean)<.20) this.next(j,'transfer');
       else if (j.elapsed>1.8) this.finish(j,false);
     } else if (j.phase === 'transfer') {
-      const fraction = clamp(j.elapsed / (j.pulled ? 1.16 : j.fade ? .78 : j.profile.transfer), 0, 1);
+      const dismount = j.arrest && (v.type === 'bike' || v.type === 'auto');
+      const duration = j.pulled ? 1.16 : dismount ? 1.26 : j.fade ? .78 : j.profile.transfer;
+      const fraction = clamp(j.elapsed / duration, 0, 1);
       j.support = j.exiting ? 1 - smoothstep(fraction,.3,1) : Math.max(j.support,smoothstep(fraction,0,.65));
       // Each sill crossing already has its own easing. Avoid speeding
       // through the centre of the pull with a second smoothstep.
-      const progress = j.pulled ? lerp(fraction,ease(fraction),.15) : ease(fraction);
+      const progress = j.pulled || dismount ? lerp(fraction,ease(fraction),.15) : ease(fraction);
       j.progress = j.exiting ? 1-progress : progress;
       this.transfer(j,w.av,j.progress,dt);
       if (!j.contactSound && fraction > .70) {

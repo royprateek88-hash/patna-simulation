@@ -259,6 +259,10 @@ export class Arrest {
         this.fall=null;
       }
     } else surrender(w,dt,remaining,this.pulled);
-    groundShoes(w.av,this.jobs.world,w.y,true);
+    // Correct standing shoes at the root. Rotating a straight shin
+    // for a small sole gap kicks the ankle forward at handoff.
+    const folded=this.physical ? 1 : smoothstep(SURRENDER_SECONDS-remaining,this.pulled ? 0 : .38,this.pulled ? .46 : 1.32)
+      *smoothstep(remaining,.28,1.12);
+    groundShoes(w.av,this.jobs.world,w.y,folded);
   }
 }
