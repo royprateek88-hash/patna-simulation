@@ -22,7 +22,7 @@ const profiles = {
   Innova: diesel(725, 4400, 390, .53, .54, .52, [410, 513], 'hilux-diesel'),
   Bus: profile(555, 2750, 375, 6, .86, .71, .85, [210, 284], 'diesel', dieselGears),
   Truck: profile(585, 2650, 410, 6, .93, .78, .92, [195, 258], 'diesel', dieselGears),
-  Swift: petrol(770, 6400, 605, 4, .49, .36, [435, 528], 'esteem-petrol'),
+  Swift: petrol(770, 6400, 605, 4, .49, .36, [435, 528], 'swift-petrol'),
   Baleno: petrol(715, 6200, 535, 4, .38, .31, [422, 508], 'esteem-petrol'),
   Alto: petrol(835, 5900, 675, 3, .39, .56, [500, 636], 'sandero-petrol'),
   Creta: petrol(765, 6250, 549, 4, .52, .34, [400, 493], 'accord-petrol'),
@@ -41,7 +41,7 @@ const profiles = {
   SplendorPlus: profile(1360, 8200, 850, 1, .71, .44, 0, [510], 'single', [1, .65, .46, .36]),
   YBR125: profile(1320, 8900, 870, 1, .76, .48, 0, [480], 'single', [1, .65, .46, .36, .30]),
   Pulsar150: profile(1300, 9400, 875, 1, .92, .64, 0, [460], 'single', [1, .67, .49, .39, .32]),
-  Classic350: profile(1050, 6200, 610, 1, 1.17, .81, 0, [385], 'single', [1, .65, .49, .39, .32]),
+  Classic350: profile(1050, 6200, 610, 1, .98, .81, 0, [385], 'single', [1, .65, .49, .39, .32]),
   Motorbike_03: profile(1010, 6100, 635, 1, .98, .52, 0, [485], 'single', [1, .70, .55, .44, .36]),
   Erick: electric(385, .84, [705, 945]),
 };
@@ -51,6 +51,7 @@ const recordedStarts = new Set([
   'esteem-petrol', 'sandero-petrol', 'accord-petrol',
 ]);
 export function ignitionRecording(p) {
+  if (p.recording === 'swift-petrol') return 'esteem-petrol-start';
   if (p.recording === 'hilux-diesel') return 'fortuner-diesel-start';
   if (recordedStarts.has(p.recording)) return p.recording + '-start';
   return p.cylinders >= 2 ? 'petrol-start' : null;

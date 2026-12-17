@@ -102,7 +102,7 @@ export class Sound {
     } catch (error) { console.warn('Engine audio unavailable', error); }
   }
 
-  async load(file, packed = delivery.audio?.[file]) {
+  async load(file, packed = delivery.audio?.[file], retry = true) {
     try {
       const response = await fetch(new URL('../../assets/audio/' + (packed || file + '.wav'), import.meta.url), { signal: this.abort.signal });
       if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -115,6 +115,13 @@ export class Sound {
     } catch (error) {
       if (this.disposed) return;
       if (packed) return this.load(file, null);
+      // A burst of cold-start requests can drop a connection. Retry a
+      // transport failure once, never a missing asset or invalid recording.
+      if (retry && error instanceof TypeError) {
+        await new Promise(resolve => setTimeout(resolve, 450));
+        if (!this.disposed) return this.load(file, null, false);
+        return;
+      }
       console.warn('Audio recording unavailable', file, error.message);
     }
   }
