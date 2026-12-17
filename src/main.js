@@ -29,7 +29,7 @@ import { Traffic } from './vehicles/traffic.js';
 import { createOfficerEyes } from './pedestrians/officer-face.js';
 import { Crowd } from './people/crowd.js';
 import { LifeFX } from './world/drive-life.js';
-import { PlayerVehicle, Walker } from './gameplay/player.js';
+import { PlayerVehicle, Walker, RECOVERY_SECONDS } from './gameplay/player.js';
 import { CarReflections } from './render/car-reflections.js';
 import { boxesOverlap, circleOBB, sameLevel, vehicleBox, separatePedestrian } from './core/collision.js';
 import { TYPES } from './vehicles/vehicles.js';
@@ -709,7 +709,7 @@ function adoptParked(v) {
   if (v.loc) { v.loc.set(0, -1e6, 0); world.refreshScenery?.(); }
   const pv = new PlayerVehicle(scene, v.type, v.variant, { plateId: vehiclePlate(v), paint: v.pcol, detailed: !quality.low });
   Object.assign(pv, { x: v.x, z: v.z, y: v.y, yaw: v.yaw });
-  pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear;
+  pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear; pv.condition = v.condition;
   pv.taken = true;   // somebody else's car: stealing it is reported like a carjacking
   parked.push(pv);
   pv.render(0, traffic.night);
@@ -754,7 +754,7 @@ const vehDir = new THREE.Vector3();
 function promoteTraffic(v) {
   const pv = new PlayerVehicle(scene,v.type,v.variant,{plateId:vehiclePlate(v),paint:v.pcol,detailed:!quality.low});
   Object.assign(pv,{x:v.x,z:v.z,y:v.y,yaw:v.yaw});
-  pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear;
+  pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear; pv.condition = v.condition;
   if (traffic.details.has(v)) handDents(traffic.details.get(v), pv);
   parked.push(pv);
   pv.render(0,traffic.night);
@@ -970,10 +970,11 @@ function walkerNearCars() {
 let crashAt = -1, crashPeak = 0;
 const fragments = impactEffects(scene, quality);
 let started = false, t = 0, last = performance.now(), hornCd = 0, mapClock = 0;
+let protectedUntil = 0;
 let hp = 100, wasted = 0, flash = 0, punchCd = 0, punchAt = 0, punchSide = 1;
 const plume = engineFire(scene);
 let lastHurt = -Infinity,
-  serviceCar = null,
+  serviceTarget = null,
   serviceTime = 0;
 const hpWrap = document.createElement('div');
 hpWrap.id = 'hpBar';
@@ -995,13 +996,15 @@ function meter(row, value, label) {
   row.style.setProperty('--meter', n <= 25 ? '#ff6150' : n <= 55 ? '#ffc058' : '#78eabe');
 }
 function hurt(amount) {
-  if (wasted || police.detained || !(amount > 0)) return;
+  if (wasted || t < protectedUntil || police.detained || !(amount > 0)) return;
+  serviceTarget = null;
   hp = Math.max(0, hp - amount);
   lastHurt = t;
   flash = Math.max(flash, Math.min(0.42, 0.12 + amount * 0.009));
   if (hp > 0) return;
-  wasted = 3.2;
-  hud.toast('WASTED', 3);
+  wasted = RECOVERY_SECONDS;
+  punchAt = 0;
+  hud.toast('Unconscious', 3);
   for (const person of crowd.people)
     if (person.mode === 'fight') {
       person.mode = 'stand';
@@ -1017,75 +1020,97 @@ function repairCurrent() {
 function assistEngine() {
   if (engineState(car, t) === 'disabled') car.condition = { health: 15, burnUntil: 0 };
 }
+function damageParticipant(v, hit) {
+  if (!v?.dims) return;
+  const npc = v.active && traffic.vehicles[v.id] === v;
+  if (!npc && !parked.includes(v)) return;
+  const before = engineState(v, t);
+  const injury = recordImpact(v, hit);
+  const state = engineState(v, t);
+  if (npc && state !== 'ok' && state !== 'disabled') traffic.smoking.add(v);
+  if (v !== car || mode !== 'car') return;
+  hurt(injury);
+  if (state !== before && !wasted)
+    hud.toast(state === 'fire' ? 'Engine fire · Stop and exit with F' : 'Engine damaged · M → Auto repair', 3);
+}
 traffic.physics.on('impact', (hit) => {
   if (!started || captureFocus) return;
-  for (const v of parked) {
-    if (v !== hit.a && v !== hit.b) continue;
-    const before = engineState(v, t);
-    const injury = recordImpact(v, hit);
-    if (v !== car || mode !== 'car') continue;
-    hurt(injury);
-    const state = engineState(v, t);
-    if (state !== before && !wasted)
-      hud.toast(state === 'fire' ? 'Engine fire · Stop and exit with F' : 'Engine damaged · M → Auto repair', 3);
-  }
+  damageParticipant(hit.a, hit);
+  if (hit.b !== hit.a) damageParticipant(hit.b, hit);
 });
 function workshop(dt, request) {
   const bay = world.playerHome?.parking;
   const state = engineState(car, t);
-  const need = car.condition || car.panelHits?.length || career?.needsRepair;
-  const inside = mode === 'car' && inRepairBay(car, bay);
+  const patient = mode === 'foot' ? walker : car;
+  const need = mode === 'car' && (car.condition || car.panelHits?.length || career?.needsRepair);
+  const inside = (mode === 'car' || mode === 'foot') && inRepairBay(patient, bay);
   const allowed =
     inside &&
     !wasted &&
     !police.detained &&
     !interactions.active &&
-    state !== 'fire' &&
-    car.speed < 0.6 &&
-    (car.rigid?.up ?? 1) > 0.75;
-  if (!allowed || serviceCar !== car || (!need && hp >= 100)) serviceCar = null;
+    (patient !== car || (state !== 'fire' && (car.rigid?.up ?? 1) > 0.75)) &&
+    patient.speed < 0.6 &&
+    !inputCache.up && !inputCache.down &&
+    (patient === car || (!inputCache.mx && !inputCache.mz)) &&
+    !once.has('KeyF');
+  if (!allowed || serviceTarget !== patient || (!need && hp >= 100)) serviceTarget = null;
   let message = '';
   if (allowed && (need || hp < 100)) {
     const price = need ? career?.workshopFee : 0;
     message = need ? 'K · Repair' + (price ? ' ₹' + price : '') : 'K · First aid';
-    if (request && !serviceCar) {
-      serviceCar = car;
+    if (request && !serviceTarget) {
+      serviceTarget = patient;
       serviceTime = 3;
     }
-    if (serviceCar) {
+    if (serviceTarget) {
       serviceTime -= dt;
       message = 'Servicing · ' + Math.ceil(serviceTime) + 's';
       if (serviceTime <= 0) {
-        serviceCar = null;
+        serviceTarget = null;
         if (need && career && !career.workshop()) hud.toast('Repair needs ₹500 · J for roadside assistance');
         else {
-          repairCurrent();
+          if (need) repairCurrent();
           hp = 100;
-          hud.toast('Service complete · Ready to drive');
+          hud.toast(need ? 'Service complete · Ready to drive' : 'First aid complete');
         }
         message = '';
       }
     }
-  } else if (state === 'disabled' && mode === 'car' && !wasted && !police.detained && !interactions.active) {
+  } else if (state === 'disabled' && mode === 'car' && !inside && car.speed < .6 && !wasted && !police.detained && !interactions.active) {
     message = 'K · Emergency restart';
     if (request) {
       assistEngine();
       hud.toast('Limited power · M → Auto repair');
     }
   }
+  const progress = serviceTarget ? Math.floor(100 * (1 - serviceTime / 3)) : 0;
+  if (serviceButton.dataset.progress !== String(progress)) {
+    serviceButton.dataset.progress = progress;
+    serviceButton.style.setProperty('--progress', progress + '%');
+  }
   if (serviceButton.hidden !== !message) serviceButton.hidden = !message;
   if (serviceButton.textContent !== message) serviceButton.textContent = message;
 }
-function updateCondition(dt, focus) {
-  for (const v of parked) {
-    const state = engineState(v, t);
-    if (state === 'ok' || state === 'disabled') continue;
-    const d = Math.hypot(v.x - focus.x, v.z - focus.z);
-    if (d < 120) plume.source(v, state, dt);
-    if (state === 'fire' && Math.abs(v.y - focus.y) < 2.2 && !captureFocus) {
-      if (mode === 'car' && v === car) hurt(12 * dt);
-      else if (mode === 'foot' && d < 2.7) hurt((2.7 - d) * 6 * dt);
+function emitCondition(v, dt, focus) {
+  const state = engineState(v, t);
+  if (state === 'ok' || state === 'disabled') return false;
+  const d = Math.hypot(v.x - focus.x, v.z - focus.z);
+  if (d < 120) plume.source(v, state, dt);
+  if (state === 'fire' && Math.abs(v.y - focus.y) < 2.2 && !captureFocus) {
+    if (mode === 'car' && v === car) hurt(12 * dt);
+    else if (mode === 'foot' && d < 3 + v.dims.L * .33) {
+      const nose = v.type === 'bike' ? 0 : v.dims.L * .33;
+      const heat = Math.hypot(v.x + Math.sin(v.yaw) * nose - focus.x, v.z + Math.cos(v.yaw) * nose - focus.z);
+      if (heat < 2.7) hurt((2.7 - heat) * 6 * dt);
     }
+  }
+  return true;
+}
+function updateCondition(dt, focus) {
+  for (const v of parked) if (v.condition) emitCondition(v, dt, focus);
+  for (const v of traffic.smoking) {
+    if (!v.active || !emitCondition(v, dt, focus)) traffic.smoking.delete(v);
   }
   plume.update(dt);
 }
@@ -1199,7 +1224,12 @@ function step(dt, draw = true, present = true) {
   }
   inputCache.jump = once.has('Space');
   inputCache.guarding = mode === 'foot' && (punchCd > 0 || k('KeyE'));
-  workshop(dt,once.has('KeyK'));
+  inputCache.recovery = wasted;
+  if (wasted) {
+    inputCache.crouch = false;
+    inputCache.steer = 0;
+  }
+  workshop(dt, once.has('KeyK'));
   if (wasted || car.condition?.health===0 || career?.stalled) { inputCache.up=inputCache.down=0; inputCache.hand=true; }
   if (!started || police?.detained) { inputCache.up = inputCache.down = inputCache.steer = 0; inputCache.hand = false; }
 
@@ -1335,12 +1365,14 @@ function step(dt, draw = true, present = true) {
     walker.speed=0;
     if(!wasted){
       hp=100;
-      if(mode==='car'&&engineState(car,t)==='fire')car.condition.burnUntil=t;
-      hud.toast('Back on your feet');
+      // Recovery grants a short escape window without extinguishing a burning car.
+      lastHurt = t;
+      protectedUntil = t + 4;
+      hud.toast(mode === 'car' && engineState(car, t) === 'fire' ? 'Fire · Press F to escape' : 'Recovered');
     }
   } else if(hp<50&&t-lastHurt>6&&focus.speed<.6)hp=Math.min(50,hp+dt*3);
   flash=Math.max(0,flash-dt);
-  meter(healthRow,hp,'');
+  meter(healthRow, hp, wasted ? 'Recovering ' + Math.ceil(wasted) + 's' : '');
   if (engineRow.hidden !== (mode !== 'car')) engineRow.hidden = mode !== 'car';
   if(mode==='car'){
     const state=engineState(car,t);

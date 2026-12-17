@@ -162,6 +162,7 @@ export function detailTrafficBody(material) {
       roughness: 1, roughnessMap: pbr, metalness: 1, metalnessMap: pbr,
       clearcoat: 1, clearcoatMap: pbr, clearcoatRoughness: .18, envMapIntensity: 1.28,
     }));
+    materials.get(material).userData.cabinLining = material.userData.cabinLining;
     materials.get(material).userData.plateIsland = atlas.plate;
   }
   return materials.get(material);
@@ -270,6 +271,7 @@ export function glazeTrafficCar(root) {
     paint.alphaMap=body;
     paint.alphaTest=.5;
     paint.side=THREE.DoubleSide;
+    paint.userData.cabinLining = true;
     mesh.material=paint;
     const glazing=mesh.clone(false);
     glazing.name='clear_pane';

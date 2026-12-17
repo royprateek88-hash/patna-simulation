@@ -1,3 +1,4 @@
+import { inRepairBay } from '../gameplay/vehicle-condition.js';
 import { createGuide } from './route-guide.js';
 // Full-screen pause map (M, or click the minimap). Drawn from the baked OpenStreetMap corridor in
 // assets/osm/ (frame: x = metres north toward the Ganga, z = metres east).
@@ -725,10 +726,10 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
 
   // ------------------------------------------------------------ waypoint
   let beam = null;
-  function setWaypoint(x, z, mission = false) {
+  function setWaypoint(x, z, mission = false, repair = false) {
     if (!D) return;
     const gp = toGame(x, z);
-    M.waypoint = { x, z, gx: gp.x, gz: gp.z, mission };
+    M.waypoint = { x, z, gx: gp.x, gz: gp.z, mission, repair };
     dirty = true; updateHud(); syncBeam();
   }
   function clearWaypoint() { M.waypoint = null; M.route = null; dirty = true; updateHud(); syncBeam(); }
@@ -750,12 +751,18 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   function updateHud() {
     if (!M.waypoint || !D) { wpEl.classList.add('hidden'); root.querySelector('.fm-wp').textContent = ''; return; }
     const p = player(), d = Math.hypot(M.waypoint.x - p.x, M.waypoint.z - p.z);
-    if (!M.waypoint.mission && d < 25 && !M.open) { hud.toast?.('Waypoint reached'); clearWaypoint(); return; }
+    const repair = M.waypoint.repair;
+    const arrived = repair ? inRepairBay(getFocus(), garage) : d < 25;
+    if (!M.waypoint.mission && arrived && !M.open) {
+      hud.toast?.(repair ? 'PS Auto Repair · Stop in the bay for service' : 'Waypoint reached');
+      clearWaypoint();
+      return;
+    }
     const r = M.route = guide?.(getFocus(), M.waypoint) ?? null;
     const turn = r?.next;
     const total = fmtDist(r && r.remaining > 8 ? r.remaining : d);
     const offset = r && Math.hypot(r.points.at(-1).x - M.waypoint.x, r.points.at(-1).z - M.waypoint.z);
-    const type = M.waypoint.mission ? 'MISSION' : 'WAYPOINT';
+    const type = M.waypoint.mission ? 'MISSION' : repair ? 'AUTO REPAIR' : 'WAYPOINT';
     const info = !r || r.remaining <= 8 ? 'DIRECT' : offset > 25 ? 'TO ROAD END' : 'BY ROAD';
     const cue = r?.remaining <= 8 ? 'Follow pin' : turn ? turn.label + ' · ' + (turn.at - r.head.at < 8 ? 'Now' : fmtDist(turn.at - r.head.at))
       : r ? '↑ Continue' : 'No road route';
@@ -814,7 +821,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     if (a === 'repair' && garage && D) {
       if(M.waypoint?.mission){hud.toast('Finish the active objective first');return;}
       const p=toReal(garage.x,garage.z);
-      setWaypoint(p.x,p.z); close();return;
+      setWaypoint(p.x, p.z, false, true); close();return;
     }
     if (a === 'close') close(); else if (a === 'me') centreOnMe(); else if (a === 'in') zoomAt(1.6); else if (a === 'out') zoomAt(1 / 1.6); else if (a === 'clear') clearWaypoint();
   });

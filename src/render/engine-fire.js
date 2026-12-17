@@ -72,11 +72,12 @@ export function engineFire(scene) {
     p.z = car.z + c * nose - s * side;
     p.y = car.y + car.dims.H * 0.52;
     p.life = p.max = flame ? 0.44 + 0.12 * Math.cos(angle) : 1.95 + 0.5 * Math.sin(angle);
-    p.dx = car.vx * 0.12 + 0.44 * Math.cos(angle);
-    p.dz = car.vz * 0.12 + 0.42 * Math.sin(angle);
+    p.dx = (car.wreck?.vx ?? car.vx ?? s * car.speed) * 0.12 + 0.44 * Math.cos(angle);
+    p.dz = (car.wreck?.vz ?? car.vz ?? c * car.speed) * 0.12 + 0.42 * Math.sin(angle);
     p.kind = kind;
     p.angle = angle;
     p.owner = car;
+    p.condition = car.condition;
   }
   return {
     source(car, state, dt) {
@@ -97,9 +98,9 @@ export function engineFire(scene) {
       for (const p of pool) {
         if (p.life <= 0) continue;
         p.life -= dt;
-        if (p.life <= 0 || !p.owner.condition) {
+        if (p.life <= 0 || p.owner.condition !== p.condition) {
           p.life = 0;
-          p.owner = null;
+          p.owner = p.condition = null;
           continue;
         }
         const age = 1 - p.life / p.max,

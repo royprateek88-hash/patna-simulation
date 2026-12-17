@@ -15,7 +15,10 @@ recordImpact(v, { ...hit, t: 3 });
 assert.equal(engineState(v, 3), 'fire');
 assert.equal(engineState(v, 17), 'disabled');
 assert.ok(!inRepairBay(v, { ...v, y: 6 }));
-const { browser, context } = await launch({ width: 960, height: 540 });
+const mobile = process.argv.includes('--mobile');
+const { browser, context } = await launch(
+  mobile ? { mobile, width: 844, height: 390 } : { width: 960, height: 540 }
+);
 try {
   const { page, errors } = await openPage(
     context,
@@ -25,6 +28,11 @@ try {
     if (m.type() === 'error' && /shader|WebGLProgram/i.test(m.text())) errors.push(m.text());
   });
   await page.waitForFunction(() => window.__step, null, { timeout: 120000 });
+  await page.exposeFunction('requestService', async () => {
+    const button = page.locator('#hpBar button');
+    if (mobile) await button.tap({ timeout: 5000 });
+    else await page.keyboard.press('k');
+  });
   const result = await page.evaluate(async () => {
     const g = window.__game,
       car = g.car,
@@ -60,10 +68,13 @@ try {
     car.z += Math.cos(bay.yaw) * 5;
     car.groundVisuals(g.world, true);
     car.render(0, 0);
+    tick(2);
+    check(g.fullmap.waypoint?.repair, 'keep repair pin until inside bay');
     const distance = () => Math.hypot(car.x - bay.x, car.z - bay.z);
     for (let i = 0; i < 300 && distance() > 1.65; i++) window.__step(1 / 60, ['KeyS'], false);
     for (let i = 0; i < 120; i++) window.__step(1 / 60, ['Space'], false);
     check(distance() < 2.8 && car.speed < 0.6, 'driveway approach ' + distance() + ' ' + car.speed);
+    check(!g.fullmap.waypoint, 'clear pin on arrival');
     const { queueDent } = await import('/src/vehicles/damage.js');
     const dx = Math.sin(car.yaw),
       dz = Math.cos(car.yaw);
@@ -73,6 +84,11 @@ try {
     g.hp = 62;
     tick(5);
     window.__press('KeyK');
+    tick(30);
+    window.__step(1 / 60, ['KeyW'], false);
+    tick(190);
+    check(car.condition && g.hp === 62, 'cancel service on throttle');
+    await window.requestService();
     tick(190);
     check(!car.condition && !car.panelHits && !car.wear && g.hp === 100, 'workshop repair');
     crash(21);
@@ -85,12 +101,47 @@ try {
     check(car.condition.health === 0 && hp < 100, 'fire and injury');
     tick(25);
     check(g.hp < hp, 'ongoing burns');
+    tick(125);
+    check(g.hp === 0 && document.querySelector('#hpBar').innerText.includes('Recovering'), 'unconscious');
+    tick(200);
+    check(g.hp === 100 && plume.visible, 'recovery leaves engine burning');
     window.__press('KeyF');
     tick(230);
     check(g.mode === 'foot', 'escape');
     tick(800);
+    g.hp = 20;
+    tick(650);
+    check(g.hp === 50, 'partial regeneration cap');
+    check(car.condition?.health === 0, 'burnout persists');
+    Object.assign(g.walker, { x: car.x + 1.35 * dz, z: car.z - 1.35 * dx, y: bay.y });
+    tick(5);
+    window.__press('KeyK');
+    tick(190);
+    check(g.hp === 100 && car.condition?.health === 0, 'first aid without repairing car');
     check(!plume.visible, 'pooled effects cleared');
-    return { hp, gMode: g.mode, bay };
+    const avatar = g.walker.av;
+    g.hp = 1;
+    car.condition = { health: 0, burnUntil: physics.t + 3 };
+    Object.assign(g.walker, {
+      x: car.x + dx * car.dims.L * 0.33 + dz * 1.45,
+      z: car.z + dz * car.dims.L * 0.33 - dx * 1.45,
+    });
+    tick(40);
+    check(g.hp === 0, 'on-foot engine burns');
+    const fall = avatar.cur;
+    check(
+      avatar.reaction?.valid && avatar.reaction.nodes.every((n) => Number.isFinite(n.position.y)),
+      'grounded recovery'
+    );
+    tick(115);
+    const rise = avatar.cur;
+    tick(80);
+    check(g.hp === 100, 'on-foot recovery');
+    check(
+      fall === 'knock' && rise === 'getup',
+      'motion ' + JSON.stringify({ fall, rise, clips: Object.keys(avatar.tpl.clips) })
+    );
+    return { hp, gMode: g.mode, bay, fall, rise };
   });
   console.log(result, errors);
   assert.deepEqual(errors, []);

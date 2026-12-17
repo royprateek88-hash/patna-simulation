@@ -808,6 +808,7 @@ export class PlayerVehicle {
 }
 
 // ---------- on foot ----------
+export const RECOVERY_SECONDS = 3.2;
 export class Walker {
   constructor(scene) {
     const tpl = A.hero || A.people[0];
@@ -963,12 +964,21 @@ export class Walker {
         this.landTime += dt;
       }
     }
-    const hop = this.av.tpl.clips.hop;
+    const {hop, knock, getup} = this.av.tpl.clips;
+    let recovery = null;
+    if (inp.recovery && this.ground && knock && getup) {
+      // Finish the authored get-up just as controls return.
+      const rise = Math.min(1.6, getup.duration);
+      recovery = inp.recovery > rise
+        ? ['knock', (RECOVERY_SECONDS - inp.recovery) * Math.max(1, knock.duration / (RECOVERY_SECONDS - rise))]
+        : ['getup', (1 - inp.recovery / rise) * getup.duration];
+    }
     this.av.move(this.ground ? Math.max(actualSpeed, turnStride / dt) : 0, dt, inp.crouch ? 'crouch' : 'idle', gait, -this.balance.turn * .35, {
       phase: this.phase, groundAt: this.ground ? surface : null, fighting: inp.guarding || this.alert > 0,
       flinch: Math.max(this.flinch, this.stumble * .85), heavy: this.heavyHit, standing: !inp.crouch, balance: this.balance, steady: 0.75,
       onStep: this.onStep, alignFeet:true, landing,
-      down: !this.ground && hop ? ['hop', Math.min(.05 + this.airTime, .37 + .22 * THREE.MathUtils.smoothstep(-this.vy, 0, 4.6), hop.duration * .95)] : null,
+      reaction: recovery && { time: recovery[1], recovering: recovery[0] === 'getup', vx: this.vx, vz: this.vz },
+      down: recovery || (!this.ground && hop ? ['hop', Math.min(.05 + this.airTime, .37 + .22 * THREE.MathUtils.smoothstep(-this.vy, 0, 4.6), hop.duration * .95)] : null),
     });
   }
 }

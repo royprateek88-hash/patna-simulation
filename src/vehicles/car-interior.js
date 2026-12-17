@@ -121,6 +121,13 @@ function materials() {
     carpet: std({ color: 0x1a1918, roughness: 1, envMapIntensity: .2 }),
     lining: std({ color: 0x8e877b, roughness: .95, envMapIntensity: .3 }), // greige headliner
     mirror: std({ color: 0xc8ccd0, roughness: .04, metalness: 1, envMapIntensity: 1.2 }),
+    speaker: std({ map: canvas(128,128,(g,w,h)=>{
+      g.fillStyle='#28282a'; g.fillRect(0,0,w,h);
+      g.fillStyle='#07080a';
+      for(let y=0;y<h;y+=4)for(let x=0;x<w;x+=4){
+        g.beginPath(); g.arc(x+(y%8?2:0),y,1.45,0,Math.PI*2); g.fill();
+      }
+    }),roughness:.72 }),
     vents: std({ map: ventTex(), roughness: .7 }),
     cluster: std({ map: clusterTex(), emissiveMap: null, emissive: 0xffffff, emissiveIntensity: .5, roughness: .25 }),
     screen: std({ map: screenTex(), emissive: 0xffffff, emissiveIntensity: .5, roughness: .18, envMapIntensity: .6 }),
@@ -333,7 +340,18 @@ function console_(b, m, style) {
     b.add(m.silver, place(new THREE.TorusGeometry(.028, .004, 6, 16).rotateX(Math.PI / 2), 0, .9, .343));
   }
   // cup holders and the armrest lid
-  for (const x of [-.055, .055]) b.add(m.gloss, place(new THREE.CylinderGeometry(.035, .035, .006, 18), x, .764, .10));
+  for (const x of [-.055, .055]) {
+    b.add(m.gloss,place(new THREE.CylinderGeometry(.042,.042,.006,24),x,.764,.10));
+    b.add(m.silver,place(new THREE.TorusGeometry(.042,.0025,5,24).rotateX(Math.PI/2),x,.767,.10));
+    for (let i=0;i<3;i++){
+      const a=i*Math.PI*2/3;
+      b.add(m.black,place(new THREE.BoxGeometry(.017,.005,.008),x+.035*Math.sin(a),.768,.10+.035*Math.cos(a),0,a));
+    }
+  }
+  for (const side of [-1,1]) {
+    b.add(m.silver,place(new THREE.BoxGeometry(.004,.005,.341),side*.102,.77,.38));
+    b.add(m.black,place(new THREE.BoxGeometry(.003,.004,.31),side*.102,.836,-.30));
+  }
   b.add(m.beigePlain, place(rbox(.27, .07, .40, .03), 0, .80, -.30));
   b.add(m.trim, place(rbox(.20, .12, .03, .01), 0, .66, -.495));
   b.add(m.vents, place(new THREE.PlaneGeometry(.12, .045).rotateY(Math.PI), 0, .70, -.512));
@@ -359,11 +377,22 @@ function cabinLining(b, m) {
 function doorTrim(b, m, x, z0, z1, rear) {
   const s = Math.sign(x), zc = (z0 + z1) / 2, len = z1 - z0;
   b.add(m.trim, place(rbox(.035, .62, len, .02), x - s * .017, .88, zc));
-  b.add(m.beigePlain, place(rbox(.02, .16, len * .62, .012), x - s * .04, .955, zc + (rear ? -.02 : .04)));
-  b.add(m.black, place(rbox(.07, .045, len * .58, .02), x - s * .065, .85, zc - (rear ? 0 : .06)));
-  b.add(m.black, place(rbox(.045, .05, len, .02), x - s * .035, 1.175, zc));
-  b.add(m.silver, place(rbox(.012, .022, .08, .006), x - s * .041, 1.05, z1 - (rear ? .14 : .2)));
-  b.add(m.gloss, place(new THREE.CylinderGeometry(.075, .075, .012, 20).rotateZ(Math.PI / 2), x - s * .04, .66, rear ? zc - .1 : z1 - .2));
+  const at = depth => x - s * depth;
+  const handle = z1 - (rear ? .14 : .20);
+  const speaker = rear ? zc - .1 : z1 - .18;
+  // Upholstery, piping and an angled pull grip follow the door pivot.
+  b.add(m.beigePlain, place(rbox(.027,.163,len*.79,.012),at(.044),.951,zc,.041));
+  b.add(m.black, place(rbox(.077,.048,len*.67,.021),at(.068),.85,zc-.032));
+  b.add(m.black, place(rbox(.051,.055,len,.022),at(.034),1.17,zc));
+  b.add(m.silver,place(new THREE.BoxGeometry(.005,.006,len*.80),at(.06),1.034,zc,.041));
+  b.add(m.trim,place(rbox(.051,.05,.214,.018),at(.082),.935,handle-.055,-.79));
+  b.add(m.silver,place(rbox(.006,.013,.182,.002),at(.109),.939,handle-.055,-.79));
+  b.add(m.gloss,place(rbox(.026,.066,.168,.012),at(.054),1.073,handle));
+  b.add(m.silver,place(rbox(.017,.022,.111,.008),at(.074),1.073,handle,.09));
+  b.add(m.needle,place(new THREE.BoxGeometry(.006,.011,.016),at(.07),1.077,handle-.067));
+  b.add(m.speaker,place(new THREE.CircleGeometry(.073,28).rotateY(-s*Math.PI/2),at(.046),.677,speaker));
+  b.add(m.black,place(new THREE.TorusGeometry(.077,.005,5,28).rotateY(Math.PI/2),at(.045),.677,speaker));
+  b.add(m.silver,place(new THREE.TorusGeometry(.074,.0016,4,28).rotateY(Math.PI/2),at(.047),.677,speaker));
 }
 
 // the steering wheel: rim, three-spoke hub (meshes named int_wheel_* so player.js pivots and turns them)
@@ -427,6 +456,16 @@ export class CarInterior {
       this.group.scale.set(sx, sy, sz);
       this.group.position.set(0, shell.belt - 1.235 * sy, hip.z + .08 * sz);
       this.eye = { side: hip.x, height: Math.min(shell.roof - .17, shell.belt + (fit.id === 'EV_02' ? .34 : .25)), ahead: hip.z - .05 };
+      // A padded cowl spans the gap from the instrument binnacle to the glass.
+      b.add(m.dash,place(rbox(1.48,.055,.27,.019),0,1.189,1.235,.045));
+      // The low-poly atlas has open seams below the windscreen. A sloped,
+      // inward-facing strip closes the foot of the glass behind the dash.
+      const lipHeight = fit.id === 'EV_02' ? .17 : style === 'compact' ? .095 : .055;
+      b.add(m.dash,place(new THREE.PlaneGeometry(1.49,lipHeight).rotateY(Math.PI),0,1.194+lipHeight*.48,1.273,.36));
+      for(const side of [-1,1]) {
+        b.add(m.black,place(rbox(.105,.039,.52,.017),side*.73,1.184,.971));
+        b.add(m.vents,place(new THREE.PlaneGeometry(.16,.043).rotateX(-Math.PI/2),side*.58,1.22,1.16));
+      }
       const top = (hip.y - .08 - this.group.position.y) / sy;
       const backH = Math.min(.6, (shell.roof - hip.y - .24) / sy);
       const rear = (-length * .235 - this.group.position.z) / sz;
@@ -519,7 +558,10 @@ export class CarInterior {
           db.add(m.trim,place(rbox(.032,.013,.04,.004),x,.885,(rear+front)*.5+offset));
           db.add(m.silver,place(new THREE.BoxGeometry(.02,.002,.005),x,.892,(rear+front)*.5+offset));
         }
-        db.add(m.trim,place(rbox(.08,.092,(front-rear)*.51,.014),x,.65,(front+rear)*.5-.065));
+        const pocketLength = (front-rear)*.42;
+        const pocketZ = rear + (front-rear)*.29;
+        db.add(m.trim,place(rbox(.08,.10,pocketLength,.014),x,.65,pocketZ));
+        db.add(m.gloss,place(rbox(.046,.01,pocketLength-.04,.004),x,.70,pocketZ));
         if(style==='luxury')db.add(m.wood,place(rbox(.02,.054,(front-rear)*.72,.009),x,1.1,(front+rear)*.5));
         for (const parts of db.parts.values()) for (const g of parts) {
           g.translate(0,-.57,0).scale(1,(belt-sill-.06)/.63,1).translate(0,sill+.03,0);
@@ -562,7 +604,7 @@ export function buildInterior(variant, src) {
 
 // Shared instanced cabin for the traffic batch. Keep the window sightlines
 // filled before a takeover without duplicating instruments per distant car.
-const trafficTrim = new THREE.MeshStandardMaterial({color:0x353234,roughness:.78});
+const trafficTrim = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.78});
 export function trafficCabin(shell, length, short) {
   const pieces = [];
   const box = (w,h,l,x,y,z,tilt=0) => pieces.push(new THREE.BoxGeometry(w,h,l).rotateX(tilt).translate(x,y,z));
@@ -580,6 +622,24 @@ export function trafficCabin(shell, length, short) {
     if(!short)box(.23,.14,.10,x,hip+.42,back-.12);
   }
   if(!short) box(body*1.5,.54,.14,0,hip+.10,back-.08,-.15);
+  // Shared geometry and one material for every instance of a model.
+  const dark = new THREE.Color(0x29292b), leather = new THREE.Color(0x564f47);
+  const paint = (g,c) => {
+    const rgb = new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*3),3);
+    for(let i=0;i<rgb.count;i++)rgb.setXYZ(i,c.r,c.g,c.b);
+    g.setAttribute('color',rgb);
+  };
+  const wheelX = -body*.49;
+  box(.21,.18,.19,wheelX,belt-.093,front-.37);
+  box(.16,.075,.05,wheelX,belt-.115,front-.48);
+  pieces.push(new THREE.TorusGeometry(.162,.017,5,20).rotateX(.36).translate(wheelX,belt-.095,front-.48));
+  box(.26,.14,.045,0,belt-.01,front-.33,.12);
+  box(.18,.25,.58,0,hip-.11,z+.24);
+  for(const side of [-1,1]) {
+    box(.023,.18,length*.27,side*body*.89,belt-.15,z+.15);
+    box(.127,.018,.052,side*body*.48,hip+.46,z-.213);
+  }
+  pieces.forEach((g,i)=>paint(g,i>=2&&i<(short?8:11)?leather:dark));
   const mesh=new THREE.Mesh(mergeGeometries(pieces),trafficTrim);
   mesh.name='int_traffic_cabin';
   return mesh;
