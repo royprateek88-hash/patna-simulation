@@ -9,8 +9,8 @@ try {
   page.on('pageerror', e => console.error(e.stack));
   await page.waitForFunction(() => window.__game?.career && !document.querySelector('#loading'), null, { timeout: 120000 });
   await page.keyboard.press('j');
-  await page.locator('[data-do="join"]').click();
-  await page.locator('[data-do="story"]').click();
+  assert.equal(await page.locator('#career [data-do="arrival"]').innerText(), 'Start');
+  await page.locator('[data-do="arrival"]').click();
   await page.waitForFunction(() => __game.story?.current?.id === 'train');
   const seen = new Set();
   for (let i = 0; i < 1600; ++i) {
@@ -37,6 +37,12 @@ try {
   for (const id of ['walkToAuto/playable/foot', 'bulletRide/playable/car', 'bulletRide/playable/foot'])
     assert.ok(seen.has(id), id);
   assert.deepEqual(await page.evaluate(() => [__game.story.active, __game.career.state.chapter, __game.career.state.run]), [false, 1, null]);
+  await page.keyboard.press('j');
+  assert.equal(await page.locator('#career [data-do="arrival"]').innerText(), 'Replay');
+  assert.equal(await page.locator('#career [data-do="tab1"], #career [data-do^="replay-"]').count(), 0);
+  assert.doesNotMatch(await page.locator('#career').innerText(), /Jobs|Boring Road Rush|10 chapters/i);
+  await page.locator('#career [data-do="tab2"]').click();
+  await page.locator('#career [data-do="repair"]').waitFor();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

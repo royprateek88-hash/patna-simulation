@@ -21,6 +21,8 @@ const button = (action, name, disabled = false) =>
   `<button data-do="${action}" ${disabled ? 'disabled' : ''}>${name}</button>`;
 const row = (title, desc, cta) =>
   `<article><div><strong>${title}</strong><small>${desc}</small></div>${cta}</article>`;
+// Temporary stage lineup. Set to false to restore the campaign, jobs and roadside offers.
+const arrivalOnly = true;
 const tabs = ['Story', 'Jobs', 'Garage', 'Property'];
 const timeText = n => clock(n) + '.' + Math.floor(n * 10 % 10);
 const bearings = ['↑', '↖', '←', '↙', '↓', '↘', '→', '↗'];
@@ -38,13 +40,24 @@ export function createCareer(game) {
   } catch {
     saved = false;
   }
+  // Keep the original run in its usual save slot so older builds can still resume it.
+  const pausedRun = arrivalOnly && s.run && s.run.id !== 'arrival' ? s.run : null;
+  if (pausedRun) {
+    s.run = restore(JSON.stringify({ ...s, run: s.arrivalCheckpoint })).run;
+    if (s.run?.id !== 'arrival') s.run = null;
+    delete s.arrivalCheckpoint;
+  }
+  const arrivalComplete = () => !!s.records.arrival?.wins;
+  function playArrival() {
+    return startCineChapter(story[0], arrivalComplete() && !s.run, s.run?.scene);
+  }
   function save() {
     if (s.run && vehicle && vehicle === game.car) {
       const { x, y, z, yaw } = vehicle;
       s.run.pose = { x, y, z, yaw };
     }
     try {
-      localStorage.setItem(saveKey, JSON.stringify(s));
+      localStorage.setItem(saveKey, JSON.stringify(pausedRun ? { ...s, run: pausedRun, arrivalCheckpoint: s.run } : s));
       saved = true;
     } catch {
       saved = false;
@@ -88,7 +101,12 @@ export function createCareer(game) {
         ${recordText(s.records[item.id])}</div>${button(action, 'Start', !!m || s.rep < (item.rep || 0))}</article>`;
     };
     let body = '';
-    if (!active) {
+    if (arrivalOnly && (!active || tab === 0)) {
+      const action = s.run ? 'Continue' : arrivalComplete() ? 'Replay' : 'Start';
+      body = `<section class="career-cover"><small>ACT 1　 /　 PART 1</small><h2>Naya Shehar</h2>
+        <div>Train se Patna Junction. Phir Mama ji ke saath Marine Drive.</div>
+        ${button('arrival', action)}</section>`;
+    } else if (!active) {
       body = `<section class="career-cover"><small>STORY MODE</small><h2>Apna Shehar, Apna Raaj</h2>
         <div>${s.run ? 'Saved checkpoint · ' + mission(s).title : s.chapter
           ? 'Chapter ' + s.chapter + ' complete · ' + label(s.ride)
@@ -133,11 +151,13 @@ export function createCareer(game) {
         button('flat', s.home ? 'Owned' : '₹12,000', s.home),
       );
     }
-    const progress = Math.round(s.chapter * 100 / story.length);
-    const score = active && tab < 2 ? `<div class="rules">Clean streak <b>${s.cleanStreak}</b>　 Best <b>${s.bestStreak}</b>　·　S rank · No hits or alerts. Keep 20% spare on timed runs.</div>` : '';
-    panel.innerHTML = `<div class="book"><header><div><small>PATNA　 /　 ${s.chapter} OF ${story.length}</small><h2>${money(s.cash)}　·　${s.rep} REP</h2></div>${button('close', 'Resume ×')}</header>
+    const count = arrivalOnly ? 1 : story.length;
+    const completed = arrivalOnly ? Number(arrivalComplete()) : s.chapter;
+    const progress = Math.round(completed * 100 / count);
+    const score = !arrivalOnly && active && tab < 2 ? `<div class="rules">Clean streak <b>${s.cleanStreak}</b>　 Best <b>${s.bestStreak}</b>　·　S rank · No hits or alerts. Keep 20% spare on timed runs.</div>` : '';
+    panel.innerHTML = `<div class="book"><header><div><small>PATNA　 /　 ${completed} OF ${count}</small><h2>${money(s.cash)}　·　${s.rep} REP</h2></div>${button('close', 'Resume ×')}</header>
       <div class="chapters"><div style="width:${progress}%"></div></div>
-      ${active ? '<nav>' + tabs.map((n, i) => button('tab' + i, n, i === tab)).join('') + '</nav>' : ''}
+      ${active ? '<nav>' + tabs.map((n, i) => arrivalOnly && i === 1 ? '' : button('tab' + i, n, i === tab)).join('') + '</nav>' : ''}
       <div class="pages">${!saved ? '<p>Save unavailable · progress may be lost</p>' : ''}${notice ? '<p>' + notice + '</p>' : ''}
       ${active && !m && tab<2 ? result : ''}
       ${m ? row(m.title, points[m.stops[s.run.i].point].name + ' · ' + status(), button('quit', 'Abandon')) : ''}
@@ -215,7 +235,7 @@ export function createCareer(game) {
   }
   function buy(cost, apply) {
     if (s.cash < cost) {
-      notice = 'Balance kam hai. Jobs se kamao.';
+      notice = arrivalOnly ? 'Balance kam hai.' : 'Balance kam hai. Jobs se kamao.';
       return;
     }
     s.cash -= cost;
@@ -225,6 +245,7 @@ export function createCareer(game) {
   let storyPlaying = false;
   function startCineChapter(item, isReplay = false, resumeScene = null) {
     if (!game.story || storyPlaying) return;
+    tab = 0;
     storyPlaying = true;
     active = true;
     const startedAt = performance.now();
@@ -274,6 +295,10 @@ export function createCareer(game) {
     if (!a || !panel.contains(e.target) || e.target.closest('button').disabled) return;
     notice = '';
     if (a === 'close') return toggle();
+    if (arrivalOnly) {
+      if (a === 'arrival') return playArrival();
+      if (!['tab0', 'tab2', 'tab3', 'leave', 'fuel', 'repair', 'flat', 'tune'].includes(a) && !a.startsWith('ride-')) return;
+    }
     if (a.startsWith('tab')) tab = Number(a.slice(-1));
     else if (a === 'quit') end('Mission cancelled · restart available');
     else if (a === 'fuel' || a === 'repair') {
@@ -439,7 +464,7 @@ export function createCareer(game) {
         timed && r.left <= 30 ? 'urgent' : m.service === 'police' ? 'duty' : 'running');
       display = ready && !gate ? .07 : .15;
     } else {
-      if ((delay -= dt) < 0) {
+      if (!arrivalOnly && (delay -= dt) < 0) {
         delay = 45 + Math.random() * 60;
         incident(car);
       }
@@ -474,6 +499,10 @@ export function createCareer(game) {
   return {
     toggle,
     get entry() {
+      if (arrivalOnly) return {
+        title: s.run ? 'Continue Story' : arrivalComplete() ? 'Replay Story' : 'Story Mode',
+        detail: 'Act 1 · Naya Shehar',
+      };
       const item = mission(s) || story[s.chapter];
       return {
         title: s.run || s.chapter ? 'Continue Story' : 'Story Mode',
@@ -481,6 +510,7 @@ export function createCareer(game) {
       };
     },
     enterStory() {
+      if (arrivalOnly) return playArrival();
       active = true;
       if (game.story && (s.run?.id === 'arrival' || (!s.run && story[s.chapter]?.id === 'arrival')))
         return startCineChapter(story[0], false, s.run?.scene);
@@ -507,7 +537,7 @@ export function createCareer(game) {
       return paid;
     },
     update(dt) {
-      if (active) update(dt);
+      if (active && !storyPlaying) update(dt);
     },
     get open() {
       return !panel.hidden;

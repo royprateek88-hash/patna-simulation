@@ -9,6 +9,9 @@ try {
   const { page, errors } = await openPage(
     context,
     '?capture&intro=0&q=low&loc=marine-drive&mode=custom&hour=14&weather=clear',
+    // Exercise the archived campaign in this fixture only. Stage uses story-stage-check.
+    { transform: (file, source) => file === 'src/ui/career.js'
+      ? source.replace('const arrivalOnly = true;', 'const arrivalOnly = false;') : source },
   );
   page.setDefaultTimeout(12000);
   page.on('pageerror', (e) => console.error(e.stack));
