@@ -52,7 +52,7 @@ export class Arrest {
         for (const side of [-1,1]) {
           const zone=this.jobs.access(car,side,true,car);
           if (!zone || zone.door?.owner) continue;
-          const path=this.jobs.route(car,zone.stand,{...start,r:.29});
+          const path=this.jobs.route(car,zone.stand,{...start,r:.29},source.model ? source : null);
           if (!path) continue;
           this.zone=zone;
           this.path=path;
@@ -104,6 +104,19 @@ export class Arrest {
     return distance-step;
   }
 
+  // Raise a stop signal in the direction of the suspect. Blend it out
+  // before reaching for a handle so the two IK targets never compete.
+  signalStop(target, distance) {
+    const sinceExit=this.elapsed-(this.source.model ? 1.22 : 0);
+    const weight=smoothstep(sinceExit,0,.26)*(1-smoothstep(sinceExit,.72,1.2))*
+      smoothstep(distance,1.25,2.3);
+    if (!weight) return;
+    const av=this.officer, pos=av.root.position;
+    const dx=target.x-pos.x, dz=target.z-pos.z, len=Math.hypot(dx,dz) || 1;
+    grip.set(pos.x+(.48*dx-.20*dz)/len,pos.y+1.58,pos.z+(.48*dz+.20*dx)/len);
+    av.handTo('Right',grip,weight);
+  }
+
   approach(dt, source, target, driving, citation=false) {
     const car=driving ? target : null;
     if (this.source!==source || this.car!==car) this.reset();
@@ -143,11 +156,15 @@ export class Arrest {
     if (!car) {
       const d=Math.hypot(pos.x-target.x,pos.z-target.z);
       this.pose(dt,target,target,Math.min(3.8,Math.max(0,d-1.25)/dt));
+      this.signalStop(target,d);
       return d<1.6 && this.elapsed>.85;
     }
     const {door,side}=this.zone, next=this.path[0];
     const goal=beside(car,next.x,next.z);
-    const distance=this.pose(dt,goal,car,4.4);
+    const finalLeg=this.path.length===1;
+    const left=Math.hypot(goal.x-pos.x,goal.z-pos.z);
+    const distance=this.pose(dt,goal,car,finalLeg ? Math.min(4.4,.65+2.6*left) : 4.4);
+    if (!citation) this.signalStop(car,finalLeg ? distance : Math.hypot(car.x-pos.x,car.z-pos.z));
     if (distance>.09) { this.reach=0; return false; }
     if (this.path.length>1) { this.path.shift(); return false; }
     this.reach+=dt;

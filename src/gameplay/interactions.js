@@ -89,7 +89,7 @@ export class VehicleInteractions {
     return !crowds || !this.crowd.nearby(x, z, ground, radius + .29).some(p => p.mode !== 'flee');
   }
 
-  route(v, end, w = this.walker) {
+  route(v, end, w = this.walker, patrol = null) {
     const start = toLocal(v, w.x, w.z), half = v.dims.L / 2;
     const edge = v.dims.W / 2 + w.r + .11;
     const clearSegment = (a, b) => {
@@ -102,6 +102,15 @@ export class VehicleInteractions {
       return true;
     };
     if (clearSegment(start, end)) return [end];
+    // With bumpers touching, the direct path to a narrow bike cuts
+    // through the patrol. Walk parallel to its flank before turning in.
+    if (patrol) {
+      const local = toLocal(patrol, w.x, w.z);
+      const direction = Math.sign(toLocal(patrol, v.x, v.z).z) || 1;
+      const corner = toWorld(patrol, local.x, direction * (patrol.dims.L / 2 + w.r + .18));
+      const turn = toLocal(v, corner.x, corner.z);
+      if (clearSegment(start, turn) && clearSegment(turn, end)) return [turn, end];
+    }
     const side = Math.sign(start.x) || -end.side;
     const around = [-1, 1].flatMap(sign => {
       const z = sign * (half + w.r + .24);

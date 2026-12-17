@@ -981,6 +981,22 @@ const envAudio = (focus) => {
   envAudioState.focus = focus;
   return envAudioState;
 };
+// Keep the strongest player-caused patrol impact separately from the
+// generic crash effect. A second wall contact can overwrite car.impactVehicle.
+const isPatrol = unit => unit?.checkpointJeep || unit?.service === 'patrol' || unit?.service === 'player';
+let struckPatrol = null, patrolClosing = 0, approachVX = 0, approachVZ = 0;
+traffic.physics.on('impact', hit => {
+  if (mode !== 'car' || captureFocus || police.detained || hit.closing < 1.2 || hit.closing <= patrolClosing) return;
+  const first = hit.a === car;
+  const unit = first ? hit.b : hit.b === car ? hit.a : null;
+  if (!isPatrol(unit)) return;
+  // The normal points from B towards A. A patrol rear-ending a stopped
+  // player is not an offence, even when the impact is severe.
+  const into = (approachVX * hit.normal.x + approachVZ * hit.normal.z) * (first ? -1 : 1);
+  if (into < .65) return;
+  struckPatrol = unit;
+  patrolClosing = hit.closing;
+});
 let zoneX=Infinity,zoneZ=Infinity,zoneName;
 function step(dt, draw = true, present = true) {
   const cpuStart = inspector.enabled ? performance.now() : 0;
@@ -988,6 +1004,10 @@ function step(dt, draw = true, present = true) {
   if (fullmap.step(once, keys)) return;   // pause map open: the sim waits
   if (menu.open || career?.open) return;
   t += dt;
+  struckPatrol = null;
+  patrolClosing = 0;
+  approachVX = car.vx;
+  approachVZ = car.vz;
   traffic.physics.begin(t); traffic.physics.mind = traffic.living || null;
   if (career?.scriptedSky && (once.has('KeyT') || once.has('KeyG') || once.has('KeyY'))) {
     once.delete('KeyT'); once.delete('KeyG'); once.delete('KeyY');
@@ -1137,8 +1157,16 @@ function step(dt, draw = true, present = true) {
   if (traffic.signals?.crossing(driving ? car : null)) police.report('red');
   if (driving) {
     police.checkDriving(car, world.checkpoints, CHECK_SPEED);
-    if (car.impact > 5 && police.active.includes(car.impactVehicle)) police.report('patrol', car.impact > 8 ? 3 : 2);
-    else if (car.impact > 10 && car.impactVehicle?.dims && car.speed > 6) police.report('collision');
+    if (struckPatrol) {
+      police.patrolImpact(struckPatrol, patrolClosing);
+      // Ambient dispatch already submitted it as an obstacle this step.
+      if (struckPatrol.playerChase) {
+        const index = sceneCars.indexOf(struckPatrol);
+        if (index >= 0) sceneCars.splice(index, 1);
+      }
+    } else if (car.impact > 10 && car.impactVehicle?.dims && !isPatrol(car.impactVehicle) && car.speed > 6) {
+      police.report('collision');
+    }
   } else police.approach = null;
   if (interactions.active && (wasted > 0 || hp <= 0)) interactions.cancel();
   const beforeMode = mode;

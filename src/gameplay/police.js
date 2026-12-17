@@ -32,6 +32,10 @@ export class Police {
     this.releaseAt = 0;
     this.active = [];
     traffic.patrols = this.active;
+    for (const jeep of world?.parked || []) if (jeep.checkpointJeep && jeep.model) {
+      this.markBolero(jeep.model);
+      jeep.seat = this.seatDriver(jeep.model);
+    }
     this.reason = '';
     this.chaseTime = 0;
   }
@@ -44,6 +48,20 @@ export class Police {
     if (this.status === 'Police stop') return this.hold / STOP_SECONDS;
     if (this.status === 'Searching') return this.charge / this.searchSeconds;
     return null;
+  }
+
+  // An unassigned city patrol can take the call itself. Keep the same
+  // driver, path and model, and let only one controller move it per tick.
+  patrolImpact(unit, closing) {
+    if (this.detained || closing < 1.2) return;
+    this.report('patrol', closing >= 8 ? 3 : closing >= 3 ? 2 : 1);
+    if (unit.checkpointJeep) this.alertPost = unit;
+    if (unit.service !== 'patrol' || unit.playerChase || !unit.active ||
+        unit.job || unit.person || unit.progress || !unit.path) return;
+    unit.playerChase = true;
+    unit.stuck = 0;
+    unit.accel = Math.min(0, unit.accel || 0);
+    this.active.push(unit);
   }
 
   report(reason, minimum = 1) {
@@ -137,6 +155,17 @@ export class Police {
     return labels;
   }
 
+  seatDriver(model) {
+    const driver = occupants('Bolero','suv',model.dims,this.units.length)[0];
+    const seat = driver && new THREE.Group();
+    if (driver) {
+      seat.position.set(driver.x,driver.y,driver.z); seat.scale.setScalar(driver.scale);
+      for (const mesh of seatedPerson(driver.who,'drive')) seat.add(mesh.clone());
+      model.body.add(seat);
+    }
+    return seat;
+  }
+
   createUnit(service='player') {
     const pcol = new THREE.Color(0xe3e6e6);
     const model = new PlayerVehicle(this.scene,'suv','Bolero',{ traffic:true, patrol:true, detailed:false, paint:pcol });
@@ -153,15 +182,9 @@ export class Police {
     }
     model.body.add(mount);
     this.markBolero(model,service==='medical');
-    const driver = occupants('Bolero','suv',model.dims,this.units.length)[0];
-    const seat = driver && new THREE.Group();
-    if (driver) {
-      seat.position.set(driver.x,driver.y,driver.z); seat.scale.setScalar(driver.scale);
-      for (const mesh of seatedPerson(driver.who,'drive')) seat.add(mesh.clone());
-      model.body.add(seat);
-    }
+    const seat = this.seatDriver(model);
     model.group.visible = false;
-    const unit = { model, seat, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 };
+    const unit = { service, type: model.type, variant: model.variant, model, seat, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 };
     if (service==='player') this.units.push(unit);
     return unit;
   }
@@ -187,6 +210,7 @@ export class Police {
   }
 
   retire(unit) {
+    unit.playerChase = false;
     unit.active = false; unit.model.group.visible = false; unit.speed = 0;
     this.active.splice(this.active.indexOf(unit),1);
   }
@@ -303,8 +327,14 @@ export class Police {
       }
     }
 
-    let atPost=false;
-    if(stopSpeed && !contact) {
+    // A post vehicle is a fixed obstacle. Test the actual exit and walking
+    // route in Arrest, since a ray from the seat hits its own shell.
+    const post = this.alertPost;
+    const postInRange = stopSpeed && post && Math.abs(post.y-focus.y)<1.6 &&
+      Math.hypot(post.x-focus.x,post.z-focus.z)<dismountRange;
+    if (postInRange && this.arrest?.source===post) contact=null;
+    let atPost = postInRange && !contact ? post : null;
+    if(stopSpeed && !contact && !atPost) {
       for(const post of this.world?.cityPosts || []) {
         const agent=post.agent;
         if(!agent || agent.away || agent.hp<=0 || agent.mode!=='stand' ||
@@ -374,7 +404,7 @@ export class Police {
   clear() {
     this.arrest?.reset();
     while (this.active.length) this.retire(this.active.at(-1));
-    this.releaseAt=0; this.approach=null;
+    this.releaseAt=0; this.approach=null; this.alertPost=null;
     this.peak=0; this.citation=false;
     this.route=null;
     this.obstacles.length=this.neighbours.length=0;

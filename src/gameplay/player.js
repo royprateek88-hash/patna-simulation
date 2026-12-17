@@ -657,7 +657,7 @@ export class PlayerVehicle {
       // no bounce at a push: leaning on a wall or a stopped car at walking pace rests against it instead of
       // rebounding every tick (which buzzed the car in place and kept the speedometer reading)
       const hit = -vn, e = THREE.MathUtils.lerp(0.3, 0.12, THREE.MathUtils.smoothstep(hit, 3, 16)) * THREE.MathUtils.smoothstep(hit, 0.6, 2.2);
-      const m2 = other ? (TYPES[other.type]?.mass || 1) * (other.parked ? 1.6 : 1) : Infinity;
+      const m2 = other && !other.checkpointJeep ? (TYPES[other.type]?.mass || 1) * (other.parked ? 1.6 : 1) : Infinity;
       const share = m2 === Infinity ? 1 : m2 / (m1 + m2);   // the part of the impulse this car takes
       const dv = (1 + e) * hit * share;
       // scraping along a wall or a car keeps most of the sliding speed; a hard hit scrubs some of it
@@ -677,7 +677,7 @@ export class PlayerVehicle {
       const jolt = Math.min(hit, 14) * share;
       this.pitchV = (this.pitchV || 0) - (nx * fx + nz * fz) * jolt * 0.09;
       this.rollV = (this.rollV || 0) + (nx * fz - nz * fx) * jolt * 0.07;
-      if (other) {
+      if (other && !other.checkpointJeep) {
         const j = (1 + e) * hit * m1 / (m1 + m2);   // the struck vehicle's change of speed along the normal
         const along = -(nx * Math.sin(other.yaw) + nz * Math.cos(other.yaw));
         if (other.lane !== undefined && !other.parked && hit > 4.5 && other.type !== 'bus' && other.type !== 'truck') {
@@ -693,7 +693,7 @@ export class PlayerVehicle {
       let cx = this.x + fx * off, cz = this.z + fz * off;
       for (const o of world.near(cz)) {
         // Let the vehicle contact pass below handle both bumpers.
-        if (this.rigid && (o.parkedCar || o.pole)) continue;
+        if (o.checkpointJeep || (this.rigid && (o.parkedCar || o.pole))) continue;
         const p = circleOBB(cx, cz, rad, o, tmp, bottom, height);
         // A kerb is ground to a rigid car: its tyres and sills meet it in kerb-contact.js.
         if (!p || this.rigid && o.kerb) continue;

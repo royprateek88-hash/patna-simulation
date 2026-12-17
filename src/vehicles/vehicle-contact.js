@@ -356,7 +356,7 @@ export function resolveVehicles(c, other, events) {
     gave = 0;
   if (closing > 0) {
     const face = (sign) => cross.copy(pt).addScaledVector(normal, (-sign * depth) / 2),
-      sa = closing * clamp((2 * mb) / (ma + mb), 0.88, 1.3),
+      sa = closing * (mb === Infinity ? 1.3 : clamp((2 * mb) / (ma + mb), 0.88, 1.3)),
       sb = closing * clamp((2 * ma) / (ma + mb), 0.88, 1.3);
     crushA = queueDent(c, face(1), normal, sa);
     crushB = queueDent(other, face(-1), normal, sb, -1);
