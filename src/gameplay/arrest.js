@@ -44,20 +44,27 @@ export class Arrest {
 
   begin(source, car) {
     const tpl=A.templates.find(t=>t.checkpoint) || A.templates.find(t=>t.role==='police') || A.people[0];
-    const origin=source.model ? beside(source,-source.dims.W/2-.52,0) : source;
-    if (source.model && !this.jobs.pointClear(source,origin.x,origin.z,.29,.2)) return false;
-    if (car) {
-      for (const side of [-1,1]) {
-        const zone=this.jobs.access(car,side,true,car);
-        if (!zone || zone.door?.owner) continue;
-        const path=this.jobs.route(car,zone.stand,{...origin,r:.29});
-        if (!path) continue;
-        this.zone=zone;
-        this.path=path;
-        break;
+    let origin;
+    for (const exit of source.model ? [-1,1] : [0]) {
+      const start=exit ? beside(source,exit*(source.dims.W/2+.52),0) : source;
+      if (exit && !this.jobs.pointClear(source,start.x,start.z,.29,.2)) continue;
+      if (car) {
+        for (const side of [-1,1]) {
+          const zone=this.jobs.access(car,side,true,car);
+          if (!zone || zone.door?.owner) continue;
+          const path=this.jobs.route(car,zone.stand,{...start,r:.29});
+          if (!path) continue;
+          this.zone=zone;
+          this.path=path;
+          break;
+        }
+        if (!this.zone) continue;
       }
-      if (!this.zone) return false;
+      origin=start;
+      this.exitSide=exit;
+      break;
     }
+    if (!origin) return false;
     if (!this.officer) {
       const av=this.officer=new Avatar(tpl);
       av.shadow(true);
@@ -66,7 +73,7 @@ export class Arrest {
       this.scene.add(av.root);
     }
     if (source.model) {
-      this.patrolDoor=source.model.getDoor(-1);
+      this.patrolDoor=source.model.getDoor(this.exitSide);
       this.patrolDoor?.request(this,true);
     }
     this.baseY=origin.y;
@@ -97,7 +104,7 @@ export class Arrest {
     return distance-step;
   }
 
-  approach(dt, source, target, driving) {
+  approach(dt, source, target, driving, citation=false) {
     const car=driving ? target : null;
     if (this.source!==source || this.car!==car) this.reset();
     if (car?.rigid && (car.rigid.up<.6 || car.rigid.airTime>.1) || car && Math.abs(car.lean || 0)>.65) {
@@ -116,7 +123,7 @@ export class Arrest {
       door?.step(dt);
       const delay=door ? .48 : 0;
       if (this.elapsed<delay+.74) {
-        const exit=beside(source,-source.dims.W/2-.52,0);
+        const exit=beside(source,this.exitSide*(source.dims.W/2+.52),0);
         this.pose(dt,exit,target,0);
         const u=smoothstep(this.elapsed-delay,.06,.73);
         const seat=source.seat?.getWorldPosition(grip);
@@ -124,7 +131,7 @@ export class Arrest {
           const av=this.officer;
           exit.y=this.jobs.world.heightAt(exit.x,exit.z,source.y);
           av.root.position.lerpVectors(seat,exit,u);
-          av.root.rotation.y=source.yaw-u*Math.PI*.45;
+          av.root.rotation.y=source.yaw+this.exitSide*u*Math.PI*.45;
           av.bones.Hips.getWorldPosition(hip);
           seat.lerp(hip,u);
           av.seatPose('car',1-u,seat,.32*Math.sin(u*Math.PI),0,0,1);
@@ -144,7 +151,7 @@ export class Arrest {
     if (distance>.09) { this.reach=0; return false; }
     if (this.path.length>1) { this.path.shift(); return false; }
     this.reach+=dt;
-    if (!door) return this.reach>.4;
+    if (citation || !door) return this.reach>.4;
     door.grip(grip);
     this.officer.handTo(side<0?'Right':'Left',grip,smoothstep(this.reach,0,.32));
     if (this.reach<.32 || !door.request(this,true)) return false;

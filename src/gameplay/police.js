@@ -40,7 +40,7 @@ export class Police {
   get searchSeconds() { return 8 + 2 * this.level; }
 
   get progress() {
-    if (this.status === 'Police stop' && !this.citation && this.arrest) return null;
+    if (this.status === 'Police stop' && this.arrest && (!this.citation || this.arrest.source)) return null;
     if (this.status === 'Police stop') return this.hold / STOP_SECONDS;
     if (this.status === 'Searching') return this.charge / this.searchSeconds;
     return null;
@@ -244,6 +244,7 @@ export class Police {
       this.nextDispatch = this.time + Math.max(2,5-this.level*.5);
     }
     let near = null, nearest = Infinity, contact = null;
+    const dismountRange = 14;
     const stopSpeed = focus.speed < (carMode ? 1.75 : .75);
     const block = this.obstacles;
     block.length = 0;
@@ -278,7 +279,7 @@ export class Police {
         target = Math.min(target,Math.sqrt(8*safe));
       }
       if (!u.path.straight(u.s)) target = Math.min(target,9.5);
-      if (stopSpeed && !this.citation && d<14 && this.canReach(u,focus)) target=0;
+      if (stopSpeed && d<dismountRange && this.canReach(u,focus)) target=0;
       const oldSpeed=u.speed, desired=THREE.MathUtils.clamp((target-u.speed)*1.9,-8,4.5);
       u.accel += THREE.MathUtils.clamp(desired-u.accel,-22*dt,16*dt);
       u.speed = Math.max(0,u.speed+u.accel*dt);
@@ -298,7 +299,7 @@ export class Police {
       u.lights[1].emissiveIntensity = pulse===6 || pulse===8 ? strong : .15;
       if (Math.abs(focus.y-u.y)<2) {
         if (d<nearest) { nearest=d; near=u; }
-        if (!contact && stopSpeed && (this.citation || u.speed<.65) && d<(carMode?14:12) && this.canReach(u,focus)) contact=u;
+        if ((!contact || this.arrest?.source===u) && stopSpeed && u.speed<.65 && d<dismountRange && this.canReach(u,focus)) contact=u;
       }
     }
 
@@ -321,8 +322,8 @@ export class Police {
     if (atPost || contact) {
       this.hold = (this.hold ?? 0)+dt;
       this.status = 'Police stop';
-      const ready = this.citation || !this.arrest ? this.hold >= STOP_SECONDS
-        : this.arrest.approach(dt,contact || atPost,focus,carMode);
+      const ready = (this.citation && atPost) || !this.arrest ? this.hold >= STOP_SECONDS
+        : this.arrest.approach(dt,contact || atPost,focus,carMode,this.citation);
       if (ready) {
         if (this.citation) {
           this.clear();
@@ -363,6 +364,7 @@ export class Police {
     if (this.detained) return 'Release in ' + Math.ceil(this.releaseAt - this.time) + 's';
     if (!this.level) return '';
     if (this.status === 'Police stop' && !this.citation && this.arrest) return this.arrest.reach ? 'Hands up' : 'Officer approaching';
+    if (this.status === 'Police stop' && this.citation && this.arrest?.source) return 'Traffic stop · Officer approaching';
     if (this.status === 'Police stop') return (this.citation ? 'Traffic ticket · ' : 'Detention · ') + Math.ceil(STOP_SECONDS - this.hold) + 's';
     if (this.status === 'Searching') return 'Next star clears in ' + Math.ceil(this.searchSeconds - this.charge) + 's';
     const n = this.active.length;

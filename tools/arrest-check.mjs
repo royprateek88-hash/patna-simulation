@@ -15,11 +15,40 @@ try {
     // Stop a real patrol behind the Fortuner and check its driver can
     // leave, approach, and abort if the driver escapes before the latch.
     const unit=p.createUnit();
+    const a=p.arrest;
+    // A patrol used to brake at 14 m but never dismount until inside 12 m.
+    p.indexRoutes(Infinity);
+    const {path,s}=p.closestRoute(v,v.yaw);
+    Object.assign(unit,path.sample(s,{}),{path,s,accel:0,stuck:0});
+    unit.active=unit.model.group.visible=true;
+    unit.model.showTraffic(unit,0);
+    p.active.push(unit);
+    const foot={...path.sample(path.wrap(s+13),{}),speed:0};
+    const range=Math.hypot(foot.x-unit.x,foot.z-unit.z);
+    check(range>12 && range<14,'invalid foot-stop fixture');
+    p.report('patrol',3);
+    p.nextDispatch=p.time+20;
+    for(let i=0;i<90;i++) p.update(1/60,foot,false,[],g.camera);
+    check(a.source===unit && !unit.seat.visible,'officer stayed seated at 13 m');
+    p.clear();
     Object.assign(unit,{x:v.x-7*Math.sin(v.yaw),y:v.y,z:v.z-7*Math.cos(v.yaw),yaw:v.yaw,speed:0,active:true});
     unit.model.group.visible=true;
     unit.model.showTraffic(unit,0);
     p.active.push(unit);
-    const a=p.arrest;
+    // A citation ends at the window without unlocking the suspect's door.
+    let ticket=false;
+    for(let i=0;i<360 && !ticket;i++) ticket=a.approach(1/60,unit,v,true,true);
+    check(ticket && !a.zone.door.angle && !p.detained,'citation opened the door');
+    a.reset();
+    // Simulate a blocked driver's side while retaining physical checks elsewhere.
+    const pointClear=a.jobs.pointClear;
+    a.jobs.pointClear=function(vehicle,x,z,...rest){
+      if(vehicle===unit && (x-unit.x)*Math.cos(unit.yaw)-(z-unit.z)*Math.sin(unit.yaw)<0) return false;
+      return pointClear.call(this,vehicle,x,z,...rest);
+    };
+    check(a.begin(unit,null) && a.exitSide===1,'blocked patrol exit');
+    a.jobs.pointClear=pointClear;
+    a.reset();
     for(let i=0;i<290 && !a.reach;i++) a.approach(1/60,unit,v,true);
     check(a.reach>0 && !unit.seat.visible && a.officer.root.visible,'patrol did not dismount');
     p.retire(unit);
