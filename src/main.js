@@ -555,7 +555,7 @@ await placePlayer(spawnId);
 parked.push(car);
 const startOnFoot = mode === 'foot';
 const sourceOverlay = createSourceOverlay(scene, world);
-const fullmap = createFullMap({ real: REAL, world, scene, hud, getFocus: () => mode === 'car' ? car : walker, getPolice: () => police?.active ?? [],
+const fullmap = createFullMap({ real: REAL, police, living, world, scene, hud, getFocus: () => mode === 'car' ? car : walker, getPolice: () => police?.active ?? [],
   onPause: (p) => { sound.pause(p); clearInput(); touch.show(started && !p && !menu.open); } });
 for (const v of traffic.vehicles) if (Math.hypot(v.x - car.x, v.z - car.z) < 30) traffic.hide(v);
 

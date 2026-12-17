@@ -1,3 +1,4 @@
+import { createGuide } from './route-guide.js';
 // Full-screen pause map (M, or click the minimap). Drawn from the baked OpenStreetMap corridor in
 // assets/osm/ (frame: x = metres north toward the Ganga, z = metres east).
 // Static layers are painted once into an overview canvas plus lazily rendered detail tiles; labels,
@@ -159,7 +160,7 @@ const HTML = `
 </div>
 <div class="fm-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Overture Maps · Microsoft Building Footprints · Google Open Buildings · ODbL · Heights © Google (CC BY 4.0)</div>`;
 
-export function createFullMap({ real, world, scene, hud, getFocus, getPolice = () => [], onPause = () => {} }) {
+export function createFullMap({ real, police, living, world, scene, hud, getFocus, getPolice = () => [], onPause = () => {} }) {
   const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);
   const root = document.createElement('div'); root.id = 'fmap'; root.className = 'hidden'; root.innerHTML = HTML;
   document.body.appendChild(root);
@@ -174,7 +175,8 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
   $('.fm-note').textContent = city ? 'Zoom in for local streets and building outlines.' : real ? 'Real scale: the drive is laid on the actual road.'
     : 'Compact drive: your position is mapped onto the real 12 km route between Digha and Gai Ghat.';
 
-  const M = { open: false, waypoint: null };
+  const M = { open: false, waypoint: null, route: null };
+  const guide = real && police ? createGuide(police, living) : null;
   let D = null, loading = null, dirty = true, W = 0, H = 0, dpr = 1;
   const view = { cx: 0, cz: 0, k: 0.2 };
   const tiles = new Map();
@@ -665,14 +667,28 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     c.fillStyle = '#fff'; c.lineWidth = 2.4; c.strokeStyle = '#000'; c.stroke(); c.fill();
     c.restore();
   }
+  function drawRoute(c, horizontal, vertical, limit = Infinity) {
+    const { points, head, index } = M.route;
+    c.save();
+    c.lineJoin = c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(horizontal(head.z), vertical(head.x));
+    for (let i = index + 1; i < points.length; i++) {
+      const p = points[i];
+      c.lineTo(horizontal(p.z), vertical(p.x));
+      if (p.at - head.at > limit) break;
+    }
+    c.strokeStyle = '#281134'; c.lineWidth = 7; c.stroke();
+    c.strokeStyle = PAL.wp; c.lineWidth = 4; c.stroke();
+    c.restore();
+  }
   function drawMarkers() {
     const p = player(), px = sx(p.z), py = sy(p.x);
     if (M.waypoint) {
       const wx = sx(M.waypoint.z), wy = sy(M.waypoint.x);
-      g.save(); g.setLineDash([7, 7]); g.lineWidth = 2.5; g.strokeStyle = 'rgba(199,125,255,.85)';
-      g.beginPath(); g.moveTo(px, py); g.lineTo(wx, wy); g.stroke(); g.restore();
+      if (M.route) drawRoute(g, sx, sy);
       pin(g, wx, wy, 1.15);
-      const d = Math.hypot(M.waypoint.x - p.x, M.waypoint.z - p.z);
+      const d = M.route?.remaining > 8 ? M.route.remaining : Math.hypot(M.waypoint.x - p.x, M.waypoint.z - p.z);
       g.font = '800 11px system-ui,sans-serif'; g.letterSpacing = '1px'; g.textAlign = 'center';
       g.lineWidth = 3.5; g.strokeStyle = '#0b0e13'; g.strokeText(fmtDist(d), wx, wy - 40); g.fillStyle = '#fff'; g.fillText(fmtDist(d), wx, wy - 40);
       g.letterSpacing = '0px';
@@ -707,7 +723,7 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     M.waypoint = { x, z, gx: gp.x, gz: gp.z, mission };
     dirty = true; updateHud(); syncBeam();
   }
-  function clearWaypoint() { M.waypoint = null; dirty = true; updateHud(); syncBeam(); }
+  function clearWaypoint() { M.waypoint = null; M.route = null; dirty = true; updateHud(); syncBeam(); }
   function syncBeam() {
     if (!M.waypoint) { if (beam) beam.visible = false; return; }
     if (!beam) {
@@ -727,8 +743,19 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     if (!M.waypoint || !D) { wpEl.classList.add('hidden'); root.querySelector('.fm-wp').textContent = ''; return; }
     const p = player(), d = Math.hypot(M.waypoint.x - p.x, M.waypoint.z - p.z);
     if (!M.waypoint.mission && d < 25 && !M.open) { hud.toast?.('Waypoint reached'); clearWaypoint(); return; }
-    wpEl.classList.remove('hidden'); wpEl.innerHTML = `<small>${M.waypoint.mission ? 'MISSION' : 'WAYPOINT'}</small>${fmtDist(d)}`;
-    root.querySelector('.fm-wp').textContent = ` · waypoint ${fmtDist(d)}`;
+    const r = M.route = guide?.(getFocus(), M.waypoint) ?? null;
+    const turn = r?.next;
+    const total = fmtDist(r && r.remaining > 8 ? r.remaining : d);
+    const offset = r && Math.hypot(r.points.at(-1).x - M.waypoint.x, r.points.at(-1).z - M.waypoint.z);
+    const type = M.waypoint.mission ? 'MISSION' : 'WAYPOINT';
+    const info = !r || r.remaining <= 8 ? 'DIRECT' : offset > 25 ? 'TO ROAD END' : 'BY ROAD';
+    const cue = r?.remaining <= 8 ? 'Follow pin' : turn ? turn.label + ' · ' + (turn.at - r.head.at < 8 ? 'Now' : fmtDist(turn.at - r.head.at))
+      : r ? '↑ Continue' : 'No road route';
+    const html = '<small>' + type + ' · ' + info + ' ' + total + '</small>' + cue;
+    wpEl.classList.remove('hidden');
+    if (wpEl.innerHTML !== html) wpEl.innerHTML = html;
+    const label = root.querySelector('.fm-wp'), text = ' · ' + info + ' ' + total;
+    if (label.textContent !== text) label.textContent = text;
   }
 
   // ------------------------------------------------------------ input
@@ -827,6 +854,15 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     if (!M.waypoint || !D) return;
     updateHud(); if (!M.waypoint) return;
     const sc = 0.6, lx = -(M.waypoint.gx - px) * sc, ly = -(M.waypoint.gz - pz) * sc;
+    if (M.route) {
+      mg.save();
+      mg.translate(S / 2, S / 2);
+      mg.beginPath(); mg.arc(0, 0, S / 2 - 3, 0, Math.PI * 2);
+      mg.moveTo(11, 0); mg.arc(0, 0, 11, 0, Math.PI * 2); mg.clip('evenodd');
+      mg.rotate(heading - Math.PI / 2);
+      drawRoute(mg, z => (z - pz) * sc, x => -(x - px) * sc, 380);
+      mg.restore();
+    }
     let X = lx * Math.cos(heading) - ly * Math.sin(heading), Y = lx * Math.sin(heading) + ly * Math.cos(heading);
     const R = S / 2 - 14, r = Math.hypot(X, Y);
     if (r > R) { X *= R / r; Y *= R / r; }
