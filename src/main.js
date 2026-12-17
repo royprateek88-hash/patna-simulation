@@ -1865,9 +1865,15 @@ async function runOpening() {
   startEl.classList.remove('hidden');
   const modes = document.getElementById('modes');
   const storyButton = document.getElementById('playStory');
-  const entry = career.entry;
-  storyButton.querySelector('strong').textContent = entry.title;
-  storyButton.querySelector('small').textContent = entry.detail;
+  // A stale career module must never block the entire title screen.
+  const entry = career?.entry;
+  if (entry && typeof career.enterStory === 'function') {
+    storyButton.querySelector('strong').textContent = entry.title;
+    storyButton.querySelector('small').textContent = entry.detail;
+  } else {
+    storyButton.hidden = true;
+    console.warn('[startup] Incompatible story module. Free Roam is still available.');
+  }
   modes.hidden = false;
   await new Promise(resolve => {
     function choose(event) {
