@@ -2,8 +2,8 @@
 // Contract: docs/story/chapter-1.md. Every scene's setup/end leaves state consistent when skipped or resumed.
 import { StorySkip } from './actors.js';
 
-// These turns run alongside dialogue and can be cancelled by a scene change.
-function cancelTurn(error) {
+// These movements run alongside dialogue and can be cancelled by a scene change.
+function handleSceneCancellation(error) {
   if (!(error instanceof StorySkip)) throw error;
 }
 const offsetFrom = (p, right, up, forward) => {
@@ -112,10 +112,10 @@ export default {
         // Over-the-shoulder shot as Raghu lifts his phone
         await ctx.shot({
           anchor: 'set',
-          pose: 'camOverShoulder',
+          pose: [-.34, 2.62, 1.46],
           look: raghu,
-          aim: [0.05, 0.92, 0.24],
-          lens: 50,
+          aim: [0.05, 1.44, 0.16],
+          lens: 35,
           dof: 0.95,
           duration: 2.2,
           blend: 0.4,
@@ -174,13 +174,13 @@ export default {
 
         // Close-up on Raghu's half-smile as he gazes back out the window
         raghu.lookAt('windowOut');
-        raghu.play('yes', { loop: false, fade: 0.3 });
+        raghu.play('sitIdle', { fade: 0.3 });
         await ctx.shot({
           anchor: 'set',
-          pose: [[-0.52, 2.38, 0.92], [-0.58, 2.36, 0.85]],
+          pose: [[-0.32, 2.48, 1.46], [-0.43, 2.5, 1.35]],
           look: raghu,
-          aim: [-0.02, 1.08, 0.04],
-          lens: 65,
+          aim: [-0.02, 1.52, 0.04],
+          lens: 48,
           dof: 1.0,
           duration: 2.8,
           blend: 0.5,
@@ -248,18 +248,18 @@ export default {
         raghu.place(s.fieldWalkStart);
         girl.place(s.girlWalkStart);
         const walkBoth = ctx.parallel(
-          raghu.moveTo([s.fieldWalkMid, s.fieldWalkEnd], { speed: 1.05, clip: 'stroll', face: s.fieldWalkEnd }),
-          girl.moveTo([s.girlWalkMid, s.girlWalkEnd], { speed: 1.05, clip: 'stroll', face: s.girlWalkEnd }),
+          raghu.moveTo([s.fieldWalkMid, s.fieldWalkEnd], { speed: 1.05, clip: 'stroll' }),
+          girl.moveTo([s.girlWalkMid, s.girlWalkEnd], { speed: 1.05, clip: 'stroll' }),
           ctx.shot({
-            pose: [offsetFrom(s.fieldWalkStart, 0.3, 1.55, -2.6), offsetFrom(s.fieldWalkMid, 0.4, 1.52, -2.4)],
-            look: raghu,
+            // A timed dolly overtook the walkers mid-dialogue. Stay behind both shoulders.
+            follow: raghu,
+            offset: [-0.35, 1.56, -3.3],
             aim: [-0.3, 1.42, 0.4],
             lens: 50,
             dof: 'follow',
             duration: 6.2,
-            blend: 0.6,
           }),
-        );
+        ).catch(handleSceneCancellation);
         await ctx.wait(1.4);
         await ctx.say('girl', 'Patna bada shehar hai, Raghu. Bhool mat jaana.', { name: '', voice: 'ch1_s4_girl_02' });
         await ctx.say('raghu', 'Arre, Patna kya poora Bihar bhi humko badal nahi sakta. Jaldi milenge.', { voice: 'ch1_s4_raghu_02' });
@@ -314,8 +314,8 @@ export default {
 
         if (s) {
           const teen = ctx.actor('teen', s.helper);
-          teen.face(s.doorOut).catch(cancelTurn);
-          const hawker = ctx.actor('hawker', offsetFrom(s.doorOut, 0.5, 0, -4.5));
+          teen.face(s.doorOut).catch(handleSceneCancellation);
+          const hawker = ctx.actor('hawker', offsetFrom(s.doorOut, -4.5, 0, 1.2));
           hawker.play('walk');
         }
         const pp = ctx.actor('pickpocket', [p.snatchPoint.x - 10, p.snatchPoint.y, p.snatchPoint.z + 4]);
@@ -336,10 +336,10 @@ export default {
         ctx.cue('paAnnouncement', { gain: 0.7, at: 0.9 });
 
         // Hawker passes on platform while Raghu wrestles his heavy bags down the steps
-        hawker.moveTo(offsetFrom(s.doorOut, 0.8, 0, 5.5), { speed: 1.0, clip: 'stroll' }).catch(() => {});
+        hawker.moveTo(offsetFrom(s.doorOut, 5.5, 0, 1.2), { speed: 1.0, clip: 'stroll' }).catch(() => {});
         await ctx.parallel(
           ctx.shot({
-            pose: [s.camDoor, offsetFrom(s.doorOut, 2.2, 1.55, -2.2)],
+            pose: [s.camDoor, offsetFrom(s.doorOut, 1.25, 1.55, 2.8)],
             look: raghu,
             lens: 35,
             duration: 3.4,
@@ -351,7 +351,7 @@ export default {
         );
 
         // Teen steps in to steady the suitcase
-        await teen.moveTo(offsetFrom(s.doorOut, 0, 0, -0.85), { speed: 1.2, face: raghu });
+        await teen.moveTo(offsetFrom(s.doorOut, 0.65, 0, .55), { speed: 1.2, face: raghu });
         await teen.play('interact', { loop: false, hold: 0.8, then: 'idle' });
         await ctx.say('teen', 'Sambhaal ke bhaiya, bhaari lagta hai!', { voice: 'ch1_s5_teen_01' });
 
@@ -365,12 +365,11 @@ export default {
         // Cut to forecourt arch: Raghu struts out in a great mood, goggles on
         await ctx.fade('black', 0.45);
         raghu.place(p.forecourt);
-        raghu.face(p.snatchPoint).catch(cancelTurn);
+        raghu.face(p.snatchPoint).catch(handleSceneCancellation);
         pp.place([p.snatchPoint.x - 6.5, p.snatchPoint.y, p.snatchPoint.z + 3.2]);
-        pp.face(p.snatchPoint).catch(cancelTurn);
-        await ctx.fade('clear', 0.45);
-
+        pp.face(p.snatchPoint).catch(handleSceneCancellation);
         await ctx.parallel(
+          ctx.fade('clear', 0.45),
           ctx.shot({
             pose: [offsetFrom(p.snatchPoint, -1.2, 1.55, 5.2), offsetFrom(p.snatchPoint, -0.6, 1.48, 3.4)],
             look: raghu,
@@ -392,7 +391,10 @@ export default {
         ctx.cue('runSteps', { gain: 0.8, at: 0.1 });
 
         raghu.lookAt(pp);
-        const flee = pp.moveTo(p.pickpocketFlee, { speed: 5.5, clip: 'sprint' });
+        // Keep the escape running through Raghu's reaction and the station reveal.
+        pp.moveTo(p.pickpocketFlee, { speed: 5.5, clip: 'sprint' })
+          .then(() => pp.hide())
+          .catch(handleSceneCancellation);
         await ctx.shot({
           pose: [offsetFrom(p.snatchPoint, -1.1, 1.52, 2.1)],
           look: raghu,
@@ -401,8 +403,6 @@ export default {
           duration: 1.9,
           blend: 0.15,
         });
-        await flee;
-        pp.hide();
 
         await ctx.say('raghu', 'Arre—?! Mera chashma! ...Wah Patna, kya welcome diya hai!', { voice: 'ch1_s5_raghu_04' });
 
@@ -434,7 +434,7 @@ export default {
         raghu.detach('goggles');
         mountLuggage(raghu);
         raghu.place(p.snatchPoint);
-        raghu.face(p.autoStand).catch(cancelTurn);
+        raghu.face(p.autoStand).catch(handleSceneCancellation);
         raghu.lookAt(null);
         ctx.actors?.get?.('teen')?.hide?.();
         ctx.actors?.get?.('pickpocket')?.hide?.();
@@ -460,7 +460,7 @@ export default {
         const driver = ctx.actor('autoDriver');
         driver.seat(auto, 'driver', { clip: 'sitIdle' });
         const raghu = ctx.actor('raghu', p.snatchPoint);
-        raghu.face(p.autoStand).catch(cancelTurn);
+        raghu.face(p.autoStand).catch(handleSceneCancellation);
         mountLuggage(raghu);
       },
       async run(ctx) {
@@ -468,20 +468,20 @@ export default {
         ctx.ambience('street', true, { gain: 0.55, fade: 0.8 });
         await ctx.playable({
           mode: 'foot',
-          at: p.snatchPoint,
+          at: { ...p.snatchPoint, yaw: Math.atan2(p.autoStand.x - p.snatchPoint.x, p.autoStand.z - p.snatchPoint.z) },
           marker: p.autoStand,
-          radius: 4.5,
+          radius: 3.2,
           objective: 'Station ke bahar auto stand jaao aur auto roko',
-          action: { at: p.autoStand, radius: 4.5, key: 'KeyF', label: 'F · Hire auto' },
+          action: { at: p.autoStand, radius: 3.2, key: 'KeyF', label: 'F · Hire auto' },
         });
 
         const raghu = ctx.actor('raghu');
         const auto = ctx.vehicle('Auto');
-        raghu.face(auto).catch(cancelTurn);
+        raghu.face(auto).catch(handleSceneCancellation);
         await ctx.shot({
-          pose: [offsetFrom(p.autoStand, 2.8, 1.55, 2.8)],
-          look: raghu,
-          lens: 38,
+          pose: [offsetFrom(p.autoStand, 3.75, 1.85, 2.3)],
+          look: [(raghu.x + auto.x) / 2, raghu.y + 1.15, (raghu.z + auto.z) / 2],
+          lens: 25,
           duration: 0.8,
           blend: 0.4,
         });
@@ -529,13 +529,13 @@ export default {
           const yaw = Math.atan2(x1 - x0, z1 - z0);
           ctx.prefetch(m.path.slice(0, 3));
           auto.place({ x: x0, z: z0, yaw });
-          if (i === 0) ctx.ui.objective?.(m.label);
-          else ctx.ui.objective?.(m.label);
+          ctx.ui.objective?.(m.label);
           await ctx.parallel(
+            i ? ctx.fade('clear', 0.28) : null,
             auto.drive(m.path.slice(1), { speed: 11.5, stop: i === p.montageShots.length - 1, follow: true }),
             ctx.shot({
               follow: auto,
-              offset: i % 2 === 0 ? [3.6, 1.85, 5.4] : [-4.2, 2.2, 4.8],
+              offset: i % 2 === 0 ? [3.6, 1.32, 5.4] : [-4.2, 1.4, 4.8],
               aim: m.lookOffset,
               lens: 32,
               duration: 3.4,
@@ -544,7 +544,6 @@ export default {
           );
           if (i < p.montageShots.length - 1) {
             await ctx.fade('black', 0.28);
-            await ctx.fade('clear', 0.28);
           }
         }
         ctx.ui.objective?.('');
@@ -579,8 +578,8 @@ export default {
         ctx.vehicle('Bullet', s?.bulletPark ?? p.mamaHouse.bulletPark, { paint: 0x161618 });
         const auto = ctx.vehicle('Auto', s?.autoDrop ?? p.mamaHouse.autoDrop);
         ctx.actor('autoDriver').seat(auto, 'driver', { clip: 'sitIdle' });
-        const raghu = ctx.actor('raghu', s?.autoDrop ?? p.mamaHouse.autoDrop);
-        raghu.face(s?.gate ?? p.mamaHouse.gate).catch(cancelTurn);
+        const raghu = ctx.actor('raghu', offsetFrom(auto, 1.15, 0, 0));
+        raghu.face(s?.gate ?? p.mamaHouse.gate).catch(handleSceneCancellation);
         mountLuggage(raghu);
         const mamaji = ctx.actor('mamaji', s?.mamaStart ?? p.mamaHouse);
         mamaji.hide();
@@ -603,7 +602,7 @@ export default {
           blend: 0.4,
         });
         await raghu.play('interact', { loop: false, hold: 0.6, then: 'idle' });
-        const autoLeave = auto.drive([offsetFrom(s.autoDrop, 0, 0, 28)], { speed: 7, stop: false, follow: false });
+        const autoLeave = auto.drive([offsetFrom(s.autoDrop, 0, 0, 28)], { speed: 7, stop: false, follow: false }).catch(handleSceneCancellation);
 
         // Steps aside, lights a cigarette, takes a puff
         await raghu.moveTo(s.cigaretteSpot, { speed: 1.25, face: s.gate });
@@ -630,15 +629,15 @@ export default {
         ctx.cue('hum', { gain: 0.78 });
         await ctx.parallel(
           ctx.shot({
-            pose: [s.camStairs, offsetFrom(s.stairsMid, 3.6, 1.8, 3.2)],
+            pose: [s.camStairs, offsetFrom(s.gateInside, 1, 2.3, -1)],
             look: raghu,
             lens: 35,
             duration: 5.0,
             blend: 0.5,
           }),
           (async () => {
-            await raghu.moveTo([s.gate, s.stairsBottom, s.stairsMid, s.stairsTop], { speed: 1.8, clip: 'walk', face: s.upperDoor });
-            await autoLeave.catch(() => {});
+            await raghu.moveTo([s.gate, s.gateInside, s.stairsBottom, s.stairsMid, s.stairsTop], { speed: 1.8, clip: 'walk', face: s.upperDoor });
+            await autoLeave;
             auto.pv.group.visible = false;
           })(),
         );
@@ -669,7 +668,7 @@ export default {
         raghu.pose('pranam', 1);
         raghu.play('crouch', { loop: true, fade: 0.25 });
         await ctx.shot({
-          pose: [offsetFrom(s.hugSpot, 1.9, 1.05, 1.4)],
+          pose: [offsetFrom(s.hugSpot, 2.4, 1.18, .15)],
           look: raghu,
           aim: [0, 0.7, 0.3],
           lens: 46,
@@ -678,7 +677,14 @@ export default {
         });
         raghu.pose('pranam', 0);
         raghu.play('idle', { fade: 0.3 });
-        await ctx.wait(0.45);
+        // Follow him back up before Mama speaks. The feet-touch framing crops both faces.
+        await ctx.shot({
+          pose: [s.camHug],
+          look: [offsetFrom(s.hugSpot, 0, 1.42, 0.3)],
+          lens: 38,
+          duration: 0.45,
+          blend: 0.45,
+        });
 
         await ctx.say('mamaji', 'Arre Raghu?! Chhe saal baad seedha gate pe! Jeete raho beta!', { voice: 'ch1_s8_mama_02' });
 
@@ -687,7 +693,7 @@ export default {
         raghu.pose('hug', 1);
         mamaji.pose('hug', 1);
         await ctx.shot({
-          pose: [offsetFrom(s.hugSpot, 1.45, 1.48, 0.35)],
+          pose: [offsetFrom(s.hugSpot, 2.2, 1.48, 0.28)],
           look: [offsetFrom(s.hugSpot, 0, 1.38, 0.2)],
           lens: 55,
           dof: 1.3,
@@ -765,18 +771,20 @@ export default {
         await ctx.playable({
           mode: 'drive',
           vehicle: bullet,
-          marker: { ...p.chaiStall.park, radius: 7 },
-          radius: 7,
-          objective: 'Bullet chalao aur Mama ji ko Marine Drive chai stall le chalo',
+          route: p.bulletGuide,
+          marker: p.chaiStall.park,
+          radius: 5,
+          until: ({ near, car }) => near(p.chaiStall.park, 5) && Math.abs(car.y - p.chaiStall.park.y) < 2 && Math.abs(car.speed) < 1,
+          objective: 'Mama ji ke saath Marine Drive jaao aur chai stall par Bullet roko',
         });
 
         // Disembark cleanly near the stall
         bullet.halt();
-        raghu.unseat(offsetFrom(p.chaiStall.park, -1.2, 0, 0));
-        mamaji.unseat(offsetFrom(p.chaiStall.park, 1.2, 0, 0));
+        raghu.unseat(offsetFrom(bullet, 1.2, 0, 0));
+        mamaji.unseat(offsetFrom(bullet, -1.2, 0, 0));
         await ctx.playable({
           mode: 'foot',
-          at: offsetFrom(p.chaiStall.park, -1.2, 0, 0),
+          at: { x: raghu.x, y: raghu.y, z: raghu.z, yaw: p.chaiStall.yaw + Math.PI },
           marker: p.chaiStall.counter,
           radius: 2.5,
           objective: 'Mama ji ke saath chai stall tak jaao',
@@ -813,8 +821,8 @@ export default {
         hawker.play('interact');
         const raghu = ctx.actor('raghu', s?.raghuStand ?? p.chaiStall.counter);
         const mamaji = ctx.actor('mamaji', s?.mamaStand ?? p.chaiStall.counter);
-        raghu.face(mamaji).catch(cancelTurn);
-        mamaji.face(raghu).catch(cancelTurn);
+        raghu.face(mamaji).catch(handleSceneCancellation);
+        mamaji.face(raghu).catch(handleSceneCancellation);
       },
       async run(ctx) {
         const s = ctx.set.anchors;
@@ -854,7 +862,7 @@ export default {
           ctx.title({
             kicker: 'ACT 1 · PART 1',
             text: 'Naya Shehar',
-            sub: 'Apna Shehar, Apna Raaj · +₹2,500',
+            sub: 'Apna Shehar, Apna Raaj',
             hindi: 'अध्याय १ पूर्ण',
             duration: 4.0,
           }),

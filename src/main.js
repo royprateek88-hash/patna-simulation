@@ -1518,6 +1518,10 @@ function releaseSubjects() {
 }
 function drawFrame(dt = t - presentedTime, alpha = 1) {
   if (fullmap.open) return;
+  if (story?.betweenShots) {
+    presentedTime = t;
+    return;
+  }
   living?.present?.();
   presentedTime = t;
   const live = !cameraInStep;

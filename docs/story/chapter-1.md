@@ -171,7 +171,8 @@ export function storyPlaces(world): {
   autoStand: { x,y,z,yaw }, autoRoute: [[x,z],...]  (real streets Junction → Digha), montageShots: [...],
   village: { x,y,z,yaw },                       // isolated far-bank flashback site
   mamaHouse: { x,y,z,yaw, gate, stairsBottom, stairsTop, bulletPark, autoDrop },
-  bulletRoute: [[x,z],...], chaiStall: { x,y,z,yaw, park:{x,z}, counter:{x,z} },
+  bulletRoute: [[x,z],...], bulletGuide: [{x,y,z},...],  // height follows the ramp deck
+  chaiStall: { x,y,z,yaw, park:{x,z}, counter:{x,z} },
 }
 ```
 
@@ -201,3 +202,14 @@ export default {
 // Actor: moveTo([x,z] | path, { speed, clip }) -> Promise, face(target), play(clip, opts), attach(prop,bone),
 //        seat(vehicle, seatName), unseat(), lookAt(target), dispose()
 ```
+
+
+## Browser regression checks
+
+Run these from the repository root with the tools dependencies and Chromium installed.
+
+- `node tools/story-stage-check.mjs` skips dialogue and places the player at objectives to exercise scene handoffs, replay and cleanup.
+- `node tools/story-playthrough.mjs /tmp/patna-story` starts at the title on Balanced. It drives and walks using keyboard events in real time. Allow up to 15 minutes. The test saves still frames in the specified directory and checks the mission guide, playable handoffs, ending and saved progress.
+- `node tools/story-playthrough.mjs /tmp/patna-ride --resume-bike` seeds a separate browser context with the Bullet checkpoint to test cast restoration and the final ride.
+
+The driver reads the chapter's route marks. Traffic can obstruct it. Review the last frame and position if a run stalls. Screenshot capture affects timing, so use the performance tools for FPS measurements.

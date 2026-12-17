@@ -7,11 +7,11 @@
 //   platform       : Patna Junction Platform 1 (cinematicPlatform + main corridor exit to forecourt)
 //   forecourt      : Station arch / main forecourt plaza                      (-1833.1, -257.8)
 //   snatchPoint    : Forecourt plaza step-out (goggle snatch beat)            (-1835.0, -296.0)
-//   autoStand      : Patna Junction prepaid auto bay on forecourt             (-1838.9, -320.1)
+//   autoStand      : Patna Junction prepaid auto bay on forecourt             (-1837.3, -315.9)
 //   autoRoute      : Real streets Junction -> Fraser Rd -> Bailey Rd -> Boring Canal -> Ashok Rajpath -> Ganga Path -> Digha
 //   village        : Isolated flat far-bank flashback site                    (5150.0, -5500.0)
 //   mamaHouse      : Quiet Digha residential plot off local lane              (3358.4, -4693.4)
-//   bulletRoute    : Real streets Digha house -> Ganga Path -> Marine Drive   (~1.47 km)
+//   bulletRoute    : Real streets Digha house -> Ganga Path -> Marine Drive   (~1.1 km)
 //   chaiStall      : Marine Drive Digha promenade (s ~ 750)                   (3595.1, -4794.1)
 
 const TRAIN_TRACK_7 = [
@@ -64,13 +64,15 @@ const AUTO_ROUTE = [
 const BULLET_ROUTE = [
   [3369.0, -4682.0], [3363.4, -4670.6], [3358.1, -4659.2], [3354.9, -4643.3], [3358.3, -4612.0],
   [3377.5, -4567.6], [3385.8, -4555.7], [3446.6, -4512.9], [3495.3, -4475.2], [3506.2, -4467.8],
-  [3551.2, -4447.7], [3565.8, -4436.5], [3559.6, -4417.5], [3528.6, -4380.8], [3517.3, -4369.5],
-  [3504.0, -4360.7], [3492.2, -4357.6], [3502.0, -4356.0], [3510.7, -4351.5], [3517.6, -4344.4],
-  [3521.9, -4335.6], [3530.7, -4355.2], [3538.1, -4369.3], [3547.4, -4382.4], [3578.8, -4418.6],
-  [3599.3, -4443.2], [3608.2, -4456.5], [3614.8, -4471.0], [3618.1, -4486.7], [3617.4, -4502.6],
-  [3614.9, -4518.4], [3610.4, -4533.7], [3591.3, -4577.8], [3579.4, -4607.5], [3574.7, -4622.7],
-  [3568.2, -4654.1], [3566.6, -4670.0], [3566.8, -4702.0], [3567.9, -4717.9], [3577.0, -4765.0],
-  [3583.3, -4796.4],
+  // Turn left with westbound traffic. Take the Digha link and return
+  // through the crossover to the promenade, never across the median.
+  [3544,-4452], [3554,-4447], [3563,-4440], [3569,-4437],
+  [3576,-4441], [3583,-4450], [3590,-4459], [3596,-4468], [3601,-4478], [3604,-4489],
+  [3605,-4500], [3603,-4511], [3600,-4522], [3595,-4532], [3580,-4562], [3565,-4592],
+  [3556,-4612], [3551,-4634], [3547,-4656], [3548,-4678], [3551,-4700], [3556,-4722],
+  [3560,-4739], [3566,-4772], [3572,-4805], [3577,-4838], [3581,-4871], [3584,-4904],
+  [3588,-4937], [3590,-4959], [3593,-4965], [3598,-4965], [3603,-4963], [3607,-4956],
+  [3604,-4934], [3600,-4901], [3596,-4868], [3592,-4835], [3588,-4813], [3586.73,-4795.72],
 ];
 
 export function storyPlaces(world) {
@@ -131,7 +133,8 @@ export function storyPlaces(world) {
     look: [snatchPoint.x + 120, snatchPoint.y + 4, snatchPoint.z + 60],
   };
 
-  const autoStand = pt(-1837.1, -304.64, 1.95, wY);
+  // Reserved gap in the station's parked auto row, forecourtAt(-35.5, AUTO_BAY_U).
+  const autoStand = pt(-1837.263, -315.877, 1.95, wY);
 
   const montageShots = [
     {
@@ -142,7 +145,8 @@ export function storyPlaces(world) {
     },
     {
       label: 'Boring Canal · Bailey Road',
-      path: AUTO_ROUTE.slice(51, 57),
+      // Stay on the straight canal stretch. The earlier eased bend cut across a grass verge.
+      path: AUTO_ROUTE.slice(53, 56),
       pose: (v) => [v.x - 8.0, v.y + 2.5, v.z + 6.5],
       lookOffset: [0, 1.0, 0],
     },
@@ -154,7 +158,8 @@ export function storyPlaces(world) {
     },
     {
       label: 'Digha · Arriving',
-      path: AUTO_ROUTE.slice(148),
+      // Start on the residential lane below the ramp, clear of the stacked road.
+      path: AUTO_ROUTE.slice(149),
       pose: (v) => [v.x + 6.0, v.y + 2.3, v.z + 7.0],
       lookOffset: [0, 0.9, 0],
     },
@@ -182,6 +187,17 @@ export function storyPlaces(world) {
 
   // Marine Drive chai stall at Digha promenade (s = 750)
   const parkX = 3586.73, parkZ = -4795.72;
+  // Sample between sparse marks so deck selection follows the ramp up
+  // from the local road instead of staying on the ground beneath it.
+  let roadY = mamaHouse.autoDrop.y;
+  const bulletGuide = BULLET_ROUTE.map(([x, z], i) => {
+    const [prevX, prevZ] = BULLET_ROUTE[Math.max(0, i - 1)];
+    const steps = Math.ceil(Math.hypot(x - prevX, z - prevZ) / 3);
+    for (let j = 1; j <= steps; j++) {
+      roadY = dY(prevX + (x - prevX) * j / steps, prevZ + (z - prevZ) * j / steps, roadY);
+    }
+    return { x, z, y: roadY };
+  });
   const parkY = dY(parkX, parkZ, 0.02);
   const stallX = 3595.07, stallZ = -4794.08;
   const stallY = gY(stallX, stallZ, parkY + 0.2);
@@ -207,6 +223,7 @@ export function storyPlaces(world) {
     village,
     mamaHouse,
     bulletRoute: BULLET_ROUTE,
+    bulletGuide,
     chaiStall,
   };
 }

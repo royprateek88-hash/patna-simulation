@@ -177,7 +177,7 @@ export async function buildMamaHouse(game, place = {}) {
 
   const mk = (lx, ly, lz, lyaw = 0) => ({ x: f.wx(lx, lz), y: cy + ly, z: f.wz(lx, lz), yaw: yaw + lyaw });
   const anchors = {
-    autoDrop: mk(0.2, 0.04, 10.8, PI),
+    autoDrop: mk(0.2, 0.04, 10.8, PI / 2),
     cigaretteSpot: mk(2.1, 0.05, 8.9, PI + 0.4),
     gate: mk(0.0, 0.08, 7.6, PI),
     gateInside: mk(0.0, 0.08, 6.1, 0),
@@ -192,8 +192,8 @@ export async function buildMamaHouse(game, place = {}) {
     bulletPark: mk(-3.0, 0.08, 5.0, 0.45),
     camStreet: mk(4.4, 1.65, 13.4, -0.5),
     camGate: mk(2.8, 1.65, 10.2, -0.45),
-    camStairs: mk(8.5, 2.2, 6.8, -0.8),
-    camHug: mk(2.4, 1.48, 7.2, -0.7),
+    camStairs: mk(2.1, 2.2, 5.8, -0.8),
+    camHug: mk(2.4, 1.48, 5.9, -0.7),
   };
 
   game?.scene?.add(group);

@@ -31,8 +31,7 @@ function snap(grid, p, start) {
 }
 
 function trace(nav, start, plan) {
-  const points = [],
-    turns = [];
+  const points = [];
   let { path, s } = start,
     length = 0;
   function add(p) {
@@ -54,6 +53,11 @@ function trace(nav, start, plan) {
     s = edge.to;
   }
   leg(plan.goal);
+  return directions(points, length);
+}
+
+function directions(points, length) {
+  const turns = [];
   // Include bends baked into continuous lanes. Keep the strongest cue per corner.
   for (let i = 1; i < points.length - 1; i++) {
     const { at } = points[i];
@@ -77,7 +81,9 @@ function trace(nav, start, plan) {
 function follow(r, p) {
   const { points, index } = r;
   let best = 18 ** 2;
-  for (let i = Math.max(0, index - 8); i < Math.min(points.length - 1, index + 32); i++) {
+  // Reacquire anywhere after a detour, then track locally across parallel carriageways.
+  const ahead = r.authored ? (r.head ? 5 : points.length) : 32;
+  for (let i = Math.max(0, index - 8); i < Math.min(points.length - 1, index + ahead); i++) {
     const a = points[i],
       b = points[i + 1],
       dx = b.x - a.x,
@@ -110,6 +116,20 @@ export function createGuide(police, living) {
     origin = { x: p.x, y: p.y, z: p.z };
     lastPin = pin;
     route = null;
+    // Keep the authored ride on its carriageway, even where patrol routes
+    // stop at the ramp. Rejoin normal navigation if the player leaves it.
+    if (pin.via?.length > 1) {
+      let length = 0;
+      const points = pin.via.map(({ x, z, y }, i, path) => {
+        if (i) length += Math.hypot(x - path[i - 1].x, z - path[i - 1].z);
+        const next = path[i + 1] || path[i];
+        return { x, z, y, at: length, yaw: Math.atan2(next.x - x, next.z - z) };
+      });
+      points.at(-1).yaw = points.at(-2).yaw;
+      const ride = directions(points, length);
+      ride.authored = true;
+      if (follow(ride, p)) return (route = ride);
+    }
     police.indexRoutes(Infinity);
     nav ??= new Navigation(police.traffic);
     const starts = snap(police.grid, p, true),

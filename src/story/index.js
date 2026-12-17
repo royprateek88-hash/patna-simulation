@@ -133,6 +133,8 @@ export function createStory(game) {
     get active() { return mode !== 'idle'; },
     // the story draws the camera and owns input (a cutscene); false while the player has control
     get drawsCamera() { return mode === 'cutscene'; },
+    // Keep the last rendered image under the fade while the next set loads.
+    get betweenShots() { return mode === 'cutscene' && !director.current; },
     get locksInput() { return mode === 'cutscene'; },
     get focus() { return mode === 'cutscene' && director.current ? director.focus : null; },
     get blocksVehicles() { return mode === 'playable' && !playState?.vehicles; },
@@ -208,6 +210,11 @@ export function createStory(game) {
     // A shot may reference anchors on the outgoing set while the next module loads.
     director.clear();
     director.adopt();
+    // Named gaze targets and coach seats belong to this set, including during async loading.
+    for (const actor of actors.values()) {
+      if (typeof actor.look === 'string') actor.lookAt(null);
+      if (actor.seated && !actor.seated.vehicle) actor.leaveSeat();
+    }
     if (set) { try { set.dispose(); } catch (error) { console.warn('[story] set dispose', error); } }
     set = null; setName = null;
     if (!name) return;
@@ -260,7 +267,10 @@ export function createStory(game) {
 
   // ------------------------------------------------------------------ control hand-over
   function enterCutscene() {
-    if (mode !== 'cutscene') director.adopt();
+    if (mode !== 'cutscene') {
+      director.clear();
+      director.adopt();
+    }
     mode = 'cutscene';
     game.cutscene?.(true);
     ui.letterbox?.(true);
@@ -308,7 +318,9 @@ export function createStory(game) {
     const goalPoint = goal ? resolvePoint(story, goal) : null;
     marker ||= objectiveMarker(scene);
     marker.set(goalPoint, goal?.radius ?? radius, (x, z) => story.groundAt(x, z));
-    if (goalPoint) game.fullmap?.setWaypoint?.(goalPoint.x, goalPoint.z, true);
+    if (goalPoint) game.fullmap?.setWaypoint?.(goalPoint.x, goalPoint.z, true, false, {
+      story: true, walking: kind === 'foot', via: opts.route,
+    });
     const api = {
       story, ctx: own.ctx, vehicle: ride,
       get walker() { return game.walker; }, get car() { return game.car; },
@@ -349,7 +361,7 @@ export function createStory(game) {
     const ctx = {
       get set() { return set; }, get places() { return places; }, get ui() { return ui; }, get audio() { return audio; },
       get clock() { return clock; }, get instant() { return own.instant; }, get skipped() { return own.dead; },
-      world, game, camera, story, scene: def, reducedMotion,
+      world, game, camera, story, actors, vehicles, scene: def, reducedMotion,
       actor, vehicle,
       dismiss(id) { actors.get(id)?.dispose(); },
       prop: (name) => story.makeProp(name),
@@ -463,13 +475,15 @@ export function createStory(game) {
     if (env) savedEnv = { mode: env.mode, custom: { ...env.custom } };
     if (game.post) { userLens = game.post.lens; }
     const everyone = [...new Set(script.scenes.flatMap((s) => s.cast ?? []))];
-    if (modules.cast?.loadCast && everyone.length) modules.cast.loadCast(everyone).catch((error) => console.warn('[story] cast', error));
+    const castReady = modules.cast?.loadCast(everyone).catch(error => console.warn('[story] cast', error));
     if (game.mode === 'car') game.toFoot(null);
     director.adopt();
     enterCutscene();
     const from = options.resume ?? options.from;
     let start = typeof from === 'number' ? from : Math.max(0, script.scenes.findIndex((s) => s.id === from));
     if (start >= script.scenes.length) start = 0;
+    // Earlier end hooks spawn seated actors too. Don't cache fallback bodies while their models load.
+    if (start > 0) await castReady;
     // resuming: earlier scenes' end states are applied instantly, so the world is as if they had played
     for (let i = 0; i < start; i++) await endScene(script.scenes[i], true);
     if (start > 0) { await ui.fade?.('black', 0); revealPending = true; }
@@ -536,8 +550,8 @@ export function createStory(game) {
     if (mode === 'cutscene' && director.stalled > .2 && !stallCovered) { stallCovered = true; ui.fade?.('black', .2); }
     else if (stallCovered && !director.stalled) { stallCovered = false; ui.fade?.('clear', .35); }
     for (const v of vehicles.values()) v.update(dt);
-    for (const a of actors.values()) if (!a.hidden) a.update(dt);
     set?.update?.(dt, clock);
+    for (const a of actors.values()) if (!a.hidden) a.update(dt);
     marker?.update(clock);
     if (playState?.check) playState.check();
     const post = game.post;

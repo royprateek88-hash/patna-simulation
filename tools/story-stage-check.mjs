@@ -19,9 +19,11 @@ try {
       if (!s.active) return null;
       const state = [scene, s.mode, g.mode].join('/');
       if (s.mode === 'playable') {
+        if (!g.fullmap.waypoint?.mission) throw Error('No story pin before first map open');
+        if (g.mode === 'car' && !g.fullmap.route?.authored) throw Error('Missing Digha route');
         const p = scene === 'walkToAuto' ? s.places.autoStand :
           g.mode === 'car' ? s.places.chaiStall.park : s.places.chaiStall.counter;
-        Object.assign(g.mode === 'car' ? g.car : g.walker, { x: p.x, z: p.z, speed: 0, vx: 0, vz: 0 });
+        Object.assign(g.mode === 'car' ? g.car : g.walker, { x: p.x, y: p.y, z: p.z, speed: 0, vx: 0, vz: 0 });
         __press('KeyF');
       } else if (s.mode === 'cutscene') {
         if (s.current?.skippable === false) s.ui.advance();

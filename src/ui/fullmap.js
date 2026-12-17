@@ -726,15 +726,17 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
 
   // ------------------------------------------------------------ waypoint
   let beam = null;
-  function setWaypoint(x, z, mission = false, repair = false) {
-    if (!D) return;
+  function setWaypoint(x, z, mission = false, repair = false, { via, walking, story } = {}) {
+    // In the real city, pins use world coordinates even before the first map open.
+    if (!real && !D) return;
     const gp = toGame(x, z);
-    M.waypoint = { x, z, gx: gp.x, gz: gp.z, mission, repair };
+    M.waypoint = { x, z, gx: gp.x, gz: gp.z, mission, repair, via, walking, story };
     dirty = true; updateHud(); syncBeam();
   }
   function clearWaypoint() { M.waypoint = null; M.route = null; dirty = true; updateHud(); syncBeam(); }
   function syncBeam() {
-    if (!M.waypoint) { if (beam) beam.visible = false; return; }
+    // Story objectives already draw their own height-aware marker in the world.
+    if (!M.waypoint || M.waypoint.story) { if (beam) beam.visible = false; return; }
     if (!beam) {
       beam = new THREE.Group(); beam.name = 'waypoint';
       const mat = new THREE.MeshBasicMaterial({ color: PAL.wp, transparent: true, opacity: .32, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
@@ -749,7 +751,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     beam.position.set(M.waypoint.gx, y, M.waypoint.gz); beam.visible = true;
   }
   function updateHud() {
-    if (!M.waypoint || !D) { wpEl.classList.add('hidden'); root.querySelector('.fm-wp').textContent = ''; return; }
+    if (!M.waypoint || (!real && !D)) { wpEl.classList.add('hidden'); root.querySelector('.fm-wp').textContent = ''; return; }
     const p = player(), d = Math.hypot(M.waypoint.x - p.x, M.waypoint.z - p.z);
     const repair = M.waypoint.repair;
     const arrived = repair ? inRepairBay(getFocus(), garage) : d < 25;
@@ -758,13 +760,14 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       clearWaypoint();
       return;
     }
-    const r = M.route = guide?.(getFocus(), M.waypoint) ?? null;
+    const walking = M.waypoint.walking;
+    const r = M.route = walking ? null : guide?.(getFocus(), M.waypoint) ?? null;
     const turn = r?.next;
     const total = fmtDist(r && r.remaining > 8 ? r.remaining : d);
     const offset = r && Math.hypot(r.points.at(-1).x - M.waypoint.x, r.points.at(-1).z - M.waypoint.z);
     const type = M.waypoint.mission ? 'MISSION' : repair ? 'AUTO REPAIR' : 'WAYPOINT';
     const info = !r || r.remaining <= 8 ? 'DIRECT' : offset > 25 ? 'TO ROAD END' : 'BY ROAD';
-    const cue = r?.remaining <= 8 ? 'Follow pin' : turn ? turn.label + ' · ' + (turn.at - r.head.at < 8 ? 'Now' : fmtDist(turn.at - r.head.at))
+    const cue = walking ? 'Walk to marker' : r?.remaining <= 8 ? 'Follow pin' : turn ? turn.label + ' · ' + (turn.at - r.head.at < 8 ? 'Now' : fmtDist(turn.at - r.head.at))
       : r ? '↑ Continue' : 'No road route';
     const html = '<small>' + type + ' · ' + info + ' ' + total + '</small>' + cue;
     wpEl.classList.remove('hidden');
@@ -871,7 +874,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
 
   // Minimap pin + HUD distance + beam (called at the minimap rate with the minimap's transform inputs).
   M.hudTick = (mg, S, px, pz, heading) => {
-    if (!M.waypoint || !D) return;
+    if (!M.waypoint || (!real && !D)) return;
     updateHud(); if (!M.waypoint) return;
     const sc = 0.6, lx = -(M.waypoint.gx - px) * sc, ly = -(M.waypoint.gz - pz) * sc;
     if (M.route) {

@@ -86,6 +86,10 @@ export function createDirector(story) {
       shake: calm ? 0 : spec.shake ?? 0, roll: calm ? 0 : spec.roll ?? 0, dof: spec.dof ?? 0, wait: 0, ticks: 0,
     };
     const anchor = spec.anchor === 'set' ? story.set : spec.anchor;
+    // A camera bolted to a moving coach must track in the same reference
+    // frame. World-space easing at 16 m/s used to aim two seats behind.
+    s.attached = !!(anchor?.frame || spec.follow);
+    if (s.attached) s.blend = 0;
     if (spec.pose) s.pose = curve(spec.pose, anchor);
     if (spec.look && !(spec.look.isActor || spec.look.isStoryVehicle)) s.look = curve(spec.look, anchor);
     else s.target = spec.look ?? spec.follow ?? null;
@@ -150,7 +154,7 @@ export function createDirector(story) {
       if (!s) return false;
       const t = Math.max(0, Math.min(s.duration, s.local - (1 - alpha) * story.tick * (s.local < s.duration ? 1 : 0)));
       const u = pose(s, t, eye, aim);
-      if (s.target) {
+      if (s.target && !s.attached) {
         // a followed subject is tracked with a little lag, like an operator would
         if (!s.smoothed) { smoothAim.copy(aim); s.smoothed = true; }
         smoothAim.lerp(aim, 1 - Math.exp(-(calm ? 4 : 7) * dt));

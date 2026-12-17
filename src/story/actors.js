@@ -5,6 +5,7 @@
 // Poses advance on the fixed 60 Hz story tick; present(alpha) blends the drawn pose between the last two ticks.
 import * as THREE from 'three';
 import { A, VARIANTS, occupants } from '../core/assets.js';
+import { reach } from '../people/rig.js';
 import { Avatar } from '../people/people.js';
 import { PlayerVehicle } from '../gameplay/player.js';
 import { vehicleType } from '../vehicles/catalog.js';
@@ -206,10 +207,17 @@ export class Actor {
       const seat = target.seatFor(seatName);
       target.occupy(seatName, this);
       this.seated = { vehicle: target, name: seatName, local: new THREE.Vector3(seat.x, seat.y, seat.z), parent: target.pv.body };
+      if (seat.scale && !this.body.fallback) {
+        this.seated.originalScale = this.group.scale.clone();
+        this.group.scale.multiplyScalar(seat.scale);
+      }
       this.play(clip ?? seat.clip);
     } else {
       // a set seat: the anchor marks where the hips rest; the actor rides the set's group (moving coach)
-      const a = resolvePoint(this.story, typeof seatName === 'string' ? seatName : seatName);
+      const a = resolvePoint(this.story, seatName);
+      // Coach anchors start on the floor. Seat height measures the cushion, not the hip joint.
+      const seatY = target.anchors?.[seatName]?.seatY;
+      if (Number.isFinite(seatY)) a.y += seatY + .10;
       const parent = target.group || target;
       parent.updateMatrixWorld(true);
       const local = parent.worldToLocal(new THREE.Vector3(a.x, a.y, a.z));
@@ -242,6 +250,7 @@ export class Actor {
   leaveSeat() {
     const s = this.seated;
     if (!s) return;
+    if (s.originalScale) this.group.scale.copy(s.originalScale);
     s.vehicle?.vacate(this);
     this.seated = null;
     if (this.group.parent !== this.story.scene) this.story.scene.add(this.group);
@@ -322,6 +331,28 @@ export class Actor {
       }
     }
     this.group.updateMatrixWorld(true);
+    if (this.body.avatar && s.vehicle?.type === 'auto') {
+      // The bench clip hangs the passenger's shoes below the auto floor.
+      // Solve in cabin space so knees face forward through turns.
+      for (let i = 0; i < 2; i++) {
+        const { thigh, shin, ankle } = this.body.avatar.feet[i];
+        const side = i ? -1 : 1;
+        const foot = v1.set(s.local.x + side * .1, .47, s.local.z + .36).applyMatrix4(s.parent.matrixWorld);
+        const knee = v2.set(side * .12, .18, 1).transformDirection(s.parent.matrixWorld);
+        reach(thigh, shin, ankle, foot, knee, 1);
+        this.body.avatar.restFoot(i, s.parent);
+      }
+    }
+    if (!this.body.fallback && s.vehicle?.type === 'bike') {
+      // The cast's static riding clip provides only the base pose.
+      if (s.name === 'driver' && s.vehicle.pv.bikeFit) this.body.avatar?.bikeContacts(s.vehicle.pv);
+      if (s.name === 'pillion') {
+        const driver = s.vehicle.occupants.get('driver');
+        const left = driver?.body.bone('LeftArm'), right = driver?.body.bone('RightArm');
+        if (left) this.body.avatar?.handTo('Left', left.getWorldPosition(v2));
+        if (right) this.body.avatar?.handTo('Right', right.getWorldPosition(v2));
+      }
+    }
     this.group.getWorldPosition(v1);
     this.x = v1.x; this.y = v1.y; this.z = v1.z;
     this.aimHead(dt);
@@ -446,10 +477,11 @@ export class StoryVehicle {
       seats.pillion = { x: 0, y: d.y + .07, z: d.z - .52, clip: 'ride' };
       seats.rear = seats.pillion;
     } else if (this.type === 'auto') {
-      const [driver] = occupants(this.variant, 'auto', this.dims, 1, true);
-      seats.driver = { x: driver.x, y: driver.y, z: driver.z, clip: 'sitIdle' };
-      seats.passenger = { x: .2, y: .79, z: -.5, clip: 'sitIdle' };
-      seats.passenger2 = { x: -.22, y: .79, z: -.52, clip: 'sitIdle' };
+      // Use the same roof clearance and hip anchors as occupied street autos.
+      const [driver, left, right] = occupants(this.variant, 'auto', this.dims, 3, true);
+      seats.driver = { ...driver, clip: 'sitIdle' };
+      seats.passenger = { ...left, clip: 'sitIdle' };
+      seats.passenger2 = { ...right, clip: 'sitIdle' };
       seats.rear = seats.passenger;
     } else {
       const [driver, passenger, rearRight, rearLeft] = occupants(this.variant, this.type, this.dims, 2, true);
@@ -530,7 +562,7 @@ export class StoryVehicle {
     let travel = 0, yawRate = 0;
     if (r) {
       const left = r.route.length - r.d;
-      let want = r.stop ? Math.min(r.cruise, Math.sqrt(2 * r.brake * Math.max(0, left - .3))) : r.cruise;
+      let want = r.stop ? Math.min(r.cruise, Math.sqrt(2 * r.brake * Math.max(0, left))) : r.cruise;
       if (r.follow) want = Math.min(want, this.trafficCap(dt));
       pv.speed = want > pv.speed ? Math.min(want, pv.speed + r.accel * dt) : Math.max(want, pv.speed - r.brake * 1.6 * dt);
       travel = pv.speed * dt;

@@ -40,7 +40,7 @@ body.story-cine #hud, body.story-cine #touch, body.story-cine #storyBadge { visi
 
 /* ---------------------------------------------------------------- memory grade */
 .st-memory { position: absolute; inset: 0; opacity: 0; transition: opacity 1.4s ease }
-.st-memory[data-on] { opacity: 1 }
+.st-memory[data-on] { opacity: .3 }
 .st-memory i { position: absolute; inset: 0 }
 .st-memory .tint { background: #8a5a2b; mix-blend-mode: color; opacity: .5 }
 .st-memory .warm { background: linear-gradient(180deg, #ffd9a0 0%, #f2b36b 55%, #b9763d 100%); mix-blend-mode: soft-light; opacity: .7 }
@@ -51,7 +51,7 @@ body.story-cine #hud, body.story-cine #touch, body.story-cine #storyBadge { visi
     radial-gradient(closest-side at 92% 88%, #ffd08a55, transparent);
   mix-blend-mode: screen; opacity: .55;
 }
-.st-memory .grain { inset: -50%; background-image: var(--st-grain); background-size: 160px; mix-blend-mode: overlay; opacity: .22 }
+.st-memory .grain { inset: -50%; background-image: var(--st-grain); background-size: 160px; mix-blend-mode: overlay; opacity: .12 }
 .st-memory .vig { background: radial-gradient(ellipse 78% 72% at 50% 48%, transparent 46%, #1d1006a6 82%, #0d0602e6 100%) }
 @media (prefers-reduced-motion: no-preference) {
   .st-memory[data-on] .grain { animation: st-grain .5s steps(5) infinite }
