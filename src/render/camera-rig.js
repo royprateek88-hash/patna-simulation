@@ -186,7 +186,7 @@ export function createCameraRig({
     if (first) {
       // The Thar and Roxx have a modelled cabin: sit the eye at the driver's seat behind the wheel.
       const cabin = mode === 'car' && (car.variant === 'Thar' || car.variant === 'Roxx');
-      const eye = mode === 'car' && car.interior && FORTUNER_CABIN.eye; // the player's Fortuner: driver's eye behind its wheel
+      const eye = mode === 'car' && car.interior && (car.interior.eye ?? FORTUNER_CABIN.eye);
       const heading = tgt.yaw,
         ahead = eye
           ? eye.ahead

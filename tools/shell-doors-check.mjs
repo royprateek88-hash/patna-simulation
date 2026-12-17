@@ -21,7 +21,8 @@ try {
   );
   await page.waitForFunction(() => window.__step, null, { timeout: 120000 });
   const results = await page.evaluate(async () => {
-    const { loadHi } = await import('/src/core/assets.js');
+    const T = await import('three');
+    const { A, loadHi } = await import('/src/core/assets.js');
     const g = __game,
       pose = { x: g.car.x, y: g.car.y, z: g.car.z, yaw: g.car.yaw };
     const { shellDoorProfile } = await import('/src/vehicles/shell-doors.js');
@@ -43,6 +44,66 @@ try {
       const car = testCareer.replace(id, pose);
       const row = { id, hi: car.detailed, doors: car.doors.size, cycles: 0, hidden: 0 };
       rows.push(row);
+      if (i < 7) {
+        const asset = A.veh[id];
+        if (
+          !asset.clearCabin ||
+          asset.exteriorOnly ||
+          !car.interior?.eye ||
+          !car.steerWheel ||
+          !car.model.getObjectByName('int_screen') ||
+          !car.model.getObjectByName('int_cluster')
+        )
+          throw Error(id + ' missing dashboard, wheel or cockpit');
+        if (
+          !asset.parts.some((part) => part.mat.transparent && part.mat.alphaMap) ||
+          !asset.parts.some((part) => part.mat.alphaMap && !part.mat.transparent && part.mat.alphaTest)
+        )
+          throw Error(id + ' traffic missing glazing or opaque shell mask');
+        // Sample the actual UV at eye height on all four faces. A moving
+        // transparent layer over an opaque window must fail this test.
+        const shell = asset.node.clone();
+        shell.position.set(0, 0, 0);
+        shell.rotation.set(0, 0, 0);
+        shell.scale.setScalar(1);
+        shell.updateMatrixWorld(true);
+        const { belt, roof } = shellDoorProfile(id);
+        for (const [x, z] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ]) {
+          const ray = new T.Raycaster(
+            new T.Vector3(x * 4, (belt + roof) * 0.5, x ? 0.18 : z * 4),
+            new T.Vector3(-x, 0, -z)
+          );
+          const hits = ray
+            .intersectObject(shell, true)
+            .filter((hit) => hit.distance < 4 && hit.object.material.alphaMap);
+          const samples = hits.map((hit) => {
+            const mask = hit.object.material.alphaMap;
+            const uv = mask.transformUv(hit.uv.clone());
+            const { width, height } = mask.image;
+            return [
+              hit.object.material.transparent,
+              mask.image.getContext('2d').getImageData(Math.floor(uv.x * width), Math.floor(uv.y * height), 1, 1)
+                .data[1],
+            ];
+          });
+          if (
+            !samples.some(([transparent, value]) => transparent && value > 128) ||
+            !samples.some(([transparent, value]) => !transparent && value < 128)
+          )
+            throw Error(id + ' opaque window ' + [x, z] + ' ' + JSON.stringify(samples));
+        }
+        g.camS.mode = 5;
+        testCareer.updateCamera(1 / 60);
+        window.__step(1 / 60, [], true);
+        if (g.camS.mode !== 5) throw Error(id + ' first person camera blocked');
+        g.camS.mode = 0;
+        testCareer.updateCamera(1 / 60);
+      }
       const access = g.interactions.access;
       for (const side of [-1, 1]) {
         g.interactions.access = function (v, s, ...args) {
@@ -57,6 +118,7 @@ try {
         pivot.updateMatrixWorld(true);
         pivot.traverse((m) => {
           if (!m.isMesh || !m.name.startsWith('door_')) return;
+          if (i < 7 && !(m.material.transparent && m.material.alphaMap && !m.material.depthWrite)) return;
           const point = pivot.position.clone(),
             pos = m.geometry.attributes.position;
           for (let i = 0; i < pos.count; i++) {

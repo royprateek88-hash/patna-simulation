@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from '../../lib/addons/BufferGeometryUtils.js';
 
-// Procedural cabin for the player's Toyota Fortuner. The David_Holiday GLB is a shell: floor, roof,
+// Shared dashboard and seat kit. The original Fortuner GLB is a shell: floor, roof,
 // pillars and glass, nothing inside. This builds a dashboard (instrument cluster, centre screen, vents),
 // a steering wheel the driver's hands hold, dual-tone leather seats for all three rows, door trims, the
-// console with the automatic shifter, headliner, visors and the rear-view mirror. Only the player's own
-// Fortuner gets it (about 16 draw calls); traffic Fortuners keep the shell.
+// console with the automatic shifter, visors and mirror. The seven atlas cars fit this kit
+// to the shell and driver, with a single merged low-detail cabin in the traffic batch.
 //
 // Vehicle space = GLB space: x left (driver sits at -x, right-hand drive), y up from the road, z forward.
 // Measured from the shell: floor y 0.50, roof lining y 1.73-1.79, windscreen foot (z 1.10, y 1.22),
@@ -290,26 +290,70 @@ function steeringWheel(m) {
   hub.push(rbox(.13, .03, .018, .009).translate(-R * .55, -.012, -.004));
   hub.push(rbox(.13, .03, .018, .009).translate(R * .55, -.012, -.004));
   hub.push(rbox(.035, .10, .018, .009).translate(0, -R * .62, -.004));
-  const badge = new THREE.TorusGeometry(.022, .004, 6, 20).scale(1.35, 1, 1).translate(0, .005, -.043);
+
   const orient = (g) => g.rotateX(W.tilt).translate(...W.center);
   const mk = (g, mat, name) => { const o = new THREE.Mesh(orient(clean(g)), mat); o.name = name; return o; };
-  return [mk(rim, m.black, 'int_wheel_rim'), mk(mergeGeometries(hub.map(clean)), m.trim, 'int_wheel_hub'), mk(badge, m.silver, 'int_wheel_badge')];
+  return [mk(rim, m.black, 'int_wheel_rim'), mk(mergeGeometries(hub.map(clean)), m.trim, 'int_wheel_hub')];
+}
+
+const fabrics = new Map();
+function upholstery(base, id) {
+  if (fabrics.has(id)) return fabrics.get(id);
+  const tone = {
+    Hatchback_01: 0xa8a6a1, Hatchback_02: 0x70665a, EV_01: 0xd7d5c9, EV_02: 0x486375,
+    SUV_04: 0x625550, Luxury_01: 0x935735, Luxury_02: 0xb8a182,
+  }[id];
+  const set = { ...base, beige: base.beige.clone(), beigePlain: base.beigePlain.clone() };
+  // Reuse the stitched leather textures, balancing out the tan base dye.
+  for (const mat of [set.beige, set.beigePlain]) mat.color.set(tone).multiply(new THREE.Color(2.37, 3.32, 5.7));
+  fabrics.set(id, set);
+  return set;
 }
 
 export class CarInterior {
-  constructor(src) {
-    const m = materials(), b = new Batch(), C = FORTUNER_CABIN;
+  constructor(src, fit = null) {
+    const base = materials(), b = new Batch(), C = FORTUNER_CABIN;
+    const m = fit ? upholstery(base, fit.id) : base;
     this.group = new THREE.Group(); this.group.name = 'interior';
     dashboard(b, m);
     console_(b, m);
-    cabinLining(b, m);
-    // seats: front buckets, 60:40 middle bench, folding third row
-    seat(b, m, C.driverHip[0], C.driverHip[2] + .12, .80, .53);
-    seat(b, m, C.passengerHip[0], C.passengerHip[2] + .12, .80, .53);
-    bench(b, m, C.rear + .12, .78, 1.34, 3, { recline: .30, backH: .60 });
-    bench(b, m, C.third + .12, .72, 1.12, 2, { recline: .34, backH: .50 });
-    // rear door trims (fixed to the body)
-    for (const s of [-1, 1]) doorTrim(b, m, s * .80, -1.13, -.24, true);
+    if (fit) {
+      const { shell, hip, length, short } = fit;
+      // Fit the dashboard to the bottom of the windscreen, independently
+      // of the seat cushion. Low saloons sit much lower than the tall EVs.
+      const sx = shell.body * 1.13, sy = (shell.belt - shell.sill) / .72;
+      const sz = (shell.front - hip.z) / 1.1;
+      this.group.scale.set(sx, sy, sz);
+      this.group.position.set(0, shell.belt - 1.235 * sy, hip.z + .08 * sz);
+      this.eye = { side: hip.x, height: Math.min(shell.roof - .17, shell.belt + (fit.id === 'EV_02' ? .34 : .25)), ahead: hip.z - .05 };
+      const top = (hip.y - .08 - this.group.position.y) / sy;
+      const backH = Math.min(.6, (shell.roof - hip.y - .24) / sy);
+      const rear = (-length * .235 - this.group.position.z) / sz;
+      for (const side of [-1, 1]) {
+        seat(b, m, side * Math.abs(hip.x) / sx, .04, top, .50, { backH, pedestal:false });
+        b.add(m.trim,place(rbox(.32,.10,.35,.02),side * Math.abs(hip.x) / sx,top-.19,.04));
+        b.add(m.lining,place(rbox(.35,.02,.13,.008),side*.31,(shell.roof-.075-this.group.position.y)/sy,.03));
+      }
+      const aft = short ? -.57 : Math.max(rear-.24,-length*.36/sz);
+      if (!short) for (const side of [-1,1]) {
+        seat(b,m,side*.30,rear+.10,top-.03,.59,{pedestal:false,backH:backH*.76,recline:.13});
+      }
+      b.add(m.carpet,place(new THREE.BoxGeometry(1.40,.03,1.09-aft),0,.45,(1.09+aft)/2));
+      b.add(m.trim,place(rbox(1.32,.36,.065,.02),0,.63,aft));
+      const mirrorY = (shell.roof-.14-this.group.position.y)/sy;
+      b.add(m.trim,place(new THREE.CylinderGeometry(.009,.009,.12,8),0,mirrorY+.06,.23));
+      b.add(m.trim,place(rbox(.25,.075,.034,.012),0,mirrorY,.23));
+      b.add(m.mirror,place(new THREE.PlaneGeometry(.23,.056).rotateY(Math.PI),0,mirrorY,.212));
+    } else {
+      cabinLining(b, m);
+      // seats: front buckets, 60:40 middle bench, folding third row
+      seat(b, m, C.driverHip[0], C.driverHip[2] + .12, .80, .53);
+      seat(b, m, C.passengerHip[0], C.passengerHip[2] + .12, .80, .53);
+      bench(b, m, C.rear + .12, .78, 1.34, 3, { recline: .30, backH: .60 });
+      bench(b, m, C.third + .12, .72, 1.12, 2, { recline: .34, backH: .50 });
+      // rear door trims (fixed to the body)
+      for (const s of [-1, 1]) doorTrim(b, m, s * .80, -1.13, -.24, true);
+    }
     this.group.add(...b.meshes('int_cabin'));
     // instrument displays
     const cl = new THREE.Mesh(new THREE.PlaneGeometry(.32, .12), m.cluster);
@@ -324,7 +368,8 @@ export class CarInterior {
       const n = new THREE.Mesh(new THREE.PlaneGeometry(.003, .042).translate(0, .017, 0).rotateY(Math.PI), m.needle); p.add(n);
       return p;
     });
-    this.group.add(...steeringWheel(m));
+    this.wheelMeshes = steeringWheel(m);
+    this.group.add(...this.wheelMeshes);
     for (const o of this.group.children) { o.castShadow = false; o.receiveShadow = false; }
     src.add(this.group);
     // front door trims ride on the door pivots so they swing open with the doors
@@ -333,7 +378,13 @@ export class CarInterior {
       const pivot = src.getObjectByName('front_door_' + name);
       if (!pivot) continue;
       const db = new Batch();
-      doorTrim(db, m, s * .733, -.12, .72, false);
+      if (fit) {
+        const {body, rear, front, belt, sill} = fit.shell;
+        doorTrim(db, m, s * (body-.116), rear+.04, front-.04, false);
+        for (const parts of db.parts.values()) for (const g of parts) {
+          g.translate(0,-.57,0).scale(1,(belt-sill-.06)/.63,1).translate(0,sill+.03,0);
+        }
+      } else doorTrim(db, m, s * .733, -.12, .72, false);
       src.updateMatrixWorld(true);
       const toDoor = pivot.matrixWorld.clone().invert().multiply(src.matrixWorld);
       for (const mesh of db.meshes('int_door_' + name)) { mesh.geometry.applyMatrix4(toDoor); pivot.add(mesh); this.doorMeshes.push(mesh); }
@@ -343,7 +394,7 @@ export class CarInterior {
     this.night = -1;
   }
   dispose() {   // geometry is per car; the materials are shared by every interior
-    for (const root of [this.group, ...this.doorMeshes]) root.traverse((o) => o.geometry?.dispose());
+    for (const root of [this.group, ...this.doorMeshes, ...this.wheelMeshes]) root.traverse((o) => o.geometry?.dispose());
   }
   // speed in m/s; night 0..1 dims the displays to a soft glow
   update(speed, night) {
@@ -364,4 +415,29 @@ export class CarInterior {
 
 export function buildInterior(variant, src) {
   return variant === FORTUNER ? new CarInterior(src) : null;
+}
+
+// Shared instanced cabin for the traffic batch. Keep the window sightlines
+// filled before a takeover without duplicating instruments per distant car.
+const trafficTrim = new THREE.MeshStandardMaterial({color:0x353234,roughness:.78});
+export function trafficCabin(shell, length, short) {
+  const pieces = [];
+  const box = (w,h,l,x,y,z,tilt=0) => pieces.push(new THREE.BoxGeometry(w,h,l).rotateX(tilt).translate(x,y,z));
+  const {body,belt,roof,sill,front} = shell;
+  const hip = roof-.83;
+  const z = -length*.045;
+  const back = short ? z-.32 : -length*.235;
+  box(body*1.65,.05,front-back+.35,0,sill,(front+back-.35)/2);
+  box(body*1.65,.25,.32,0,belt-.14,front-.17);
+  for(const side of [-1,1]) {
+    const x=body*.49*side;
+    box(.43,.54,.115,x,hip+.18,z-.17,-.19);
+    box(.25,.16,.12,x,hip+.55,z-.23);
+    box(.43,.15,.48,x,hip-.13,z+.11);
+    if(!short)box(.23,.14,.10,x,hip+.42,back-.12);
+  }
+  if(!short) box(body*1.5,.54,.14,0,hip+.10,back-.08,-.15);
+  const mesh=new THREE.Mesh(mergeGeometries(pieces),trafficTrim);
+  mesh.name='int_traffic_cabin';
+  return mesh;
 }

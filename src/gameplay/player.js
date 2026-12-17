@@ -8,10 +8,10 @@ import { A, occupants, seatedPerson, HERO, wearHelmet, bikeRider, lampGlowMat, v
 import { Avatar, advanceGait, bakePose } from '../people/people.js';
 import { contactMaterial, vehicleCaster } from '../vehicles/vehicle-shadows.js';
 import { lampKind, movingPart, collectLamps, buildAux, auxLampMat, beamMaterial, beamGeometry } from '../vehicles/vehicle-lamps.js';
-import { rigShellDoors } from '../vehicles/shell-doors.js';
+import { rigShellDoors, shellDoorProfile } from '../vehicles/shell-doors.js';
 import { VehicleDoor } from '../vehicles/door.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
-import { buildInterior } from '../vehicles/car-interior.js';
+import { buildInterior, CarInterior } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
 import { repair, queueDent } from '../vehicles/damage.js';
 import { resolveVehicles, resolvePole, resolveStatic, reportKerb, shellWidth } from '../vehicles/vehicle-contact.js';
@@ -155,7 +155,7 @@ export class PlayerVehicle {
     const detailed = options.detailed !== false && vd.hi;
     this.detailed = Boolean(detailed);
     this.trafficOnly = !!options.traffic;
-    const detailedExterior = vd.exteriorOnly && !this.trafficOnly;
+    const detailedExterior = (vd.exteriorOnly || vd.clearCabin) && !this.trafficOnly;
     this.paint = new Map(); this.paintColor = options.paint || null;
     const wheelSet = new Set(vd.wheels.map((w) => w.node));
     const src = (vd.closeBike?.() || detailed || vd.node).clone(true);
@@ -253,6 +253,13 @@ export class PlayerVehicle {
     if (detailed && !this.trafficOnly) this.interior = buildInterior(variant, src);
     this.hasCabinDoors = (!this.trafficOnly || !!options.patrol) && /^(hatch|sedan|suv|car|bus|truck)$/.test(type);
     if (this.hasCabinDoors) this.shellDoors = rigShellDoors(src, variant);
+    if (vd.clearCabin && this.trafficOnly) src.add(vd.clearCabin.clone());
+    if (vd.clearCabin && !this.trafficOnly) {
+      this.interior = new CarInterior(src, {
+        id: variant, shell: shellDoorProfile(variant), hip: occupants(variant, type, vd, 7, true)[0],
+        length: vd.L, short: variant === 'EV_01',
+      });
+    }
     if (this.shellDoors) src.updateMatrixWorld(true);
     this.steerWheel = steeringPivot(src);
     this.doors = new Map();

@@ -26,10 +26,6 @@ const point = new THREE.Vector3();
 const unit = new THREE.BoxGeometry();
 const trim = new THREE.MeshStandardMaterial({ color: 0x26272a, roughness: 0.84 });
 const chrome = new THREE.MeshStandardMaterial({ color: 0x969997, roughness: 0.32, metalness: 0.7 });
-const wheel = new THREE.TorusGeometry(0.155, 0.017, 8, 32);
-const upholstery = new THREE.MeshStandardMaterial({ color: 0x414145, roughness: 0.96 });
-const inside = new THREE.MeshStandardMaterial({ color: 0x222326, side: THREE.BackSide, roughness: 0.8 });
-
 // Clip only triangles intersecting the outline. Outside fragments stay on
 // the shell. The two halves share identical cut positions, UVs and normals.
 function partition(mesh, d) {
@@ -209,12 +205,6 @@ export function rigShellDoors(root, id) {
       panel.castShadow = !mesh.material.transparent;
       panel.receiveShadow = true;
       pivot.add(panel);
-      if (body < 1) {
-        const lining = panel.clone();
-        lining.material = inside;
-        lining.castShadow = false;
-        pivot.add(lining);
-      }
     }
     const marker = (label, x, y, z) => {
       const node = new THREE.Object3D();
@@ -235,23 +225,6 @@ export function rigShellDoors(root, id) {
     box(pivot, 'release', -side * 0.15, inner, 0.22 - length, 0.055, 0.032, 0.13, chrome);
     box(pivot, 'card', -side * 0.096, (sill + belt) / 2, -length / 2, 0.065, belt - sill - 0.055, length - 0.08);
     box(pivot, 'armrest', -side * 0.139, handle - 0.09, -length * 0.53, 0.064, 0.055, length * 0.52);
-    if (body < 1) {
-      const x = side * body * 0.49;
-      box(root, 'seat', x, sill + 0.092, rear + 0.09, 0.42, 0.145, 0.41, upholstery);
-      box(root, 'backrest', x, sill + 0.34, rear - 0.14, 0.426, 0.5, 0.109, upholstery).rotation.x = -0.13;
-      box(root, 'headrest', x, sill + 0.654, rear - 0.18, 0.24, 0.159, 0.11, upholstery);
-    }
-  }
-  if (body < 1) {
-    box(root, 'floor', 0, sill - 0.015, 0, body * 1.65, 0.045, 1.25);
-    box(root, 'dash', 0, belt - 0.16, front - 0.18, body * 1.76, 0.18, 0.26);
-    box(root, 'console', 0, sill + 0.11, rear + 0.24, 0.17, 0.23, 0.68);
-    const rim = new THREE.Mesh(wheel, trim);
-    rim.name = 'int_wheel_rim';
-    rim.position.set(-body * 0.49, belt - 0.095, front - 0.415);
-    rim.rotation.x = -0.43;
-    root.add(rim);
-    box(root, 'wheel_hub', rim.position.x, rim.position.y, rim.position.z, 0.29, 0.038, 0.04);
   }
   for (const { mesh, split } of parts) {
     if (split.fixed) mesh.geometry = split.fixed;

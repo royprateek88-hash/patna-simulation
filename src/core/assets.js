@@ -1,3 +1,6 @@
+import { trafficCabin } from '../vehicles/car-interior.js';
+import { shellDoorProfile } from '../vehicles/shell-doors.js';
+import { debadge } from '../vehicles/debadge.js';
 import { A } from './asset-registry.js';
 import { loadMotion } from './motion-loader.js';
 import { bikeRider } from './occupants.js';
@@ -20,7 +23,7 @@ import { loadPedestrianCast } from '../pedestrians/cast.js';
 import { loadScanReview } from '../pedestrians/scan-review.js';
 import { waterNormal } from './tex.js';
 import { SCORPIO_S11, Z_BLACK } from '../vehicles/scorpio-s11.js';
-import { printTrafficPlate } from '../vehicles/traffic-car-detail.js';
+import { printTrafficPlate, glazeTrafficCar } from '../vehicles/traffic-car-detail.js';
 import { fitRegistrations, repaintModelPlate } from '../vehicles/plates.js';
 import { loadFacadePBR } from '../render/house-pbr.js';   // rx-houses: PBR facade scans (texture arrays)
 import { initPBRTextures } from '../realmap/pbr-textures.js';
@@ -537,6 +540,7 @@ async function finishHighModel(name, pending) {
       }
     });
     h.updateMatrixWorld(true);
+    debadge(h, name);
     polishCar(h, true);
     fitRegistrations(h, name);
     A.veh[name].hi = h;
@@ -560,12 +564,19 @@ async function loadVehicles(quality, requested) {
     // The bundled Defender is excluded from the playable fleet.
     if (name === 'SUV_03') continue;
     ch.traverse(o => { if (o.isMesh) printTrafficPlate(o.material); });
+    const clearCabin = /^(Hatchback_0[12]|Luxury_0[12]|EV_0[12]|SUV_04)$/.test(name) && glazeTrafficCar(ch);
     A.veh[name] = prepVehicle(ch);
-    // These shells have opaque windows baked into the body texture and no cockpit.
-    A.veh[name].exteriorOnly = /^(EV|Hatchback|Luxury|SUV)_/.test(name);
+    if (clearCabin) {
+      const vehicle = A.veh[name];
+      vehicle.clearCabin = trafficCabin(shellDoorProfile(name), vehicle.L, name === 'EV_01');
+      vehicle.parts.push({ geo: vehicle.clearCabin.geometry, mat: vehicle.clearCabin.material });
+    }
+
+    A.veh[name].exteriorOnly = !clearCabin && /^(EV|Hatchback|Luxury|SUV)_/.test(name);
   }
   carGroups.flat().forEach((g, i) => {
     const node = g.scene.getObjectByName('veh_' + CARS[i]) || g.scene;
+    debadge(node, CARS[i]);
     polishCar(node);
     fitRegistrations(node, CARS[i]);
     A.veh[CARS[i]] = prepVehicle(node, CAR_FIX[CARS[i]]);
