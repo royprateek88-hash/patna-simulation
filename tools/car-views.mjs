@@ -76,7 +76,7 @@ try {
       for (const a of [40, 220]) view(a, 10, 0.84);
       for (const a of [0, 180]) view(a, 0.1, 1.94);
       for (const side of [-1, 1]) {
-        const wheel = car.wheels.find((w) => w.front && w.pivot.position.x * side > 0);
+        const wheel = car.wheels.find((w) => (w.front || car.type === 'auto') && w.pivot.position.x * side > 0);
         view(90 * side, 0, 5.2, wheel.pivot.position);
       }
       for (const d of car.doors.values()) {
@@ -106,7 +106,7 @@ try {
       for (const w of car.wheels) car.chassis.add(w.pivot);
       return c.toDataURL('image/jpeg', 0.96).split(',')[1];
     };
-    return [...vehicleVariants()].filter((id) => vehicleType(id) !== 'bike' && A.veh[id]);
+    return [...new Set([...vehicleVariants(),'Auto','Erick'])].filter((id) => vehicleType(id) !== 'bike' && A.veh[id]);
   });
   for (const id of ids) {
     if (process.env.ONLY && !process.env.ONLY.split(',').includes(id)) continue;

@@ -429,7 +429,7 @@ function upholstery(base, id) {
   if (fabrics.has(id)) return fabrics.get(id);
   const tone = {
     Hatchback_01: 0xa8a6a1, Hatchback_02: 0x70665a, EV_01: 0xd7d5c9, EV_02: 0x486375,
-    SUV_04: 0x625550, Luxury_01: 0x935735, Luxury_02: 0xb8a182,
+    Bolero: 0x817465, SUV_04: 0x625550, Luxury_01: 0x935735, Luxury_02: 0xb8a182,
   }[id];
   const set = { ...base, beige: base.beige.clone(), beigePlain: base.beigePlain.clone() };
   // Reuse the stitched leather textures, balancing out the tan base dye.

@@ -4,7 +4,7 @@ const { browser, context } = await launch({ width: 800, height: 450 });
 try {
   const { page, errors } = await openPage(
     context,
-    '?capture&loc=marine-drive&q=low&traffic=44&mode=custom&hour=15&intro=0',
+    '?capture&start=drive&loc=marine-drive&q=low&traffic=44&mode=custom&hour=15&intro=0',
   );
   await page.waitForFunction(() => window.__game?.world?.streets, null, { timeout: 120000 });
   const fleet = await page.evaluate(async () => {
@@ -21,7 +21,7 @@ try {
       let v;
       try {
         const type =
-          vehicleType(name) ?? Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(name)) ?? 'suv';
+          vehicleType(name) ?? Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(name)) ?? (name.startsWith('Motorbike_') ? 'bike' : 'suv');
         v = new PlayerVehicle(scene, type, name, { detailed: false });
         Object.assign(v, pose);
         v.setDriven(true);
@@ -64,7 +64,7 @@ try {
         v?.dispose();
       }
     }
-    return { tested, errors, starters: picker.options.length };
+    return { tested, errors };
   });
   console.log(JSON.stringify(fleet));
   const resets = await page.evaluate(async () => {
@@ -72,11 +72,11 @@ try {
     const g = __game,
       points = locations(g.world),
       result = [];
-    // A service road off the east bank continues underwater beyond the usual reset radius.
-    const sx = -5451.25,
-      sz = 12535.79;
+    // Start in open water beside the raised east-bank service road.
+    const sx = -5360,
+      sz = 12545;
     Object.assign(g.car, { x: sx, z: sz, y: g.world.terrainAt(sx, sz), yaw: 1.25, vx: 0, vz: 0 });
-    if (g.world.waterDepth(sx, sz, g.car.y) <= 0.4) throw Error('Expected submerged road');
+    if (g.world.waterDepth(sx, sz, g.car.y) <= 0.4) throw Error('Expected open water');
     __press('KeyR');
     __step(1 / 60, [], false);
     if (Math.hypot(g.car.x - sx, g.car.z - sz) > 180 || g.world.waterDepth(g.car.x, g.car.z, g.car.y) > 0.4)

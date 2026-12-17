@@ -361,6 +361,7 @@ export class Dispatch {
               if (u.medical && !e.treated) {
                 e.treated = true;
                 this.events.totals.rescue++;
+                if (e.playerInjured && u.person) this.treatPlayer?.(u.person);
               }
               if (!e.medical || e.treated) {
                 e.phase = 'clearing';

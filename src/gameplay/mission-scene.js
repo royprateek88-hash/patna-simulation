@@ -154,7 +154,8 @@ export function missionScene({ scene, world, traffic, fullmap, police }) {
     if (m.service) {
       traffic.priorityVehicle = i > 0 ? car : null;
       car.body.add(bar);
-      bar.position.set(0, car.dims.H + 0.055, 0);
+      if (m.service === 'ambulance') bar.position.set(0, 2.15, -.32);
+      else bar.position.set(0, car.dims.H + 0.055, 0);
     }
   }
   function update(dt, car, distance, priority) {

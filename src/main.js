@@ -1,3 +1,4 @@
+import { fitAmbulance } from './vehicles/ambulance.js';
 import { engineFire } from './render/engine-fire.js';
 import { engineState, inRepairBay, recordImpact } from './gameplay/vehicle-condition.js';
 import { issuePlate, vehiclePlate } from './vehicles/registration.js';
@@ -505,7 +506,8 @@ function makeStartingCar(variant, service) {
   const type = vehicleType(variant)
     ?? Object.keys(VARIANTS).find(kind => VARIANTS[kind].includes(variant))
     ?? 'suv';
-  const playerCar = new PlayerVehicle(scene, type, variant, { detailed: !quality.low, paint: service === 'police' ? new THREE.Color(0xe3e6e6) : variant === MY_CAR ? Z_BLACK : undefined });
+  const playerCar = new PlayerVehicle(scene, type, variant, { detailed: !quality.low, paint: service === 'police' || service === 'ambulance' ? new THREE.Color(0xe3e6e6) : variant === MY_CAR ? Z_BLACK : undefined });
+  if (service === 'ambulance') fitAmbulance(playerCar);
   return playerCar;
 }
 let car = makeStartingCar(startingCar);
@@ -1020,6 +1022,32 @@ function repairCurrent() {
 function assistEngine() {
   if (engineState(car, t) === 'disabled') car.condition = { health: 15, burnUntil: 0 };
 }
+// Reuse a crash already published by the traffic solver. A single-vehicle
+// collision can request care too, but only from a reachable mapped road.
+function requestMedic(v, hit) {
+  if (!living) return;
+  const events = living.events;
+  let scene = events.closest(v, 12, 'crash');
+  if (!scene) {
+    const route = police.closestRoute(v);
+    if (!route) return;
+    const pose = route.path.sample(route.s, {});
+    if (Math.hypot(pose.x - v.x, pose.z - v.z) > 12 || !police.canReach(pose, v)) return;
+    scene = events.publish('crash', {
+      x: v.x, y: v.y, z: v.z, lane: traffic.paths.indexOf(route.path), s: route.s,
+    }, living.t, hit.closing, 'driver injury');
+  }
+  if (!scene || scene.phase === 'clearing') return;
+  scene.medical = scene.reported = scene.playerInjured = true;
+}
+if (living) living.dispatch.treatPlayer = medic => {
+  const patient = mode === 'car' ? car : walker;
+  if (hp >= 100 || wasted || police.detained || Math.abs(patient.speed) > .6 ||
+      Math.abs(patient.y - medic.y) > 1.8 || Math.hypot(patient.x - medic.x, patient.z - medic.z) > 4 ||
+      (mode === 'car' && engineState(car, t) === 'fire')) return;
+  hp = 100;
+  hud.toast('Paramedic · First aid complete');
+};
 function damageParticipant(v, hit) {
   if (!v?.dims) return;
   const npc = v.active && traffic.vehicles[v.id] === v;
@@ -1029,7 +1057,9 @@ function damageParticipant(v, hit) {
   const state = engineState(v, t);
   if (npc && state !== 'ok' && state !== 'disabled') traffic.smoking.add(v);
   if (v !== car || mode !== 'car') return;
+  const beforeHP = hp;
   hurt(injury);
+  if (beforeHP - hp >= 20 || (hp < 35 && hp < beforeHP)) requestMedic(v, hit);
   if (state !== before && !wasted)
     hud.toast(state === 'fire' ? 'Engine fire · Stop and exit with F' : 'Engine damaged · M → Auto repair', 3);
 }
@@ -1271,7 +1301,7 @@ function step(dt, draw = true, present = true) {
   if (police) for (const v of police.active) solidCars.push(v);
   for (const v of solidCars) obstacles.push(v);
   if (mode === 'foot') obstacles.push(walker);
-  const focus = captureFocus || (mode === 'car' ? car : walker);
+  let focus = captureFocus || (mode === 'car' ? car : walker);
   let walkers = 0;
   for (const person of crowd.people) {
     if (Math.abs(person.z - focus.z) > 75 || Math.abs(person.x - focus.x) > 38) continue;
@@ -1323,6 +1353,8 @@ function step(dt, draw = true, present = true) {
   if (interactions.active && (wasted > 0 || hp <= 0)) interactions.cancel();
   const beforeMode = mode;
   const interacting = interactions.update(dt,mode,car,inputCache,camS.yaw + camS.uYaw,solidCars);
+  // Entry/exit may have completed this tick. Police must target the new actor.
+  if (mode !== beforeMode && !captureFocus) focus = mode === 'car' ? car : walker;
   for (const p of parked) if (p.npc && !(p.interaction?.phase === 'vacate' && p.interaction.npcStand)) poseOccupant(p,dt);
   if (mode === 'foot') {
     if (!police.detained && !interacting && beforeMode === 'foot') walker.update(dt, inputCache, camS.yaw + camS.uYaw, world, traffic, solidCars, crowd.nearby(walker.x, walker.z, walker.y, 1.6));
@@ -1385,7 +1417,7 @@ function step(dt, draw = true, present = true) {
     sound.crash(1 + life.lastSmash * 2); life.lastSmash = 0;
   }
   if (police) {
-    const response=police.update(dt,focus,mode==='car',sceneCars,camera);
+    const response=police.update(dt,focus,focus===car,sceneCars,camera);
     if (response==='detained') {
       walker.vx=walker.vz=walker.vy=walker.speed=walker.av.pt=punchAt=0;
       walker.ground=true;

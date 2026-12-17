@@ -266,7 +266,9 @@ export function occupants(variant, type, dims, seed, player = false) {
     return seats.map((s) => fitSeat(s, cabin));
   }
   const classic = variant === SCORPIO_S11;
-  const cabin = classic
+  const cabin = variant === 'Bolero'
+    ? { front:.06, rear:-.76, hip:.879, seatX:.38, side:.71, roof:1.67, fore:.645, aft:-1.33 }
+    : classic
     ? SCORPIO_S11_CABIN
     : variant === 'Fortuner'
       ? FORTUNER_CABIN

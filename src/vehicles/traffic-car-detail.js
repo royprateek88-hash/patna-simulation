@@ -219,6 +219,11 @@ export function detailTrafficLamp(lens, original) {
 // Traced window boundaries in the four shared atlases. The front and back
 // islands on the mirrored cars end at the body centreline.
 const windows = new Map([
+  ['Bolero', [
+    'M129 141H238L236 177H131Z M72 452H199L204 498Q136 507 67 498Z',
+    'M8 218L44 209V268H8Z M8 286H43V341H8Z M8 357H43V420L8 403Z',
+    'M190 209L226 218V269H190Z M190 286H225V341H190Z M190 357H225V405L190 421Z',
+  ]],
   [ATLASES.hatch, [
     'M120 67L194 74L199 106Q163 102 120 67Z M207 75L265 79Q263 110 236 107L211 107Z',
     'M83 102L151 117L149 157L80 157Z M284 122H316L323 158H284Z',
@@ -243,18 +248,19 @@ const windows = new Map([
   ]],
 ]);
 const masks = new Map();
-export function glazeTrafficCar(root) {
+export function glazeTrafficCar(root, bolero = false) {
   const panels = [];
   root.traverse(mesh => {
-    if (!mesh.isMesh) return;
-    const atlas = atlasFor(mesh.material.name);
+    if (!mesh.isMesh || (bolero && !mesh.name.includes('body_Bolero'))) return;
+    const atlas = bolero ? 'Bolero' : atlasFor(mesh.material.name);
     if (!atlas || !mesh.material.map) return;
     if (!masks.has(atlas)) {
       const mask = (invert) => {
         const c = makeCanvas(1024,1024), ctx = c.getContext('2d');
-        ctx.scale(2,2);
+        const size = bolero ? 620 : 512;
+        ctx.scale(1024/size,1024/size);
         ctx.fillStyle = invert ? 'white' : 'black';
-        ctx.fillRect(0,0,512,512);
+        ctx.fillRect(0,0,size,size);
         ctx.fillStyle = invert ? 'black' : 'white';
         for (const path of windows.get(atlas)) ctx.fill(new Path2D(path));
         return copyUV(new THREE.CanvasTexture(c),mesh.material.map);
@@ -268,6 +274,15 @@ export function glazeTrafficCar(root) {
     }
     const {body,pane} = masks.get(atlas);
     const paint = mesh.material.clone();
+    if (bolero) {
+      paint.roughness = .57;
+      paint.metalness = .22;
+      paint.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+          if (!gl_FrontFacing) diffuseColor.rgb = vec3(.022);
+        `);
+      };
+    }
     paint.alphaMap=body;
     paint.alphaTest=.5;
     paint.side=THREE.DoubleSide;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { circleOBB } from '../core/collision.js';
+import { fitAmbulance } from '../vehicles/ambulance.js';
 import { PlayerVehicle } from './player.js';
 import { occupants, seatedPerson } from '../core/assets.js';
 import { signTexture } from '../core/tex.js';
@@ -126,12 +127,12 @@ export class Police {
 
   // The shared graphics belong to the police fleet. A loan vehicle only
   // borrows its two plaques for the shift, including on animated doors.
-  markBolero(model, medical=false) {
+  markBolero(model) {
     const {W,H,L} = model.dims;
-    const map = this[medical?'medicalLivery':'livery'] ||= signTexture(medical?['एम्बुलेंस','AMBULANCE']:['बिहार पुलिस','BIHAR POLICE'],{
-      w:512,h:208,bg:medical?'#af1b21':'#13345c',font:i=>i?'bold 66px Arial':'bold 66px "Kohinoor Devanagari","Noto Sans Devanagari",Arial'
+    const map = this.livery ||= signTexture(['बिहार पुलिस','BIHAR POLICE'],{
+      w:512,h:208,bg:'#13345c',font:i=>i?'bold 66px Arial':'bold 66px "Kohinoor Devanagari","Noto Sans Devanagari",Arial'
     });
-    const doorLabel = this[medical?"medicalLabel":"doorLabel"] ||= new THREE.MeshStandardMaterial({map,roughness:.66,polygonOffset:true,polygonOffsetFactor:-1});
+    const doorLabel = this.doorLabel ||= new THREE.MeshStandardMaterial({map,roughness:.66,polygonOffset:true,polygonOffsetFactor:-1});
     const labels = [];
     model.group.updateMatrixWorld(true);
     for (const side of [-1,1]) {
@@ -146,7 +147,7 @@ export class Police {
       if (!surface) continue;
       const plaque = new THREE.Mesh(this.labelPlane ||= new THREE.PlaneGeometry(.67,.27),doorLabel);
       plaque.rotation.y = side*Math.PI/2;
-      plaque.name = medical?'Medical response door':'Bihar Police door';
+      plaque.name = 'Bihar Police door';
       plaque.position.set(model.body.worldToLocal(surface.point).x + side*.025,y,z);
       model.body.add(plaque);
       model.doors.get(side)?.pivot.attach(plaque);
@@ -156,7 +157,7 @@ export class Police {
   }
 
   seatDriver(model) {
-    const driver = occupants('Bolero','suv',model.dims,this.units.length)[0];
+    const driver = occupants(model.variant,model.type,model.dims,this.units.length)[0];
     const seat = driver && new THREE.Group();
     if (driver) {
       seat.position.set(driver.x,driver.y,driver.z); seat.scale.setScalar(driver.scale);
@@ -168,7 +169,8 @@ export class Police {
 
   createUnit(service='player') {
     const pcol = new THREE.Color(0xe3e6e6);
-    const model = new PlayerVehicle(this.scene,'suv','Bolero',{ traffic:true, patrol:true, detailed:false, paint:pcol });
+    const medical = service === 'medical';
+    const model = new PlayerVehicle(this.scene,'suv',medical ? 'Innova' : 'Bolero',{ traffic:true, patrol:true, detailed:false, paint:pcol });
     const { W,H,L } = model.dims;
     const mount = new THREE.Mesh(new THREE.BoxGeometry(W*.66,.075,.24),new THREE.MeshStandardMaterial({color:0x161c21,roughness:.46}));
     const roof = new THREE.Box3().setFromObject(model.body).max.y;
@@ -181,7 +183,10 @@ export class Police {
       mesh.position.set(side*W*.162,.095,0); mount.add(mesh); lights.push(mat);
     }
     model.body.add(mount);
-    this.markBolero(model,service==='medical');
+    if (medical) {
+      fitAmbulance(model);
+      mount.position.set(0,2.055,-.32);
+    } else this.markBolero(model);
     const seat = this.seatDriver(model);
     model.group.visible = false;
     const unit = { service, type: model.type, variant: model.variant, model, seat, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 };

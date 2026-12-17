@@ -1,3 +1,4 @@
+import { rickshawRim } from '../vehicles/local-trim.js';
 import { assignPlates, issuePlate } from '../vehicles/registration.js';
 import { bikes } from '../vehicles/bike-specs.js';
 import { copyFinish } from '../vehicles/finish.js';
@@ -155,7 +156,7 @@ export class PlayerVehicle {
     const detailed = options.detailed !== false && vd.hi;
     this.detailed = Boolean(detailed);
     this.trafficOnly = !!options.traffic;
-    const detailedExterior = (vd.exteriorOnly || vd.clearCabin) && !this.trafficOnly;
+    const detailedExterior = (vd.exteriorOnly || (vd.clearCabin && !vd.cabinProfile)) && !this.trafficOnly;
     this.paint = new Map(); this.paintColor = options.paint || null;
     const wheelSet = new Set(vd.wheels.map((w) => w.node));
     const src = (vd.closeBike?.() || detailed || vd.node).clone(true);
@@ -240,6 +241,7 @@ export class PlayerVehicle {
         }
       }
       const r = (bb.max.y - bb.min.y) / 2;
+      if (!this.trafficOnly && (variant === 'Auto' || variant === 'Erick')) spin.add(rickshawRim(variant));
       if (detailedExterior) spin.add(detailTrafficTyre(r, bb.max.x - bb.min.x));
       return { pivot, mesh: spin, contactY, front: w.front, r, base: pivot.position.clone() };
     });
@@ -256,7 +258,7 @@ export class PlayerVehicle {
     if (vd.clearCabin && this.trafficOnly) src.add(vd.clearCabin.clone());
     if (vd.clearCabin && !this.trafficOnly) {
       this.interior = new CarInterior(src, {
-        id: variant, shell: shellDoorProfile(variant), hip: occupants(variant, type, vd, 7, true)[0],
+        id: variant, shell: vd.cabinProfile || shellDoorProfile(variant), hip: occupants(variant, type, vd, 7, true)[0],
         length: vd.L, short: variant === 'EV_01',
       });
     }

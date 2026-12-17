@@ -1,3 +1,4 @@
+import { localTrim } from '../vehicles/local-trim.js';
 import { trafficCabin } from '../vehicles/car-interior.js';
 import { shellDoorProfile } from '../vehicles/shell-doors.js';
 import { debadge } from '../vehicles/debadge.js';
@@ -543,6 +544,7 @@ async function finishHighModel(name, pending) {
     debadge(h, name, true);
     polishCar(h, true);
     fitRegistrations(h, name);
+    if (name === 'Auto' || name === 'Erick') h.add(localTrim(name));
     A.veh[name].hi = h;
   } catch (e) { delete _hiLoading[name]; console.warn('hi', name, e); }
 }
@@ -579,7 +581,26 @@ async function loadVehicles(quality, requested) {
     debadge(node, CARS[i]);
     polishCar(node);
     fitRegistrations(node, CARS[i]);
-    A.veh[CARS[i]] = prepVehicle(node, CAR_FIX[CARS[i]]);
+    const bolero = CARS[i] === 'Bolero' && glazeTrafficCar(node, true);
+    if (bolero) {
+      // Retain the authored hinges, grip anchors and wheel geometry.
+      const placeholders = [];
+      node.traverse(o => {
+        if (o.isMesh && /^Bolero_(lining|seat|door_card)/.test(o.name)) placeholders.push(o);
+      });
+      for (const mesh of placeholders) mesh.removeFromParent();
+    }
+    const car = A.veh[CARS[i]] = prepVehicle(node, CAR_FIX[CARS[i]]);
+    if (bolero || CARS[i] === 'Auto' || CARS[i] === 'Erick') {
+      const trim = localTrim(CARS[i]);
+      node.add(trim);
+      car.parts.push({geo:trim.geometry,mat:trim.material});
+    }
+    if (bolero) {
+      car.cabinProfile = { body:.814, rear:-.145, front:.665, sill:.55, belt:1.18, roof:1.724 };
+      car.clearCabin = trafficCabin(car.cabinProfile, car.L, false);
+      car.parts.push({geo:car.clearCabin.geometry,mat:car.clearCabin.material});
+    }
     if (CARS[i] === SCORPIO_S11) A.veh[SCORPIO_S11].paint = Z_BLACK;
   });
   // Traffic and parking request the original meshes as they approach the camera.
