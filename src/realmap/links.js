@@ -382,7 +382,7 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
         const at = (u, f, height) => [blend(ax + frames[i][0] * u, bx + frames[j][0] * u, f),
           height, blend(az + frames[i][1] * u, bz + frames[j][1] * u, f)];
         const s = l.s[i] + mid * length;
-        const mouth = !l.embankment && ((l.endConnected[0] && s < 5) || (l.endConnected[1] && l.s[last] - s < 5));
+        const mouth = !island && !l.embankment && ((l.endConnected[0] && s < 5) || (l.endConnected[1] && l.s[last] - s < 5));
         for (const side of [-1, 1]) {
           const edge = hw * side;
           let ex = blend(frames[i][0], frames[j][0], mid) * side, ez = blend(frames[i][1], frames[j][1], mid) * side;
@@ -393,7 +393,7 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
           const outerTop = top || -.012;
           // The wall is wider than the asphalt. Close the exposed slab at
           // merge openings too, with a small crossfall below adjoining lanes.
-          if (!top && (deck || !open)) {
+          if (!top) {
             concrete.quad(at(edge,f0,h0),at(edge,f1,h1),
               at(edge*1.06,f1,h1+outerTop),at(edge*1.06,f0,h0+outerTop),[0,1,0],null,face);
           }
@@ -410,11 +410,12 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
               at(edge * 1.06, f1, h1 - SLAB), at(edge * 1.06, f0, h0 - SLAB), [ex, 0, ez], null, face);
             continue;
           }
-          if (open) continue;
+          // Leave the driving surface open, but retain the fill underneath.
+          // A true grade-separated crossing was handled by the slab above.
           // An earth bank falls away from the road edge. Where the bank would bury another road, or the
           // way is a walled approach ramp, the side is a retaining wall instead.
           const run = (rise + 0.3) * BANK, mx = x + ex * (hw * 1.06 + run * 0.55), mz = z + ez * (hw * 1.06 + run * 0.55);
-          const bank = !l.embankment && network.check(mx, mz, Math.max(1, run * 0.45), terrainAt(mx, mz) + 0.1, y - rise * 0.45, l);
+          const bank = !open && !l.embankment && network.check(mx, mz, Math.max(1, run * 0.45), terrainAt(mx, mz) + 0.1, y - rise * 0.45, l);
           if (bank) {
             // the foot is placed along each vertex's own cross-section, so neighbouring steps share it exactly
             const foot = (f, h, g) => {

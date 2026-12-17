@@ -496,6 +496,11 @@ export class PlayerVehicle {
       const maxTurn = Math.atan(this.wheelbase * parkingCurvature / Math.hypot(1, cornerLoad));
       this.steerAngle = this.steer * maxTurn;
       yawRate = speed * Math.tan(this.steerAngle) / this.wheelbase;
+      // A rider can paddle a blocked bike around at walking pace. Keep the
+      // normal contact solver active as both wheels sweep through the turn.
+      if (isBike && this.blockedTime > .3 && !hand && !brake && Math.abs(forward) < .35) {
+        yawRate += this.steer * .85 * (1 - Math.abs(forward) / .35);
+      }
       const midYaw = this.yaw + (yawRate + this.spin) * dt * .5;
       this.yaw += (yawRate + this.spin) * dt;
       this.spin *= Math.exp(-dt * 5.5);
@@ -524,6 +529,10 @@ export class PlayerVehicle {
     const displacement = (this.x - oldX) * sin + (this.z - oldZ) * cos;
     this.travel = THREE.MathUtils.clamp(displacement, -Math.abs(speed * dt) * 1.1, Math.abs(speed * dt) * 1.1);
     this.yawTravel = this.yaw - oldYaw;
+    if (isBike) {
+      const blocked = throttle > .2 && !brake && !hand && this.speed < .35;
+      this.blockedTime = blocked ? (this.blockedTime || 0) + dt : 0;
+    }
     if (!this.rigid) {
       const frontY = world.heightAt(this.x + sin * this.frontAxle, this.z + cos * this.frontAxle, this.y);
       const rearY = world.heightAt(this.x + sin * this.backAxle, this.z + cos * this.backAxle, this.y);

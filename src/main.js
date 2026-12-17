@@ -1227,7 +1227,7 @@ function step(dt, draw = true, present = true) {
   if (mode === 'car') {
     hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6,
       vehicleName(car.variant) || carName(car.type));
-    hud.prompt(police.detained || touch.state.active || interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
+    hud.prompt(police.detained || touch.state.active || interactions.active ? '' : car.blockedTime > .65 ? 'S  Back up · A/D  Turn' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
   } else {
     const n = nearestEnterable();
     hud.prompt(n && !police.detained && !interactions.active ? takeLabel(n) : '');

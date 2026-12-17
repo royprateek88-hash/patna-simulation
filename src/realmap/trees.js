@@ -12,7 +12,7 @@ import { GROUND } from './data.js';
 import { streetWidth } from './network.js';
 import { loader } from '../core/assets.js';
 import { leafLight } from './leaf-light.js';
-import { treeImpostor } from './tree-impostor.js';
+import { treeImpostor, treeTransition } from './tree-impostor.js';
 import { BOTANY, barkMaterial } from './botany.js';
 
 const ROOT = new URL('../../', import.meta.url).href;
@@ -50,10 +50,11 @@ export function pickSpecies(r) { return r < SPECIES[0][0] ? 0 : r < SPECIES[0][0
 export const speciesTint = (k) => SPECIES[k][3];
 
 // camera-facing impostor material (non-uniform instance scale: x = width, y = height)
-export function impostorMaterial(key, color = 0xffffff, map = null) {
+export function impostorMaterial(key, color = 0xffffff, map = null, transition = false) {
   const im = new THREE.MeshStandardMaterial({ map: map || treeTextures().imp, alphaTest: 0.4, alphaToCoverage: true, roughness: 1, color });
   im.onBeforeCompile = (sh) => {
     leafLight(sh);
+    if (transition) treeTransition(sh, true);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `
       vec3 transformed = vec3(position);
       #ifdef USE_INSTANCING
@@ -78,7 +79,7 @@ export function impostorMaterial(key, color = 0xffffff, map = null) {
           vec3 transformedNormal = normalize(normalMatrix * objectNormal);
         #endif`);
   };
-  im.customProgramCacheKey = () => 'neemImp' + key;
+  im.customProgramCacheKey = () => 'neemImp' + key + transition;
   return im;
 }
 export function impostorCard() {
@@ -150,9 +151,7 @@ function leafMotion(sh, wind, fade) {
       float flex = min(plantWind.z, 12.) * .004 * ${wind.toFixed(2)};
       transformed.xz += along * flex * height * (gust + .17 * flutter);
       ${fade ? 'vFade = fade;' : ''}`);
-  if (fade) sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying float vFade;')
-    .replace('#include <alphatest_fragment>', 'diffuseColor.a *= vFade;\n#include <alphatest_fragment>');
+  if (fade) treeTransition(sh, false);
 }
 
 export function foliageMaterial(key, wind = 1, fade = false) {
@@ -264,17 +263,21 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     }
     kindOf[i] = k; slotOf[i] = K_.list.length; K_.list.push(i); K_.M.push(m); K_.tint.push(t);
   });
+  function transitionGeometry(geo, count) {
+    const weight = new THREE.InstancedBufferAttribute(new Float32Array(count), 1);
+    return geo.setAttribute('nearWeight', weight.setUsage(THREE.DynamicDrawUsage));
+  }
   const meshes = [];
   for (const kd of kinds) {
     if (!streamed && !kd.list.length) continue;
     let card, mat;
     if (streamed) { card = new THREE.PlaneGeometry(); mat = atlas; }
-    else if (kd.k === 0) { card = impostorCard(); mat = impostorMaterial('real', 0x9aa982); }
+    else if (kd.k === 0) { card = impostorCard(); mat = impostorMaterial('real', 0x9aa982, null, true); }
     else {
       const meta = SPECIES_IMP[kd.name], tex = tl.load(ROOT + 'assets/tex/trees/imp_' + kd.name + '.webp');
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
       card = new THREE.PlaneGeometry(meta.W, meta.H); card.translate(0, meta.H / 2 + meta.y0, 0);
-      mat = impostorMaterial(kd.name, 0xf2f2ea, tex);
+      mat = impostorMaterial(kd.name, 0xf2f2ea, tex, true);
     }
     // Far cards in spatial chunks, each its own instanced draw with a bounding sphere, so the renderer
     // skips the chunks behind and beside the camera instead of drawing all of the map's trees every frame.
@@ -292,7 +295,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     };
     if (kd.list.length) split(kd.list.map((_, j) => j));
     for (const js of cells) {
-      const mesh = new THREE.InstancedMesh(card, mat, js.length);
+      const mesh = new THREE.InstancedMesh(transitionGeometry(card.clone(), js.length), mat, js.length);
       mesh.name = 'tree impostors ' + kd.name;
       let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, sMax = 0;
       js.forEach((j, n) => {
@@ -348,12 +351,19 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     register({ kd, matrix: kd.M[slot], tint: kd.tint[slot], mesh: meshOf[i], slot: cardOf[i] });
   });
   const born = new Map(), carded = new Set();
+  const coverage = (tree, weight) => {
+    const attr = tree.mesh.geometry.attributes.nearWeight;
+    if (attr.array[tree.slot] === weight) return;
+    attr.setX(tree.slot, weight);
+    attr.addUpdateRange(tree.slot, 1);
+    attr.needsUpdate = true;
+  };
   const card = (tree, matrix) => {
     tree.mesh.setMatrixAt(tree.slot, matrix);
     tree.mesh.instanceMatrix.addUpdateRange(tree.slot * 16, 16);
     tree.mesh.instanceMatrix.needsUpdate = true;
   };
-  let last = null, lastF = [1e9, 1e9];
+  let last = null, lastF = [1e9, 1e9], cellsChanged = false;
   const place = () => {
     const now = performance.now() / 1000, used = kinds.map(() => 0);
     for (const i of last) {
@@ -388,6 +398,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
         for (let j = 0; j < kd.used; j++) {
           const i = kd.slot[j], f = Math.min(1, (now - born.get(i)) / 0.5);
           if (kd.fade.array[j] !== f) { kd.fade.array[j] = f; changed = true; }
+          if (!carded.has(i)) coverage(i, f);
           if (f >= 1 && !carded.has(i)) { carded.add(i); card(i, zero); }
         }
         if (changed) kd.fade.needsUpdate = true;
@@ -395,7 +406,9 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       if (kinds.some((kd) => kd.dirty)) place();
     }
     const moved = Math.hypot(fx - lastF[0], fz - lastF[1]);
-    if (moved < 5) return;
+    // Loading a tile requires reselection, but is not a camera teleport.
+    if (moved < 5 && !cellsChanged) return;
+    cellsChanged = false;
     const arrived = !last || moved > 120;   // the start, a respawn, fast travel: nothing to dissolve from
     lastF = [fx, fz];
     const cand = [];
@@ -406,7 +419,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     // at most K per species (each species has K near slots), K overall
     const per = kinds.map(() => 0), next = [];
     for (const [, i] of cand) { if (next.length >= K) break; if (per[i.kd.k] < K) { per[i.kd.k]++; next.push(i); } }
-    for (const i of last || []) if (!next.includes(i)) { born.delete(i); if (carded.delete(i)) card(i, i.matrix); }
+    for (const i of last || []) if (!next.includes(i)) { born.delete(i); coverage(i, 0); if (carded.delete(i)) card(i, i.matrix); }
     for (const i of next) if (!born.has(i)) born.set(i, arrived ? -1e9 : now);
     last = next;
     place();
@@ -418,7 +431,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     geometry.setAttribute('treeKind',new THREE.InstancedBufferAttribute(Float32Array.from(rows,row=>row[0]),1));
     // Cards rotate around the baked model centre, which can be above or beside its base.
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(),32);
-    const draw = new THREE.InstancedMesh(geometry,atlas,rows.length);
+    const draw = new THREE.InstancedMesh(transitionGeometry(geometry, rows.length),atlas,rows.length);
     draw.name = 'District tree impostors';
     const members = rows.map((row,slot) => {
       const matrix = new THREE.Matrix4().fromArray(row,1), tint = new THREE.Color().fromArray(row,17);
@@ -429,7 +442,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       return tree;
     });
     draw.computeBoundingSphere(); mesh.add(draw);
-    lastF[0] = Infinity;
+    cellsChanged = true;
     return () => {
       for (const tree of members) {
         const bucket = B.get(tree.cell); bucket.delete(tree);
@@ -437,7 +450,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
         born.delete(tree); carded.delete(tree);
       }
       last = (last || []).filter(tree => born.has(tree));
-      place(); lastF[0] = Infinity;
+      place(); cellsChanged = true;
       draw.removeFromParent(); draw.dispose(); geometry.dispose();
     };
   }
