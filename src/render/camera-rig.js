@@ -103,17 +103,12 @@ export function createCameraRig({
     const inTransfer = interaction && ['transfer', 'recover', 'close'].includes(interaction.phase);
     const tgt = mode === 'car' ? car : walker;
     const inside = inTransfer ? THREE.MathUtils.smoothstep(interaction.progress, 0.1, 0.83) : 0;
-    // A sealed cabin switches rigs while invisible. Track the exit
-    // point throughout the fade so the camera never follows that jump.
-    const exit = inTransfer && interaction.fade && interaction.arrest ? interaction.stand : null;
-    const baseX = exit ? car.x + Math.cos(car.yaw)*exit.x + Math.sin(car.yaw)*exit.z : walker.x;
-    const baseZ = exit ? car.z - Math.sin(car.yaw)*exit.x + Math.cos(car.yaw)*exit.z : walker.z;
-    const followY = exit ? car.y : inTransfer ? THREE.MathUtils.lerp(walker.y, interaction.pv.y, inside) : tgt.y;
+    const followY = inTransfer ? THREE.MathUtils.lerp(walker.y, interaction.pv.y, inside) : tgt.y;
     // follow height is low-passed so stairs / kerbs don't shake the view
     if (camS.py === undefined || !camS.init) camS.py = followY;
     camS.py += (followY - camS.py) * Math.min(1, dt * (mode === 'car' ? 9 : 4.5));
-    const px = inTransfer ? THREE.MathUtils.lerp(baseX, interaction.pv.x, inside) : tgt.x;
-    const pz = inTransfer ? THREE.MathUtils.lerp(baseZ, interaction.pv.z, inside) : tgt.z;
+    const px = inTransfer ? THREE.MathUtils.lerp(walker.x, interaction.pv.x, inside) : tgt.x;
+    const pz = inTransfer ? THREE.MathUtils.lerp(walker.z, interaction.pv.z, inside) : tgt.z;
     const py = camS.py;
     camS.idle += dt;
     const exteriorOnly = exteriorOnlyCar();
@@ -176,11 +171,11 @@ export function createCameraRig({
           : camS.mode;
     const first = m === 5;
     car.driver.visible = false;
-    walker.group.visible = !first && !walker.av.faded;
+    walker.group.visible = !first;
     const riding = mode === 'car' && car.type === 'bike';
     if (riding && !walker.helmet) walker.helmet = wearHelmet(walker.av, 0x292b30);
     if (walker.helmet) walker.helmet.visible = riding;
-    const showArms = first && mode === 'car' && !!car.interior && !interactions.active && !walker.av.faded;
+    const showArms = first && mode === 'car' && !!car.interior && !interactions.active;
     if (showArms) cockpitArms ??= new CockpitArms(walker.av);
     cockpitArms?.show(showArms);
     const near = first ? 0.095 : 0.38;

@@ -1,0 +1,111 @@
+// Browser regression sweep. --impacts rotates the patrol at 45° intervals
+// on a fixed clear approach. --stop runs the whole handbrake-to-release
+// sequence. --all-cameras isolates each exit using six initial camera modes,
+// alternating the blocked side. ONLY=Swift,Erick limits a local rerun.
+import { launch, openPage } from './headless.mjs';
+import assert from 'node:assert/strict';
+const { browser, context } = await launch({ width: 800, height: 450 });
+try {
+  const { page, errors } = await openPage(
+    context,
+    '?capture&intro=0&loc=marine-drive&q=balanced&traffic=0&car=Fortuner&hour=14',
+    {
+      transform: (file, src) =>
+        file === 'src/main.js'
+          ? src.replace(
+              'if (unified) career=createCareer({',
+              'if (unified) career=createCareer(window.testCareer={updateCamera,'
+            )
+          : src,
+    }
+  );
+  await page.waitForFunction(() => window.__step, null, { timeout: 120000 });
+  const results = await page.evaluate(async () => {
+    const { loadHi } = await import('/src/core/assets.js');
+    const g = __game,
+      pose = { x: g.car.x, y: g.car.y, z: g.car.z, yaw: g.car.yaw };
+    const { shellDoorProfile } = await import('/src/vehicles/shell-doors.js');
+    const rows = [];
+    for (const [i, id] of [
+      'Hatchback_01',
+      'Hatchback_02',
+      'EV_01',
+      'EV_02',
+      'SUV_04',
+      'Luxury_01',
+      'Luxury_02',
+      'Bus',
+      'Truck',
+      'Bus',
+      'Truck',
+    ].entries()) {
+      if (i >= 9) await loadHi(id);
+      const car = testCareer.replace(id, pose);
+      const row = { id, hi: car.detailed, doors: car.doors.size, cycles: 0, hidden: 0 };
+      rows.push(row);
+      const access = g.interactions.access;
+      for (const side of [-1, 1]) {
+        g.interactions.access = function (v, s, ...args) {
+          return side === s ? access.call(this, v, s, ...args) : null;
+        };
+        const door = car.getDoor(side);
+        if (!door) break;
+        // Pick a real upper panel vertex near the latch, in hinge coordinates.
+        const { belt, front, rear } = shellDoorProfile(id);
+        let vertex;
+        const pivot = door.pivot;
+        pivot.updateMatrixWorld(true);
+        pivot.traverse((m) => {
+          if (!m.isMesh || !m.name.startsWith('door_')) return;
+          const point = pivot.position.clone(),
+            pos = m.geometry.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            point.fromBufferAttribute(pos, i).applyMatrix4(m.matrix);
+            if (point.y > belt + 0.08 && point.z < -(front - rear) * 0.55) {
+              vertex = point.clone();
+              break;
+            }
+          }
+        });
+        if (!vertex) throw Error(id + ' missing upper panel on side ' + side);
+        const closed = vertex.clone().applyMatrix4(pivot.matrix);
+        for (const mode of ['foot', 'car']) {
+          let peak = 0,
+            travel = 0;
+          const phases = new Set();
+          let err;
+          window.__press('KeyF');
+          for (let n = 0; n < 470; n++) {
+            window.__step(1 / 60, [], false);
+            phases.add(g.jack?.phase);
+            if (g.walker.av.doorContact?.weight > 0.97) err = g.walker.av.doorContact.error;
+            if (!g.walker.group.visible) row.hidden++;
+            peak = Math.max(peak, door.angle);
+            pivot.updateMatrix();
+            travel = Math.max(travel, vertex.clone().applyMatrix4(pivot.matrix).distanceTo(closed));
+            if (!g.jack) break;
+          }
+          if (travel < 0.3 || vertex.clone().applyMatrix4(pivot.matrix).distanceTo(closed) > 0.001)
+            throw Error(id + ' upper panel travel or closure ' + travel);
+          if (g.mode !== mode || g.jack || door.angle || door.owner || peak < 0.95) {
+            row.error = [side, mode, g.mode, g.jack?.phase, door.state, peak, err, ...phases];
+            break;
+          }
+          row.cycles++;
+        }
+        if (row.error) break;
+      }
+      g.interactions.access = access;
+    }
+    return rows;
+  });
+  console.log(results);
+  assert.deepEqual(errors, []);
+  for (const row of results) {
+    assert.equal(row.doors, 2);
+    assert.equal(row.hidden, 0);
+    assert.equal(row.cycles, 4, JSON.stringify(row));
+  }
+} finally {
+  await browser.close();
+}

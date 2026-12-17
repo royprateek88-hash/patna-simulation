@@ -8,6 +8,7 @@ import { A, occupants, seatedPerson, HERO, wearHelmet, bikeRider, lampGlowMat, v
 import { Avatar, advanceGait, bakePose } from '../people/people.js';
 import { contactMaterial, vehicleCaster } from '../vehicles/vehicle-shadows.js';
 import { lampKind, movingPart, collectLamps, buildAux, auxLampMat, beamMaterial, beamGeometry } from '../vehicles/vehicle-lamps.js';
+import { rigShellDoors } from '../vehicles/shell-doors.js';
 import { VehicleDoor } from '../vehicles/door.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
 import { buildInterior } from '../vehicles/car-interior.js';
@@ -250,8 +251,10 @@ export class PlayerVehicle {
     this.model = src;
     // the Fortuner shell is empty inside: the player's own one gets a modelled cabin (wheel included)
     if (detailed && !this.trafficOnly) this.interior = buildInterior(variant, src);
-    this.steerWheel = steeringPivot(src);
     this.hasCabinDoors = (!this.trafficOnly || !!options.patrol) && /^(hatch|sedan|suv|car|bus|truck)$/.test(type);
+    if (this.hasCabinDoors) this.shellDoors = rigShellDoors(src, variant);
+    if (this.shellDoors) src.updateMatrixWorld(true);
+    this.steerWheel = steeringPivot(src);
     this.doors = new Map();
     if (this.hasCabinDoors) for (const [side, name] of [[-1,'driver'],[1,'passenger']]) {
       const prefix = variant === SCORPIO_S11 ? 's11_' : 'front_';

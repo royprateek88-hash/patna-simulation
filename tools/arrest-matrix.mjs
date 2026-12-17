@@ -155,10 +155,17 @@ try {
           p.peak = 3;
           p.reason = 'Patrol collision';
           a.detain(p);
-          const row = { view, side, door: !!a.zone.door, pull: a.pulled, fade: g.jack?.fade, max: 0, ground: 1 };
+          const row = {
+            view,
+            side,
+            door: !!a.zone.door,
+            pull: a.pulled,
+            cabin: car.hasCabinDoors,
+            max: 0,
+            ground: 1,
+          };
           const prev = {};
           row.clipped = 0;
-          row.hidden = 0;
           for (let n = 0; n < 430 && p.detained; n++) {
             j.update(dt, g.mode, car, {}, car.yaw, []);
             p.time += dt;
@@ -168,11 +175,7 @@ try {
             g.camera.updateMatrixWorld(true);
             w.group.updateMatrixWorld(true);
             if (!a.officer.root.visible) throw Error(id + ' officer disappeared');
-            if (w.av.faded) {
-              row.hidden++;
-              for (const key in prev) delete prev[key];
-              continue;
-            }
+            if (!w.group.visible) throw Error(id + ' driver disappeared');
             const screen = w.av.bones.Hips.getWorldPosition(w.group.position.clone()).project(g.camera);
             if (Math.max(Math.abs(screen.x), Math.abs(screen.y), Math.abs(screen.z)) > 1) row.clipped++;
             for (const name of ['Head', 'LeftHand', 'RightHand', 'LeftFoot', 'RightFoot', 'Hips']) {
@@ -205,10 +208,9 @@ try {
         row.mode !== 'foot' ||
         row.ground < -0.001 ||
         row.clipped ||
-        row.hidden > 12 ||
+        (row.cabin && (!row.door || !row.pull)) ||
         row.max > 0.18 ||
-        (row.pull && !row.landed) ||
-        (!row.fade && row.hidden)
+        (row.pull && !row.landed)
       )
         failures.push([id, row]);
   }

@@ -73,6 +73,7 @@ button.addEventListener('click',async()=>{
           assert(Number.isFinite(bone.position.lengthSq() + bone.quaternion.lengthSq()), 'Invalid '+bone.name+' in '+j.phase);
         }
       }
+      if(name==='sealed' && j) assert(g.walker.group.visible, 'Hidden driver during '+j.phase);
       if(j?.door) doorStates.add(j.door.state);
       const contact=player.doorContact;
       if(contact?.weight>.98 && (j?.phase==='open'||j?.door?.state==='closing')) maxGrip=Math.max(maxGrip,contact.error);
@@ -210,13 +211,12 @@ button.addEventListener('click',async()=>{
       assert(g.mode === 'foot' && paneTravel > .3, 'Exit did not swing the glass outward');
       use('car');
     } else if (name === 'sealed') {
-      // no door parts: fade at the driver door, stand clear of the body, opacity restored afterwards
+      assert(v.doors.size===2,'Missing hatchback door');
       use('foot');
       const c=Math.cos(v.yaw), s=Math.sin(v.yaw), dx=g.walker.x-v.x, dz=g.walker.z-v.z;
-      assert(Math.abs(dx*c-dz*s)-v.dims.W/2>=g.walker.r-.01,'Sealed-cabin exit left the walker overlapping the body');
-      assert(!g.walker.av.faded && !g.walker.av.fadeMats?.on,'Walker stayed faded after getting out');
+      assert(Math.abs(dx*c-dz*s)-v.dims.W/2>=g.walker.r-.01,'Hatchback exit left the walker overlapping the body');
       use('car');
-      assert(!g.walker.av.fadeMats?.on,'Walker stayed faded after getting in');
+      assert(doorStates.has('opening') && doorStates.has('closing'),'Missing door swing');
     } else {
       const cycles = name==='stress' ? 50 : 3;
       for(let i=0;i<cycles;i++) {
