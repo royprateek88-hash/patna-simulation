@@ -113,12 +113,12 @@ function fitHubs(root, groups) {
 const lettering = {
   Fortuner: [[1.02, -2.27, 0.134, 0.042, 0.128, 0.525]],
   Scorpio: [
-    [1.14, -2.21, 0.163, 0.046, 0.139, 0.475],
-    [1.14, -2.21, 0.138, 0.046, 0.139, -0.47],
+    [1.11, -2.21, 0.173, 0.068, 0.139, 0.475],
+    [1.11, -2.21, 0.151, 0.068, 0.139, -0.47],
     [0.748, -2.2, 0.144, 0.049, 0.14, 0.48],
   ],
   Swift: [[1.03, -1.93, 0.105, 0.038, 0.09, 0.475]],
-  Baleno: [[0.966, -1.918, 0.12, 0.042, 0.112, 0.393]],
+  Baleno: [[0.966, -1.918, 0.12, 0.042, 0.112, 0.393], [1.085, -1.83, 0.073, 0.023, 0.08, -0.515]],
   Alto: [[0.89, -1.655, 0.103, 0.044, 0.102, 0.387]],
   Brezza: [[1.076, -1.99, 0.316, 0.04, 0.075]],
   Creta: [
@@ -207,6 +207,20 @@ function fitInsert(root, [y, z, w, h, slope]) {
   insert.name = 'body_garnish';
   insert.position.set(0, y, z);
   root.add(insert);
+}
+// The glass decal and stamped tailgate outlines share supporting faces.
+// Follow the panel curvature with a thin unbranded finish over those faces.
+function rearStrip(root, width, height, x, y, z, curvature, slope) {
+  const geo = new THREE.BoxGeometry(width, height, .012, 32);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    p.setZ(i, p.getZ(i) + curvature * (x + p.getX(i)) ** 2 + slope * p.getY(i));
+  }
+  geo.computeVertexNormals();
+  const strip = new THREE.Mesh(geo, trim);
+  strip.name = 'tailgate_trim';
+  strip.position.set(x, y, z);
+  root.add(strip);
 }
 export function debadge(root, id, high = false) {
   if (!Object.hasOwn(slots, id)) return;
@@ -313,5 +327,7 @@ export function debadge(root, id, high = false) {
     pad.position.set(x, y, z - 0.004);
     root.add(pad);
   }
+  if (id === 'Baleno') rearStrip(root, .145, .033, -.515, 1.085, -1.887, .21, 1.13);
+  if (id === 'Scorpio') rearStrip(root, 1.29, .067, 0, 1.135, -2.266, .22, .16);
   for (const dimensions of inserts[id] ?? []) fitInsert(root, dimensions);
 }

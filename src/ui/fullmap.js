@@ -99,7 +99,7 @@ const CSS = `
 #fmap button b{display:inline-block;margin-left:8px;padding:1px 6px;border:1px solid #4a5564;border-radius:3px;font-size:10px;letter-spacing:0}
 #fmap .fm-close{position:absolute;right:26px;top:22px}
 #fmap .fm-compass{right:26px;top:72px;width:54px;height:54px;border-radius:50%;display:grid;place-items:center}
-#fmap .fm-tools{position:absolute;left:26px;bottom:24px;display:flex;gap:6px}
+#fmap .fm-tools{position:absolute;left:26px;bottom:24px;display:flex;gap:6px;flex-wrap:wrap}
 #fmap .fm-tools .z{width:36px;padding:9px 0;font-size:15px;letter-spacing:0}
 #fmap .fm-legend{right:26px;bottom:44px;padding:12px 14px 10px;font:600 11px var(--body);color:#cfd6df;display:grid;grid-template-columns:auto auto;gap:6px 18px}
 #fmap .fm-legend div{display:flex;align-items:center;gap:9px;white-space:nowrap}
@@ -138,7 +138,7 @@ const HTML = `
   <div class="fm-touch">Drag to pan · Pinch to zoom · Tap to pin</div></div>
 <button class="fm-close" data-a="close">Close<b>M</b></button>
 <div class="fm-panel fm-compass" title="North"><svg width="40" height="40" viewBox="-20 -20 40 40"><path d="M0-15 6 4 0 0-6 4Z" fill="#ffb04a"/><path d="M0 15 6 4 0 0-6 4Z" fill="#3a4350"/><text y="-4" x="0" font-size="0">N</text></svg></div>
-<div class="fm-tools"><button data-a="me">Centre on me<b>C</b></button><button class="z" data-a="in">+</button><button class="z" data-a="out">−</button><button data-a="clear" class="fm-clear">Clear waypoint<b>⌫</b></button></div>
+<div class="fm-tools"><button data-a="me">Centre on me<b>C</b></button><button class="z" data-a="in">+</button><button class="z" data-a="out">−</button><button data-a="repair">Auto repair</button><button data-a="clear" class="fm-clear">Clear waypoint<b>⌫</b></button></div>
 <div class="fm-keys"><b>Drag</b> pan · <b>Wheel</b> zoom · <b>Click</b> set waypoint · <b>Right-click</b> clear · <b>Esc</b> resume</div>
 <div class="fm-panel fm-legend">
   <h4>Legend</h4>
@@ -682,7 +682,15 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     c.strokeStyle = PAL.wp; c.lineWidth = 4; c.stroke();
     c.restore();
   }
+  const garage = world.playerHome?.parking;
+  $('[data-a="repair"]').hidden = !garage;
   function drawMarkers() {
+    if(garage){
+      const r=toReal(garage.x,garage.z);
+      g.save();g.translate(sx(r.z),sy(r.x));
+      g.fillStyle='#102c34';g.fillRect(-34,-10,68,20);
+      g.fillStyle='#ffbf53';g.font='bold 11px system-ui';g.textAlign='center';g.fillText('REPAIR',0,4);g.restore();
+    }
     const p = player(), px = sx(p.z), py = sy(p.x);
     if (M.waypoint) {
       const wx = sx(M.waypoint.z), wy = sy(M.waypoint.x);
@@ -803,6 +811,11 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   root.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
   root.addEventListener('click', (e) => {
     const a = e.target.closest('button')?.dataset.a; if (!a) return;
+    if (a === 'repair' && garage && D) {
+      if(M.waypoint?.mission){hud.toast('Finish the active objective first');return;}
+      const p=toReal(garage.x,garage.z);
+      setWaypoint(p.x,p.z); close();return;
+    }
     if (a === 'close') close(); else if (a === 'me') centreOnMe(); else if (a === 'in') zoomAt(1.6); else if (a === 'out') zoomAt(1 / 1.6); else if (a === 'clear') clearWaypoint();
   });
   document.getElementById('mapWrap')?.addEventListener('click', (e) => { e.stopPropagation(); open(); });

@@ -177,6 +177,30 @@ export function buildPlayerHome(scene, world, location) {
         .translate(u + Math.cos(a) * .16, .44 + .13 * (i % 3), v + Math.sin(a) * .16), i % 2 ? 0x657947 : 0x4b673d));
     }
   }
+  // Service lane at the side of the house. Keep both doors and the
+  // driveway clear. The lamp and sign face the incoming road.
+  const u = VEHICLE_X;
+  for (const side of [-1,1]) {
+    decor(.095,3.35,.10,u+side*1.72,1.67,-1.31,0x273940);
+    collider(u+side*1.72,-1.31,.095,.10,3.35);
+    addApron(.09,5.6,u+side*1.52,2,painted,0xffae31,.044);
+  }
+  decor(3.6,.14,3.75,u,3.49,.45,0x214450);
+  box(2.85,.035,.1,u,3.39,2.08,lamp);
+  decor(3.62,.62,.11,u,3.34,2.34,0x0b232a);
+  const sign=document.createElement('canvas');
+  sign.width=1024;sign.height=168;
+  const ctx=sign.getContext('2d');
+  ctx.fillStyle='#102c34';ctx.fillRect(0,0,1024,168);
+  ctx.fillStyle='#ffb53c';ctx.fillRect(0,0,16,168);
+  ctx.font='900 83px Arial';ctx.fillText('PS',42,112);
+  ctx.fillStyle='white';ctx.fillText('AUTO REPAIR',207,112);
+  ctx.fillStyle='#64e2ba';ctx.font='bold 44px Arial';ctx.fillText('24 H',858,104);
+  const map=new THREE.CanvasTexture(sign);map.colorSpace=THREE.SRGBColorSpace;
+  const fascia=new THREE.Mesh(new THREE.PlaneGeometry(3.60,.59),new THREE.MeshBasicMaterial({map}));
+  fascia.position.set(u,3.34,2.40);room.add(fascia);
+  decor(1.25,1,.46,u,.5,-1.35,0x91372c);collider(u,-1.35,1.25,.46,1);
+  for(let i=0;i<5;i++)decor(1.16,.028,.042,u,.16+i*.18,-1.105,0xb9bab5);
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(.46,.23), new THREE.MeshStandardMaterial({ map: numberTexture(site.number), roughness: .81 }));
   plate.position.set(-1.37, 1.81, HALF_D + .122);
   room.add(plate);

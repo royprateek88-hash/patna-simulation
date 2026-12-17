@@ -57,7 +57,8 @@ try {
       let max = 0;
       for (let i = 0; i < 330 && c.state.run?.i === 0; i++) {
         const angle = Math.atan2(p.x - v.x, p.z - v.z) - v.yaw;
-        const input = distance() < 7 ? ['Space'] : ['KeyW'];
+        // Use the service brake at speed, then hold the stationary bike at the marker.
+        const input = distance() < 6 + v.speed ** 2 / 11 ? [v.speed > 1 ? 'KeyS' : 'Space'] : ['KeyW'];
         if (distance() > 9 && Math.abs(Math.sin(angle)) > 0.04) input.push(Math.sin(angle) > 0 ? 'KeyA' : 'KeyD');
         __step(1 / 30, input, i % 50 === 0);
         max = Math.max(max, v.speed);

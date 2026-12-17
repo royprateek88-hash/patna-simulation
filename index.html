@@ -302,7 +302,11 @@ body:has(#wanted[data-state="Busted"]) :is(#storyBadge,#mapWrap,#zoneBox,#speedo
 #loading .slow{margin-top:14px;font:500 12.5px/1.5 var(--body);letter-spacing:normal;text-transform:none;color:#8a96a6}
 #loading .slow button{margin:0 0 0 8px;padding:4px 10px;font:700 11px var(--body)}
 #rotate{display:none}
-#hpBar{left:24px;bottom:224px;width:180px}
+#hpBar{position:fixed;z-index:20;left:24px;bottom:220px;width:180px;color:#f7f8f9;font:800 10px/1.4 system-ui;letter-spacing:1px;pointer-events:none}
+#hpBar div{background:#091217c9;padding:4px 8px 6px;border-radius:4px;margin-top:3px}
+#hpBar strong{float:right;color:var(--meter)}
+#hpBar i{display:block;height:3px;margin-top:3px;background:var(--meter);box-shadow:0 0 6px #0005}
+#hpBar button{pointer-events:auto;background:#ffbd53;color:#101418;border:0;padding:10px 6px;width:100%;border-radius:4px;margin-top:4px;font-weight:800;cursor:pointer}
 body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + env(safe-area-inset-top));bottom:auto;width:116px}
 #help,.envPanel{top:72px}
 .envPanel{max-height:calc(100vh - 210px)}

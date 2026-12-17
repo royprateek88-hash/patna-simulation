@@ -440,6 +440,7 @@ export class PlayerVehicle {
     const offRoad = world.offRoad ? world.offRoad(this.x, this.z) : Math.abs(this.x) > 12.8 && Math.abs(this.z) < C.ZEND - 30;
     this.offRoad = offRoad;
     const vmax = P.maxV * (offRoad ? 0.55 : 1);
+    const power = this.condition ? Math.min(1,.28+this.condition.health*.012) : 1;
     const pedal = brake || hand || forward < -.08 ? 0 : throttle;
     const mass = P.mass || 1;
     this.pedal = THREE.MathUtils.damp(this.pedal, pedal, pedal ? 6.8 / Math.sqrt(mass) : 16, dt);
@@ -469,6 +470,7 @@ export class PlayerVehicle {
       if (!this.rigid && !this.vx && !this.vz) this.yawRate = 0;   // stopped from outside (reset, police): no leftover rotation
       if (!this.useRigid) { this.yawRate += this.spin; this.spin = 0; }     // aquaplane kicks land on the yaw rate
       const ctl = driverControls(P, m, { throttle, brake, hand, reversing, forward, lateral, pedal: this.pedal, steer: this.steer, vmax, offRoad, aquaK, driven: drive });
+      ctl.drive*=power;
       if(this.wear && !this.mech) {
         ctl.drive*=this.wear.power; ctl.brake*=this.wear.brake; ctl.delta*=this.wear.steer;
       }
@@ -493,7 +495,7 @@ export class PlayerVehicle {
       } else {
         const drag = (drive ? .27 : 2.8) + forward * forward * .0014;
         const ratio = Math.max(0, forward) / vmax;
-        const engine = this.driveForce * THREE.MathUtils.clamp(1 - ratio * ratio, 0, 1);
+        const engine = this.driveForce * power * THREE.MathUtils.clamp(1 - ratio * ratio, 0, 1);
         accel = this.pedal * engine - Math.sign(forward) * Math.min(Math.abs(forward) / dt, drag);
       }
       speed = forward + (accel + grade) * dt;

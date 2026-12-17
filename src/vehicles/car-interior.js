@@ -67,9 +67,8 @@ function clusterTex() {
     // multi-information display in the middle
     g.fillStyle = '#0d1418'; g.fillRect(196, 34, 120, 124);
     g.strokeStyle = '#26323a'; g.lineWidth = 2; g.strokeRect(196, 34, 120, 124);
-    g.fillStyle = '#d8e3ea'; g.font = '600 28px Helvetica, Arial'; g.textAlign = 'center'; g.fillText('D', 256, 70);
-    g.font = '500 12px Helvetica, Arial'; g.fillStyle = '#9fb2bf'; g.fillText('ECO', 256, 98); g.fillText('31°C  12:40', 256, 120);
-    g.fillStyle = '#3fae5a'; g.fillRect(214, 136, 84, 6);
+    g.font = '500 14px Helvetica, Arial'; g.textAlign = 'center';
+    g.fillStyle = '#9fb2bf'; g.fillText('km/h', 256, 143);
   });
 }
 function screenTex() {
@@ -82,13 +81,13 @@ function screenTex() {
     for (const [a, b, c, d] of [[70, 150, 376, 120], [150, 216, 210, 8], [290, 216, 330, 60], [70, 90, 376, 100]]) { g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke(); }
     g.strokeStyle = '#3b8de0'; g.lineWidth = 7; g.beginPath(); g.moveTo(222, 216); g.lineTo(206, 140); g.lineTo(376, 118); g.stroke();
     g.fillStyle = '#e8eef2'; g.beginPath(); g.moveTo(222, 196); g.lineTo(214, 214); g.lineTo(230, 214); g.closePath(); g.fill();
-    // side bar with app tiles and the clock
+    // side bar with app tiles
     g.fillStyle = '#12181c'; g.fillRect(0, 0, 66, h);
     const tiles = ['#3b8de0', '#e0a43b', '#43b36a', '#d0d6da'];
     tiles.forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(33, 70 + i * 40, 11, 0, Math.PI * 2); g.fill(); });
-    g.fillStyle = '#e8eef2'; g.font = '600 15px Helvetica, Arial'; g.textAlign = 'center'; g.fillText('12:40', 33, 28);
+    g.fillStyle = '#e8eef2'; g.font = '600 15px Helvetica, Arial'; g.textAlign = 'center'; g.fillText('NAV', 33, 28);
     g.fillStyle = 'rgba(10,14,18,.86)'; g.fillRect(84, 16, 170, 34);
-    g.fillStyle = '#e8eef2'; g.font = '600 13px Helvetica, Arial'; g.textAlign = 'left'; g.fillText('JP Ganga Path  2.4 km', 94, 38);
+    g.fillStyle = '#e8eef2'; g.font = '600 13px Helvetica, Arial'; g.textAlign = 'left'; g.fillText('Patna  ·  City map', 94, 38);
   });
 }
 function ventTex() {
@@ -182,6 +181,10 @@ function seat(b, m, cx, cz, top, width, { recline = .23, backH = .62, headrest =
   };
   b.add(m.beige, rot(rbox(insert, backH - .08, .09, .03), shift, backH / 2 + .02, .02));
   for (const s of sides) b.add(m.black, rot(rbox(.11, backH, .15, .054), s * (width / 2 - .055), backH / 2, 0));
+  // Piping follows the seat recline and shares the upholstery batch.
+  for (const s of sides) {
+    b.add(m.beige, rot(new THREE.BoxGeometry(.005, backH - .1, .004), s * (width / 2 - .058), backH / 2, .075));
+  }
   // a bench has a thin welt between its places instead of bolsters
   for (const s of [-1, 1]) if (!sides.includes(s)) b.add(m.black, rot(rbox(.03, backH - .06, .1, .012), s * width / 2, backH / 2, .01));
   b.add(m.black, rot(rbox(width, backH + .02, .07, .03), 0, backH / 2, -.075));
@@ -475,12 +478,11 @@ export class CarInterior {
     const sc = new THREE.Mesh(new THREE.PlaneGeometry(.30, .125).rotateY(Math.PI), m.screen);
     sc.position.set(0,style==='ev'||style==='suv'?1.176:1.078,.608);sc.rotation.x=.14;sc.name='int_screen';
     this.group.add(cl,sc);
-    if(style==='ev') {
-      this.setSpeed=digitalSpeed(cl);
-      this.setSpeed(0);
-    }
+    this.setSpeed = digitalSpeed(cl);
+    this.setSpeed(0);
+    if (style !== 'ev') cl.getObjectByName('int_speed').scale.set(.68, .68, 1);
     // speedo and tacho needles (pivot at each dial centre on the cluster face)
-    this.needles = this.setSpeed ? [] : [.0975, -.0975].map((dx) => {
+    this.needles = style === 'ev' ? [] : [.0975, -.0975].map((dx) => {
       const p = new THREE.Group(); p.position.set(dx, 0, -.003); cl.add(p);
       const n = new THREE.Mesh(new THREE.PlaneGeometry(.003, .042).translate(0, .017, 0).rotateY(Math.PI), m.needle); p.add(n);
       return p;
@@ -539,8 +541,8 @@ export class CarInterior {
     const kmh = Math.abs(speed) * 3.6, sweep = Math.PI * 1.5;
     const rpm = kmh < 1 ? .8 : .9 + (kmh % 38) / 38 * 2.1 + kmh / 120;
     // the cluster faces -z, so a needle sweeping clockwise for the driver turns positive about +z
-    if(this.setSpeed) this.setSpeed(kmh);
-    else {
+    this.setSpeed(kmh);
+    if (this.needles.length) {
       this.needles[1].rotation.z = -Math.PI * .75 + Math.min(1, kmh / 200) * sweep;
       this.needles[0].rotation.z = -Math.PI * .75 + Math.min(1, rpm / 6) * sweep;
     }

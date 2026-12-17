@@ -1,3 +1,5 @@
+import { engineFire } from './render/engine-fire.js';
+import { engineState, inRepairBay, recordImpact } from './gameplay/vehicle-condition.js';
 import { issuePlate, vehiclePlate } from './vehicles/registration.js';
 import { createCameraRig, angleDelta as ad } from './render/camera-rig.js';
 import { frameBudget } from './core/frame-budget.js';
@@ -731,7 +733,7 @@ const VEH_RESTORE = 140;
 let vehSeq = 0, vehScan = 0;
 function rememberVehicle(v) {
   if (!world.state || v.npc || !v.variant || v.wrecked) return;
-  world.state.set('veh:' + (vehSeq++), { type: v.type, variant: v.variant, plateId: v.plateId, x: v.x, y: v.y, z: v.z, yaw: v.yaw, paint: v.paintColor?.getHex?.() ?? null, taken: !!v.taken, panelHits: v.panelHits, crush: v.crush, wear: v.wear }, v);
+  world.state.set('veh:' + (vehSeq++), { type: v.type, variant: v.variant, plateId: v.plateId, x: v.x, y: v.y, z: v.z, yaw: v.yaw, paint: v.paintColor?.getHex?.() ?? null, taken: !!v.taken, panelHits: v.panelHits, crush: v.crush, wear: v.wear, condition: v.condition }, v);
 }
 function restoreVehicles(focus) {
   if (!world.state || (vehScan -= 1) > 0) return;
@@ -743,7 +745,7 @@ function restoreVehicles(focus) {
     if (d > 25 && (dx * f.x + dz * f.z) > d * 0.3) continue;   // in front of the camera: wait until it is not looked at
     world.state.delete(key);
     const pv = new PlayerVehicle(scene, s.type, s.variant, { plateId: s.plateId, paint: s.paint == null ? undefined : new THREE.Color(s.paint), detailed: !quality.low });
-    Object.assign(pv, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, taken: s.taken, panelHits: s.panelHits, crush: s.crush, wear: s.wear });
+    Object.assign(pv, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, taken: s.taken, panelHits: s.panelHits, crush: s.crush, wear: s.wear, condition: s.condition });
     parked.push(pv); pv.render(0, traffic.night);
   }
 }
@@ -930,13 +932,15 @@ function resetCar() {
     rollV: 0,
     aqua: 0,
   });
-  repair(car);
+  // Righting a wreck is distinct from a full workshop repair.
+  if (!car.condition) repair(car);
+  else if (engineState(car,t)==='disabled') assistEngine();
   car.rigid = null;
   car.yawRate = 0;
   car.y = world.heightAt(car.x,car.z,car.y);
   car.groundVisuals(world,true);
   camS.init = false;
-  hud.toast('Back on the road');
+  hud.toast(car.condition ? 'Vehicle recovered · M → Auto repair' : 'Back on the road');
 }
 
 // ---------- loop ----------
@@ -967,10 +971,124 @@ let crashAt = -1, crashPeak = 0;
 const fragments = impactEffects(scene, quality);
 let started = false, t = 0, last = performance.now(), hornCd = 0, mapClock = 0;
 let hp = 100, wasted = 0, flash = 0, punchCd = 0, punchAt = 0, punchSide = 1;
-// health bar + hit vignette
-const hpWrap = Object.assign(document.createElement('div'), { id: 'hpBar', style: 'position:fixed;height:7px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:2px;z-index:20;opacity:0;transition:opacity .3s' });
-const hpEl = Object.assign(document.createElement('div'), { style: 'height:100%;width:100%;background:linear-gradient(90deg,#3fb950,#7ee787)' });
-hpWrap.appendChild(hpEl); document.getElementById('hud').appendChild(hpWrap);
+const plume = engineFire(scene);
+let lastHurt = -Infinity,
+  serviceCar = null,
+  serviceTime = 0;
+const hpWrap = document.createElement('div');
+hpWrap.id = 'hpBar';
+hpWrap.innerHTML =
+  '<div>HEALTH <strong></strong><i></i></div><div>ENGINE <strong></strong><i></i></div><button type="button" hidden></button>';
+document.getElementById('hud').appendChild(hpWrap);
+const [healthRow, engineRow, serviceButton] = hpWrap.children;
+serviceButton.onclick = (e) => {
+  e.stopPropagation();
+  once.add('KeyK');
+};
+function meter(row, value, label) {
+  const n = Math.ceil(value);
+  if (row.dataset.value === String(n) && row.dataset.label === label) return;
+  row.dataset.value = n;
+  row.dataset.label = label;
+  row.querySelector('strong').textContent = label || n + '%';
+  row.querySelector('i').style.width = n + '%';
+  row.style.setProperty('--meter', n <= 25 ? '#ff6150' : n <= 55 ? '#ffc058' : '#78eabe');
+}
+function hurt(amount) {
+  if (wasted || police.detained || !(amount > 0)) return;
+  hp = Math.max(0, hp - amount);
+  lastHurt = t;
+  flash = Math.max(flash, Math.min(0.42, 0.12 + amount * 0.009));
+  if (hp > 0) return;
+  wasted = 3.2;
+  hud.toast('WASTED', 3);
+  for (const person of crowd.people)
+    if (person.mode === 'fight') {
+      person.mode = 'stand';
+      person.timer = 4;
+      person.angry = 0;
+    }
+}
+function repairCurrent() {
+  repair(car);
+  car.condition = null;
+  car.impact = 0;
+}
+function assistEngine() {
+  if (engineState(car, t) === 'disabled') car.condition = { health: 15, burnUntil: 0 };
+}
+traffic.physics.on('impact', (hit) => {
+  if (!started || captureFocus) return;
+  for (const v of parked) {
+    if (v !== hit.a && v !== hit.b) continue;
+    const before = engineState(v, t);
+    const injury = recordImpact(v, hit);
+    if (v !== car || mode !== 'car') continue;
+    hurt(injury);
+    const state = engineState(v, t);
+    if (state !== before && !wasted)
+      hud.toast(state === 'fire' ? 'Engine fire · Stop and exit with F' : 'Engine damaged · M → Auto repair', 3);
+  }
+});
+function workshop(dt, request) {
+  const bay = world.playerHome?.parking;
+  const state = engineState(car, t);
+  const need = car.condition || car.panelHits?.length || career?.needsRepair;
+  const inside = mode === 'car' && inRepairBay(car, bay);
+  const allowed =
+    inside &&
+    !wasted &&
+    !police.detained &&
+    !interactions.active &&
+    state !== 'fire' &&
+    car.speed < 0.6 &&
+    (car.rigid?.up ?? 1) > 0.75;
+  if (!allowed || serviceCar !== car || (!need && hp >= 100)) serviceCar = null;
+  let message = '';
+  if (allowed && (need || hp < 100)) {
+    const price = need ? career?.workshopFee : 0;
+    message = need ? 'K · Repair' + (price ? ' ₹' + price : '') : 'K · First aid';
+    if (request && !serviceCar) {
+      serviceCar = car;
+      serviceTime = 3;
+    }
+    if (serviceCar) {
+      serviceTime -= dt;
+      message = 'Servicing · ' + Math.ceil(serviceTime) + 's';
+      if (serviceTime <= 0) {
+        serviceCar = null;
+        if (need && career && !career.workshop()) hud.toast('Repair needs ₹500 · J for roadside assistance');
+        else {
+          repairCurrent();
+          hp = 100;
+          hud.toast('Service complete · Ready to drive');
+        }
+        message = '';
+      }
+    }
+  } else if (state === 'disabled' && mode === 'car' && !wasted && !police.detained && !interactions.active) {
+    message = 'K · Emergency restart';
+    if (request) {
+      assistEngine();
+      hud.toast('Limited power · M → Auto repair');
+    }
+  }
+  if (serviceButton.hidden !== !message) serviceButton.hidden = !message;
+  if (serviceButton.textContent !== message) serviceButton.textContent = message;
+}
+function updateCondition(dt, focus) {
+  for (const v of parked) {
+    const state = engineState(v, t);
+    if (state === 'ok' || state === 'disabled') continue;
+    const d = Math.hypot(v.x - focus.x, v.z - focus.z);
+    if (d < 120) plume.source(v, state, dt);
+    if (state === 'fire' && Math.abs(v.y - focus.y) < 2.2 && !captureFocus) {
+      if (mode === 'car' && v === car) hurt(12 * dt);
+      else if (mode === 'foot' && d < 2.7) hurt((2.7 - d) * 6 * dt);
+    }
+  }
+  plume.update(dt);
+}
 const vign = Object.assign(document.createElement('div'), { style: 'position:fixed;inset:0;pointer-events:none;z-index:15;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(150,0,0,.75) 100%)' });
 document.body.appendChild(vign);
 const envAudioState = { inCar: false, inside: false, speed: 0, vehicle: null, stalls: [], world, traffic, people: crowd.people, focus: null, scene };
@@ -1081,7 +1199,8 @@ function step(dt, draw = true, present = true) {
   }
   inputCache.jump = once.has('Space');
   inputCache.guarding = mode === 'foot' && (punchCd > 0 || k('KeyE'));
-  if (career?.stalled) { inputCache.up=inputCache.down=0; inputCache.hand=true; }
+  workshop(dt,once.has('KeyK'));
+  if (wasted || car.condition?.health===0 || career?.stalled) { inputCache.up=inputCache.down=0; inputCache.hand=true; }
   if (!started || police?.detained) { inputCache.up = inputCache.down = inputCache.steer = 0; inputCache.hand = false; }
 
   if (police?.detained || wasted) { inputCache.mx=inputCache.mz=0; inputCache.jump=false; once.delete('KeyF'); once.delete('KeyE'); once.delete('Mouse0'); }
@@ -1154,6 +1273,7 @@ function step(dt, draw = true, present = true) {
     crashAt = t; crashPeak = car.impact;
   } else if (car.impact < 1 && t - crashAt > .22) crashPeak = 0;   // the rest of the same hit may follow a tick later
   fragments.update(dt);
+  updateCondition(dt,focus);
   updatePoles(world,dt);
   const driving = mode === 'car' && !captureFocus && !police.detained;
   if (traffic.signals?.crossing(driving ? car : null)) police.report('red');
@@ -1205,17 +1325,27 @@ function step(dt, draw = true, present = true) {
   const ev = crowd.update(t, dt, threats, focus, mode === 'foot' && !police.detained && !wasted && !interactions.active ? walker : null, traffic, solidCars, camera, present);
   for (const e of ev) {
     if (e.type === 'hitPlayer') {
-      hp -= e.dmg; sound.crash(2.4); flash = 0.35; walker.flinch = 1;
+      hurt(e.dmg); sound.crash(2.4); flash = 0.35; walker.flinch = 1;
       const dx = walker.x - e.from.x, dz = walker.z - e.from.z, d = Math.hypot(dx, dz) || 1; walker.x += dx / d * 0.11; walker.z += dz / d * 0.11;
       separatePedestrian(walker, walkerNearCars(), walker.r);
-      if (hp <= 0) { wasted = 3.2; hud.toast('WASTED', 3); for (const p of crowd.people) if (p.mode === 'fight') { p.mode = 'stand'; p.timer = 4; p.angry = 0; } }
     } else if (e.type === 'runover') { police?.report('pedestrian',2); hud.toast('Pedestrian down!', 1.5); sound.crash(2); }
   }
-  if (wasted > 0) { wasted -= dt; walker.speed = 0; if (wasted <= 0) { wasted = 0; hp = 100; hud.toast('Back on your feet'); } }
-  hp = Math.min(100, hp + dt * 1.5); flash = Math.max(0, flash - dt);
-  const hpShown = Math.round(Math.max(0, hp));
-  if (hpEl._shown !== hpShown) { hpEl._shown = hpShown; hpEl.style.width = hpShown + '%'; }
-  hud.fade(hpWrap, mode === 'foot' ? 1 : 0);
+  if(wasted>0){
+    wasted=Math.max(0,wasted-dt);
+    walker.speed=0;
+    if(!wasted){
+      hp=100;
+      if(mode==='car'&&engineState(car,t)==='fire')car.condition.burnUntil=t;
+      hud.toast('Back on your feet');
+    }
+  } else if(hp<50&&t-lastHurt>6&&focus.speed<.6)hp=Math.min(50,hp+dt*3);
+  flash=Math.max(0,flash-dt);
+  meter(healthRow,hp,'');
+  if (engineRow.hidden !== (mode !== 'car')) engineRow.hidden = mode !== 'car';
+  if(mode==='car'){
+    const state=engineState(car,t);
+    meter(engineRow,car.condition?.health??100,state==='fire'?'FIRE':state==='disabled'?'OFF':'');
+  }
   hud.fade(vign, Math.min(0.85, flash * 2.4 + (wasted > 0 ? 0.6 : 0)));
   life.update(t, dt, lampN, focus, mode === 'car' ? car : null);
   if (life.lastSmash) {
@@ -1910,6 +2040,7 @@ if (unified) career=createCareer({
   cinema:!reducedMotion, sync:()=>envPanel.syncSliders(),
   get car(){return car;}, get driving(){return mode==='car';},
   get nearCar(){return Math.abs(walker.y-car.y)<3 && Math.hypot(walker.x-car.x,walker.z-car.z)<7;},
+  repair:repairCurrent,assist:assistEngine,burning:()=>engineState(car,t)==='fire',
   get down(){return wasted>0;}, get busy(){return interactions.active;},
   allowed:()=>started&&!menu.open&&!fullmap.open&&!envPanel.open&&!interactions.active&&!wasted&&!police?.detained,
   pause(open){

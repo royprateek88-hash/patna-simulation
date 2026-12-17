@@ -111,7 +111,7 @@ export function createCareer(game) {
       body = row(
         'Roadside service',
         status() + ' · shared across rides',
-        button('fuel', 'Fuel ₹300', s.fuel >= 100) + button('repair', 'Repair ₹500', s.health >= 100),
+        button('fuel', 'Fuel ₹300', s.fuel >= 100) + button('repair', 'Repair ₹500', s.health >= 100 && !game.car.condition && !game.car.panelHits),
       );
       body += row(
         'Engine upgrade',
@@ -232,13 +232,17 @@ export function createCareer(game) {
     else if (a === 'fuel' || a === 'repair') {
       const field = a === 'fuel' ? 'fuel' : 'health',
         cost = a === 'fuel' ? 300 : 500;
-      if (s.cash < cost && s[field] < 10) {
+      if (a==='repair' && (!game.driving && !game.nearCar || game.car.speed>1 || game.burning())) {
+        notice='Stop beside the vehicle and wait for any fire to go out.';
+      } else if (s.cash < cost && s[field] < 10) {
         s[field] = 15;
+        if(a==='repair')game.assist();
         notice = 'Emergency assistance · 15%';
         save();
       } else
         buy(cost, () => {
           s[field] = 100;
+          if(a==='repair')game.repair();
         });
     } else if (a === 'flat')
       buy(12000, () => {
@@ -432,6 +436,14 @@ export function createCareer(game) {
       else { swap(s.ride); tab = 1; }
       intro = 0;
       display = 0;
+    },
+    get workshopFee(){return active ? 500 : 0;},
+    get needsRepair(){return active && s.health<100;},
+    workshop(){
+      if(!active)return true;
+      if(s.cash<500)return false;
+      buy(500,()=>{s.health=100;});
+      return true;
     },
     fine(amount) {
       if (!active) return 0;
