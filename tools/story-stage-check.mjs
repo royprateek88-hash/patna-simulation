@@ -27,6 +27,15 @@ try {
         }
         if (!g.fullmap.waypoint?.mission) throw Error('No story pin before first map open');
         if (g.mode === 'car' && !g.fullmap.route?.authored) throw Error('Missing Digha route');
+        if (scene === 'bulletRide' && g.mode === 'car') {
+          const { autoDrop } = s.places.mamaHouse;
+          const start = s.places.bulletGuide[0];
+          if (Math.hypot(g.car.x - start.x, g.car.z - start.z) > 1) throw Error('Bullet starts off the guide');
+          // Leave room for the chase camera behind the bike, clear of the pier at the auto stop.
+          const clearance = (g.car.x - autoDrop.x) * Math.sin(g.car.yaw) +
+            (g.car.z - autoDrop.z) * Math.cos(g.car.yaw);
+          if (clearance < 8) throw Error('Digha pier obstructs the Bullet start');
+        }
         const p = scene === 'walkToAuto' ? s.places.autoStand :
           g.mode === 'car' ? s.places.chaiStall.park : s.places.chaiStall.counter;
         Object.assign(g.mode === 'car' ? g.car : g.walker, { x: p.x, y: p.y, z: p.z, speed: 0, vx: 0, vz: 0 });

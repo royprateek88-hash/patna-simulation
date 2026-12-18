@@ -826,7 +826,9 @@ export default {
         const p = ctx.places;
         const s = ctx.set?.anchors;
         const startYaw = Math.atan2(p.bulletRoute[1][0] - p.bulletRoute[0][0], p.bulletRoute[1][1] - p.bulletRoute[0][1]);
-        const startPose = { x: p.mamaHouse.autoDrop.x, y: p.mamaHouse.autoDrop.y, z: p.mamaHouse.autoDrop.z, yaw: startYaw };
+        // The auto drops off beside a flyover pier. Park the Bullet further
+        // along the same lane so the chase camera clears the pier at rest.
+        const startPose = { ...p.bulletGuide[0], yaw: startYaw };
         ctx.prefetch([startPose, p.chaiStall.park]);
         const bullet = ctx.vehicle('Bullet', startPose, { paint: 0x161618 });
         const raghu = ctx.actor('raghu', s?.gate ?? startPose);

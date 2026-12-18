@@ -2209,6 +2209,7 @@ const storyHandles = {
     }
   },
   resetCamera(yaw) {
+    camS.gh = undefined; // discard ground height from the previous district
     camS.init = false; camS.uYaw = 0; camS.uPitch = 0; camS.idle = 9; camS.cine = null;
     if (yaw != null) camS.yaw = yaw;
   },

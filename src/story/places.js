@@ -62,7 +62,7 @@ const AUTO_ROUTE = [
 ];
 
 const BULLET_ROUTE = [
-  [3369.0, -4682.0], [3363.4, -4670.6], [3358.1, -4659.2], [3354.9, -4643.3], [3358.3, -4612.0],
+  [3365.0, -4673.86], [3363.4, -4670.6], [3358.1, -4659.2], [3354.9, -4643.3], [3358.3, -4612.0],
   [3377.5, -4567.6], [3385.8, -4555.7], [3446.6, -4512.9], [3495.3, -4475.2], [3506.2, -4467.8],
   // Turn left with westbound traffic. Take the Digha link and return
   // through the crossover to the promenade, never across the median.
