@@ -6,6 +6,7 @@ import { STREET_WIDTHS, roadFrame } from '../../realmap/network.js';
 import { segDist } from './contacts.js';
 import { galvanisedLook } from '../../realmap/road-look.js';
 import { waveMaterial } from '../../env/city-life.js';
+import { jerseyBarrierMeshes } from '../../world/jersey-barrier.js';
 
 function mergeGeos(list) {
   const pos = [], nor = [], idx = [];
@@ -31,6 +32,7 @@ export function buildFlyovers(raised, T, onNight = null) {
   let muralIndex = 0;
   const decks = new SpatialGrid(40), deckSegs = [];
   const lamps = [];
+  const barrierPlacements = [];
   {
     const wallC = new THREE.Color(0x9ca0a6), pierC = new THREE.Color(0x92969c);
     for (const s of raised) {
@@ -38,7 +40,7 @@ export function buildFlyovers(raised, T, onNight = null) {
       const fr = roadFrame(s.pts);
       const P = (i, side, dy = 0) => [s.pts[i][0] + fr[i][0] * hw * side, GROUND + s.y[i] + dy, s.pts[i][1] + fr[i][1] * hw * side];
       const deckColor = new THREE.Color(hw / 16, s.oneway ? 0 : 1, Math.max(1, Math.round(hw * 2 / 3.7)) / 8);
-      let run = 0, lampRun = 15, travelled = 0;
+      let run = 0, lampRun = 15, travelled = 0, nextBarrier = 1;
       for (let i = 0; i + 1 < s.pts.length; i++) {
         const j = i + 1, [ax, az] = s.pts[i], [bx, bz] = s.pts[j], L = Math.hypot(bx - ax, bz - az);
         if (L < 0.05) continue;
@@ -49,24 +51,28 @@ export function buildFlyovers(raised, T, onNight = null) {
         const from = travelled;
         travelled += L;
         const to = travelled;
-        // Ramps (!s.br) get diagonal black-and-yellow crash barrier chevrons (uv.x = 3);
-        // inner viaduct parapets get clean black-and-yellow barrier stripes (uv.x = 2); outer faces clean concrete.
-        const rampBarrier = !s.br ? [[3, from], [3, to], [3, to], [3, from]] : [[2, from], [2, to], [2, to], [2, from]];
-        const plainConc = [[0, from], [0, to], [0, to], [0, from]];
         T.get(mx, mz, 'deck').quad(P(i, 1, 0.06), P(i, -1, 0.06), P(j, -1, 0.06), P(j, 1, 0.06),
           [0, 1, 0], [[hw, from], [-hw, from], [-hw, to], [hw, to]], deckColor);
+        while (nextBarrier < to) {
+          const d = nextBarrier - from;
+          if (d >= 0 && Math.max(ya, yb) >= 0.3) {
+            const t = d / L, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+            const nx = fr[i][0] + (fr[j][0] - fr[i][0]) * t;
+            const nz = fr[i][1] + (fr[j][1] - fr[i][1]) * t;
+            const y = GROUND + ya + (yb - ya) * t + 0.04;
+            const yaw = Math.atan2(bx - ax, bz - az);
+            for (const side of [-1, 1]) barrierPlacements.push({
+              x: x + nx * side * (hw - 0.31), y, z: z + nz * side * (hw - 0.31), yaw,
+            });
+          }
+          nextBarrier += 2;
+        }
         if (Math.max(ya, yb) < 0.3) continue;
         for (const side of [1, -1]) {
-          // bevelled New Jersey parapet crash barrier (0.95m tall) + retaining wall / deck edge
+          // Keep the retaining wall / deck edge below the GLB barrier; it is also part of the deck silhouette.
           const B = T.get(mx, mz, 'conc'), o = [fr[i][0] * side, 0, fr[i][1] * side];
-          B.quad(P(i, side, 0.06), P(j, side, 0.06), P(j, side, 0.92), P(i, side, 0.92), o, plainConc, wallC);
-          // Bevelled parapet cap on outer & inner edges
-          B.quad(P(i, side, 0.92), P(j, side, 0.92), P(j, side * 0.988, 1.02), P(i, side * 0.988, 1.02), [o[0], 0.6, o[2]], plainConc, wallC);
-          B.quad(P(i, side * 0.988, 1.02), P(j, side * 0.988, 1.02), P(j, side * 0.968, 1.02), P(i, side * 0.968, 1.02), [0, 1, 0], plainConc, wallC);
-          B.quad(P(i, side * 0.968, 1.02), P(j, side * 0.968, 1.02), P(j, side * 0.955, 0.92), P(i, side * 0.955, 0.92), [-o[0], 0.6, -o[2]], plainConc, wallC);
-          B.quad(P(i, side * 0.955, 0.92), P(j, side * 0.955, 0.92), P(j, side * 0.955, 0.06), P(i, side * 0.955, 0.06), [-o[0], 0, -o[2]], rampBarrier, wallC);
-          if (!s.br) B.quad(P(i, side, 0.06), P(j, side, 0.06), [P(j, side)[0], GROUND, P(j, side)[2]], [P(i, side)[0], GROUND, P(i, side)[2]], o, plainConc, wallC);
-          else B.quad(P(i, side, 0.06), P(j, side, 0.06), P(j, side, -1.4), P(i, side, -1.4), o, plainConc, wallC);
+          if (!s.br) B.quad(P(i, side, 0.06), P(j, side, 0.06), [P(j, side)[0], GROUND, P(j, side)[2]], [P(i, side)[0], GROUND, P(i, side)[2]], o, null, wallC);
+          else B.quad(P(i, side, 0.06), P(j, side, 0.06), P(j, side, -1.4), P(i, side, -1.4), o, null, wallC);
         }
         // Galvanized streetlamp pole every ~30m along elevated flyovers (alternating / outer side)
         for (lampRun += L; lampRun >= 30; lampRun -= 30) {
@@ -147,5 +153,6 @@ export function buildFlyovers(raised, T, onNight = null) {
     mPole.name = 'flyover lamp poles'; mHead.name = 'flyover lamp heads';
     lampMeshes.push(mPole, mHead);
   }
-  return { decks, deckSegs, deckAt, muralMaterials, lampMeshes, lampPos };
+  const barrierMeshes = jerseyBarrierMeshes(barrierPlacements, 'yellowBlack');
+  return { decks, deckSegs, deckAt, muralMaterials, lampMeshes, lampPos, barrierMeshes };
 }

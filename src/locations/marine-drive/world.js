@@ -893,7 +893,12 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const dividers = cityMedians(W);
     W.dividers = dividers.strips;
     W.dividerAt = dividers.contains;
-    for (const mesh of dividers.meshes) { add(mesh); stream.add(mesh, 620); }
+    // Instanced barriers: stream by the instances' bounds (Streamer.add would read the 2 m source block at the origin)
+    for (const mesh of dividers.meshes) {
+      add(mesh);
+      const sp = mesh.boundingSphere;
+      stream.items.push({ mesh, range: 620, c: sp.center, r: sp.radius });
+    }
     const median = buildAtalMedian(W);
     for (const mesh of median.meshes) { add(mesh); stream.add(mesh, 900); }
     if (median.lamps.length) {

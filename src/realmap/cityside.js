@@ -21,6 +21,7 @@ import { streetClear } from './network.js';
 import { specFor, centroid, areaOf } from './houses.js';
 import { gandhiMaidan } from './maidan.js';
 import { maidanLandmarks } from './maidan-landmarks.js';
+import { boringRoad } from './boring-road.js';
 import { stoneLook } from './road-look.js';
 
 // real landmark campuses: footprints within r take the institutional facade and paint
@@ -330,6 +331,7 @@ export function cityLandmarks(scene, W, { allB, index, land, terrain, courtModel
   golgharPark(scene, W, terrain);
   gandhiMaidan(scene, W, terrain, low);
   gandhiStatue(scene, W, terrain);
+  stats.boringRoad = boringRoad(scene, W, terrain, { low });   // G V Mall, Nath Tower, Harilal's, college gates, hoardings, booths, carts
   stats.maidanLandmarks = maidanLandmarks(scene, W, terrain);   // Sabhyata Dwar, Biscomaun, Gyan Bhawan, Bapu Sabhagar, SK Memorial Hall, Kargil Chowk
   if (stupaModel) {
     const { x, z } = STUPA;

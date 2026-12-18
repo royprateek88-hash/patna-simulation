@@ -787,8 +787,10 @@ async function loadStreetKit(people) {
       .then(g => g.scene).catch(error => { console.warn('Bike fallback', model, error); return null; }));
   }
   const codes = [];   // the procedural Nexon/Activa/Bullet looked like toys: traffic uses the real models
-  const [meshes] = await Promise.all([
-    Promise.all(['thela', ...codes].map(name => loadPatnaModule('runtime/' + name))), people,
+  const [meshes, barrierScene] = await Promise.all([
+    Promise.all(['thela', ...codes].map(name => loadPatnaModule('runtime/' + name))),
+    loader.loadAsync(ROOT + 'assets/models/road/JerseyBarrier.glb').then((g) => g.scene),
+    people,
   ]);
   const maps = new Map();
   const unused = new Set();
@@ -805,6 +807,11 @@ async function loadStreetKit(people) {
   });
   for (const tex of unused) tex.dispose();
   A.thela = meshes[0];
+  A.roadBarriers = {
+    yellowBlack: barrierScene.getObjectByName('JerseyBarrier_YellowBlack'),
+    whiteBlack: barrierScene.getObjectByName('JerseyBarrier_WhiteBlack'),
+  };
+  if (!A.roadBarriers.yellowBlack || !A.roadBarriers.whiteBlack) throw new Error('JerseyBarrier.glb is missing a paint variant');
   const { bakePose } = await import('../people/people.js');
   for (const [id, fit] of Object.entries(bikes)) {
     const rider = bakePose(A.people[bikeRider(id).who], 'commuter', fit);

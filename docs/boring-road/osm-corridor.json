@@ -1,0 +1,761 @@
+{
+ "road": [
+  [
+   25.620365,
+   85.108756
+  ],
+  [
+   25.620228,
+   85.108936
+  ],
+  [
+   25.619966,
+   85.109273
+  ],
+  [
+   25.619696,
+   85.109618
+  ],
+  [
+   25.619512,
+   85.10985
+  ],
+  [
+   25.619417,
+   85.109973
+  ],
+  [
+   25.619239,
+   85.110215
+  ],
+  [
+   25.619192,
+   85.110272
+  ],
+  [
+   25.619083,
+   85.110402
+  ],
+  [
+   25.618712,
+   85.110926
+  ],
+  [
+   25.618651,
+   85.111012
+  ],
+  [
+   25.618418,
+   85.111303
+  ],
+  [
+   25.6182,
+   85.111575
+  ],
+  [
+   25.617567,
+   85.112425
+  ],
+  [
+   25.617448,
+   85.11259
+  ],
+  [
+   25.617308,
+   85.112767
+  ],
+  [
+   25.617182,
+   85.112932
+  ],
+  [
+   25.616645,
+   85.113608
+  ],
+  [
+   25.616369,
+   85.113957
+  ],
+  [
+   25.61601,
+   85.114409
+  ],
+  [
+   25.615825,
+   85.1147
+  ],
+  [
+   25.615637,
+   85.114938
+  ],
+  [
+   25.615603,
+   85.114987
+  ],
+  [
+   25.615564,
+   85.115037
+  ],
+  [
+   25.615206,
+   85.115496
+  ],
+  [
+   25.615077,
+   85.115656
+  ],
+  [
+   25.614849,
+   85.115965
+  ],
+  [
+   25.61429,
+   85.116637
+  ],
+  [
+   25.614268,
+   85.116664
+  ],
+  [
+   25.614249,
+   85.116688
+  ],
+  [
+   25.614108,
+   85.116894
+  ],
+  [
+   25.614071,
+   85.11694
+  ],
+  [
+   25.613934,
+   85.117114
+  ],
+  [
+   25.613777,
+   85.117312
+  ],
+  [
+   25.613609,
+   85.117533
+  ],
+  [
+   25.61343,
+   85.117776
+  ],
+  [
+   25.613314,
+   85.117934
+  ],
+  [
+   25.613179,
+   85.118112
+  ],
+  [
+   25.612948,
+   85.118418
+  ],
+  [
+   25.612889,
+   85.118498
+  ],
+  [
+   25.612676,
+   85.118785
+  ],
+  [
+   25.609495,
+   85.122692
+  ],
+  [
+   25.609671,
+   85.122536
+  ],
+  [
+   25.609917,
+   85.122246
+  ],
+  [
+   25.610182,
+   85.121901
+  ],
+  [
+   25.610697,
+   85.121234
+  ],
+  [
+   25.610856,
+   85.121009
+  ],
+  [
+   25.610979,
+   85.120865
+  ],
+  [
+   25.611125,
+   85.120689
+  ],
+  [
+   25.611473,
+   85.120197
+  ],
+  [
+   25.611777,
+   85.11978
+  ],
+  [
+   25.611798,
+   85.119752
+  ],
+  [
+   25.61244,
+   85.11891
+  ],
+  [
+   25.620553,
+   85.10846
+  ],
+  [
+   25.620531,
+   85.108536
+  ],
+  [
+   25.620365,
+   85.108756
+  ]
+ ],
+ "places": [
+  {
+   "name": "South Bihar Power Distribution Company Limited",
+   "kind": "payment_centre",
+   "lat": 25.620677,
+   "lon": 85.108055,
+   "x": 75,
+   "z": -3206,
+   "fromRoad": 43,
+   "osm": "way/1488492119"
+  },
+  {
+   "name": "Vellore ENT Centre",
+   "kind": "clinic",
+   "lat": 25.620718,
+   "lon": 85.108997,
+   "x": 80,
+   "z": -3112,
+   "fromRoad": 46,
+   "osm": "way/771282928"
+  },
+  {
+   "name": "Central Library",
+   "kind": "library",
+   "lat": 25.618708,
+   "lon": 85.109058,
+   "x": -144,
+   "z": -3106,
+   "fromRoad": 120,
+   "osm": "way/258106041"
+  },
+  {
+   "name": "Syndicate Bank",
+   "kind": "bank",
+   "lat": 25.620268,
+   "lon": 85.109088,
+   "x": 30,
+   "z": -3103,
+   "fromRoad": 16,
+   "osm": "node/7200202101"
+  },
+  {
+   "name": "AN College Police Station",
+   "kind": "police",
+   "lat": 25.618831,
+   "lon": 85.109695,
+   "x": -130,
+   "z": -3042,
+   "fromRoad": 69,
+   "osm": "node/12551022937"
+  },
+  {
+   "name": "Punjab National Bank",
+   "kind": "bank",
+   "lat": 25.619338,
+   "lon": 85.109758,
+   "x": -74,
+   "z": -3036,
+   "fromRoad": 21,
+   "osm": "node/7200202106"
+  },
+  {
+   "name": "TheWeddingKnots.In",
+   "kind": "studio",
+   "lat": 25.621393,
+   "lon": 85.109803,
+   "x": 155,
+   "z": -3031,
+   "fromRoad": 155,
+   "osm": "way/223214012"
+  },
+  {
+   "name": "State Bank of India",
+   "kind": "atm",
+   "lat": 25.619239,
+   "lon": 85.109874,
+   "x": -85,
+   "z": -3024,
+   "fromRoad": 22,
+   "osm": "node/7200202110"
+  },
+  {
+   "name": "Punjab National Bank",
+   "kind": "atm",
+   "lat": 25.619194,
+   "lon": 85.109943,
+   "x": -90,
+   "z": -3017,
+   "fromRoad": 25,
+   "osm": "node/7200202102"
+  },
+  {
+   "name": "Anugrah Narayan College",
+   "kind": "college",
+   "lat": 25.618747,
+   "lon": 85.110036,
+   "x": -139,
+   "z": -3008,
+   "fromRoad": 52,
+   "osm": "way/258106319"
+  },
+  {
+   "name": "Bharat Petroleum",
+   "kind": "fuel",
+   "lat": 25.619495,
+   "lon": 85.110146,
+   "x": -56,
+   "z": -2997,
+   "fromRoad": 19,
+   "osm": "way/771292679"
+  },
+  {
+   "name": "Aushadhi",
+   "kind": "pharmacy",
+   "lat": 25.6189,
+   "lon": 85.11103,
+   "x": -122,
+   "z": -2908,
+   "fromRoad": 23,
+   "osm": "node/7200202108"
+  },
+  {
+   "name": "Axis Bank",
+   "kind": "bank",
+   "lat": 25.618247,
+   "lon": 85.11182,
+   "x": -195,
+   "z": -2829,
+   "fromRoad": 25,
+   "osm": "node/7200202094"
+  },
+  {
+   "name": "Kokomojo",
+   "kind": "cafe",
+   "lat": 25.617997,
+   "lon": 85.111946,
+   "x": -223,
+   "z": -2816,
+   "fromRoad": 44,
+   "osm": "node/7200202113"
+  },
+  {
+   "name": "Renu Eye Center",
+   "kind": "hospital",
+   "lat": 25.61777,
+   "lon": 85.112899,
+   "x": -248,
+   "z": -2720,
+   "fromRoad": 47,
+   "osm": "node/6953034582"
+  },
+  {
+   "name": "Patna Muncipal Coporation",
+   "kind": "government",
+   "lat": 25.615228,
+   "lon": 85.114315,
+   "x": -531,
+   "z": -2578,
+   "fromRoad": 77,
+   "osm": "way/1107287381"
+  },
+  {
+   "name": "HDFC Bank",
+   "kind": "bank",
+   "lat": 25.615121,
+   "lon": 85.114329,
+   "x": -543,
+   "z": -2577,
+   "fromRoad": 84,
+   "osm": "node/12551022938"
+  },
+  {
+   "name": "Veena gupta",
+   "kind": "doctors",
+   "lat": 25.61515,
+   "lon": 85.114823,
+   "x": -540,
+   "z": -2527,
+   "fromRoad": 51,
+   "osm": "node/10225012678"
+  },
+  {
+   "name": "Children's Park",
+   "kind": "park",
+   "lat": 25.614042,
+   "lon": 85.114847,
+   "x": -663,
+   "z": -2525,
+   "fromRoad": 141,
+   "osm": "way/388210923"
+  },
+  {
+   "name": "Union Bank of India",
+   "kind": "bank",
+   "lat": 25.615186,
+   "lon": 85.114884,
+   "x": -536,
+   "z": -2521,
+   "fromRoad": 45,
+   "osm": "node/10225012679"
+  },
+  {
+   "name": "Dawa king",
+   "kind": "medical_supply",
+   "lat": 25.615336,
+   "lon": 85.114993,
+   "x": -519,
+   "z": -2510,
+   "fromRoad": 26,
+   "osm": "node/11698681767"
+  },
+  {
+   "name": "Bombay Dyeing",
+   "kind": "tailor",
+   "lat": 25.615308,
+   "lon": 85.115037,
+   "x": -522,
+   "z": -2506,
+   "fromRoad": 29,
+   "osm": "node/12551022943"
+  },
+  {
+   "name": "Dominic's Public School",
+   "kind": "educational_institution",
+   "lat": 25.615607,
+   "lon": 85.115123,
+   "x": -489,
+   "z": -2497,
+   "fromRoad": 10,
+   "osm": "node/10225012680"
+  },
+  {
+   "name": "Raj sationery",
+   "kind": "stationery",
+   "lat": 25.616831,
+   "lon": 85.115143,
+   "x": -353,
+   "z": -2495,
+   "fromRoad": 117,
+   "osm": "node/11698678723"
+  },
+  {
+   "name": "M.K statinery shop",
+   "kind": "stationery",
+   "lat": 25.616863,
+   "lon": 85.115158,
+   "x": -349,
+   "z": -2494,
+   "fromRoad": 121,
+   "osm": "node/11698660428"
+  },
+  {
+   "name": "Samosa Shop",
+   "kind": "bakery",
+   "lat": 25.616889,
+   "lon": 85.115178,
+   "x": -346,
+   "z": -2492,
+   "fromRoad": 125,
+   "osm": "node/11698674907"
+  },
+  {
+   "name": "Jaico Tailor",
+   "kind": "tailor",
+   "lat": 25.615155,
+   "lon": 85.115181,
+   "x": -539,
+   "z": -2491,
+   "fromRoad": 32,
+   "osm": "node/10131794507"
+  },
+  {
+   "name": "Planet Success",
+   "kind": "educational_institution",
+   "lat": 25.615513,
+   "lon": 85.115363,
+   "x": -499,
+   "z": -2473,
+   "fromRoad": 33,
+   "osm": "node/8062000761"
+  },
+  {
+   "name": "PW Online Center",
+   "kind": "educational_institution",
+   "lat": 25.614807,
+   "lon": 85.115467,
+   "x": -578,
+   "z": -2462,
+   "fromRoad": 36,
+   "osm": "node/11698683617"
+  },
+  {
+   "name": "Burger King",
+   "kind": "fast_food",
+   "lat": 25.615375,
+   "lon": 85.115538,
+   "x": -515,
+   "z": -2455,
+   "fromRoad": 19,
+   "osm": "node/13732237345"
+  },
+  {
+   "name": "Underground Cafe & Resturant",
+   "kind": "restaurant",
+   "lat": 25.615206,
+   "lon": 85.115663,
+   "x": -534,
+   "z": -2443,
+   "fromRoad": 14,
+   "osm": "node/13579377637"
+  },
+  {
+   "name": "Sevika Jewellers",
+   "kind": "jewelry",
+   "lat": 25.61467,
+   "lon": 85.115793,
+   "x": -593,
+   "z": -2430,
+   "fromRoad": 26,
+   "osm": "node/11698704280"
+  },
+  {
+   "name": "Chunilal Mega Mart",
+   "kind": "clothes",
+   "lat": 25.614596,
+   "lon": 85.115947,
+   "x": -602,
+   "z": -2414,
+   "fromRoad": 28,
+   "osm": "node/11698703181"
+  },
+  {
+   "name": "Jyoti Punj Hospital",
+   "kind": "hospital",
+   "lat": 25.614355,
+   "lon": 85.116208,
+   "x": -628,
+   "z": -2388,
+   "fromRoad": 44,
+   "osm": "node/6952997667"
+  },
+  {
+   "name": "Dr. Smile Dental Clinic",
+   "kind": "dentist",
+   "lat": 25.612308,
+   "lon": 85.11647,
+   "x": -856,
+   "z": -2362,
+   "fromRoad": 180,
+   "osm": "node/7525917705"
+  },
+  {
+   "name": "Vimal",
+   "kind": "clothes",
+   "lat": 25.614418,
+   "lon": 85.116615,
+   "x": -621,
+   "z": -2347,
+   "fromRoad": 14,
+   "osm": "node/10131794505"
+  },
+  {
+   "name": "Santushti",
+   "kind": "confectionery",
+   "lat": 25.612093,
+   "lon": 85.116952,
+   "x": -880,
+   "z": -2313,
+   "fromRoad": 168,
+   "osm": "way/1102659557"
+  },
+  {
+   "name": "Shiva Stationery",
+   "kind": "stationery",
+   "lat": 25.613315,
+   "lon": 85.117008,
+   "x": -744,
+   "z": -2308,
+   "fromRoad": 60,
+   "osm": "node/10689143815"
+  },
+  {
+   "name": "Chartered Commerce",
+   "kind": "educational_institution",
+   "lat": 25.612518,
+   "lon": 85.117097,
+   "x": -833,
+   "z": -2299,
+   "fromRoad": 122,
+   "osm": "way/891178363"
+  },
+  {
+   "name": "G V mart",
+   "kind": "mall",
+   "lat": 25.612567,
+   "lon": 85.118101,
+   "x": -827,
+   "z": -2198,
+   "fromRoad": 53,
+   "osm": "node/11698646017"
+  },
+  {
+   "name": "Khan Global Studies",
+   "kind": "prep_school",
+   "lat": 25.61208,
+   "lon": 85.118291,
+   "x": -882,
+   "z": -2179,
+   "fromRoad": 74,
+   "osm": "node/13683758743"
+  },
+  {
+   "name": "AMS Park",
+   "kind": "commercial",
+   "lat": 25.613698,
+   "lon": 85.118536,
+   "x": -702,
+   "z": -2154,
+   "fromRoad": 72,
+   "osm": "way/771640122"
+  },
+  {
+   "name": "Surya Pushpanjali",
+   "kind": "apartments",
+   "lat": 25.613897,
+   "lon": 85.118702,
+   "x": -679,
+   "z": -2138,
+   "fromRoad": 100,
+   "levels": "5",
+   "osm": "way/771640120"
+  },
+  {
+   "name": "Hanuman temple",
+   "kind": "place_of_worship",
+   "lat": 25.612783,
+   "lon": 85.118736,
+   "x": -803,
+   "z": -2134,
+   "fromRoad": 13,
+   "osm": "node/11698706814"
+  },
+  {
+   "name": "Domino's",
+   "kind": "fast_food",
+   "lat": 25.61193,
+   "lon": 85.118803,
+   "x": -898,
+   "z": -2128,
+   "fromRoad": 58,
+   "osm": "node/11698716280"
+  },
+  {
+   "name": "V Mart",
+   "kind": "mall",
+   "lat": 25.612099,
+   "lon": 85.119008,
+   "x": -880,
+   "z": -2107,
+   "fromRoad": 39,
+   "osm": "node/11698683632"
+  },
+  {
+   "name": "Soni Physiotherapy and Health Clinic",
+   "kind": "clinic",
+   "lat": 25.611398,
+   "lon": 85.119156,
+   "x": -958,
+   "z": -2092,
+   "fromRoad": 75,
+   "osm": "node/7525917651"
+  },
+  {
+   "name": "Quality Corner",
+   "kind": "bakery",
+   "lat": 25.61243,
+   "lon": 85.119195,
+   "x": -843,
+   "z": -2088,
+   "fromRoad": 29,
+   "osm": "way/1107287380"
+  },
+  {
+   "name": "Advanced Eye Care",
+   "kind": "hospital",
+   "lat": 25.612405,
+   "lon": 85.119521,
+   "x": -846,
+   "z": -2056,
+   "fromRoad": 61,
+   "osm": "node/6967648471"
+  },
+  {
+   "name": "Eduteria",
+   "kind": "prep_school",
+   "lat": 25.611074,
+   "lon": 85.119839,
+   "x": -994,
+   "z": -2024,
+   "fromRoad": 57,
+   "osm": "node/13683758744"
+  },
+  {
+   "name": "Harihar Chamber",
+   "kind": "community_centre",
+   "lat": 25.611088,
+   "lon": 85.12032,
+   "x": -992,
+   "z": -1975,
+   "fromRoad": 37,
+   "osm": "node/4286584995"
+  },
+  {
+   "name": "Chartered Commerce",
+   "kind": "educational_institution",
+   "lat": 25.611532,
+   "lon": 85.120473,
+   "x": -943,
+   "z": -1960,
+   "fromRoad": 29,
+   "osm": "way/891202574"
+  },
+  {
+   "name": "Mount Carmel High School",
+   "kind": "college",
+   "lat": 25.610351,
+   "lon": 85.123365,
+   "x": -1074,
+   "z": -1670,
+   "fromRoad": 112,
+   "osm": "node/5845682089"
+  }
+ ]
+}

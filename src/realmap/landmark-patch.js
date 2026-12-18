@@ -1,4 +1,5 @@
 import { boundary } from './maidan-survey.js';
+import { BORING_PLOTS } from './boring-road-plots.js';
 // Real heights and finishes for Patna's named landmarks, applied to the building records wherever they
 // come from (the live city build in cityside.js, or the baked district tiles in the street worker), so the
 // survey's estimated heights do not leave an 18-storey tower as a 4-storey brick block.
@@ -74,7 +75,8 @@ export const LANDMARK_MODELS = [
     approx: 'window spacing, entrance, sign proportions and finishes' },
   ...MAIDAN_FRONTS,
 ];
-export const LANDMARK_CLEAR = [{ x: -1482, z: -401, r: 40 }, ...LANDMARK_MODELS.map((L) => ({ x: L.x, z: L.z, r: L.clear }))];
+export const LANDMARK_CLEAR = [{ x: -1482, z: -401, r: 40 }, ...LANDMARK_MODELS.map((L) => ({ x: L.x, z: L.z, r: L.clear })),
+  ...BORING_PLOTS.filter((P) => P.clear).map((P) => ({ x: P.x, z: P.z, r: P.clear }))];
 // Golghar Park, the walled garden round Golghar (OSM way 207748176, ODbL), city frame metres. Nothing but the
 // dome stands in it: the survey's detections inside are tree crowns and the fountain (cityside.js builds both).
 export const GOLGHAR_PARK = [[84.6, -161.9], [57.9, -8.7], [-16.5, -19.8], [-14.2, -41.2], [-89.4, -51.6], [-82.0, -114.3], [-63.4, -185.8], [13.8, -172.5]];

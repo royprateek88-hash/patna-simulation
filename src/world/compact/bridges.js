@@ -11,6 +11,7 @@ import * as C from '../../core/config.js';
 import * as TX from '../../core/tex.js';
 import { box, cyl, paint, merge, decal, rng } from '../../core/geo.js';
 import { A, pbrTop } from '../../core/assets.js';
+import { jerseyBarrierMeshes, jerseyBarrierSource } from '../jersey-barrier.js';
 
 const R = rng(4242);
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), XA = new THREE.Vector3(1, 0, 0);
@@ -320,7 +321,7 @@ export function buildBridges(scene, W, k) {
 
   // ---------- generic deck from a strip: slab, asphalt, footpaths, crash barriers, railings, markings, joints, services ----------
   const deck = (s, xa, xb, o, out) => {
-    const { cp, sp, as, mk, pv, jt } = out;
+    const { cp, sp, as, mk, pv, jt, barriers } = out;
     const sides = [-1, 1].map((sg) => ({ sg, walk: s.walk.find((w) => w.side === sg), barGap: s.barGap?.[sg] }));
     const cuts = new Set([xa, xb]);
     for (const sd of sides) { for (const r of [sd.barGap, sd.walk?.gap]) if (r) r.forEach((v) => v > xa && v < xb && cuts.add(v)); if (sd.walk?.from > xa && sd.walk.from < xb) cuts.add(sd.walk.from); }
@@ -335,7 +336,21 @@ export function buildBridges(scene, W, k) {
       as.push(band(S, -e[0].edge, e[1].edge, 0.01));
       for (const sd of e) {
         const sg = sd.sg;
-        if (sd.bar) cp.push(paint(extrude(S, mirror(NJ(s.hw), sg)), 0xd3cec2));
+        if (sd.bar) {
+          if (jerseyBarrierSource()) {
+            for (let x = a + 1; x < b; x += 2) {
+              const d = s.curve ? s.zc(x + 0.5) - s.zc(x - 0.5) : 0;
+              const k = Math.hypot(1, d), side = s.hw - BAR / 2;
+              barriers.push({
+                x: x - (d / k) * side * sg,
+                y: s.y(x) + 0.04,
+                z: s.zc(x) + (1 / k) * side * sg,
+                yaw: Math.atan2(1, d),
+                scaleX: BAR / 0.62,
+              });
+            }
+          } else cp.push(paint(extrude(S, mirror(NJ(s.hw), sg)), 0xd3cec2));
+        }
         if (sd.ft) {
           pv.push(band(S, sg > 0 ? sd.edge : -(s.hw - BAR), sg > 0 ? s.hw - BAR : -sd.edge, FOOT_H));
           cp.push(paint(extrude(S, mirror(rect(sd.edge - 0.02, sd.edge + 0.18, 0, FOOT_H), sg)), 0xe2ddd0));    // kerb stone
@@ -358,7 +373,7 @@ export function buildBridges(scene, W, k) {
       for (let x = xa + 3; x < xb; x += 12) sp.push(paint(cyl(0.07, 0.07, 1.1, 6, x, s.y(x) - 0.9, s.zc(x) + sg * (s.hw - 0.2)), 0x55595b));
     }
   };
-  const newOut = () => ({ cp: [], sp: [], as: [], mk: [], pv: [], jt: [] });
+  const newOut = () => ({ cp: [], sp: [], as: [], mk: [], pv: [], jt: [], barriers: [] });
   const flush = (out, shadowSteel = true) => {
     if (out.cp.length) add(new THREE.Mesh(merge(out.cp), conc), { shadow: true, receive: true });
     if (out.sp.length) add(new THREE.Mesh(merge(out.sp), steel), { shadow: shadowSteel, receive: true });
@@ -366,6 +381,7 @@ export function buildBridges(scene, W, k) {
     if (out.pv.length) add(new THREE.Mesh(merge(out.pv), pave), { receive: true });
     if (out.mk.length) add(new THREE.Mesh(merge(out.mk.map((g) => { g.deleteAttribute('uv'); return g; })), lineMat));
     if (out.jt.length) add(new THREE.Mesh(merge(out.jt), jointMat), { receive: true });
+    for (const barrierMesh of jerseyBarrierMeshes(out.barriers)) add(barrierMesh, { shadow: true, receive: true });
   };
   const barricade = (x, z0, z1, y, out) => {
     for (let z = z0 + 0.8; z < z1; z += 1.6) out.push(paint(box(0.5, 0.9, 1.4, x, y + 0.45, z), Math.round(z / 1.6) % 2 ? 0xf0f0f0 : 0xd02020));

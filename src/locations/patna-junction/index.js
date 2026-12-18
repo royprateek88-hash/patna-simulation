@@ -107,9 +107,10 @@ export async function build(scene, ctx = {}) {
   if (M.streetMesh) ({ liftAt: streetLift } = buildStreetSurface(M.streetMesh, T, () => GROUND));
   else buildStreets(grade, T, () => GROUND);
   // ---------- flyovers and their ramps: deck, parapets, piers / ramp walls ----------
-  const { decks, deckSegs, deckAt, muralMaterials, lampMeshes: flyoverLampMeshes, lampPos: flyoverLamps } = buildFlyovers(raised, T, onNight);
+  const { decks, deckSegs, deckAt, muralMaterials, lampMeshes: flyoverLampMeshes, lampPos: flyoverLamps, barrierMeshes: flyoverBarrierMeshes } = buildFlyovers(raised, T, onNight);
   stats.decks = deckSegs.length;
   for (const m of flyoverLampMeshes || []) city.add(m);
+  for (const m of flyoverBarrierMeshes || []) city.add(m);
   if (flyoverLamps?.length) W.lampPos.push(...flyoverLamps);
 
   await stage('Raising the city', 2);

@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { SpatialGrid } from './city.js';
-import { Tiles } from './batch.js';
 import { streetWidth } from './network.js';
+import { jerseyBarrierMeshes } from '../world/jersey-barrier.js';
 
 // Fit the separator between mapped pairs, rather than putting a wall on a
 // two-way centreline. In left-hand traffic the median is on the driver's right.
 export function cityMedians(world) {
-  const index=new SpatialGrid(40), candidates=[], nearby=new Set(), tiles=new Tiles(320);
-  const strips=[];
+  const index=new SpatialGrid(40), candidates=[], nearby=new Set();
+  const strips=[], barrierPlacements=[];
   for(const road of world.streets){
     if(road.br)continue;
     const pts=road.ow===-1?road.pts.slice().reverse():road.pts;
@@ -51,9 +51,7 @@ export function cityMedians(world) {
        world.overheadAt(px,pz)!=null||world.landClassAt(px,pz)===1)return;
     return [px,y,pz];
   }
-  const yellow=new THREE.Color(0xd4a72d), black=new THREE.Color(0x343337);
-  const top=new THREE.Color(0xaaa393), amber=new THREE.Color(0xffad29), steel=new THREE.Color(0x626366);
-  const up=[0,1,0], walls=new SpatialGrid(15), check=new Set();
+  const walls=new SpatialGrid(15), check=new Set();
   for(const s of candidates){
     const n=Math.ceil(s.len/1.25);
     let last=null,run=[];
@@ -64,30 +62,19 @@ export function cityMedians(world) {
         // Group adjacent straight blocks for collision and broad-phase lookup.
         for(let i=0;i<run.length-1;i+=4){
           const [ax,ay,az]=run[i],[bx,by,bz]=run[Math.min(i+4,run.length-1)];
-          const wall=world.addOBB((ax+bx)/2,(az+bz)/2,.25,Math.hypot(bx-ax,bz-az)*.5,Math.atan2(bx-ax,bz-az));
+          const wall=world.addOBB((ax+bx)/2,(az+bz)/2,.31,Math.hypot(bx-ax,bz-az)*.5,Math.atan2(bx-ax,bz-az));
           walls.addBox(wall.x-5,wall.z-5,wall.x+5,wall.z+5,wall);
-          wall.divider=true; wall.top=Math.max(ay,by)+.48;
+          wall.divider=true; wall.top=Math.max(ay,by)+.98;
         }
+        let along=0,next=1;
         for(let j=1;j<run.length;j++){
-          const a=run[j-1],b=run[j], tile=tiles.get(a[0],a[2],'divider');
-          const P=(p,u,h)=>[p[0]-s.tz*u,p[1]+h,p[2]+s.tx*u];
-          const paint=j%2?yellow:black;
-          for(const sign of [-1,1]){
-            const normal=[-s.tz*sign,0,s.tx*sign];
-            tile.quad(P(a,.25*sign,0),P(b,.25*sign,0),P(b,.18*sign,.39),P(a,.18*sign,.39),normal,null,paint);
-            tile.quad(P(a,.18*sign,.39),P(b,.18*sign,.39),P(b,.14*sign,.45),P(a,.14*sign,.45),normal,null,paint);
+          const a=run[j-1],b=run[j],length=Math.hypot(b[0]-a[0],b[2]-a[2]);
+          while(next<along+length){
+            const t=(next-along)/(length||1),x=THREE.MathUtils.lerp(a[0],b[0],t),z=THREE.MathUtils.lerp(a[2],b[2],t);
+            barrierPlacements.push({x,y:THREE.MathUtils.lerp(a[1],b[1],t)+.02,z,yaw:Math.atan2(b[0]-a[0],b[2]-a[2]),scaleX:.5/.62});
+            next+=2;
           }
-          tile.quad(P(a,-.14,.45),P(b,-.14,.45),P(b,.14,.45),P(a,.14,.45),up,null,top);
-          if(j===1 || j===run.length-1 || j%10===0){
-            const p=j===1?a:b, dir=j===1?-1:1;
-            const face=(d,u,h)=>[p[0]+s.tx*d-s.tz*u,p[1]+h,p[2]+s.tz*d+s.tx*u];
-            if(j===1||j===run.length-1)tile.quad(P(p,-.25,0),P(p,.25,0),P(p,.14,.45),P(p,-.14,.45),[dir*s.tx,0,dir*s.tz],null,black);
-            for(const sign of [-1,1]){
-              const N=[s.tx*sign,0,s.tz*sign];
-              tile.quad(face(sign*.016,-.065,.45),face(sign*.016,.065,.45),face(sign*.016,.065,.72),face(sign*.016,-.065,.72),N,null,steel);
-              tile.quad(face(sign*.02,-.05,.57),face(sign*.02,.05,.57),face(sign*.02,.05,.69),face(sign*.02,-.05,.69),N,null,amber);
-            }
-          }
+          along+=length;
         }
       }
       run=[];
@@ -100,7 +87,7 @@ export function cityMedians(world) {
     }
     finish();
   }
-  const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.84});
+  const barrierMeshes=jerseyBarrierMeshes(barrierPlacements,'whiteBlack');
   function contains(x,z){
     check.clear();
     for(const o of walls.around(x,z,0,check)){
@@ -109,5 +96,5 @@ export function cityMedians(world) {
     }
     return false;
   }
-  return {strips,contains,meshes:tiles.meshes({divider:material},{shadow:{divider:true}})};
+  return {strips,contains,meshes:barrierMeshes};
 }

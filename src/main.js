@@ -70,13 +70,15 @@ const unified = isUnifiedCity(Q);
 let career;
 const selected = chooseLocation(Q, settings.location, !unified && isIOS);
 // The connected city starts in one place: Marine Drive, unless the URL names another (?loc=, for testing).
-const spawnId = unified ? chooseLocation(Q, null).id : selected.id;
-const LOC = unified ? chooseLocation(new URLSearchParams('loc=marine-drive')) : selected;
+const spawnId = selected.id;
+// Boring Road is another start within the connected city and owns its spawn; Patna Junction keeps
+// the connected-city station overlay, while legacy mode loads its standalone location module.
+const LOC = unified && selected.id !== 'boring-road' ? chooseLocation(new URLSearchParams('loc=marine-drive')) : selected;
 const REAL = LOC !== COMPACT;
 const rememberSpawn = id => { settings.location = id; saveSettings(); };
 const showTitle = unified && !Q.has('capture') && !Q.has('autostart');
 const showCinematic = showTitle && Q.get('intro') !== '0';
-if (!unified) createLocationPicker({ current: selected, query: Q, remember: rememberSpawn });
+if (!unified || showTitle) createLocationPicker({ current: selected, query: Q, remember: rememberSpawn });
 
 let cinematicActive = false;
 installAtmosphericDepth();
