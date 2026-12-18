@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from '../../lib/addons/BufferGeometryUtils.js';
 
-// Procedural cabin for the player's Toyota Fortuner. The David_Holiday GLB is a shell: floor, roof,
+// Shared dashboard and seat kit. The original Fortuner GLB is a shell: floor, roof,
 // pillars and glass, nothing inside. This builds a dashboard (instrument cluster, centre screen, vents),
 // a steering wheel the driver's hands hold, dual-tone leather seats for all three rows, door trims, the
-// console with the automatic shifter, headliner, visors and the rear-view mirror. Only the player's own
-// Fortuner gets it (about 16 draw calls); traffic Fortuners keep the shell.
+// console with the automatic shifter, visors and mirror. The seven atlas cars fit this kit
+// to the shell and driver, with a single merged low-detail cabin in the traffic batch.
 //
 // Vehicle space = GLB space: x left (driver sits at -x, right-hand drive), y up from the road, z forward.
 // Measured from the shell: floor y 0.50, roof lining y 1.73-1.79, windscreen foot (z 1.10, y 1.22),
@@ -67,9 +67,8 @@ function clusterTex() {
     // multi-information display in the middle
     g.fillStyle = '#0d1418'; g.fillRect(196, 34, 120, 124);
     g.strokeStyle = '#26323a'; g.lineWidth = 2; g.strokeRect(196, 34, 120, 124);
-    g.fillStyle = '#d8e3ea'; g.font = '600 28px Helvetica, Arial'; g.textAlign = 'center'; g.fillText('D', 256, 70);
-    g.font = '500 12px Helvetica, Arial'; g.fillStyle = '#9fb2bf'; g.fillText('ECO', 256, 98); g.fillText('31°C  12:40', 256, 120);
-    g.fillStyle = '#3fae5a'; g.fillRect(214, 136, 84, 6);
+    g.font = '500 14px Helvetica, Arial'; g.textAlign = 'center';
+    g.fillStyle = '#9fb2bf'; g.fillText('km/h', 256, 143);
   });
 }
 function screenTex() {
@@ -82,13 +81,13 @@ function screenTex() {
     for (const [a, b, c, d] of [[70, 150, 376, 120], [150, 216, 210, 8], [290, 216, 330, 60], [70, 90, 376, 100]]) { g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke(); }
     g.strokeStyle = '#3b8de0'; g.lineWidth = 7; g.beginPath(); g.moveTo(222, 216); g.lineTo(206, 140); g.lineTo(376, 118); g.stroke();
     g.fillStyle = '#e8eef2'; g.beginPath(); g.moveTo(222, 196); g.lineTo(214, 214); g.lineTo(230, 214); g.closePath(); g.fill();
-    // side bar with app tiles and the clock
+    // side bar with app tiles
     g.fillStyle = '#12181c'; g.fillRect(0, 0, 66, h);
     const tiles = ['#3b8de0', '#e0a43b', '#43b36a', '#d0d6da'];
     tiles.forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(33, 70 + i * 40, 11, 0, Math.PI * 2); g.fill(); });
-    g.fillStyle = '#e8eef2'; g.font = '600 15px Helvetica, Arial'; g.textAlign = 'center'; g.fillText('12:40', 33, 28);
+    g.fillStyle = '#e8eef2'; g.font = '600 15px Helvetica, Arial'; g.textAlign = 'center'; g.fillText('NAV', 33, 28);
     g.fillStyle = 'rgba(10,14,18,.86)'; g.fillRect(84, 16, 170, 34);
-    g.fillStyle = '#e8eef2'; g.font = '600 13px Helvetica, Arial'; g.textAlign = 'left'; g.fillText('JP Ganga Path  2.4 km', 94, 38);
+    g.fillStyle = '#e8eef2'; g.font = '600 13px Helvetica, Arial'; g.textAlign = 'left'; g.fillText('Patna  ·  City map', 94, 38);
   });
 }
 function ventTex() {
@@ -102,6 +101,15 @@ function materials() {
   if (M) return M;
   const std = (o) => new THREE.MeshStandardMaterial({ envMapIntensity: .45, ...o });
   M = {
+    accent: std({ color:0x53b1bb, emissive:0x134459, roughness:.32 }),
+    wood: std({ map:canvas(512,64,(g,w,h)=>{
+      g.fillStyle='#523526';g.fillRect(0,0,w,h);
+      for(let i=0;i<h;i++){
+        g.strokeStyle=i%3?'#a3714933':'#14080655';g.beginPath();
+        for(let x=0;x<=w;x+=4)g.lineTo(x,i+2*Math.sin(.039*x+i*.1)+Math.sin(.14*x+i));
+        g.stroke();
+      }
+    }),roughness:.38}),
     // dual tone: camel beige leather centres, black leather bolsters and shells
     beige: std({ map: leatherTex('#b39a78', '#7e6a51', true), color: 0xffffff, roughness: .58 }),
     beigePlain: std({ map: leatherTex('#a99070', null, false), color: 0xffffff, roughness: .6 }),
@@ -113,6 +121,13 @@ function materials() {
     carpet: std({ color: 0x1a1918, roughness: 1, envMapIntensity: .2 }),
     lining: std({ color: 0x8e877b, roughness: .95, envMapIntensity: .3 }), // greige headliner
     mirror: std({ color: 0xc8ccd0, roughness: .04, metalness: 1, envMapIntensity: 1.2 }),
+    speaker: std({ map: canvas(128,128,(g,w,h)=>{
+      g.fillStyle='#28282a'; g.fillRect(0,0,w,h);
+      g.fillStyle='#07080a';
+      for(let y=0;y<h;y+=4)for(let x=0;x<w;x+=4){
+        g.beginPath(); g.arc(x+(y%8?2:0),y,1.45,0,Math.PI*2); g.fill();
+      }
+    }),roughness:.72 }),
     vents: std({ map: ventTex(), roughness: .7 }),
     cluster: std({ map: clusterTex(), emissiveMap: null, emissive: 0xffffff, emissiveIntensity: .5, roughness: .25 }),
     screen: std({ map: screenTex(), emissive: 0xffffff, emissiveIntensity: .5, roughness: .18, envMapIntensity: .6 }),
@@ -173,6 +188,10 @@ function seat(b, m, cx, cz, top, width, { recline = .23, backH = .62, headrest =
   };
   b.add(m.beige, rot(rbox(insert, backH - .08, .09, .03), shift, backH / 2 + .02, .02));
   for (const s of sides) b.add(m.black, rot(rbox(.11, backH, .15, .054), s * (width / 2 - .055), backH / 2, 0));
+  // Piping follows the seat recline and shares the upholstery batch.
+  for (const s of sides) {
+    b.add(m.beige, rot(new THREE.BoxGeometry(.005, backH - .1, .004), s * (width / 2 - .058), backH / 2, .075));
+  }
   // a bench has a thin welt between its places instead of bolsters
   for (const s of [-1, 1]) if (!sides.includes(s)) b.add(m.black, rot(rbox(.03, backH - .06, .1, .012), s * width / 2, backH / 2, .01));
   b.add(m.black, rot(rbox(width, backH + .02, .07, .03), 0, backH / 2, -.075));
@@ -190,7 +209,51 @@ function bench(b, m, cz, top, width, n, opts) {
 }
 
 // dashboard body: a side profile extruded across the cabin
-function dashboard(b, m) {
+// Pre-render numerals once. Changing the speed only changes the UVs of
+// three quads, never a canvas or a full instrument texture upload.
+let numerals;
+function digitalSpeed(parent) {
+  if (!numerals) {
+    const map = canvas(704, 96, g => {
+      g.fillStyle = '#071219'; g.fillRect(0,0,704,96);
+      g.font = '600 82px Helvetica,Arial'; g.textAlign='center'; g.fillStyle='#dfffff';
+      for(let n=0;n<10;n++) g.fillText(String(n),32+n*64,78);
+    });
+    numerals = new THREE.MeshBasicMaterial({ map });
+  }
+  const geo = mergeGeometries([-1,0,1].map(i=>new THREE.PlaneGeometry(.032,.048).rotateY(Math.PI).translate(-i*.032,0,-.002)));
+  const digits = new THREE.Mesh(geo,numerals);
+  digits.name='int_speed';parent.add(digits);
+  const uv=geo.attributes.uv;
+  let last=-1;
+  return speed=>{
+    const value=Math.min(999,Math.round(speed));
+    if (last===value) return;
+    last=value;
+    for(let i=0,divisor=100;i<3;i++,divisor/=10){
+      const n=value<divisor && i<2 ? 10 : Math.floor(value/divisor)%10;
+      for(let v=0;v<4;v++)uv.setX(4*i+v,(n+(v%2?.98:.02))/11);
+    }
+    uv.needsUpdate=true;
+  };
+}
+
+function evDisplay() {
+  const map=canvas(512,192,(g,w,h)=>{
+    g.fillStyle='#071219';g.fillRect(0,0,w,h);
+    g.textAlign='center';g.fillStyle='#89f0da';g.font='600 16px Helvetica,Arial';
+    g.fillText('READY',256,37);g.fillText('km/h',256,160);
+    for(const x of [88,424]){
+      g.strokeStyle='#28515b';g.lineWidth=7;
+      g.beginPath();g.arc(x,96,57,.72*Math.PI,2.28*Math.PI);g.stroke();
+      g.fillStyle='#b2ced5';g.fillText(x<256?'DRIVE':'ECO',x,102);
+      g.strokeStyle='#75dfd3';g.beginPath();g.arc(x,96,57,.72*Math.PI,1.26*Math.PI);g.stroke();
+    }
+  });
+  return new THREE.MeshStandardMaterial({map,emissiveMap:map,emissive:0xffffff,roughness:.28});
+}
+
+function dashboard(b, m, style) {
   const s = new THREE.Shape();
   s.moveTo(1.20, 1.205);
   s.lineTo(.86, 1.228);
@@ -222,14 +285,36 @@ function dashboard(b, m) {
   // instrument cluster hood in front of the driver
   b.add(m.dash, place(rbox(.38, .09, .17, .035), -.40, 1.245, .72, -.12));
   b.add(m.gloss, place(rbox(.34, .13, .03, .01), -.40, 1.155, .668, .18));
-  // centre stack: screen in a gloss bezel, vents either side, climate panel, then down into the console
-  b.add(m.gloss, place(rbox(.36, .15, .05, .012), 0, 1.075, .655, .14));
-  b.add(m.trim, place(rbox(.24, .20, .10, .02), 0, .86, .68, .10));
-  b.add(m.silver, place(rbox(.20, .05, .012, .005), 0, .945, .628, .10));
-  for (const x of [-.06, 0, .06]) b.add(m.silver, place(new THREE.CylinderGeometry(.016, .016, .02, 14).rotateX(Math.PI / 2), x, .885, .633, .10));
-  b.add(m.gloss, place(rbox(.20, .05, .01, .004), 0, .82, .638, .10));
-  // vents: centre pair, outer pair at the dash ends
-  for (const x of [-.135, .135, -.66, .66]) b.add(m.trim, place(rbox(.075, .085, .03, .012), x, 1.075, .652, .14));
+  // Separate the display and vents so the slats never overlap the map.
+  const raised=style==='ev'||style==='suv';
+  const screenY=raised?1.176:1.078;
+  b.add(m.gloss,place(rbox(.355,.154,.044,.012),0,screenY,.633,.14));
+  b.add(m.trim,place(rbox(.26,.175,.09,.018),0,.866,.674,.10));
+  for (const x of [-.086,0,.086]){
+    b.add(m.silver, place(new THREE.CylinderGeometry(.024,.024,.026,20).rotateX(Math.PI/2),x,.875,.615,.10));
+    b.add(m.black, place(new THREE.CylinderGeometry(.020,.020,.012,20).rotateX(Math.PI/2),x,.875,.598,.10));
+    b.add(m.silver,place(new THREE.BoxGeometry(.002,.008,.003),x,.888,.591));
+  }
+  b.add(m.gloss,place(rbox(.23,.038,.015,.004),0,.817,.614));
+  for (let i=-2;i<=2;i++) b.add(m.trim,place(rbox(.036,.025,.012,.003),i*.044,.817,.601));
+  b.add(m.needle,place(new THREE.ConeGeometry(.007,.012,3),0,.817,.592));
+  const round=style==='luxury'||style==='compact';
+  for(const x of [-.665,-.205,.205,.665]){
+    if(round){
+      b.add(m.silver,place(new THREE.TorusGeometry(.042,.005,6,24),x,1.092,.616,.14));
+      b.add(m.gloss,place(new THREE.CylinderGeometry(.04,.04,.024,24).rotateX(Math.PI/2),x,1.092,.632,.14));
+    }else b.add(m.trim,place(rbox(.074,.089,.038,.008),x,1.092,.634,.14));
+    for(let j=-2;j<=2;j++) b.add(m.black,place(new THREE.BoxGeometry(round?.071-.006*Math.abs(j):.062,.006,.012),x,1.092+j*.012,.61+j*.002,.14));
+  }
+  for(const side of [-1,1]){
+    b.add(m.trim,place(new THREE.CylinderGeometry(.009,.01,.14,10).rotateZ(Math.PI/2),-.4+side*.146,1.153,.43,0,side*.18));
+    b.add(m.black,place(new THREE.CylinderGeometry(.017,.015,.056,12).rotateZ(Math.PI/2),-.4+side*.198,1.153,.42,0,side*.18));
+  }
+  if(style==='luxury'){
+    b.add(m.wood,place(rbox(.46,.084,.025,.007),.45,1,.641,.12));
+    b.add(m.silver,place(new THREE.BoxGeometry(.46,.005,.009),.45,.96,.624));
+  }
+  if(raised) b.add(m.accent,place(new THREE.BoxGeometry(.46,.004,.008),.45,1.045,.636));
   // glovebox seam, hazard switch, steering column shroud
   b.add(m.trim, place(rbox(.36, .13, .03, .02), .43, .89, .72, .55));
   b.add(m.trim, place(rbox(.1, .085, .3, .03), -.40, 1.07, .50, .42));
@@ -239,16 +324,34 @@ function dashboard(b, m) {
   b.add(m.trim, place(rbox(.14, .06, .02, .008), -.47, .62, .83, .7));
 }
 
-function console_(b, m) {
+function console_(b, m, style) {
   b.add(m.trim, place(rbox(.25, .26, 1.20, .03), 0, .63, .10));
   b.add(m.gloss, place(rbox(.20, .012, .34, .006), 0, .765, .38));
-  // automatic shifter: boot, shaft, leather knob, chrome collar
-  b.add(m.black, place(new THREE.CylinderGeometry(.03, .045, .05, 14), 0, .79, .34));
-  b.add(m.silver, place(new THREE.CylinderGeometry(.009, .009, .11, 8), 0, .86, .34, .12));
-  b.add(m.black, place(new THREE.SphereGeometry(.035, 14, 10).scale(.9, 1.35, 1.1), 0, .935, .345, .18));
-  b.add(m.silver, place(new THREE.TorusGeometry(.028, .004, 6, 16).rotateX(Math.PI / 2), 0, .9, .343));
+  if(style==='ev'){
+    b.add(m.silver,place(new THREE.CylinderGeometry(.049,.05,.041,28),0,.79,.34));
+    b.add(m.gloss,place(new THREE.CylinderGeometry(.045,.045,.009,28),0,.815,.34));
+    b.add(m.accent,place(new THREE.TorusGeometry(.041,.002,6,28).rotateX(Math.PI/2),0,.82,.34));
+    b.add(m.silver,place(new THREE.BoxGeometry(.003,.002,.013),0,.821,.37));
+  } else {
+    // automatic shifter: boot, shaft, leather knob, chrome collar
+    b.add(m.black, place(new THREE.CylinderGeometry(.03, .045, .05, 14), 0, .79, .34));
+    b.add(m.silver, place(new THREE.CylinderGeometry(.009, .009, .11, 8), 0, .86, .34, .12));
+    b.add(m.black, place(new THREE.SphereGeometry(.035, 14, 10).scale(.9, 1.35, 1.1), 0, .935, .345, .18));
+    b.add(m.silver, place(new THREE.TorusGeometry(.028, .004, 6, 16).rotateX(Math.PI / 2), 0, .9, .343));
+  }
   // cup holders and the armrest lid
-  for (const x of [-.055, .055]) b.add(m.gloss, place(new THREE.CylinderGeometry(.035, .035, .006, 18), x, .764, .10));
+  for (const x of [-.055, .055]) {
+    b.add(m.gloss,place(new THREE.CylinderGeometry(.042,.042,.006,24),x,.764,.10));
+    b.add(m.silver,place(new THREE.TorusGeometry(.042,.0025,5,24).rotateX(Math.PI/2),x,.767,.10));
+    for (let i=0;i<3;i++){
+      const a=i*Math.PI*2/3;
+      b.add(m.black,place(new THREE.BoxGeometry(.017,.005,.008),x+.035*Math.sin(a),.768,.10+.035*Math.cos(a),0,a));
+    }
+  }
+  for (const side of [-1,1]) {
+    b.add(m.silver,place(new THREE.BoxGeometry(.004,.005,.341),side*.102,.77,.38));
+    b.add(m.black,place(new THREE.BoxGeometry(.003,.004,.31),side*.102,.836,-.30));
+  }
   b.add(m.beigePlain, place(rbox(.27, .07, .40, .03), 0, .80, -.30));
   b.add(m.trim, place(rbox(.20, .12, .03, .01), 0, .66, -.495));
   b.add(m.vents, place(new THREE.PlaneGeometry(.12, .045).rotateY(Math.PI), 0, .70, -.512));
@@ -274,57 +377,170 @@ function cabinLining(b, m) {
 function doorTrim(b, m, x, z0, z1, rear) {
   const s = Math.sign(x), zc = (z0 + z1) / 2, len = z1 - z0;
   b.add(m.trim, place(rbox(.035, .62, len, .02), x - s * .017, .88, zc));
-  b.add(m.beigePlain, place(rbox(.02, .16, len * .62, .012), x - s * .04, .955, zc + (rear ? -.02 : .04)));
-  b.add(m.black, place(rbox(.07, .045, len * .58, .02), x - s * .065, .85, zc - (rear ? 0 : .06)));
-  b.add(m.black, place(rbox(.045, .05, len, .02), x - s * .035, 1.175, zc));
-  b.add(m.silver, place(rbox(.012, .022, .08, .006), x - s * .041, 1.05, z1 - (rear ? .14 : .2)));
-  b.add(m.gloss, place(new THREE.CylinderGeometry(.075, .075, .012, 20).rotateZ(Math.PI / 2), x - s * .04, .66, rear ? zc - .1 : z1 - .2));
+  const at = depth => x - s * depth;
+  const handle = z1 - (rear ? .14 : .20);
+  const speaker = rear ? zc - .1 : z1 - .18;
+  // Upholstery, piping and an angled pull grip follow the door pivot.
+  b.add(m.beigePlain, place(rbox(.027,.163,len*.79,.012),at(.044),.951,zc,.041));
+  b.add(m.black, place(rbox(.077,.048,len*.67,.021),at(.068),.85,zc-.032));
+  b.add(m.black, place(rbox(.051,.055,len,.022),at(.034),1.17,zc));
+  b.add(m.silver,place(new THREE.BoxGeometry(.005,.006,len*.80),at(.06),1.034,zc,.041));
+  b.add(m.trim,place(rbox(.051,.05,.214,.018),at(.082),.935,handle-.055,-.79));
+  b.add(m.silver,place(rbox(.006,.013,.182,.002),at(.109),.939,handle-.055,-.79));
+  b.add(m.gloss,place(rbox(.026,.066,.168,.012),at(.054),1.073,handle));
+  b.add(m.silver,place(rbox(.017,.022,.111,.008),at(.074),1.073,handle,.09));
+  b.add(m.needle,place(new THREE.BoxGeometry(.006,.011,.016),at(.07),1.077,handle-.067));
+  b.add(m.speaker,place(new THREE.CircleGeometry(.073,28).rotateY(-s*Math.PI/2),at(.046),.677,speaker));
+  b.add(m.black,place(new THREE.TorusGeometry(.077,.005,5,28).rotateY(Math.PI/2),at(.045),.677,speaker));
+  b.add(m.silver,place(new THREE.TorusGeometry(.074,.0016,4,28).rotateY(Math.PI/2),at(.047),.677,speaker));
 }
 
 // the steering wheel: rim, three-spoke hub (meshes named int_wheel_* so player.js pivots and turns them)
 function steeringWheel(m) {
   const W = FORTUNER_CABIN.wheel, R = W.radius;
   const rim = new THREE.TorusGeometry(R, .0175, 10, 48);
-  const hub = [];
+  const hub = [], switches = new Batch();
+  // Horn cushion, thumb controls and spoke inlays rotate with the rim.
+  switches.add(m.black,place(new THREE.SphereGeometry(1,24,12).scale(.081,.067,.022),0,-.006,-.038));
+  for(const s of [-1,1]){
+    hub.push(place(rbox(.062,.052,.025,.009),s*.111,.002,-.014,0,0,s*.14));
+    switches.add(m.silver,place(rbox(.059,.005,.008,.002),s*.114,-.026,-.029,0,0,s*.14));
+    for(const row of [-1,1])for(const col of [-1,1]){
+      const x=s*(.111+col*.011),y=row*.01+col*.002;
+      switches.add(m.gloss,place(rbox(.019,.015,.008,.003),x,y,-.03));
+      switches.add(m.silver,place(new THREE.BoxGeometry(.007,.0016,.001),x,y,-.0345));
+      if(col===1&&row===1)switches.add(m.silver,place(new THREE.BoxGeometry(.0016,.007,.001),x,y,-.0346));
+    }
+    switches.add(m.silver,place(rbox(.005,.087,.007,.002),s*.026,-.107,-.014,0,0,-s*.15));
+  }
   hub.push(rbox(.13, .10, .05, .025).translate(0, -.005, -.016));
   hub.push(rbox(.13, .03, .018, .009).translate(-R * .55, -.012, -.004));
   hub.push(rbox(.13, .03, .018, .009).translate(R * .55, -.012, -.004));
   hub.push(rbox(.035, .10, .018, .009).translate(0, -R * .62, -.004));
-  const badge = new THREE.TorusGeometry(.022, .004, 6, 20).scale(1.35, 1, 1).translate(0, .005, -.043);
+
   const orient = (g) => g.rotateX(W.tilt).translate(...W.center);
   const mk = (g, mat, name) => { const o = new THREE.Mesh(orient(clean(g)), mat); o.name = name; return o; };
-  return [mk(rim, m.black, 'int_wheel_rim'), mk(mergeGeometries(hub.map(clean)), m.trim, 'int_wheel_hub'), mk(badge, m.silver, 'int_wheel_badge')];
+  return [mk(rim, m.black, 'int_wheel_rim'), mk(mergeGeometries(hub.map(clean)), m.trim, 'int_wheel_hub'),
+    ...switches.meshes('int_wheel_switches').map(mesh=>{orient(mesh.geometry);return mesh;})];
+}
+
+const fabrics = new Map();
+function upholstery(base, id) {
+  if (fabrics.has(id)) return fabrics.get(id);
+  const tone = {
+    Hatchback_01: 0xa8a6a1, Hatchback_02: 0x70665a, EV_01: 0xd7d5c9, EV_02: 0x486375,
+    Bolero: 0x817465, SUV_04: 0x625550, Luxury_01: 0x935735, Luxury_02: 0xb8a182,
+  }[id];
+  const set = { ...base, beige: base.beige.clone(), beigePlain: base.beigePlain.clone() };
+  // Reuse the stitched leather textures, balancing out the tan base dye.
+  for (const mat of [set.beige, set.beigePlain]) mat.color.set(tone).multiply(new THREE.Color(2.37, 3.32, 5.7));
+  fabrics.set(id, set);
+  return set;
 }
 
 export class CarInterior {
-  constructor(src) {
-    const m = materials(), b = new Batch(), C = FORTUNER_CABIN;
+  constructor(src, fit = null) {
+    const base = materials(), b = new Batch(), C = FORTUNER_CABIN;
+    const m = fit ? upholstery(base, fit.id) : base;
     this.group = new THREE.Group(); this.group.name = 'interior';
-    dashboard(b, m);
-    console_(b, m);
-    cabinLining(b, m);
-    // seats: front buckets, 60:40 middle bench, folding third row
-    seat(b, m, C.driverHip[0], C.driverHip[2] + .12, .80, .53);
-    seat(b, m, C.passengerHip[0], C.passengerHip[2] + .12, .80, .53);
-    bench(b, m, C.rear + .12, .78, 1.34, 3, { recline: .30, backH: .60 });
-    bench(b, m, C.third + .12, .72, 1.12, 2, { recline: .34, backH: .50 });
-    // rear door trims (fixed to the body)
-    for (const s of [-1, 1]) doorTrim(b, m, s * .80, -1.13, -.24, true);
+    const style = fit?.id.startsWith('EV') ? 'ev' : fit?.id.startsWith('Luxury') ? 'luxury'
+      : fit?.id.startsWith('Hatchback') ? 'compact' : 'suv';
+    dashboard(b,m,style);
+    console_(b,m,style);
+    if (fit) {
+      const { shell, hip, length, short } = fit;
+      // Fit the dashboard to the bottom of the windscreen, independently
+      // of the seat cushion. Low saloons sit much lower than the tall EVs.
+      const sx = shell.body * 1.13, sy = (shell.belt - shell.sill) / .72;
+      const sz = (shell.front - hip.z) / 1.1;
+      this.group.scale.set(sx, sy, sz);
+      this.group.position.set(0, shell.belt - 1.235 * sy, hip.z + .08 * sz);
+      this.eye = { side: hip.x, height: Math.min(shell.roof - .17, shell.belt + (fit.id === 'EV_02' ? .34 : .25)), ahead: hip.z - .05 };
+      // A padded cowl spans the gap from the instrument binnacle to the glass.
+      b.add(m.dash,place(rbox(1.48,.055,.27,.019),0,1.189,1.235,.045));
+      // The low-poly atlas has open seams below the windscreen. A sloped,
+      // inward-facing strip closes the foot of the glass behind the dash.
+      const lipHeight = fit.id === 'EV_02' ? .17 : style === 'compact' ? .095 : .055;
+      b.add(m.dash,place(new THREE.PlaneGeometry(1.49,lipHeight).rotateY(Math.PI),0,1.194+lipHeight*.48,1.273,.36));
+      for(const side of [-1,1]) {
+        b.add(m.black,place(rbox(.105,.039,.52,.017),side*.73,1.184,.971));
+        b.add(m.vents,place(new THREE.PlaneGeometry(.16,.043).rotateX(-Math.PI/2),side*.58,1.22,1.16));
+      }
+      const top = (hip.y - .08 - this.group.position.y) / sy;
+      const backH = Math.min(.6, (shell.roof - hip.y - .24) / sy);
+      const rear = (-length * .235 - this.group.position.z) / sz;
+      for (const side of [-1, 1]) {
+        seat(b, m, side * Math.abs(hip.x) / sx, .04, top, .50, { backH, pedestal:false });
+        b.add(m.trim,place(rbox(.32,.10,.35,.02),side * Math.abs(hip.x) / sx,top-.19,.04));
+        b.add(m.lining,place(rbox(.35,.02,.13,.008),side*.31,(shell.roof-.075-this.group.position.y)/sy,.03));
+      }
+      const aft = short ? -.57 : Math.max(rear-.24,-length*.36/sz);
+      if (!short) for (const side of [-1,1]) {
+        seat(b,m,side*.30,rear+.10,top-.03,.59,{pedestal:false,backH:backH*.76,recline:.13});
+      }
+      b.add(m.carpet,place(new THREE.BoxGeometry(1.40,.03,1.09-aft),0,.45,(1.09+aft)/2));
+      b.add(m.trim,place(rbox(1.32,.36,.065,.02),0,.63,aft));
+      const roofY = (shell.roof - .05 - this.group.position.y) / sy;
+      const rearRoof = Math.max(-.88, aft+.28);
+      b.add(m.lining,place(rbox(1.05,.021,.19-rearRoof,.009),0,roofY,(rearRoof+.19)/2));
+      b.add(m.trim,place(rbox(.195,.032,.16,.009),0,roofY-.026,.075));
+      for(const side of [-1,1]){
+        b.add(m.lining,place(rbox(.059,.009,.085,.004),side*.051,roofY-.043,.075));
+        const buckle=side*(Math.abs(hip.x)/sx-.255);
+        b.add(m.black,place(rbox(.036,.106,.055,.009),buckle,top,.006,.16));
+        b.add(m.needle,place(rbox(.028,.01,.034,.004),buckle,top+.054,.011,.16));
+        if(!short){
+          b.add(m.trim,place(rbox(.044,.42,.63,.013),side*.699,.823,rear+.15));
+          b.add(m.beigePlain,place(rbox(.032,.102,.55,.01),side*.67,.922,rear+.15));
+          b.add(m.black,place(rbox(.09,.042,.34,.016),side*.638,.833,rear+.10));
+        }
+      }
+      const mirrorY = (shell.roof-.14-this.group.position.y)/sy;
+      b.add(m.trim,place(new THREE.CylinderGeometry(.009,.009,.12,8),0,mirrorY+.06,.23));
+      b.add(m.trim,place(rbox(.25,.075,.034,.012),0,mirrorY,.23));
+      b.add(m.mirror,place(new THREE.PlaneGeometry(.23,.056).rotateY(Math.PI),0,mirrorY,.212));
+    } else {
+      cabinLining(b, m);
+      // seats: front buckets, 60:40 middle bench, folding third row
+      seat(b, m, C.driverHip[0], C.driverHip[2] + .12, .80, .53);
+      seat(b, m, C.passengerHip[0], C.passengerHip[2] + .12, .80, .53);
+      bench(b, m, C.rear + .12, .78, 1.34, 3, { recline: .30, backH: .60 });
+      bench(b, m, C.third + .12, .72, 1.12, 2, { recline: .34, backH: .50 });
+      // rear door trims (fixed to the body)
+      for (const s of [-1, 1]) doorTrim(b, m, s * .80, -1.13, -.24, true);
+    }
     this.group.add(...b.meshes('int_cabin'));
     // instrument displays
-    const cl = new THREE.Mesh(new THREE.PlaneGeometry(.32, .12), m.cluster);
+    this.cluster=style==='ev' ? (m.electric ??= evDisplay()) : m.cluster;
+    const cl = new THREE.Mesh(new THREE.PlaneGeometry(.32, .12), this.cluster);
     place(cl.geometry, 0, 0, 0, 0, Math.PI, 0); cl.position.set(-.40, 1.158, .652); cl.rotation.x = .18; cl.name = 'int_cluster';
     const sc = new THREE.Mesh(new THREE.PlaneGeometry(.30, .125).rotateY(Math.PI), m.screen);
-    sc.position.set(0, 1.075, .628); sc.rotation.x = .14; sc.name = 'int_screen';
-    const vt = new THREE.Mesh(mergeGeometries([-.135, .135, -.66, .66].map((x) => clean(place(new THREE.PlaneGeometry(.06, .07).rotateY(Math.PI), x, 1.075, .635, .14)))), m.vents);
-    this.group.add(cl, sc, vt);
+    sc.position.set(0,style==='ev'||style==='suv'?1.176:1.078,.608);sc.rotation.x=.14;sc.name='int_screen';
+    this.group.add(cl,sc);
+    this.setSpeed = digitalSpeed(cl);
+    this.setSpeed(0);
+    if (style !== 'ev') cl.getObjectByName('int_speed').scale.set(.68, .68, 1);
     // speedo and tacho needles (pivot at each dial centre on the cluster face)
-    this.needles = [.0975, -.0975].map((dx) => {
+    this.needles = style === 'ev' ? [] : [.0975, -.0975].map((dx) => {
       const p = new THREE.Group(); p.position.set(dx, 0, -.003); cl.add(p);
       const n = new THREE.Mesh(new THREE.PlaneGeometry(.003, .042).translate(0, .017, 0).rotateY(Math.PI), m.needle); p.add(n);
       return p;
     });
-    this.group.add(...steeringWheel(m));
+    this.wheelMeshes = steeringWheel(m);
+    // The dashboard has different scale factors on each axis. Keep the
+    // wheel circular and its buttons rigid throughout a steering rotation.
+    if (fit) {
+      const wheel = FORTUNER_CABIN.wheel.center;
+      const scale = this.group.scale;
+      const radiusScale = fit.short ? .90 : .96;
+      const lift = fit.id === 'EV_02' ? .038 : 0;
+      for (const mesh of this.wheelMeshes) {
+        mesh.geometry.translate(-wheel[0], -wheel[1], -wheel[2])
+          .scale(radiusScale / scale.x, radiusScale / scale.y, radiusScale / scale.z)
+          .translate(wheel[0], wheel[1]+lift, wheel[2]);
+      }
+    }
+    this.group.add(...this.wheelMeshes);
     for (const o of this.group.children) { o.castShadow = false; o.receiveShadow = false; }
     src.add(this.group);
     // front door trims ride on the door pivots so they swing open with the doors
@@ -333,7 +549,24 @@ export class CarInterior {
       const pivot = src.getObjectByName('front_door_' + name);
       if (!pivot) continue;
       const db = new Batch();
-      doorTrim(db, m, s * .733, -.12, .72, false);
+      if (fit) {
+        const {body, rear, front, belt, sill} = fit.shell;
+        doorTrim(db, m, s * (body-.116), rear+.04, front-.04, false);
+        const x=s*(body-.17);
+        db.add(m.gloss,place(rbox(.062,.012,.145,.005),x,.875,(rear+front)*.5+.09));
+        for(const offset of [.055,.118]){
+          db.add(m.trim,place(rbox(.032,.013,.04,.004),x,.885,(rear+front)*.5+offset));
+          db.add(m.silver,place(new THREE.BoxGeometry(.02,.002,.005),x,.892,(rear+front)*.5+offset));
+        }
+        const pocketLength = (front-rear)*.42;
+        const pocketZ = rear + (front-rear)*.29;
+        db.add(m.trim,place(rbox(.08,.10,pocketLength,.014),x,.65,pocketZ));
+        db.add(m.gloss,place(rbox(.046,.01,pocketLength-.04,.004),x,.70,pocketZ));
+        if(style==='luxury')db.add(m.wood,place(rbox(.02,.054,(front-rear)*.72,.009),x,1.1,(front+rear)*.5));
+        for (const parts of db.parts.values()) for (const g of parts) {
+          g.translate(0,-.57,0).scale(1,(belt-sill-.06)/.63,1).translate(0,sill+.03,0);
+        }
+      } else doorTrim(db, m, s * .733, -.12, .72, false);
       src.updateMatrixWorld(true);
       const toDoor = pivot.matrixWorld.clone().invert().multiply(src.matrixWorld);
       for (const mesh of db.meshes('int_door_' + name)) { mesh.geometry.applyMatrix4(toDoor); pivot.add(mesh); this.doorMeshes.push(mesh); }
@@ -343,20 +576,23 @@ export class CarInterior {
     this.night = -1;
   }
   dispose() {   // geometry is per car; the materials are shared by every interior
-    for (const root of [this.group, ...this.doorMeshes]) root.traverse((o) => o.geometry?.dispose());
+    for (const root of [this.group, ...this.doorMeshes, ...this.wheelMeshes]) root.traverse((o) => o.geometry?.dispose());
   }
   // speed in m/s; night 0..1 dims the displays to a soft glow
   update(speed, night) {
     const kmh = Math.abs(speed) * 3.6, sweep = Math.PI * 1.5;
     const rpm = kmh < 1 ? .8 : .9 + (kmh % 38) / 38 * 2.1 + kmh / 120;
     // the cluster faces -z, so a needle sweeping clockwise for the driver turns positive about +z
-    this.needles[1].rotation.z = -Math.PI * .75 + Math.min(1, kmh / 200) * sweep;
-    this.needles[0].rotation.z = -Math.PI * .75 + Math.min(1, rpm / 6) * sweep;
+    this.setSpeed(kmh);
+    if (this.needles.length) {
+      this.needles[1].rotation.z = -Math.PI * .75 + Math.min(1, kmh / 200) * sweep;
+      this.needles[0].rotation.z = -Math.PI * .75 + Math.min(1, rpm / 6) * sweep;
+    }
     const n = Math.round(THREE.MathUtils.clamp(+night || 0, 0, 1) * 20) / 20;
     if (n !== this.night) {
       this.night = n;
       // bright enough to read in the afternoon glare, a soft glow at night
-      M.cluster.emissiveIntensity = THREE.MathUtils.lerp(.55, .3, n);
+      this.cluster.emissiveIntensity = THREE.MathUtils.lerp(.55, .3, n);
       M.screen.emissiveIntensity = THREE.MathUtils.lerp(.5, .24, n);
     }
   }
@@ -364,4 +600,47 @@ export class CarInterior {
 
 export function buildInterior(variant, src) {
   return variant === FORTUNER ? new CarInterior(src) : null;
+}
+
+// Shared instanced cabin for the traffic batch. Keep the window sightlines
+// filled before a takeover without duplicating instruments per distant car.
+const trafficTrim = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.78});
+export function trafficCabin(shell, length, short) {
+  const pieces = [];
+  const box = (w,h,l,x,y,z,tilt=0) => pieces.push(new THREE.BoxGeometry(w,h,l).rotateX(tilt).translate(x,y,z));
+  const {body,belt,roof,sill,front} = shell;
+  const hip = roof-.83;
+  const z = -length*.045;
+  const back = short ? z-.32 : -length*.235;
+  box(body*1.65,.05,front-back+.35,0,sill,(front+back-.35)/2);
+  box(body*1.65,.25,.32,0,belt-.14,front-.17);
+  for(const side of [-1,1]) {
+    const x=body*.49*side;
+    box(.43,.54,.115,x,hip+.18,z-.17,-.19);
+    box(.25,.16,.12,x,hip+.55,z-.23);
+    box(.43,.15,.48,x,hip-.13,z+.11);
+    if(!short)box(.23,.14,.10,x,hip+.42,back-.12);
+  }
+  if(!short) box(body*1.5,.54,.14,0,hip+.10,back-.08,-.15);
+  // Shared geometry and one material for every instance of a model.
+  const dark = new THREE.Color(0x29292b), leather = new THREE.Color(0x564f47);
+  const paint = (g,c) => {
+    const rgb = new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*3),3);
+    for(let i=0;i<rgb.count;i++)rgb.setXYZ(i,c.r,c.g,c.b);
+    g.setAttribute('color',rgb);
+  };
+  const wheelX = -body*.49;
+  box(.21,.18,.19,wheelX,belt-.093,front-.37);
+  box(.16,.075,.05,wheelX,belt-.115,front-.48);
+  pieces.push(new THREE.TorusGeometry(.162,.017,5,20).rotateX(.36).translate(wheelX,belt-.095,front-.48));
+  box(.26,.14,.045,0,belt-.01,front-.33,.12);
+  box(.18,.25,.58,0,hip-.11,z+.24);
+  for(const side of [-1,1]) {
+    box(.023,.18,length*.27,side*body*.89,belt-.15,z+.15);
+    box(.127,.018,.052,side*body*.48,hip+.46,z-.213);
+  }
+  pieces.forEach((g,i)=>paint(g,i>=2&&i<(short?8:11)?leather:dark));
+  const mesh=new THREE.Mesh(mergeGeometries(pieces),trafficTrim);
+  mesh.name='int_traffic_cabin';
+  return mesh;
 }

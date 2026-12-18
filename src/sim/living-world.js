@@ -131,7 +131,7 @@ export class LivingWorld {
     // A cleared vehicle can resume only where its existing body still fits the lane.
     const path = this.traffic.paths[v.lane];
     const q = path.sample(v.s, (this.recoveryPose ||= {}));
-    if ((!v.rigid || v.rigid.up > 0.95) && distance(q, v) < 0.6 && Math.cos(q.yaw - v.yaw) > 0.97 && level(q, v)) {
+    if (v.condition?.health !== 0 && (!v.rigid || v.rigid.up > 0.95) && distance(q, v) < 0.6 && Math.cos(q.yaw - v.yaw) > 0.97 && level(q, v)) {
       v.lat = (v.x - q.x) * Math.cos(q.yaw) - (v.z - q.z) * Math.sin(q.yaw) - v.latOff;
       v.wreck = null;
       v.stuck = 0;

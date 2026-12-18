@@ -1,3 +1,6 @@
+import { fitAmbulance } from './vehicles/ambulance.js';
+import { engineFire } from './render/engine-fire.js';
+import { engineState, inRepairBay, recordImpact } from './gameplay/vehicle-condition.js';
 import { issuePlate, vehiclePlate } from './vehicles/registration.js';
 import { createCameraRig, angleDelta as ad } from './render/camera-rig.js';
 import { frameBudget } from './core/frame-budget.js';
@@ -27,7 +30,7 @@ import { Traffic } from './vehicles/traffic.js';
 import { createOfficerEyes } from './pedestrians/officer-face.js';
 import { Crowd } from './people/crowd.js';
 import { LifeFX } from './world/drive-life.js';
-import { PlayerVehicle, Walker } from './gameplay/player.js';
+import { PlayerVehicle, Walker, RECOVERY_SECONDS } from './gameplay/player.js';
 import { CarReflections } from './render/car-reflections.js';
 import { boxesOverlap, circleOBB, sameLevel, vehicleBox, separatePedestrian } from './core/collision.js';
 import { TYPES } from './vehicles/vehicles.js';
@@ -68,6 +71,8 @@ const requestedCar = (Q.has('capture') || Q.get('start') === 'drive' ? Q.get('ca
 // else Marine Drive (the compact 3 km world on iPhone/iPad). ?map=compact still opens the compact world.
 const unified = isUnifiedCity(Q);
 let career;
+// story mode (src/story/): loaded on first use; owns the camera and input during its cutscenes
+let story = null;
 const selected = chooseLocation(Q, settings.location, !unified && isIOS);
 // The connected city starts in one place: Marine Drive, unless the URL names another (?loc=, for testing).
 const spawnId = selected.id;
@@ -76,8 +81,8 @@ const spawnId = selected.id;
 const LOC = unified && selected.id !== 'boring-road' ? chooseLocation(new URLSearchParams('loc=marine-drive')) : selected;
 const REAL = LOC !== COMPACT;
 const rememberSpawn = id => { settings.location = id; saveSettings(); };
-const showTitle = unified && !Q.has('capture') && !Q.has('autostart');
-const showCinematic = showTitle && Q.get('intro') !== '0';
+const showTitle = unified && !Q.has('capture') && !Q.has('autostart') && !Q.has('story');
+const showCinematic = showTitle && Q.has('debug') && ['1', 'full'].includes(Q.get('intro'));
 if (!unified || showTitle) createLocationPicker({ current: selected, query: Q, remember: rememberSpawn });
 
 let cinematicActive = false;
@@ -353,7 +358,7 @@ const city = createCityLife({ world, traffic, crowd, weather, envtest: Q.has('en
 // shortcuts into Custom mode; G opens the Environment panel.
 const envCore = createEnvCore({ query: Q });
 const envPanel = createEnvPanel(envCore, hud);
-hud.onEnvButton = () => career?.scriptedSky ? hud.toast('Mission time and weather are fixed') : envPanel.toggle();
+hud.onEnvButton = () => career?.scriptedSky || story?.active ? hud.toast('Mission time and weather are fixed') : envPanel.toggle();
 window.__env = { ENV, core: envCore, panel: envPanel };
 weather.onCycle = (preset) => { envCore.preset(preset); envPanel?.syncSliders(); };
 let night = 0, gold = 0;
@@ -505,7 +510,8 @@ function makeStartingCar(variant, service) {
   const type = vehicleType(variant)
     ?? Object.keys(VARIANTS).find(kind => VARIANTS[kind].includes(variant))
     ?? 'suv';
-  const playerCar = new PlayerVehicle(scene, type, variant, { detailed: !quality.low, paint: service === 'police' ? new THREE.Color(0xe3e6e6) : variant === MY_CAR ? Z_BLACK : undefined });
+  const playerCar = new PlayerVehicle(scene, type, variant, { detailed: !quality.low, paint: service === 'police' || service === 'ambulance' ? new THREE.Color(0xe3e6e6) : variant === MY_CAR ? Z_BLACK : undefined });
+  if (service === 'ambulance') fitAmbulance(playerCar);
   return playerCar;
 }
 let car = makeStartingCar(startingCar);
@@ -557,7 +563,7 @@ await placePlayer(spawnId);
 parked.push(car);
 const startOnFoot = mode === 'foot';
 const sourceOverlay = createSourceOverlay(scene, world);
-const fullmap = createFullMap({ real: REAL, world, scene, hud, getFocus: () => mode === 'car' ? car : walker, getPolice: () => police?.active ?? [],
+const fullmap = createFullMap({ real: REAL, police, living, world, scene, hud, getFocus: () => mode === 'car' ? car : walker, getPolice: () => police?.active ?? [],
   onPause: (p) => { sound.pause(p); clearInput(); touch.show(started && !p && !menu.open); } });
 for (const v of traffic.vehicles) if (Math.hypot(v.x - car.x, v.z - car.z) < 30) traffic.hide(v);
 
@@ -592,7 +598,7 @@ const touch = createTouch({
 });
 // leaving the game (Esc out of mouse look, another window) pauses it
 document.addEventListener('pointerlockchange', () => {
-  if (!career?.open && !document.pointerLockElement && started && !fullmap.open && !envPanel.open && !Q.has('capture')) menu.toggle(true);
+  if (!career?.open && !story?.locksInput && !document.pointerLockElement && started && !fullmap.open && !envPanel.open && !Q.has('capture')) menu.toggle(true);
 });
 
 // ---------- input ----------
@@ -607,6 +613,8 @@ function pressAction(code) {
   once.add(code);
 }
 addEventListener('keydown', (e) => {
+  // a story cutscene takes the keyboard (Esc skips the scene); during its playable parts it only listens
+  if (story?.active && !menu.open && !career?.open && story.key(e)) return;
   if (career && (career.open || e.code==='KeyJ')) {
     if (!e.repeat && (e.code==='KeyJ'||e.code==='Escape')) { e.preventDefault(); career.toggle(); }
     return;
@@ -640,7 +648,7 @@ const lockPointer = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {
 canvas.addEventListener('pointerdown', (e) => {
   const p = viewportPoint(e);
   dragging = true; dragId = e.pointerId; lx = p.x; ly = p.y;
-  if (e.pointerType === 'mouse' && started && !document.pointerLockElement && !Q.has('capture')) lockPointer();
+  if (e.pointerType === 'mouse' && started && !story?.locksInput && !document.pointerLockElement && !Q.has('capture')) lockPointer();
 });
 addEventListener('pointerup', (e) => { if (e.pointerId === dragId) dragging = false; });
 addEventListener('pointercancel', (e) => { if (e.pointerId === dragId) dragging = false; });
@@ -709,7 +717,7 @@ function adoptParked(v) {
   if (v.loc) { v.loc.set(0, -1e6, 0); world.refreshScenery?.(); }
   const pv = new PlayerVehicle(scene, v.type, v.variant, { plateId: vehiclePlate(v), paint: v.pcol, detailed: !quality.low });
   Object.assign(pv, { x: v.x, z: v.z, y: v.y, yaw: v.yaw });
-  pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear;
+  pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear; pv.condition = v.condition;
   pv.taken = true;   // somebody else's car: stealing it is reported like a carjacking
   parked.push(pv);
   pv.render(0, traffic.night);
@@ -733,7 +741,7 @@ const VEH_RESTORE = 140;
 let vehSeq = 0, vehScan = 0;
 function rememberVehicle(v) {
   if (!world.state || v.npc || !v.variant || v.wrecked) return;
-  world.state.set('veh:' + (vehSeq++), { type: v.type, variant: v.variant, plateId: v.plateId, x: v.x, y: v.y, z: v.z, yaw: v.yaw, paint: v.paintColor?.getHex?.() ?? null, taken: !!v.taken, panelHits: v.panelHits, crush: v.crush, wear: v.wear }, v);
+  world.state.set('veh:' + (vehSeq++), { type: v.type, variant: v.variant, plateId: v.plateId, x: v.x, y: v.y, z: v.z, yaw: v.yaw, paint: v.paintColor?.getHex?.() ?? null, taken: !!v.taken, panelHits: v.panelHits, crush: v.crush, wear: v.wear, condition: v.condition }, v);
 }
 function restoreVehicles(focus) {
   if (!world.state || (vehScan -= 1) > 0) return;
@@ -745,7 +753,7 @@ function restoreVehicles(focus) {
     if (d > 25 && (dx * f.x + dz * f.z) > d * 0.3) continue;   // in front of the camera: wait until it is not looked at
     world.state.delete(key);
     const pv = new PlayerVehicle(scene, s.type, s.variant, { plateId: s.plateId, paint: s.paint == null ? undefined : new THREE.Color(s.paint), detailed: !quality.low });
-    Object.assign(pv, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, taken: s.taken, panelHits: s.panelHits, crush: s.crush, wear: s.wear });
+    Object.assign(pv, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, taken: s.taken, panelHits: s.panelHits, crush: s.crush, wear: s.wear, condition: s.condition });
     parked.push(pv); pv.render(0, traffic.night);
   }
 }
@@ -754,7 +762,7 @@ const vehDir = new THREE.Vector3();
 function promoteTraffic(v) {
   const pv = new PlayerVehicle(scene,v.type,v.variant,{plateId:vehiclePlate(v),paint:v.pcol,detailed:!quality.low});
   Object.assign(pv,{x:v.x,z:v.z,y:v.y,yaw:v.yaw});
-  pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear;
+  pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear; pv.condition = v.condition;
   if (traffic.details.has(v)) handDents(traffic.details.get(v), pv);
   parked.push(pv);
   pv.render(0,traffic.night);
@@ -797,8 +805,10 @@ function poseOccupant(v, dt) {
   v.body.localToWorld(seatedHip.copy(person.position));
   model.position.copy(seatedHip); model.rotation.set(0,v.yaw,0,'YXZ'); model.scale.setScalar(person.scale);
   a.move(0,dt);
-  const opening = v.interaction?.phase === 'open' ? .17 : 0;
-  a.seatPose(v.type === 'bike' ? 'bike' : 'car',1,seatedHip,-opening,opening,-opening * 2);
+  const job = v.interaction;
+  const opening = job?.phase === 'open' ? .17 * THREE.MathUtils.smoothstep(job.elapsed,0,.22)
+    : job?.phase === 'vacate' ? .17 * (1-THREE.MathUtils.smoothstep(job.elapsed,0,.48)) : 0;
+  a.seatPose(v.type === 'bike' ? 'bike' : 'car',1,seatedHip,(v.fit?.pitch || 0)-opening,opening,-opening * 2);
   a.seatedGaze(a.gt,-opening*2);
   for (const seat of v.passengers || []) {
     const passenger = seat.occupant;
@@ -930,13 +940,15 @@ function resetCar() {
     rollV: 0,
     aqua: 0,
   });
-  repair(car);
+  // Righting a wreck is distinct from a full workshop repair.
+  if (!car.condition) repair(car);
+  else if (engineState(car,t)==='disabled') assistEngine();
   car.rigid = null;
   car.yawRate = 0;
   car.y = world.heightAt(car.x,car.z,car.y);
   car.groundVisuals(world,true);
   camS.init = false;
-  hud.toast('Back on the road');
+  hud.toast(car.condition ? 'Vehicle recovered · M → Auto repair' : 'Back on the road');
 }
 
 // ---------- loop ----------
@@ -966,11 +978,178 @@ function walkerNearCars() {
 let crashAt = -1, crashPeak = 0;
 const fragments = impactEffects(scene, quality);
 let started = false, t = 0, last = performance.now(), hornCd = 0, mapClock = 0;
+let protectedUntil = 0;
 let hp = 100, wasted = 0, flash = 0, punchCd = 0, punchAt = 0, punchSide = 1;
-// health bar + hit vignette
-const hpWrap = Object.assign(document.createElement('div'), { id: 'hpBar', style: 'position:fixed;height:7px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:2px;z-index:20;opacity:0;transition:opacity .3s' });
-const hpEl = Object.assign(document.createElement('div'), { style: 'height:100%;width:100%;background:linear-gradient(90deg,#3fb950,#7ee787)' });
-hpWrap.appendChild(hpEl); document.getElementById('hud').appendChild(hpWrap);
+const plume = engineFire(scene);
+let lastHurt = -Infinity,
+  serviceTarget = null,
+  serviceTime = 0;
+const hpWrap = document.createElement('div');
+hpWrap.id = 'hpBar';
+hpWrap.innerHTML =
+  '<div>HEALTH <strong></strong><i></i></div><div>ENGINE <strong></strong><i></i></div><button type="button" hidden></button>';
+document.getElementById('hud').appendChild(hpWrap);
+const [healthRow, engineRow, serviceButton] = hpWrap.children;
+serviceButton.onclick = (e) => {
+  e.stopPropagation();
+  once.add('KeyK');
+};
+function meter(row, value, label) {
+  const n = Math.ceil(value);
+  if (row.dataset.value === String(n) && row.dataset.label === label) return;
+  row.dataset.value = n;
+  row.dataset.label = label;
+  row.querySelector('strong').textContent = label || n + '%';
+  row.querySelector('i').style.width = n + '%';
+  row.style.setProperty('--meter', n <= 25 ? '#ff6150' : n <= 55 ? '#ffc058' : '#78eabe');
+}
+function hurt(amount) {
+  if (wasted || t < protectedUntil || police.detained || !(amount > 0)) return;
+  serviceTarget = null;
+  hp = Math.max(0, hp - amount);
+  lastHurt = t;
+  flash = Math.max(flash, Math.min(0.42, 0.12 + amount * 0.009));
+  if (hp > 0) return;
+  wasted = RECOVERY_SECONDS;
+  punchAt = 0;
+  hud.toast('Unconscious', 3);
+  for (const person of crowd.people)
+    if (person.mode === 'fight') {
+      person.mode = 'stand';
+      person.timer = 4;
+      person.angry = 0;
+    }
+}
+function repairCurrent() {
+  repair(car);
+  car.condition = null;
+  car.impact = 0;
+}
+function assistEngine() {
+  if (engineState(car, t) === 'disabled') car.condition = { health: 15, burnUntil: 0 };
+}
+// Reuse a crash already published by the traffic solver. A single-vehicle
+// collision can request care too, but only from a reachable mapped road.
+function requestMedic(v, hit) {
+  if (!living) return;
+  const events = living.events;
+  let scene = events.closest(v, 12, 'crash');
+  if (!scene) {
+    const route = police.closestRoute(v);
+    if (!route) return;
+    const pose = route.path.sample(route.s, {});
+    if (Math.hypot(pose.x - v.x, pose.z - v.z) > 12 || !police.canReach(pose, v)) return;
+    scene = events.publish('crash', {
+      x: v.x, y: v.y, z: v.z, lane: traffic.paths.indexOf(route.path), s: route.s,
+    }, living.t, hit.closing, 'driver injury');
+  }
+  if (!scene || scene.phase === 'clearing') return;
+  scene.medical = scene.reported = scene.playerInjured = true;
+}
+if (living) living.dispatch.treatPlayer = medic => {
+  const patient = mode === 'car' ? car : walker;
+  if (hp >= 100 || wasted || police.detained || Math.abs(patient.speed) > .6 ||
+      Math.abs(patient.y - medic.y) > 1.8 || Math.hypot(patient.x - medic.x, patient.z - medic.z) > 4 ||
+      (mode === 'car' && engineState(car, t) === 'fire')) return;
+  hp = 100;
+  hud.toast('Paramedic · First aid complete');
+};
+function damageParticipant(v, hit) {
+  if (!v?.dims) return;
+  const npc = v.active && traffic.vehicles[v.id] === v;
+  if (!npc && !parked.includes(v)) return;
+  const before = engineState(v, t);
+  const injury = recordImpact(v, hit);
+  const state = engineState(v, t);
+  if (npc && state !== 'ok' && state !== 'disabled') traffic.smoking.add(v);
+  if (v !== car || mode !== 'car') return;
+  const beforeHP = hp;
+  hurt(injury);
+  if (beforeHP - hp >= 20 || (hp < 35 && hp < beforeHP)) requestMedic(v, hit);
+  if (state !== before && !wasted)
+    hud.toast(state === 'fire' ? 'Engine fire · Stop and exit with F' : 'Engine damaged · M → Auto repair', 3);
+}
+traffic.physics.on('impact', (hit) => {
+  if (!started || captureFocus) return;
+  damageParticipant(hit.a, hit);
+  if (hit.b !== hit.a) damageParticipant(hit.b, hit);
+});
+function workshop(dt, request) {
+  const bay = world.playerHome?.parking;
+  const state = engineState(car, t);
+  const patient = mode === 'foot' ? walker : car;
+  const need = mode === 'car' && (car.condition || car.panelHits?.length || career?.needsRepair);
+  const inside = (mode === 'car' || mode === 'foot') && inRepairBay(patient, bay);
+  const allowed =
+    inside &&
+    !wasted &&
+    !police.detained &&
+    !interactions.active &&
+    (patient !== car || (state !== 'fire' && (car.rigid?.up ?? 1) > 0.75)) &&
+    patient.speed < 0.6 &&
+    !inputCache.up && !inputCache.down &&
+    (patient === car || (!inputCache.mx && !inputCache.mz)) &&
+    !once.has('KeyF');
+  if (!allowed || serviceTarget !== patient || (!need && hp >= 100)) serviceTarget = null;
+  let message = '';
+  if (allowed && (need || hp < 100)) {
+    const price = need ? career?.workshopFee : 0;
+    message = need ? 'K · Repair' + (price ? ' ₹' + price : '') : 'K · First aid';
+    if (request && !serviceTarget) {
+      serviceTarget = patient;
+      serviceTime = 3;
+    }
+    if (serviceTarget) {
+      serviceTime -= dt;
+      message = 'Servicing · ' + Math.ceil(serviceTime) + 's';
+      if (serviceTime <= 0) {
+        serviceTarget = null;
+        if (need && career && !career.workshop()) hud.toast('Repair needs ₹500 · J for roadside assistance');
+        else {
+          if (need) repairCurrent();
+          hp = 100;
+          hud.toast(need ? 'Service complete · Ready to drive' : 'First aid complete');
+        }
+        message = '';
+      }
+    }
+  } else if (state === 'disabled' && mode === 'car' && !inside && car.speed < .6 && !wasted && !police.detained && !interactions.active) {
+    message = 'K · Emergency restart';
+    if (request) {
+      assistEngine();
+      hud.toast('Limited power · M → Auto repair');
+    }
+  }
+  const progress = serviceTarget ? Math.floor(100 * (1 - serviceTime / 3)) : 0;
+  if (serviceButton.dataset.progress !== String(progress)) {
+    serviceButton.dataset.progress = progress;
+    serviceButton.style.setProperty('--progress', progress + '%');
+  }
+  if (serviceButton.hidden !== !message) serviceButton.hidden = !message;
+  if (serviceButton.textContent !== message) serviceButton.textContent = message;
+}
+function emitCondition(v, dt, focus) {
+  const state = engineState(v, t);
+  if (state === 'ok' || state === 'disabled') return false;
+  const d = Math.hypot(v.x - focus.x, v.z - focus.z);
+  if (d < 120) plume.source(v, state, dt);
+  if (state === 'fire' && Math.abs(v.y - focus.y) < 2.2 && !captureFocus) {
+    if (mode === 'car' && v === car) hurt(12 * dt);
+    else if (mode === 'foot' && d < 3 + v.dims.L * .33) {
+      const nose = v.type === 'bike' ? 0 : v.dims.L * .33;
+      const heat = Math.hypot(v.x + Math.sin(v.yaw) * nose - focus.x, v.z + Math.cos(v.yaw) * nose - focus.z);
+      if (heat < 2.7) hurt((2.7 - heat) * 6 * dt);
+    }
+  }
+  return true;
+}
+function updateCondition(dt, focus) {
+  for (const v of parked) if (v.condition) emitCondition(v, dt, focus);
+  for (const v of traffic.smoking) {
+    if (!v.active || !emitCondition(v, dt, focus)) traffic.smoking.delete(v);
+  }
+  plume.update(dt);
+}
 const vign = Object.assign(document.createElement('div'), { style: 'position:fixed;inset:0;pointer-events:none;z-index:15;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(150,0,0,.75) 100%)' });
 document.body.appendChild(vign);
 const envAudioState = { inCar: false, inside: false, speed: 0, vehicle: null, stalls: [], world, traffic, people: crowd.people, focus: null, scene };
@@ -983,6 +1162,22 @@ const envAudio = (focus) => {
   envAudioState.focus = focus;
   return envAudioState;
 };
+// Keep the strongest player-caused patrol impact separately from the
+// generic crash effect. A second wall contact can overwrite car.impactVehicle.
+const isPatrol = unit => unit?.checkpointJeep || unit?.service === 'patrol' || unit?.service === 'player';
+let struckPatrol = null, patrolClosing = 0, approachVX = 0, approachVZ = 0;
+traffic.physics.on('impact', hit => {
+  if (mode !== 'car' || captureFocus || police.detained || hit.closing < 1.2 || hit.closing <= patrolClosing) return;
+  const first = hit.a === car;
+  const unit = first ? hit.b : hit.b === car ? hit.a : null;
+  if (!isPatrol(unit)) return;
+  // The normal points from B towards A. A patrol rear-ending a stopped
+  // player is not an offence, even when the impact is severe.
+  const into = (approachVX * hit.normal.x + approachVZ * hit.normal.z) * (first ? -1 : 1);
+  if (into < .65) return;
+  struckPatrol = unit;
+  patrolClosing = hit.closing;
+});
 let zoneX=Infinity,zoneZ=Infinity,zoneName;
 function step(dt, draw = true, present = true) {
   const cpuStart = inspector.enabled ? performance.now() : 0;
@@ -990,8 +1185,15 @@ function step(dt, draw = true, present = true) {
   if (fullmap.step(once, keys)) return;   // pause map open: the sim waits
   if (menu.open || career?.open) return;
   t += dt;
+  struckPatrol = null;
+  patrolClosing = 0;
+  approachVX = car.vx;
+  approachVZ = car.vz;
+  // during a story cutscene the player's keys do nothing; the city still runs on this tick
+  const storyLock = !!story?.locksInput;
+  if (storyLock) once.clear();
   traffic.physics.begin(t); traffic.physics.mind = traffic.living || null;
-  if (career?.scriptedSky && (once.has('KeyT') || once.has('KeyG') || once.has('KeyY'))) {
+  if ((career?.scriptedSky || story?.active) && (once.has('KeyT') || once.has('KeyG') || once.has('KeyY'))) {
     once.delete('KeyT'); once.delete('KeyG'); once.delete('KeyY');
     hud.toast('Mission time and weather are fixed');
   }
@@ -1059,9 +1261,19 @@ function step(dt, draw = true, present = true) {
     inputCache.run ||= Math.hypot(thumb.x, thumb.y) > .94;
     inputCache.crouch ||= mode === 'foot' && thumb.crouch;
   }
+  if (storyLock) {
+    inputCache.up = inputCache.down = inputCache.steer = inputCache.mx = inputCache.mz = 0;
+    inputCache.hand = inputCache.run = inputCache.crouch = inputCache.jog = false;
+  }
   inputCache.jump = once.has('Space');
   inputCache.guarding = mode === 'foot' && (punchCd > 0 || k('KeyE'));
-  if (career?.stalled) { inputCache.up=inputCache.down=0; inputCache.hand=true; }
+  inputCache.recovery = wasted;
+  if (wasted) {
+    inputCache.crouch = false;
+    inputCache.steer = 0;
+  }
+  workshop(dt, once.has('KeyK'));
+  if (wasted || car.condition?.health===0 || career?.stalled) { inputCache.up=inputCache.down=0; inputCache.hand=true; }
   if (!started || police?.detained) { inputCache.up = inputCache.down = inputCache.steer = 0; inputCache.hand = false; }
 
   if (police?.detained || wasted) { inputCache.mx=inputCache.mz=0; inputCache.jump=false; once.delete('KeyF'); once.delete('KeyE'); once.delete('Mouse0'); }
@@ -1074,6 +1286,10 @@ function step(dt, draw = true, present = true) {
   }
   punchCd -= dt;
   if (once.has('Escape') && interactions.active && !police.detained) interactions.cancel();
+  if (story?.active) {
+    story.input(once);
+    if (story.blocksVehicles) once.delete('KeyF');   // story rides are given, not taken
+  }
   const interactEdge=once.has('KeyF');
   const interactQuiet=t-(interactions.lastInput ?? -1)>.23;
   if (interactEdge) interactions.lastInput=t;
@@ -1100,9 +1316,10 @@ function step(dt, draw = true, present = true) {
   if (career?.escort) sceneCars.push(career.escort);
   for (const v of sceneCars) solidCars.push(v);
   if (police) for (const v of police.active) solidCars.push(v);
+  if (story?.active) for (const v of story.obstacles) solidCars.push(v);
   for (const v of solidCars) obstacles.push(v);
-  if (mode === 'foot') obstacles.push(walker);
-  const focus = captureFocus || (mode === 'car' ? car : walker);
+  if (mode === 'foot' && !storyLock) obstacles.push(walker);
+  let focus = captureFocus || story?.focus || (mode === 'car' ? car : walker);
   let walkers = 0;
   for (const person of crowd.people) {
     if (Math.abs(person.z - focus.z) > 75 || Math.abs(person.x - focus.x) > 38) continue;
@@ -1134,20 +1351,31 @@ function step(dt, draw = true, present = true) {
     crashAt = t; crashPeak = car.impact;
   } else if (car.impact < 1 && t - crashAt > .22) crashPeak = 0;   // the rest of the same hit may follow a tick later
   fragments.update(dt);
+  updateCondition(dt,focus);
   updatePoles(world,dt);
   const driving = mode === 'car' && !captureFocus && !police.detained;
   if (traffic.signals?.crossing(driving ? car : null)) police.report('red');
   if (driving) {
     police.checkDriving(car, world.checkpoints, CHECK_SPEED);
-    if (car.impact > 5 && police.active.includes(car.impactVehicle)) police.report('patrol', car.impact > 8 ? 3 : 2);
-    else if (car.impact > 10 && car.impactVehicle?.dims && car.speed > 6) police.report('collision');
+    if (struckPatrol) {
+      police.patrolImpact(struckPatrol, patrolClosing);
+      // Ambient dispatch already submitted it as an obstacle this step.
+      if (struckPatrol.playerChase) {
+        const index = sceneCars.indexOf(struckPatrol);
+        if (index >= 0) sceneCars.splice(index, 1);
+      }
+    } else if (car.impact > 10 && car.impactVehicle?.dims && !isPatrol(car.impactVehicle) && car.speed > 6) {
+      police.report('collision');
+    }
   } else police.approach = null;
   if (interactions.active && (wasted > 0 || hp <= 0)) interactions.cancel();
   const beforeMode = mode;
   const interacting = interactions.update(dt,mode,car,inputCache,camS.yaw + camS.uYaw,solidCars);
+  // Entry/exit may have completed this tick. Police must target the new actor.
+  if (mode !== beforeMode && !captureFocus) focus = mode === 'car' ? car : walker;
   for (const p of parked) if (p.npc && !(p.interaction?.phase === 'vacate' && p.interaction.npcStand)) poseOccupant(p,dt);
   if (mode === 'foot') {
-    if (!police.detained && !interacting && beforeMode === 'foot') walker.update(dt, inputCache, camS.yaw + camS.uYaw, world, traffic, solidCars, crowd.nearby(walker.x, walker.z, walker.y, 1.6));
+    if (!police.detained && !interacting && !storyLock && beforeMode === 'foot') walker.update(dt, inputCache, camS.yaw + camS.uYaw, world, traffic, solidCars, crowd.nearby(walker.x, walker.z, walker.y, 1.6));
     if (punchAt > 0) {
       punchAt -= dt;
       if (punchAt <= 0) {
@@ -1174,20 +1402,32 @@ function step(dt, draw = true, present = true) {
     if (v.speed > 2) threat(v.x, v.y, v.z, v.dims.W, v.speed, Math.sin(v.yaw) * v.speed, Math.cos(v.yaw) * v.speed, false);
   }
   if (cameraInStep && !captureFocus) updateCamera(dt);
-  const ev = crowd.update(t, dt, threats, focus, mode === 'foot' && !police.detained && !wasted && !interactions.active ? walker : null, traffic, solidCars, camera, present);
+  const ev = crowd.update(t, dt, threats, focus, mode === 'foot' && !storyLock && !police.detained && !wasted && !interactions.active ? walker : null, traffic, solidCars, camera, present);
   for (const e of ev) {
     if (e.type === 'hitPlayer') {
-      hp -= e.dmg; sound.crash(2.4); flash = 0.35; walker.flinch = 1;
+      hurt(e.dmg); sound.crash(2.4); flash = 0.35; walker.flinch = 1;
       const dx = walker.x - e.from.x, dz = walker.z - e.from.z, d = Math.hypot(dx, dz) || 1; walker.x += dx / d * 0.11; walker.z += dz / d * 0.11;
       separatePedestrian(walker, walkerNearCars(), walker.r);
-      if (hp <= 0) { wasted = 3.2; hud.toast('WASTED', 3); for (const p of crowd.people) if (p.mode === 'fight') { p.mode = 'stand'; p.timer = 4; p.angry = 0; } }
     } else if (e.type === 'runover') { police?.report('pedestrian',2); hud.toast('Pedestrian down!', 1.5); sound.crash(2); }
   }
-  if (wasted > 0) { wasted -= dt; walker.speed = 0; if (wasted <= 0) { wasted = 0; hp = 100; hud.toast('Back on your feet'); } }
-  hp = Math.min(100, hp + dt * 1.5); flash = Math.max(0, flash - dt);
-  const hpShown = Math.round(Math.max(0, hp));
-  if (hpEl._shown !== hpShown) { hpEl._shown = hpShown; hpEl.style.width = hpShown + '%'; }
-  hud.fade(hpWrap, mode === 'foot' ? 1 : 0);
+  if(wasted>0){
+    wasted=Math.max(0,wasted-dt);
+    walker.speed=0;
+    if(!wasted){
+      hp=100;
+      // Recovery grants a short escape window without extinguishing a burning car.
+      lastHurt = t;
+      protectedUntil = t + 4;
+      hud.toast(mode === 'car' && engineState(car, t) === 'fire' ? 'Fire · Press F to escape' : 'Recovered');
+    }
+  } else if(hp<50&&t-lastHurt>6&&focus.speed<.6)hp=Math.min(50,hp+dt*3);
+  flash=Math.max(0,flash-dt);
+  meter(healthRow, hp, wasted ? 'Recovering ' + Math.ceil(wasted) + 's' : '');
+  if (engineRow.hidden !== (mode !== 'car')) engineRow.hidden = mode !== 'car';
+  if(mode==='car'){
+    const state=engineState(car,t);
+    meter(engineRow,car.condition?.health??100,state==='fire'?'FIRE':state==='disabled'?'OFF':'');
+  }
   hud.fade(vign, Math.min(0.85, flash * 2.4 + (wasted > 0 ? 0.6 : 0)));
   life.update(t, dt, lampN, focus, mode === 'car' ? car : null);
   if (life.lastSmash) {
@@ -1195,7 +1435,7 @@ function step(dt, draw = true, present = true) {
     sound.crash(1 + life.lastSmash * 2); life.lastSmash = 0;
   }
   if (police) {
-    const response=police.update(dt,focus,mode==='car',sceneCars,camera);
+    const response=police.update(dt,focus,focus===car,sceneCars,camera);
     if (response==='detained') {
       walker.vx=walker.vz=walker.vy=walker.speed=walker.av.pt=punchAt=0;
       walker.ground=true;
@@ -1212,6 +1452,7 @@ function step(dt, draw = true, present = true) {
     hud.wanted(police.level, police.status, police.progress, police.reason, warning, police.detail);
     sound.siren(career?.priority || police.nearest || living?.dispatch.siren,focus,camS.yaw,t);
   }
+  if (story?.active) story.update(dt);
   if (started) career?.update(dt);
   world.update(t, dt);
   if (lampN > 0.05 || lampSlots.some(slot => slot.gain > 0)) updateLampLights(focus.x, focus.z, dt);
@@ -1226,10 +1467,14 @@ function step(dt, draw = true, present = true) {
   }
   hud.zone(zoneName,dt);
   hud.speedo(mode === 'car');
-  if (mode === 'car') {
+  const storyPrompt = story?.active ? story.hudPrompt : null;
+  if (storyPrompt != null) {
+    if (mode === 'car') hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6, vehicleName(car.variant) || carName(car.type));
+    hud.prompt(storyPrompt);
+  } else if (mode === 'car') {
     hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6,
       vehicleName(car.variant) || carName(car.type));
-    hud.prompt(police.detained || touch.state.active || interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
+    hud.prompt(police.detained || touch.state.active || interactions.active ? '' : car.blockedTime > .65 ? 'S  Back up · A/D  Turn' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
   } else {
     const n = nearestEnterable();
     hud.prompt(n && !police.detained && !interactions.active ? takeLabel(n) : '');
@@ -1275,12 +1520,17 @@ function releaseSubjects() {
 }
 function drawFrame(dt = t - presentedTime, alpha = 1) {
   if (fullmap.open) return;
+  if (story?.betweenShots) {
+    presentedTime = t;
+    return;
+  }
   living?.present?.();
   presentedTime = t;
   const live = !cameraInStep;
   if (live) {
     blendSubjects(alpha);
-    updateCamera(Math.max(.001, dt));
+    // story actors and vehicles are posed every drawn frame; in a cutscene the story also places the camera
+    if (!(story?.active && story.present(Math.max(.001, dt), alpha))) updateCamera(Math.max(.001, dt));
     // Refresh shadows promptly when camera moves or orbits; throttle completely stationary ambient updates to ~30 Hz.
     const ms = performance.now();
     if (!quality.low && nightShadows) {
@@ -1301,10 +1551,10 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
     const drift = position.distanceTo(shadowCarPosition) + Math.abs(ad(rotation.y, shadowCarYaw)) * driverCar.dims.L / 2;
     if (shadowCar !== driverCar || drift >= shadowTexel * (quality.low && quality.budget ? 1.5 : .5)) renderer.shadowMap.needsUpdate = true;
   }
-  if (sound.on) sound.update(Math.max(0, dt), envAudio(mode === 'car' ? car : walker));
+  if (sound.on) sound.update(Math.max(0, dt), envAudio(story?.focus || (mode === 'car' ? car : walker)));
   traffic.writeMatrices(live ? alpha : 1);
   world.treeFocus(camera.position.x, camera.position.z);
-  const sceneryFocus = captureFocus || (mode === 'foot' ? walker : car);
+  const sceneryFocus = captureFocus || story?.focus || (mode === 'foot' ? walker : car);
   world.updateScenery(camera, dt, sceneryFocus);
   sourceOverlay.update(sceneryFocus);
   if (streaming) {
@@ -1490,11 +1740,11 @@ function begin(event) {
   if (started && startEl.classList.contains('hidden')) return;
   started = true; startEl.classList.add('hidden');
   touch.setMode(mode);
-  touch.show(true);
-  document.getElementById('hud').classList.remove('hidden');
+  touch.show(!story?.locksInput);
+  document.getElementById('hud').classList.toggle('hidden', !!story?.locksInput);
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
   if (event?.isTrusted && settings.sound && !sound.on && !Q.has('capture')) sound.toggle();
-  if (!Q.has('capture') && !Q.has('autostart')) {
+  if (!storySelected && !Q.has('capture') && !Q.has('autostart')) {
     const controls = mode === 'foot' ? 'WASD walk to the car · F get in · C camera · M map' : 'W/S drive · F get out · C camera · M map · Esc menu';
     const touchHelp = mode === 'foot' ? 'Walk to the car with the left stick · Tap Get in' : 'Hold wheel to drive · turn to steer · release to coast';
     hud.toast(touch.state.active ? touchHelp : controls, 4);
@@ -1652,7 +1902,7 @@ if (Q.has('capture') || Q.has('debug')) {
   window.__press = (c) => once.add(c);
   window.__game = { scene, living, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
-    city, ENV, sun, post, sound, get pacing() { return { limited, halfRate, refresh, renderScale, budget: quality.budget }; },
+    city, ENV, sun, post, sound, get story() { return story; }, playStory: (id, options) => startStory(id, options), get pacing() { return { limited, halfRate, refresh, renderScale, budget: quality.budget }; },
     setSceneryFocus(point) {
       if (!Q.has('capture')) return;
       if (point) hideArms();
@@ -1671,6 +1921,7 @@ if (Q.has('capture') || Q.has('debug')) {
     // one display frame of `seconds` through the real play path (blended poses, camera per frame)
     frame(seconds) { cameraInStep = false; drawFrame(seconds, advanceSimulation(seconds)); cameraInStep = Q.has('capture'); } };
 }
+let storySelected = false;
 async function runOpening() {
   if (!showTitle) return;
   const loading = document.getElementById('loading');
@@ -1834,14 +2085,29 @@ async function runOpening() {
 
   loading.dataset.choosing = 'true';
   startEl.classList.remove('hidden');
-  const playCity = document.getElementById('playCity');
-  playCity.hidden = false;
+  const modes = document.getElementById('modes');
+  const storyButton = document.getElementById('playStory');
+  // A stale career module must never block the entire title screen.
+  const entry = career?.entry;
+  if (entry && typeof career.enterStory === 'function') {
+    storyButton.querySelector('strong').textContent = entry.title;
+    storyButton.querySelector('small').textContent = entry.detail;
+  } else {
+    storyButton.hidden = true;
+    console.warn('[startup] Incompatible story module. Free Roam is still available.');
+  }
+  modes.hidden = false;
   await new Promise(resolve => {
-    playCity.addEventListener('click', () => {
+    function choose(event) {
+      const button = event.target.closest('button');
+      if (!button) return;
+      modes.removeEventListener('click', choose);
+      storySelected = button === storyButton;
       if (settings.sound) { if (!sound.on) sound.toggle(); else sound.wake(); }
       resolve();
-    }, { once: true });
-    playCity.focus({ preventScroll: true });
+    }
+    modes.addEventListener('click', choose);
+    document.getElementById('playCity').focus({ preventScroll: true });
   }).then(async () => {
     cinema?.end();
     cinematicActive = false;
@@ -1849,6 +2115,19 @@ async function runOpening() {
     delete loading.dataset.choosing;
     bootMark('chosen');
     loading.dataset.entering = 'true';
+    // Build Junction behind the title loader, before the train starts moving.
+    // Leave free roam and later checkpoints on their usual streaming path.
+    if (storySelected && !career.state.run?.scene && world.prepareStationSpawn && world.streetTiles) {
+      loadProgress(.978, 'Preparing Patna Junction');
+      const { cityTransform } = await import('./locations/patna-junction/geo.js');
+      world.streetTiles.setCinematicLookahead([cityTransform.origin]);
+      let deadline;
+      try {
+        await Promise.race([world.prepareStationSpawn(), new Promise(resolve => { deadline = setTimeout(resolve, 5500); })]);
+      } catch (error) { console.warn('[story station]', error); }
+      finally { clearTimeout(deadline); }
+    }
+    if (storySelected) career.enterStory();
     const actor = mode === 'foot' ? walker : car;
     for (const vehicle of traffic.near(actor.x, actor.z, 30)) traffic.hide(vehicle);
     camS.init = false;
@@ -1860,22 +2139,99 @@ async function runOpening() {
     clearInput();
   });
 }
-await runOpening();
-readyDents(car, renderer);   // a crash in the first second of play costs no more than a later one
-if (!Q.has('capture')) {
-  loadProgress(.985, mode === 'foot' ? 'Entering Patna' : 'Starting the engine');
-  step(1 / 60);
-  await new Promise(resolve => requestAnimationFrame(resolve));
-  last = performance.now();
-  requestAnimationFrame(frame);
+// ---------- story mode ----------
+// What the story runtime may touch in the game (src/story/index.js createStory). Control changes go through
+// these so the player's car, walker, HUD and camera stay consistent with the rest of this file.
+let storyHome = null, storyFov = null;
+const storyHandles = {
+  scene, camera, world, traffic, crowd, walker, sound, hud, post, envCore, weather, sky, renderer, quality, fullmap, touch, police, life, canvas,
+  query: Q, reducedMotion,
+  get car() { return car; }, get mode() { return mode; }, get t() { return t; },
+  get night() { return traffic.lights ?? traffic.night; },
+  applyNight: () => applyNight(),
+  syncEnv: () => envPanel.syncSliders(),
+  updateSunShadow: (x, y, z) => updateSunShadow(x, y, z),
+  // cutscene on: input released, HUD and touch controls away, the walker hidden; off: back to play
+  cutscene(on) {
+    clearInput();
+    if (on) {
+      if (document.pointerLockElement) document.exitPointerLock();
+      storyFov ??= camera.fov;
+      walker.group.visible = false;
+      if (interactions.active) interactions.cancel();
+    } else {
+      walker.group.visible = mode === 'foot';
+      if (storyFov != null) { camera.fov = storyFov; camera.updateProjectionMatrix(); storyFov = null; }
+      touch.setMode(mode);
+    }
+    document.getElementById('hud').classList.toggle('hidden', on || !started);
+    touch.show(!on && started && !menu.open && !fullmap.open);
+  },
+  // the player on foot at a pose (null: where the walker is, or beside the car when driving)
+  toFoot(pose) {
+    if (mode === 'car') {
+      car.setDriven(false);
+      Object.assign(car, { vx: 0, vz: 0, speed: 0, vf: 0 });
+      pose ??= { x: car.x - Math.cos(car.yaw) * (car.dims.W / 2 + .6), z: car.z + Math.sin(car.yaw) * (car.dims.W / 2 + .6), yaw: car.yaw };
+    }
+    mode = 'foot';
+    if (pose) {
+      walker.x = pose.x; walker.z = pose.z;
+      walker.y = pose.y ?? world.walkAt(pose.x, pose.z, walker.y);
+      if (pose.yaw != null) walker.yaw = pose.yaw;
+    }
+    walker.vx = walker.vz = walker.vy = walker.speed = 0; walker.ground = true;
+    walker.group.position.set(walker.x, walker.y, walker.z); walker.group.rotation.set(0, walker.yaw, 0);
+    remember(walker);
+    walker.group.visible = !story?.locksInput;
+    touch.setMode(mode);
+    camS.init = false;
+  },
+  // the player rides a story vehicle (a PlayerVehicle the story built); the own car is kept for later
+  toVehicle(v) {
+    if (!parked.includes(v)) parked.push(v);
+    if (mode === 'car' && car !== v) car.setDriven(false);
+    if (car !== v) { storyHome ??= car; car = v; }
+    mode = 'car';
+    v.setDriven(true);
+    remember(v);
+    walker.group.visible = false;
+    touch.setMode(mode);
+    camS.init = false;
+  },
+  // a story vehicle leaves the player's control (the story keeps and disposes it)
+  releaseVehicle(v) {
+    const i = parked.indexOf(v);
+    if (i >= 0) parked.splice(i, 1);
+    if (car === v) {
+      v.setDriven(false);
+      car = storyHome && parked.includes(storyHome) ? storyHome : parked[0] ?? storyHome;
+      storyHome = null;
+      mode = 'foot';
+    }
+  },
+  resetCamera(yaw) {
+    camS.gh = undefined; // discard ground height from the previous district
+    camS.init = false; camS.uYaw = 0; camS.uPitch = 0; camS.idle = 9; camS.cine = null;
+    if (yaw != null) camS.yaw = yaw;
+  },
+};
+async function startStory(id, options = {}) {
+  const runtime = await import('./story/index.js');
+  story ??= runtime.createStory(storyHandles);
+  const chapter = typeof id === 'string' ? await runtime.loadChapter(id) : id;
+  return story.play(chapter, options);
 }
 if (unified) career=createCareer({
   world, scene, traffic, fullmap, hud, police, env:envCore, original:startingCar,
   cinema:!reducedMotion, sync:()=>envPanel.syncSliders(),
   get car(){return car;}, get driving(){return mode==='car';},
   get nearCar(){return Math.abs(walker.y-car.y)<3 && Math.hypot(walker.x-car.x,walker.z-car.z)<7;},
+  repair:repairCurrent,assist:assistEngine,burning:()=>engineState(car,t)==='fire',
   get down(){return wasted>0;}, get busy(){return interactions.active;},
-  allowed:()=>started&&!menu.open&&!fullmap.open&&!envPanel.open&&!interactions.active&&!wasted&&!police?.detained,
+  allowed:()=>started&&!menu.open&&!fullmap.open&&!envPanel.open&&!interactions.active&&!wasted&&!police?.detained&&!story?.active,
+  // story mode: story.play('arrival', { onDone, onScene, resume }) starts a chapter (src/story/index.js)
+  story:{ play:(id,options)=>startStory(id,options), get active(){return !!story?.active;}, get current(){return story;} },
   pause(open){
     clearInput(); sound.pause(open); touch.show(!open);
     if(open && document.pointerLockElement) document.exitPointerLock();
@@ -1896,8 +2252,19 @@ if (unified) career=createCareer({
     return car;
   },
 });
+await runOpening();
+readyDents(car, renderer);   // a crash in the first second of play costs no more than a later one
+if (!Q.has('capture')) {
+  loadProgress(.985, mode === 'foot' ? 'Entering Patna' : 'Starting the engine');
+  step(1 / 60);
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  last = performance.now();
+  requestAnimationFrame(frame);
+}
 loadProgress(1, 'Ready');
 bootMark('ready');
 if (unified || Q.has('autostart') || Q.has('capture')) begin();
+// ?story=arrival[&scene=<id>] plays a chapter straight after loading (testing without the career screen)
+if (Q.has('story') && !Q.has('capture')) startStory(Q.get('story') || 'arrival', { from: Q.get('scene') || undefined }).catch(error => console.error('[story]', error));
 if (Q.has('capture')) document.getElementById('loading')?.remove();
 else fadeAway(document.getElementById('loading'), 800);

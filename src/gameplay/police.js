@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { circleOBB } from '../core/collision.js';
+import { fitAmbulance } from '../vehicles/ambulance.js';
 import { PlayerVehicle } from './player.js';
 import { occupants, seatedPerson } from '../core/assets.js';
 import { signTexture } from '../core/tex.js';
@@ -32,6 +33,10 @@ export class Police {
     this.releaseAt = 0;
     this.active = [];
     traffic.patrols = this.active;
+    for (const jeep of world?.parked || []) if (jeep.checkpointJeep && jeep.model) {
+      this.markBolero(jeep.model);
+      jeep.seat = this.seatDriver(jeep.model);
+    }
     this.reason = '';
     this.chaseTime = 0;
   }
@@ -40,10 +45,24 @@ export class Police {
   get searchSeconds() { return 8 + 2 * this.level; }
 
   get progress() {
-    if (this.status === 'Police stop' && !this.citation && this.arrest) return null;
+    if (this.status === 'Police stop' && this.arrest && (!this.citation || this.arrest.source)) return null;
     if (this.status === 'Police stop') return this.hold / STOP_SECONDS;
     if (this.status === 'Searching') return this.charge / this.searchSeconds;
     return null;
+  }
+
+  // An unassigned city patrol can take the call itself. Keep the same
+  // driver, path and model, and let only one controller move it per tick.
+  patrolImpact(unit, closing) {
+    if (this.detained || closing < 1.2) return;
+    this.report('patrol', closing >= 8 ? 3 : closing >= 3 ? 2 : 1);
+    if (unit.checkpointJeep) this.alertPost = unit;
+    if (unit.service !== 'patrol' || unit.playerChase || !unit.active ||
+        unit.job || unit.person || unit.progress || !unit.path) return;
+    unit.playerChase = true;
+    unit.stuck = 0;
+    unit.accel = Math.min(0, unit.accel || 0);
+    this.active.push(unit);
   }
 
   report(reason, minimum = 1) {
@@ -108,12 +127,12 @@ export class Police {
 
   // The shared graphics belong to the police fleet. A loan vehicle only
   // borrows its two plaques for the shift, including on animated doors.
-  markBolero(model, medical=false) {
+  markBolero(model) {
     const {W,H,L} = model.dims;
-    const map = this[medical?'medicalLivery':'livery'] ||= signTexture(medical?['एम्बुलेंस','AMBULANCE']:['बिहार पुलिस','BIHAR POLICE'],{
-      w:512,h:208,bg:medical?'#af1b21':'#13345c',font:i=>i?'bold 66px Arial':'bold 66px "Kohinoor Devanagari","Noto Sans Devanagari",Arial'
+    const map = this.livery ||= signTexture(['बिहार पुलिस','BIHAR POLICE'],{
+      w:512,h:208,bg:'#13345c',font:i=>i?'bold 66px Arial':'bold 66px "Kohinoor Devanagari","Noto Sans Devanagari",Arial'
     });
-    const doorLabel = this[medical?"medicalLabel":"doorLabel"] ||= new THREE.MeshStandardMaterial({map,roughness:.66,polygonOffset:true,polygonOffsetFactor:-1});
+    const doorLabel = this.doorLabel ||= new THREE.MeshStandardMaterial({map,roughness:.66,polygonOffset:true,polygonOffsetFactor:-1});
     const labels = [];
     model.group.updateMatrixWorld(true);
     for (const side of [-1,1]) {
@@ -128,7 +147,7 @@ export class Police {
       if (!surface) continue;
       const plaque = new THREE.Mesh(this.labelPlane ||= new THREE.PlaneGeometry(.67,.27),doorLabel);
       plaque.rotation.y = side*Math.PI/2;
-      plaque.name = medical?'Medical response door':'Bihar Police door';
+      plaque.name = 'Bihar Police door';
       plaque.position.set(model.body.worldToLocal(surface.point).x + side*.025,y,z);
       model.body.add(plaque);
       model.doors.get(side)?.pivot.attach(plaque);
@@ -137,9 +156,21 @@ export class Police {
     return labels;
   }
 
+  seatDriver(model) {
+    const driver = occupants(model.variant,model.type,model.dims,this.units.length)[0];
+    const seat = driver && new THREE.Group();
+    if (driver) {
+      seat.position.set(driver.x,driver.y,driver.z); seat.scale.setScalar(driver.scale);
+      for (const mesh of seatedPerson(driver.who,'drive')) seat.add(mesh.clone());
+      model.body.add(seat);
+    }
+    return seat;
+  }
+
   createUnit(service='player') {
     const pcol = new THREE.Color(0xe3e6e6);
-    const model = new PlayerVehicle(this.scene,'suv','Bolero',{ traffic:true, patrol:true, detailed:false, paint:pcol });
+    const medical = service === 'medical';
+    const model = new PlayerVehicle(this.scene,'suv',medical ? 'Innova' : 'Bolero',{ traffic:true, patrol:true, detailed:false, paint:pcol });
     const { W,H,L } = model.dims;
     const mount = new THREE.Mesh(new THREE.BoxGeometry(W*.66,.075,.24),new THREE.MeshStandardMaterial({color:0x161c21,roughness:.46}));
     const roof = new THREE.Box3().setFromObject(model.body).max.y;
@@ -152,16 +183,13 @@ export class Police {
       mesh.position.set(side*W*.162,.095,0); mount.add(mesh); lights.push(mat);
     }
     model.body.add(mount);
-    this.markBolero(model,service==='medical');
-    const driver = occupants('Bolero','suv',model.dims,this.units.length)[0];
-    const seat = driver && new THREE.Group();
-    if (driver) {
-      seat.position.set(driver.x,driver.y,driver.z); seat.scale.setScalar(driver.scale);
-      for (const mesh of seatedPerson(driver.who,'drive')) seat.add(mesh.clone());
-      model.body.add(seat);
-    }
+    if (medical) {
+      fitAmbulance(model);
+      mount.position.set(0,2.055,-.32);
+    } else this.markBolero(model);
+    const seat = this.seatDriver(model);
     model.group.visible = false;
-    const unit = { model, seat, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 };
+    const unit = { service, type: model.type, variant: model.variant, model, seat, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 };
     if (service==='player') this.units.push(unit);
     return unit;
   }
@@ -187,6 +215,7 @@ export class Police {
   }
 
   retire(unit) {
+    unit.playerChase = false;
     unit.active = false; unit.model.group.visible = false; unit.speed = 0;
     this.active.splice(this.active.indexOf(unit),1);
   }
@@ -244,7 +273,9 @@ export class Police {
       this.nextDispatch = this.time + Math.max(2,5-this.level*.5);
     }
     let near = null, nearest = Infinity, contact = null;
-    const stopSpeed = focus.speed < (carMode ? 1.75 : .75);
+    const dismountRange = 14;
+    const stopSpeed = Math.abs(focus.speed) < (carMode ? 1.75 : .75);
+    const deployed = this.arrest?.source;
     const block = this.obstacles;
     block.length = 0;
     for (const o of solids) block.push(o);
@@ -278,7 +309,10 @@ export class Police {
         target = Math.min(target,Math.sqrt(8*safe));
       }
       if (!u.path.straight(u.s)) target = Math.min(target,9.5);
-      if (stopSpeed && !this.citation && d<14 && this.canReach(u,focus)) target=0;
+      if (stopSpeed && d<dismountRange && this.canReach(u,focus)) target=0;
+      // The patrol stays parked while its driver is outside, even if
+      // the pursuit controller changes lanes or the suspect starts rolling.
+      if (deployed === u) u.speed = u.accel = target = 0;
       const oldSpeed=u.speed, desired=THREE.MathUtils.clamp((target-u.speed)*1.9,-8,4.5);
       u.accel += THREE.MathUtils.clamp(desired-u.accel,-22*dt,16*dt);
       u.speed = Math.max(0,u.speed+u.accel*dt);
@@ -298,12 +332,18 @@ export class Police {
       u.lights[1].emissiveIntensity = pulse===6 || pulse===8 ? strong : .15;
       if (Math.abs(focus.y-u.y)<2) {
         if (d<nearest) { nearest=d; near=u; }
-        if (!contact && stopSpeed && (this.citation || u.speed<.65) && d<(carMode?14:12) && this.canReach(u,focus)) contact=u;
+        if ((!contact || this.arrest?.source===u) && stopSpeed && u.speed<.65 && d<dismountRange && this.canReach(u,focus)) contact=u;
       }
     }
 
-    let atPost=false;
-    if(stopSpeed && !contact) {
+    // A post vehicle is a fixed obstacle. Test the actual exit and walking
+    // route in Arrest, since a ray from the seat hits its own shell.
+    const post = this.alertPost;
+    const postInRange = stopSpeed && post && Math.abs(post.y-focus.y)<1.6 &&
+      Math.hypot(post.x-focus.x,post.z-focus.z)<dismountRange;
+    if (postInRange && this.arrest?.source===post) contact=null;
+    let atPost = postInRange && !contact ? post : null;
+    if(stopSpeed && !contact && !atPost) {
       for(const post of this.world?.cityPosts || []) {
         const agent=post.agent;
         if(!agent || agent.away || agent.hp<=0 || agent.mode!=='stand' ||
@@ -313,6 +353,19 @@ export class Police {
         }
       }
     }
+    // Hold the same officer through a short loss of contact. Never
+    // advance the latch or arrest timer while the suspect is moving.
+    if (deployed && deployed !== (contact || atPost) &&
+        (this.active.includes(deployed) || deployed === post || deployed.av) &&
+        Math.abs(focus.speed) < (carMode ? 4 : 2) &&
+        Math.hypot(deployed.x-focus.x,deployed.z-focus.z) < dismountRange+2 &&
+        Math.abs(deployed.y-focus.y)<1.6 && !this.arrest.jobs.active) {
+      this.contactGap = (this.contactGap || 0) + dt;
+      if (this.contactGap < .65) {
+        this.status = 'Police stop';
+        return null;
+      }
+    } else this.contactGap = 0;
     const inContact = atPost || nearest < 53+9*this.level;
     if (inContact && carMode && focus.speed > 8 && this.level < 5) {
       this.chaseTime += dt;
@@ -321,8 +374,8 @@ export class Police {
     if (atPost || contact) {
       this.hold = (this.hold ?? 0)+dt;
       this.status = 'Police stop';
-      const ready = this.citation || !this.arrest ? this.hold >= STOP_SECONDS
-        : this.arrest.approach(dt,contact || atPost,focus,carMode);
+      const ready = (this.citation && atPost) || !this.arrest ? this.hold >= STOP_SECONDS
+        : this.arrest.approach(dt,contact || atPost,focus,carMode,this.citation);
       if (ready) {
         if (this.citation) {
           this.clear();
@@ -363,6 +416,7 @@ export class Police {
     if (this.detained) return 'Release in ' + Math.ceil(this.releaseAt - this.time) + 's';
     if (!this.level) return '';
     if (this.status === 'Police stop' && !this.citation && this.arrest) return this.arrest.reach ? 'Hands up' : 'Officer approaching';
+    if (this.status === 'Police stop' && this.citation && this.arrest?.source) return 'Traffic stop · Officer approaching';
     if (this.status === 'Police stop') return (this.citation ? 'Traffic ticket · ' : 'Detention · ') + Math.ceil(STOP_SECONDS - this.hold) + 's';
     if (this.status === 'Searching') return 'Next star clears in ' + Math.ceil(this.searchSeconds - this.charge) + 's';
     const n = this.active.length;
@@ -371,8 +425,9 @@ export class Police {
 
   clear() {
     this.arrest?.reset();
+    this.contactGap=0;
     while (this.active.length) this.retire(this.active.at(-1));
-    this.releaseAt=0; this.approach=null;
+    this.releaseAt=0; this.approach=null; this.alertPost=null;
     this.peak=0; this.citation=false;
     this.route=null;
     this.obstacles.length=this.neighbours.length=0;

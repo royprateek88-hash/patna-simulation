@@ -1,4 +1,3 @@
-import { assignPlates, issuePlate } from '../vehicles/registration.js';
 import * as THREE from 'three';
 import { waveMaterial } from '../env/city-life.js';
 import * as C from '../core/config.js';
@@ -113,17 +112,20 @@ export class LifeFX {
       return { x: side * 11.0, y: 0, z: z0 + side * 9, yaw: side > 0 ? 0 : Math.PI };
     });
     if (vd) jeeps.forEach((j) => {
-      const g = vd.node.clone(true); g.position.set(j.x, j.y, j.z); g.rotation.set(0, j.yaw, 0);
-      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-      assignPlates(g, issuePlate());
+      const model = new PlayerVehicle(scene,'suv','Bolero',{ traffic:true, patrol:true, detailed:false });
+      const jeep = { ...j, checkpointJeep:true, model, speed:0, dims:model.dims, pcol:new THREE.Color(0xe3e6e6) };
+      model.showTraffic(jeep,0);
       const bar = new THREE.Group();
       const red = new THREE.MeshBasicMaterial({ color: 0xff2020, toneMapped: false }), blue = new THREE.MeshBasicMaterial({ color: 0x2050ff, toneMapped: false });
       const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.22), red), b1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.22), blue);
       r1.position.x = -0.3; b1.position.x = 0.3; bar.add(r1, b1, new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.05, 0.26), new THREE.MeshStandardMaterial({ color: 0x222 })));
-      bar.position.set(0, vd.H + 0.06, -0.1); g.add(bar); scene.add(g);
+      bar.position.set(0, vd.H + 0.06, -0.1); model.body.add(bar);
       this.lightbars.push({ red, blue });
-      world.addOBB(g.position.x, g.position.z, vd.W / 2, vd.L / 2, g.rotation.y);
-      world.parked.push({ x: g.position.x, z: g.position.z, y: j.y, yaw: g.rotation.y, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L } });
+      // Pedestrians still use the post's OBB. Vehicles resolve against the
+      // marked shell below, so physics can identify which vehicle was hit.
+      const box = world.addOBB(j.x, j.z, vd.W / 2, vd.L / 2, j.yaw, j.y, vd.H);
+      box.checkpointJeep = true;
+      world.parked.push(jeep);
     });
   }
   writeItem(it) {

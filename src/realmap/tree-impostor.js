@@ -2,6 +2,19 @@ import * as THREE from 'three';
 import { leafLight } from './leaf-light.js';
 import { treeViews } from './tree-views.js';
 
+// Complementary screen-door coverage keeps the two representations from
+// stacking at full brightness. Use the same stable pixel mask on both.
+export function treeTransition(shader, far) {
+  if (far) {
+    shader.vertexShader = 'attribute float nearWeight; varying float vFade;\n' +
+      shader.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n vFade = nearWeight;');
+  }
+  shader.fragmentShader = 'varying float vFade;\n' + shader.fragmentShader
+    .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+      float treeNoise = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+      if (treeNoise ${far ? '<' : '>='} vFade) discard;`);
+}
+
 // Each view is baked around the same model-space centre and at the same scale.
 // Orient the card in that view's basis, including from directly above in drone mode.
 export function treeImpostor(kinds, texture) {
@@ -10,6 +23,7 @@ export function treeImpostor(kinds, texture) {
   const material = new THREE.MeshStandardMaterial({map:texture, alphaTest:.36, alphaToCoverage:true, roughness:1});
   material.onBeforeCompile = shader => {
     leafLight(shader);
+    treeTransition(shader, true);
     shader.uniforms.treeShape = {value:shapes.map(({center,side}) => new THREE.Vector4(...center,side))};
     shader.vertexShader = 'attribute float treeKind; uniform vec4 treeShape[5];\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       vec4 shape = treeShape[int(treeKind)];

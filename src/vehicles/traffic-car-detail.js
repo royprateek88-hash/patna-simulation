@@ -158,10 +158,11 @@ export function detailTrafficBody(material) {
   if (!materials.has(material)) {
     const { map, pbr } = bodyTextures(material.map, atlas);
     materials.set(material, new THREE.MeshPhysicalMaterial({
-      name: material.name, map, color: material.color, side: material.side,
+      name: material.name, map, alphaMap: material.alphaMap, alphaTest: material.alphaTest, color: material.color, side: material.side,
       roughness: 1, roughnessMap: pbr, metalness: 1, metalnessMap: pbr,
       clearcoat: 1, clearcoatMap: pbr, clearcoatRoughness: .18, envMapIntensity: 1.28,
     }));
+    materials.get(material).userData.cabinLining = material.userData.cabinLining;
     materials.get(material).userData.plateIsland = atlas.plate;
   }
   return materials.get(material);
@@ -213,4 +214,85 @@ export function detailTrafficLamp(lens, original) {
   lens.emissiveMap = original.map;
   lens.roughness = .24;
   lens.metalness = .16;
+}
+
+// Traced window boundaries in the four shared atlases. The front and back
+// islands on the mirrored cars end at the body centreline.
+const windows = new Map([
+  ['Bolero', [
+    'M129 141H238L236 177H131Z M72 452H199L204 498Q136 507 67 498Z',
+    'M8 218L44 209V268H8Z M8 286H43V341H8Z M8 357H43V420L8 403Z',
+    'M190 209L226 218V269H190Z M190 286H225V341H190Z M190 357H225V405L190 421Z',
+  ]],
+  [ATLASES.hatch, [
+    'M120 67L194 74L199 106Q163 102 120 67Z M207 75L265 79Q263 110 236 107L211 107Z',
+    'M83 102L151 117L149 157L80 157Z M284 122H316L323 158H284Z',
+    'M120 228H188L193 257H158Q146 257 120 228Z M202 229H255L254 257H204Z',
+    'M87 258L135 269V309H84Z M293 309V279Q293 270 303 270H317V309Z',
+  ]],
+  [ATLASES.ev, [
+    'M201 58H281V87H236Z M291 59H306L304 86H291Z',
+    'M436 79H498V126H436Z M342 66H417V85H342Z',
+    'M87 380L151 386L155 408Q121 404 87 380Z M158 387L209 391Q194 409 162 409Z',
+    'M414 447Q414 438 424 438H488Q499 438 498 449L493 487H418Z M290 389H371V412H290Z',
+  ]],
+  [ATLASES.sedan, [
+    'M130 215L144 207H152V226Z M157 207H194L192 229H165L157 226Z M209 207H252L226 225L205 229Z',
+    'M232 238L269 232V278H231Z M101 232L136 237V278H99Z',
+    'M126 329H141V343Z M146 329H171L172 352Q157 350 146 345Z M185 329H229Q213 351 184 352Z',
+    'M220 360L249 352V393H220Z M95 354L122 358V393H95Z',
+  ]],
+  [ATLASES.suv, [
+    'M155 56L214 60L217 80Q180 77 155 56Z M224 61L281 65Q257 79 226 80Z',
+    'M128 78L172 93V138H124Z M327 104H345L350 111V140H327Z',
+  ]],
+]);
+const masks = new Map();
+export function glazeTrafficCar(root, bolero = false) {
+  const panels = [];
+  root.traverse(mesh => {
+    if (!mesh.isMesh || (bolero && !mesh.name.includes('body_Bolero'))) return;
+    const atlas = bolero ? 'Bolero' : atlasFor(mesh.material.name);
+    if (!atlas || !mesh.material.map) return;
+    if (!masks.has(atlas)) {
+      const mask = (invert) => {
+        const c = makeCanvas(1024,1024), ctx = c.getContext('2d');
+        const size = bolero ? 620 : 512;
+        ctx.scale(1024/size,1024/size);
+        ctx.fillStyle = invert ? 'white' : 'black';
+        ctx.fillRect(0,0,size,size);
+        ctx.fillStyle = invert ? 'black' : 'white';
+        for (const path of windows.get(atlas)) ctx.fill(new Path2D(path));
+        return copyUV(new THREE.CanvasTexture(c),mesh.material.map);
+      };
+      const pane = new THREE.MeshStandardMaterial({
+        name:'Clear cabin pane', color:0xc6dbe0, transparent:true, opacity:.105, alphaTest:.048,
+        depthWrite:false, side:THREE.DoubleSide, forceSinglePass:true, roughness:.055,
+        alphaMap:mask(false),envMapIntensity:1.4,
+      });
+      masks.set(atlas,{body:mask(true),pane});
+    }
+    const {body,pane} = masks.get(atlas);
+    const paint = mesh.material.clone();
+    if (bolero) {
+      paint.roughness = .57;
+      paint.metalness = .22;
+      paint.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+          if (!gl_FrontFacing) diffuseColor.rgb = vec3(.022);
+        `);
+      };
+    }
+    paint.alphaMap=body;
+    paint.alphaTest=.5;
+    paint.side=THREE.DoubleSide;
+    paint.userData.cabinLining = true;
+    mesh.material=paint;
+    const glazing=mesh.clone(false);
+    glazing.name='clear_pane';
+    glazing.material=pane;
+    panels.push([mesh.parent,glazing]);
+  });
+  for (const [parent,mesh] of panels) parent.add(mesh);
+  return panels.length>0;
 }

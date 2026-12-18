@@ -34,7 +34,8 @@ const landmarks = {
   hero: [1592,30,104,62,1134,1105,42,1191],
 };
 
-export function portraitShader(shader, profile, expression) {
+export function portraitShader(shader, profile, expression, acting) {
+  if (acting) shader.uniforms.acting = {value:acting};
   const {map, rig, tile, sculpted} = profile;
   Object.assign(shader.uniforms, {
     portraits:{value:map}, landmarks:{value:rig}, tile:{value:tile},
@@ -54,6 +55,7 @@ export function portraitShader(shader, profile, expression) {
     uniform sampler2D portraits;
     uniform vec4 landmarks, tile;
     uniform vec3 expression;
+    ${acting ? 'uniform vec4 acting;' : ''}
     uniform bool sculpted, spectacles;
   ` + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
     vec3 mm = facePoint * 1000. - vec3(0.,landmarks.x,landmarks.z);
@@ -65,6 +67,16 @@ export function portraitShader(shader, profile, expression) {
     if (spectacles) weight *= 1.-smoothstep(10.,16.,mm.z);
     vec2 eye = vec2((abs(mm.x)-landmarks.y)/15.,mm.y/6.);
     float socket = length(eye);
+    ${acting ? `
+    // Atlas coordinates are relative to the eyes and mouth, independent of face size.
+    float lips = 1.-smoothstep(.35,1.,length(vec2(p.x, (p.y-1.)*3.)));
+    p.y += acting.z * .075 * (1.-smoothstep(.08,.32,abs(p.y+.22)))
+      * smoothstep(.15,.65,abs(p.x));
+    p.y += acting.y * .19 * lips * abs(p.x);
+    p.x *= 1.+acting.w*.23*lips;
+    vec2 mouth = vec2(p.x/.48,(p.y-1.)/(.012+.076*acting.x));
+    p.y -= clamp(mouth.y,-1.,1.)*.065*acting.x*lips;
+    ` : ''}
     vec2 pixel = tile.xy + p * vec2(tile.z,tile.w-tile.y);
     if (!sculpted) pixel -= expression.xy * 44. * (1.-smoothstep(.4,1.,socket));
     vec3 paint = texture2D(portraits,pixel/1254.).rgb;
@@ -81,18 +93,22 @@ export function portraitShader(shader, profile, expression) {
       vec3 skin = texture2D(portraits,(tile.xy+vec2(p.x*tile.z,16.))/1254.).rgb;
       paint = mix(paint,skin*(.84-.62*(1.-smoothstep(0.,.32,abs(eye.y-edge)))),lid);
     }
+    ${acting ? `
+    paint = mix(paint,vec3(.046,.009,.009),smoothstep(.03,.24,acting.x)
+      * (1.-smoothstep(.68,1.15,length(mouth))));
+    ` : ''}
     diffuseColor.rgb = mix(diffuseColor.rgb,paint,weight);
   `);
 }
 
-function bind(material, profile, expression = new THREE.Vector3()) {
+function bind(material, profile, expression = new THREE.Vector3(), acting) {
   profiles.set(material,profile);
   const original = material.onBeforeCompile;
   material.onBeforeCompile = shader => {
     original.call(material,shader);
-    portraitShader(shader,profile,expression);
+    portraitShader(shader,profile,expression,acting);
   };
-  material.customProgramCacheKey = () => profile.sculpted ? 'portrait-skin' : 'portrait-base';
+  material.customProgramCacheKey = () => acting ? 'portrait-story' : profile.sculpted ? 'portrait-skin' : 'portrait-base';
 }
 
 // The fitted sleeves compress against the upper arm during a raised-hand
@@ -136,9 +152,12 @@ export function applyPortrait(tpl, map) {
 }
 
 export function animatePortrait(avatar) {
-  const mesh = avatar.meshes.find(m=>portraitFor(m.material)===avatar.tpl.portrait);
+  const matches = m => portraitFor(m.material) === avatar.tpl.portrait;
+  const mesh = (avatar.tpl.story && avatar.meshes.find(m=>matches(m) && m.material.name==='Crowd atlas'))
+    || avatar.meshes.find(matches);
   if (!mesh) return;
   avatar.gaze = new THREE.Vector3();
   avatar.eyeMaterial = mesh.material = mesh.material.clone();
-  bind(mesh.material,avatar.tpl.portrait,avatar.gaze);
+  avatar.acting = new THREE.Vector4(0,0,0,0);
+  bind(mesh.material,avatar.tpl.portrait,avatar.gaze,avatar.acting);
 }

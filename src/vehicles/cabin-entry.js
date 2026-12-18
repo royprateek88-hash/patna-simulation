@@ -1,3 +1,4 @@
+import { shellDoorProfile } from './shell-doors.js';
 // Shared driver-door geometry for getting in and out, in the vehicle body's frame
 // (x = left, z = forward, metres above the ground). Seat positions themselves come from
 // occupants() in assets.js (player.driver.position); this table only adds what the body
@@ -13,7 +14,7 @@ const TABLE = {
 
 export function cabinAperture(v) {
   const seat = v.driver?.position, door = v.getDoor?.(-1);
-  const known = TABLE[v.variant];
+  const known = TABLE[v.variant] ?? shellDoorProfile(v.variant);
   const hip = seat?.y ?? v.dims.H * .46;
   const body = known?.body ?? (door ? Math.abs(door.pivot.position.x) + .09 : v.dims.W * .5 - .1);
   const sill = known?.sill ?? Math.max(.32, hip - .34);

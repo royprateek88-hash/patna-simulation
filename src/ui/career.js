@@ -21,6 +21,8 @@ const button = (action, name, disabled = false) =>
   `<button data-do="${action}" ${disabled ? 'disabled' : ''}>${name}</button>`;
 const row = (title, desc, cta) =>
   `<article><div><strong>${title}</strong><small>${desc}</small></div>${cta}</article>`;
+// Temporary stage lineup. Set to false to restore the campaign, jobs and roadside offers.
+const arrivalOnly = true;
 const tabs = ['Story', 'Jobs', 'Garage', 'Property'];
 const timeText = n => clock(n) + '.' + Math.floor(n * 10 % 10);
 const bearings = ['↑', '↖', '←', '↙', '↓', '↘', '→', '↗'];
@@ -38,13 +40,24 @@ export function createCareer(game) {
   } catch {
     saved = false;
   }
+  // Keep the original run in its usual save slot so older builds can still resume it.
+  const pausedRun = arrivalOnly && s.run && s.run.id !== 'arrival' ? s.run : null;
+  if (pausedRun) {
+    s.run = restore(JSON.stringify({ ...s, run: s.arrivalCheckpoint })).run;
+    if (s.run?.id !== 'arrival') s.run = null;
+    delete s.arrivalCheckpoint;
+  }
+  const arrivalComplete = () => !!s.records.arrival?.wins;
+  function playArrival() {
+    return startCineChapter(story[0], arrivalComplete() && !s.run, s.run?.scene);
+  }
   function save() {
     if (s.run && vehicle && vehicle === game.car) {
       const { x, y, z, yaw } = vehicle;
       s.run.pose = { x, y, z, yaw };
     }
     try {
-      localStorage.setItem(saveKey, JSON.stringify(s));
+      localStorage.setItem(saveKey, JSON.stringify(pausedRun ? { ...s, run: pausedRun, arrivalCheckpoint: s.run } : s));
       saved = true;
     } catch {
       saved = false;
@@ -88,7 +101,12 @@ export function createCareer(game) {
         ${recordText(s.records[item.id])}</div>${button(action, 'Start', !!m || s.rep < (item.rep || 0))}</article>`;
     };
     let body = '';
-    if (!active) {
+    if (arrivalOnly && (!active || tab === 0)) {
+      const action = s.run ? 'Continue' : arrivalComplete() ? 'Replay' : 'Start';
+      body = `<section class="career-cover"><small>ACT 1　 /　 PART 1</small><h2>Naya Shehar</h2>
+        <div>Train se Patna Junction. Phir Mama ji ke saath Marine Drive.</div>
+        ${button('arrival', action)}</section>`;
+    } else if (!active) {
       body = `<section class="career-cover"><small>STORY MODE</small><h2>Apna Shehar, Apna Raaj</h2>
         <div>${s.run ? 'Saved checkpoint · ' + mission(s).title : s.chapter
           ? 'Chapter ' + s.chapter + ' complete · ' + label(s.ride)
@@ -111,7 +129,7 @@ export function createCareer(game) {
       body = row(
         'Roadside service',
         status() + ' · shared across rides',
-        button('fuel', 'Fuel ₹300', s.fuel >= 100) + button('repair', 'Repair ₹500', s.health >= 100),
+        button('fuel', 'Fuel ₹300', s.fuel >= 100) + button('repair', 'Repair ₹500', s.health >= 100 && !game.car.condition && !game.car.panelHits),
       );
       body += row(
         'Engine upgrade',
@@ -133,11 +151,13 @@ export function createCareer(game) {
         button('flat', s.home ? 'Owned' : '₹12,000', s.home),
       );
     }
-    const progress = Math.round(s.chapter * 100 / story.length);
-    const score = active && tab < 2 ? `<div class="rules">Clean streak <b>${s.cleanStreak}</b>　 Best <b>${s.bestStreak}</b>　·　S rank · No hits or alerts. Keep 20% spare on timed runs.</div>` : '';
-    panel.innerHTML = `<div class="book"><header><div><small>PATNA　 /　 ${s.chapter} OF ${story.length}</small><h2>${money(s.cash)}　·　${s.rep} REP</h2></div>${button('close', 'Resume ×')}</header>
+    const count = arrivalOnly ? 1 : story.length;
+    const completed = arrivalOnly ? Number(arrivalComplete()) : s.chapter;
+    const progress = Math.round(completed * 100 / count);
+    const score = !arrivalOnly && active && tab < 2 ? `<div class="rules">Clean streak <b>${s.cleanStreak}</b>　 Best <b>${s.bestStreak}</b>　·　S rank · No hits or alerts. Keep 20% spare on timed runs.</div>` : '';
+    panel.innerHTML = `<div class="book"><header><div><small>PATNA　 /　 ${completed} OF ${count}</small><h2>${money(s.cash)}　·　${s.rep} REP</h2></div>${button('close', 'Resume ×')}</header>
       <div class="chapters"><div style="width:${progress}%"></div></div>
-      ${active ? '<nav>' + tabs.map((n, i) => button('tab' + i, n, i === tab)).join('') + '</nav>' : ''}
+      ${active ? '<nav>' + tabs.map((n, i) => arrivalOnly && i === 1 ? '' : button('tab' + i, n, i === tab)).join('') + '</nav>' : ''}
       <div class="pages">${!saved ? '<p>Save unavailable · progress may be lost</p>' : ''}${notice ? '<p>' + notice + '</p>' : ''}
       ${active && !m && tab<2 ? result : ''}
       ${m ? row(m.title, points[m.stops[s.run.i].point].name + ' · ' + status(), button('quit', 'Abandon')) : ''}
@@ -215,42 +235,101 @@ export function createCareer(game) {
   }
   function buy(cost, apply) {
     if (s.cash < cost) {
-      notice = 'Balance kam hai. Jobs se kamao.';
+      notice = arrivalOnly ? 'Balance kam hai.' : 'Balance kam hai. Jobs se kamao.';
       return;
     }
     s.cash -= cost;
     apply();
     save();
   }
+  let storyPlaying = false;
+  function startCineChapter(item, isReplay = false, resumeScene = null) {
+    if (!game.story || storyPlaying) return;
+    tab = 0;
+    storyPlaying = true;
+    active = true;
+    const startedAt = performance.now();
+    if (!isReplay && !resumeScene) {
+      s.run = { id: item.id, i: 0, left: 0, elapsed: 0, hits: 0, alerted: false, scene: null };
+      save();
+    }
+    if (!panel.hidden) toggle();
+    game.story.play(item.id, {
+      resume: resumeScene ?? undefined,
+      onScene: (sceneId) => {
+        if (!isReplay && s.run?.id === item.id) { s.run.scene = sceneId; save(); }
+      },
+      onDone: (res) => {
+        storyPlaying = false;
+        if (res?.completed) {
+          const elapsed = Math.round(((performance.now() - startedAt) / 1000) * 100) / 100;
+          const prev = s.records[item.id];
+          s.records[item.id] = { wins: (prev?.wins || 0) + 1, time: Math.min(prev?.time ?? Infinity, elapsed), grade: 'S' };
+          const payout = (isReplay ? Math.floor(item.reward / 3) : item.reward) + (s.home ? 250 : 0);
+          s.cash += payout;
+          if (!isReplay && story[s.chapter] === item) {
+            s.chapter++;
+            s.rep += 10;
+            s.cleanStreak++;
+            s.bestStreak = Math.max(s.cleanStreak, s.bestStreak);
+          }
+          s.run = null;
+          save();
+          result = row(item.title, 'Part complete · +' + money(payout), '<b class="medal">S</b>');
+          hud.toast(item.title + ' · +' + money(payout), 5);
+        } else {
+          s.run = null;
+          save();
+          hud.toast('Story paused · J se dobara shuru karo', 4);
+        }
+      },
+    }).catch((err) => {
+      storyPlaying = false;
+      s.run = null;
+      save();
+      console.error('[career story]', err);
+    });
+  }
   panel.onclick = (e) => {
     const a = e.target.closest('button')?.dataset.do;
     if (!a || !panel.contains(e.target) || e.target.closest('button').disabled) return;
     notice = '';
     if (a === 'close') return toggle();
+    if (arrivalOnly) {
+      if (a === 'arrival') return playArrival();
+      if (!['tab0', 'tab2', 'tab3', 'leave', 'fuel', 'repair', 'flat', 'tune'].includes(a) && !a.startsWith('ride-')) return;
+    }
     if (a.startsWith('tab')) tab = Number(a.slice(-1));
     else if (a === 'quit') end('Mission cancelled · restart available');
     else if (a === 'fuel' || a === 'repair') {
       const field = a === 'fuel' ? 'fuel' : 'health',
         cost = a === 'fuel' ? 300 : 500;
-      if (s.cash < cost && s[field] < 10) {
+      if (a==='repair' && (!game.driving && !game.nearCar || game.car.speed>1 || game.burning())) {
+        notice='Stop beside the vehicle and wait for any fire to go out.';
+      } else if (s.cash < cost && s[field] < 10) {
         s[field] = 15;
+        if(a==='repair')game.assist();
         notice = 'Emergency assistance · 15%';
         save();
       } else
         buy(cost, () => {
           s[field] = 100;
+          if(a==='repair')game.repair();
         });
     } else if (a === 'flat')
       buy(12000, () => {
         s.home = true;
       });
     else if (!m) {
-      if (!game.driving && !game.nearCar && !(a === 'join' && s.run)) notice = 'Gaadi ke paas aao.';
-      else if (game.driving && game.car.speed > 1.5) notice = 'Pehle gaadi roko.';
+      const cineItem = a === 'story' ? story[s.chapter] : a === 'replay-0' ? story[0] : a === 'join' && s.run?.id === 'arrival' ? story[0] : null;
+      const isCine = !!(cineItem?.id === 'arrival' && game.story);
+      if (!isCine && !game.driving && !game.nearCar && !(a === 'join' && s.run)) notice = 'Gaadi ke paas aao.';
+      else if (!isCine && game.driving && game.car.speed > 1.5) notice = 'Pehle gaadi roko.';
       else if (a === 'join') {
         active = true;
+        if (s.run?.id === 'arrival' && game.story) return startCineChapter(story[0], false, s.run.scene);
         if (s.run) start(mission(s), true);
-        else swap(s.ride);
+        else if (game.driving || game.nearCar) swap(s.ride);
         save();
         if (s.run) return toggle();
       } else if (a === 'leave') {
@@ -279,6 +358,7 @@ export function createCareer(game) {
         const replay = a.startsWith('replay-') ? Number(a.slice(7)) : -1;
         const item = a === 'retry' ? retry : replay >= 0 && replay < s.chapter ? story[replay]
           : a === 'story' ? story[s.chapter] : a === 'help' ? offer : jobs.find((j) => j.id === a);
+        if (item?.id === 'arrival' && game.story) return startCineChapter(item, replay >= 0);
         if (item && (!s.health || !s.fuel)) notice = 'Garage · Repair or refuel first';
         else if (item?.service && police?.level) notice = 'Pehle wanted level clear karo.';
         else if (item && s.rep >= (item.rep || 0)) {
@@ -384,7 +464,7 @@ export function createCareer(game) {
         timed && r.left <= 30 ? 'urgent' : m.service === 'police' ? 'duty' : 'running');
       display = ready && !gate ? .07 : .15;
     } else {
-      if ((delay -= dt) < 0) {
+      if (!arrivalOnly && (delay -= dt) < 0) {
         delay = 45 + Math.random() * 60;
         incident(car);
       }
@@ -418,6 +498,36 @@ export function createCareer(game) {
   });
   return {
     toggle,
+    get entry() {
+      if (arrivalOnly) return {
+        title: s.run ? 'Continue Story' : arrivalComplete() ? 'Replay Story' : 'Story Mode',
+        detail: 'Act 1 · Naya Shehar',
+      };
+      const item = mission(s) || story[s.chapter];
+      return {
+        title: s.run || s.chapter ? 'Continue Story' : 'Story Mode',
+        detail: item ? item.title : 'All chapters complete · Jobs & garage',
+      };
+    },
+    enterStory() {
+      if (arrivalOnly) return playArrival();
+      active = true;
+      if (game.story && (s.run?.id === 'arrival' || (!s.run && story[s.chapter]?.id === 'arrival')))
+        return startCineChapter(story[0], false, s.run?.scene);
+      if (s.run) start(mission(s), true);
+      else if (story[s.chapter]) start(story[s.chapter]);
+      else { swap(s.ride); tab = 1; }
+      intro = 0;
+      display = 0;
+    },
+    get workshopFee(){return active ? 500 : 0;},
+    get needsRepair(){return active && s.health<100;},
+    workshop(){
+      if(!active)return true;
+      if(s.cash<500)return false;
+      buy(500,()=>{s.health=100;});
+      return true;
+    },
     fine(amount) {
       if (!active) return 0;
       const paid = Math.min(s.cash, amount);
@@ -427,7 +537,7 @@ export function createCareer(game) {
       return paid;
     },
     update(dt) {
-      if (active) update(dt);
+      if (active && !storyPlaying) update(dt);
     },
     get open() {
       return !panel.hidden;

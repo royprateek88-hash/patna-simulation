@@ -113,13 +113,14 @@ export function createCameraRig({
     camS.idle += dt;
     const exteriorOnly = exteriorOnlyCar();
     if (exteriorOnly && camS.mode === 5) camS.mode = 2;
-    if (mode === 'car') {
+    const arrestView = police.detained || (police.arrest?.reach > 0 && mode === 'car' && !reducedMotion);
+    if (mode === 'car' && (!arrestView || reducedMotion)) {
       camS.yaw += angleDelta(car.yaw, camS.yaw) * Math.min(1, dt * 3.4);
       if (camS.idle > 1.6) {
         camS.uYaw *= Math.exp(-dt * 2.2);
         camS.uPitch += (0 - camS.uPitch) * Math.min(1, dt * 1.5);
       }
-    } else {
+    } else if (mode === 'foot') {
       if (camS.idle > 1.6 && walker.speed > 0.5 && inputCache.mz > 0)
         camS.yaw += angleDelta(walker.yaw, camS.yaw + camS.uYaw) * Math.min(1, dt * 1.4);
       // a carjack: swing round to a three-quarter view from behind and outside the door, so the door
@@ -139,11 +140,11 @@ export function createCameraRig({
         camS.yaw += angleDelta(want, camS.yaw + camS.uYaw) * Math.min(1, dt * 2.6);
       }
     }
-    // Frame the arrest from outside the open door, even from cockpit view.
-    const arrestView = police.detained || (police.arrest?.reach > 0 && mode === 'car' && !reducedMotion);
+    // A rear chase view puts the arresting officer between the lens
+    // and the driver. Hold a side view until the transfer is over.
     if (arrestView && !reducedMotion) {
       const side = police.arrest.zone?.side;
-      const desired = side ? car.yaw - side * 1.04 : walker.yaw + 0.75;
+      const desired = side ? car.yaw - side * 1.53 : walker.yaw + 0.75;
       camS.yaw += angleDelta(desired, camS.yaw + camS.uYaw) * (1 - Math.exp(-dt * 10));
       camS.uPitch = THREE.MathUtils.damp(camS.uPitch, 0, 6, dt);
     }
@@ -170,11 +171,11 @@ export function createCameraRig({
           : camS.mode;
     const first = m === 5;
     car.driver.visible = false;
-    walker.group.visible = !first && !walker.av.faded;
+    walker.group.visible = !first;
     const riding = mode === 'car' && car.type === 'bike';
     if (riding && !walker.helmet) walker.helmet = wearHelmet(walker.av, 0x292b30);
     if (walker.helmet) walker.helmet.visible = riding;
-    const showArms = first && mode === 'car' && !!car.interior && !interactions.active && !walker.av.faded;
+    const showArms = first && mode === 'car' && !!car.interior && !interactions.active;
     if (showArms) cockpitArms ??= new CockpitArms(walker.av);
     cockpitArms?.show(showArms);
     const near = first ? 0.095 : 0.38;
@@ -185,7 +186,11 @@ export function createCameraRig({
     if (first) {
       // The Thar and Roxx have a modelled cabin: sit the eye at the driver's seat behind the wheel.
       const cabin = mode === 'car' && (car.variant === 'Thar' || car.variant === 'Roxx');
-      const eye = mode === 'car' && car.interior && FORTUNER_CABIN.eye; // the player's Fortuner: driver's eye behind its wheel
+      const eye = mode === 'car' && (car.interior ? (car.interior.eye ?? FORTUNER_CABIN.eye) :
+        car.fit && car.type !== 'bike' && car.driver && {
+          side: car.driver.position.x, ahead: car.driver.position.z + .09,
+          height: car.driver.position.y + .66 * car.driver.scale.x + car.lift,
+        });
       const heading = tgt.yaw,
         ahead = eye
           ? eye.ahead
@@ -247,7 +252,7 @@ export function createCameraRig({
       const h =
         (mode === 'car' ? (m === 1 ? 3.6 : 1.45) + car.dims.H * 0.41 : indoors ? 1.45 : 1.9) +
         camS.uPitch * dist * 0.9;
-      const shoulder = mode === 'car' && m === 0 ? 0.72 * camS.zoom : 0;
+      const shoulder = mode === 'car' && m === 0 && !arrestView ? 0.72 * camS.zoom : 0;
       const footRise =
         mode === 'foot' && !inTransfer
           ? Math.sin(walker.phase * 4 * Math.PI) * Math.min(0.027, spd * 0.009) * motionAmount

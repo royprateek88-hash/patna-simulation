@@ -72,8 +72,13 @@ try {
     out.push([maxDent(c), maxDent(other), z - plate.position.z, h]);
     g.parked.splice(g.parked.indexOf(other), 1);
     other.dispose();
+    const damagedPlate = plate.position.z;
     __press('KeyR');
     tick();
+    const recoveredPlate = plate.position.z;
+    // Recovery keeps the damage. Only the workshop restores the bent mount.
+    const { repair } = await import('./src/vehicles/damage.js');
+    repair(c);
     const resetPlate = plate.position.z;
     const { circleOBB } = await import('./src/core/collision.js');
     const pole = g.world.streetlights
@@ -99,7 +104,7 @@ try {
     return {
       pos: [pole.z, c.x, c.z],
       out,
-      resetPlate,
+      damagedPlate, recoveredPlate, resetPlate,
       z,
       pole: [pole.failed, pole.angle, pole.lights[0][3], pole.obstacle.broken],
       speed: c.speed,
@@ -119,6 +124,7 @@ try {
   }
   const [suv, hatch, plateTravel, hop] = results.out.at(-1);
   assert.ok(suv > 0.1 && hatch > suv && plateTravel > 0.15 && plateTravel <= suv + 0.01 && hop < 0.15);
+  assert.equal(results.recoveredPlate, results.damagedPlate);
   assert.equal(results.resetPlate, results.z);
   assert.ok(results.pole[0] && results.pole[1] > 1.4 && results.pole[2] === 0 && results.pole[3]);
 } finally {

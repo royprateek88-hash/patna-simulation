@@ -200,7 +200,7 @@ const mounts = {
     [0.54, 2.207],
     [0.74, -2.196],
   ],
-  Auto: [[0.48, 1.321], [0.55, -1.341], 0.32, 0.106],
+  Auto: [[0.575, 1.353], [0.415, -1.313, 0.205, 0.097, -0.25], 0.286, 0.071],
   Erick: [[0.5, 1.298], [0.48, -1.271], 0.275, 0.093],
   Truck: [[0.99, 4.262], [0.95, -4.245], 0.55, 0.15],
 };
@@ -210,11 +210,12 @@ export function fitRegistrations(node, name) {
   const [front, rear, width = 0.5, height = 0.12] = mounts[name];
   const commercial = ['Auto', 'Erick', 'Truck'].includes(name);
   const material = plateTextures(commercial, name === 'Fortuner' || name === 'ScorpioS11');
-  for (const [y, z] of [front, rear]) {
+  for (const [y, z, w = width, h = height, pitch = 0] of [front, rear]) {
     const face = new THREE.Mesh(plateGeometry, material);
     face.name = z > 0 ? 'plate_front' : 'plate_rear';
     face.position.set(0, y, z);
-    face.scale.set(width / 0.5, height / 0.12, 1);
+    face.scale.set(w / 0.5, h / 0.12, 1);
+    face.rotation.x = pitch;
     if (z < 0) face.rotation.y = Math.PI;
     node.add(face);
   }

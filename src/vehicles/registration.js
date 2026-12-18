@@ -87,8 +87,22 @@ function bind(material, id) {
   const code = `vec2 q=vec2(vMapUv.x,${material.map.flipY ? '1.-' : ''}vMapUv.y);
     ${body}
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(${light ? '.91' : '.006'}),ink);`;
-  material.customProgramCacheKey = () => 'registration:' + code;
+  // These two-sided atlas shells have no inner skin. Apply lining after
+  // cloning the registered material so the plate shader cannot overwrite it.
+  const lining = material.userData.cabinLining;
+  material.customProgramCacheKey = () => (lining ? 'lined:' : 'registration:') + code;
   material.onBeforeCompile = (shader) => {
+    if (lining) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+        if (!gl_FrontFacing) {
+          diffuseColor.rgb = vec3(.018,.019,.021);
+          metalnessFactor = 0.;
+          roughnessFactor = .84;
+        }`
+      );
+    }
     shader.uniforms.plateGlyphs = { value: glyphMap() };
     shader.uniforms.vehicleNumber = id;
     shader.vertexShader =

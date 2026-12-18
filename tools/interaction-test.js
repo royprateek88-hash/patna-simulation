@@ -9,7 +9,7 @@ const breathe = () => new Promise(resolve=>setTimeout(resolve,0));
 
 async function fixture(name) {
   const vehicles = { splendor:'SplendorPlus', pulsar:'Pulsar150', ybr:'YBR125', classic:'Classic350',
-    bike: 'Motorbike_03', scooter: 'Motorbike_02', swift: 'Swift', fortuner: 'Fortuner', rickshaw: 'Erick',
+    bike: 'Motorbike_03', scooter: 'Motorbike_02', swift: 'Swift', fortuner: 'Fortuner', rickshaw: 'Erick', auto: 'Auto',
     sealed: 'Hatchback_02', baleno: 'Baleno', bolero: 'Bolero', 'scorpio-glass': 'Scorpio' };
   const vehicle = vehicles[name] || 'ScorpioS11';
   const real = name.startsWith('simulation-') && name !== 'simulation-police';
@@ -40,16 +40,40 @@ button.addEventListener('click',async()=>{
       return;
     }
     const phases=new Set(), doorStates=new Set();
+    const {shoeGap}=await win.Function('return import("/src/people/shoe-contact.js")')();
+    const previousHands=new Map();
+    const checkMotion=(av,phase)=>{
+      av.root.updateMatrixWorld(true);
+      for (const i of [0,1]) {
+        const gap=shoeGap(av,i,g.world,g.car.y);
+        assert(gap>=-.005,'Shoe below road in '+phase+' by '+(-gap).toFixed(3)+' m');
+      }
+      for (const side of ['Left','Right']) {
+        const hand=av.bones[side+'Hand'];
+        const position=hand.getWorldPosition(av.root.position.clone());
+        const old=previousHands.get(hand);
+        if (old) {
+          assert(old.position.distanceTo(position)<.15,'Hand jumped in '+phase);
+          assert(old.rotation.angleTo(hand.quaternion)<.42,'Wrist snapped in '+phase);
+        }
+        previousHands.set(hand,{position,rotation:hand.quaternion.clone()});
+      }
+    };
     let maxGrip=0, count=0;
     const step=(low=false)=>{
       if(low) win.__advance(.082); else win.__step(1/60,[],false);
       const j=g.jack;
       if(j) phases.add(j.phase);
+      if(name==='takeover' && j?.door && ['reach','open','vacate','transfer','close'].includes(j.phase)) {
+        checkMotion(player,j.phase);
+        if(j.pv.npc) checkMotion(j.pv.npc.avatar,j.phase);
+      } else previousHands.clear();
       if (v.type === 'bike' && j) {
         for (const bone of Object.values(player.bones)) {
           assert(Number.isFinite(bone.position.lengthSq() + bone.quaternion.lengthSq()), 'Invalid '+bone.name+' in '+j.phase);
         }
       }
+      if(name==='sealed' && j) assert(g.walker.group.visible, 'Hidden driver during '+j.phase);
       if(j?.door) doorStates.add(j.door.state);
       const contact=player.doorContact;
       if(contact?.weight>.98 && (j?.phase==='open'||j?.door?.state==='closing')) maxGrip=Math.max(maxGrip,contact.error);
@@ -187,13 +211,12 @@ button.addEventListener('click',async()=>{
       assert(g.mode === 'foot' && paneTravel > .3, 'Exit did not swing the glass outward');
       use('car');
     } else if (name === 'sealed') {
-      // no door parts: fade at the driver door, stand clear of the body, opacity restored afterwards
+      assert(v.doors.size===2,'Missing hatchback door');
       use('foot');
       const c=Math.cos(v.yaw), s=Math.sin(v.yaw), dx=g.walker.x-v.x, dz=g.walker.z-v.z;
-      assert(Math.abs(dx*c-dz*s)-v.dims.W/2>=g.walker.r-.01,'Sealed-cabin exit left the walker overlapping the body');
-      assert(!g.walker.av.faded && !g.walker.av.fadeMats?.on,'Walker stayed faded after getting out');
+      assert(Math.abs(dx*c-dz*s)-v.dims.W/2>=g.walker.r-.01,'Hatchback exit left the walker overlapping the body');
       use('car');
-      assert(!g.walker.av.fadeMats?.on,'Walker stayed faded after getting in');
+      assert(doorStates.has('opening') && doorStates.has('closing'),'Missing door swing');
     } else {
       const cycles = name==='stress' ? 50 : 3;
       for(let i=0;i<cycles;i++) {

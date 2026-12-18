@@ -1,3 +1,5 @@
+import { inRepairBay } from '../gameplay/vehicle-condition.js';
+import { createGuide } from './route-guide.js';
 // Full-screen pause map (M, or click the minimap). Drawn from the baked OpenStreetMap corridor in
 // assets/osm/ (frame: x = metres north toward the Ganga, z = metres east).
 // Static layers are painted once into an overview canvas plus lazily rendered detail tiles; labels,
@@ -98,7 +100,7 @@ const CSS = `
 #fmap button b{display:inline-block;margin-left:8px;padding:1px 6px;border:1px solid #4a5564;border-radius:3px;font-size:10px;letter-spacing:0}
 #fmap .fm-close{position:absolute;right:26px;top:22px}
 #fmap .fm-compass{right:26px;top:72px;width:54px;height:54px;border-radius:50%;display:grid;place-items:center}
-#fmap .fm-tools{position:absolute;left:26px;bottom:24px;display:flex;gap:6px}
+#fmap .fm-tools{position:absolute;left:26px;bottom:24px;display:flex;gap:6px;flex-wrap:wrap}
 #fmap .fm-tools .z{width:36px;padding:9px 0;font-size:15px;letter-spacing:0}
 #fmap .fm-legend{right:26px;bottom:44px;padding:12px 14px 10px;font:600 11px var(--body);color:#cfd6df;display:grid;grid-template-columns:auto auto;gap:6px 18px}
 #fmap .fm-legend div{display:flex;align-items:center;gap:9px;white-space:nowrap}
@@ -137,7 +139,7 @@ const HTML = `
   <div class="fm-touch">Drag to pan · Pinch to zoom · Tap to pin</div></div>
 <button class="fm-close" data-a="close">Close<b>M</b></button>
 <div class="fm-panel fm-compass" title="North"><svg width="40" height="40" viewBox="-20 -20 40 40"><path d="M0-15 6 4 0 0-6 4Z" fill="#ffb04a"/><path d="M0 15 6 4 0 0-6 4Z" fill="#3a4350"/><text y="-4" x="0" font-size="0">N</text></svg></div>
-<div class="fm-tools"><button data-a="me">Centre on me<b>C</b></button><button class="z" data-a="in">+</button><button class="z" data-a="out">−</button><button data-a="clear" class="fm-clear">Clear waypoint<b>⌫</b></button></div>
+<div class="fm-tools"><button data-a="me">Centre on me<b>C</b></button><button class="z" data-a="in">+</button><button class="z" data-a="out">−</button><button data-a="repair">Auto repair</button><button data-a="clear" class="fm-clear">Clear waypoint<b>⌫</b></button></div>
 <div class="fm-keys"><b>Drag</b> pan · <b>Wheel</b> zoom · <b>Click</b> set waypoint · <b>Right-click</b> clear · <b>Esc</b> resume</div>
 <div class="fm-panel fm-legend">
   <h4>Legend</h4>
@@ -159,7 +161,7 @@ const HTML = `
 </div>
 <div class="fm-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Overture Maps · Microsoft Building Footprints · Google Open Buildings · ODbL · Heights © Google (CC BY 4.0)</div>`;
 
-export function createFullMap({ real, world, scene, hud, getFocus, getPolice = () => [], onPause = () => {} }) {
+export function createFullMap({ real, police, living, world, scene, hud, getFocus, getPolice = () => [], onPause = () => {} }) {
   const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);
   const root = document.createElement('div'); root.id = 'fmap'; root.className = 'hidden'; root.innerHTML = HTML;
   document.body.appendChild(root);
@@ -174,7 +176,8 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
   $('.fm-note').textContent = city ? 'Zoom in for local streets and building outlines.' : real ? 'Real scale: the drive is laid on the actual road.'
     : 'Compact drive: your position is mapped onto the real 12 km route between Digha and Gai Ghat.';
 
-  const M = { open: false, waypoint: null };
+  const M = { open: false, waypoint: null, route: null };
+  const guide = real && police ? createGuide(police, living) : null;
   let D = null, loading = null, dirty = true, W = 0, H = 0, dpr = 1;
   const view = { cx: 0, cz: 0, k: 0.2 };
   const tiles = new Map();
@@ -665,14 +668,36 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     c.fillStyle = '#fff'; c.lineWidth = 2.4; c.strokeStyle = '#000'; c.stroke(); c.fill();
     c.restore();
   }
+  function drawRoute(c, horizontal, vertical, limit = Infinity) {
+    const { points, head, index } = M.route;
+    c.save();
+    c.lineJoin = c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(horizontal(head.z), vertical(head.x));
+    for (let i = index + 1; i < points.length; i++) {
+      const p = points[i];
+      c.lineTo(horizontal(p.z), vertical(p.x));
+      if (p.at - head.at > limit) break;
+    }
+    c.strokeStyle = '#281134'; c.lineWidth = 7; c.stroke();
+    c.strokeStyle = PAL.wp; c.lineWidth = 4; c.stroke();
+    c.restore();
+  }
+  const garage = world.playerHome?.parking;
+  $('[data-a="repair"]').hidden = !garage;
   function drawMarkers() {
+    if(garage){
+      const r=toReal(garage.x,garage.z);
+      g.save();g.translate(sx(r.z),sy(r.x));
+      g.fillStyle='#102c34';g.fillRect(-34,-10,68,20);
+      g.fillStyle='#ffbf53';g.font='bold 11px system-ui';g.textAlign='center';g.fillText('REPAIR',0,4);g.restore();
+    }
     const p = player(), px = sx(p.z), py = sy(p.x);
     if (M.waypoint) {
       const wx = sx(M.waypoint.z), wy = sy(M.waypoint.x);
-      g.save(); g.setLineDash([7, 7]); g.lineWidth = 2.5; g.strokeStyle = 'rgba(199,125,255,.85)';
-      g.beginPath(); g.moveTo(px, py); g.lineTo(wx, wy); g.stroke(); g.restore();
+      if (M.route) drawRoute(g, sx, sy);
       pin(g, wx, wy, 1.15);
-      const d = Math.hypot(M.waypoint.x - p.x, M.waypoint.z - p.z);
+      const d = M.route?.remaining > 8 ? M.route.remaining : Math.hypot(M.waypoint.x - p.x, M.waypoint.z - p.z);
       g.font = '800 11px system-ui,sans-serif'; g.letterSpacing = '1px'; g.textAlign = 'center';
       g.lineWidth = 3.5; g.strokeStyle = '#0b0e13'; g.strokeText(fmtDist(d), wx, wy - 40); g.fillStyle = '#fff'; g.fillText(fmtDist(d), wx, wy - 40);
       g.letterSpacing = '0px';
@@ -701,15 +726,17 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
 
   // ------------------------------------------------------------ waypoint
   let beam = null;
-  function setWaypoint(x, z, mission = false) {
-    if (!D) return;
+  function setWaypoint(x, z, mission = false, repair = false, { via, walking, story } = {}) {
+    // In the real city, pins use world coordinates even before the first map open.
+    if (!real && !D) return;
     const gp = toGame(x, z);
-    M.waypoint = { x, z, gx: gp.x, gz: gp.z, mission };
+    M.waypoint = { x, z, gx: gp.x, gz: gp.z, mission, repair, via, walking, story };
     dirty = true; updateHud(); syncBeam();
   }
-  function clearWaypoint() { M.waypoint = null; dirty = true; updateHud(); syncBeam(); }
+  function clearWaypoint() { M.waypoint = null; M.route = null; dirty = true; updateHud(); syncBeam(); }
   function syncBeam() {
-    if (!M.waypoint) { if (beam) beam.visible = false; return; }
+    // Story objectives already draw their own height-aware marker in the world.
+    if (!M.waypoint || M.waypoint.story) { if (beam) beam.visible = false; return; }
     if (!beam) {
       beam = new THREE.Group(); beam.name = 'waypoint';
       const mat = new THREE.MeshBasicMaterial({ color: PAL.wp, transparent: true, opacity: .32, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
@@ -724,11 +751,29 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
     beam.position.set(M.waypoint.gx, y, M.waypoint.gz); beam.visible = true;
   }
   function updateHud() {
-    if (!M.waypoint || !D) { wpEl.classList.add('hidden'); root.querySelector('.fm-wp').textContent = ''; return; }
+    if (!M.waypoint || (!real && !D)) { wpEl.classList.add('hidden'); root.querySelector('.fm-wp').textContent = ''; return; }
     const p = player(), d = Math.hypot(M.waypoint.x - p.x, M.waypoint.z - p.z);
-    if (!M.waypoint.mission && d < 25 && !M.open) { hud.toast?.('Waypoint reached'); clearWaypoint(); return; }
-    wpEl.classList.remove('hidden'); wpEl.innerHTML = `<small>${M.waypoint.mission ? 'MISSION' : 'WAYPOINT'}</small>${fmtDist(d)}`;
-    root.querySelector('.fm-wp').textContent = ` · waypoint ${fmtDist(d)}`;
+    const repair = M.waypoint.repair;
+    const arrived = repair ? inRepairBay(getFocus(), garage) : d < 25;
+    if (!M.waypoint.mission && arrived && !M.open) {
+      hud.toast?.(repair ? 'PS Auto Repair · Stop in the bay for service' : 'Waypoint reached');
+      clearWaypoint();
+      return;
+    }
+    const walking = M.waypoint.walking;
+    const r = M.route = walking ? null : guide?.(getFocus(), M.waypoint) ?? null;
+    const turn = r?.next;
+    const total = fmtDist(r && r.remaining > 8 ? r.remaining : d);
+    const offset = r && Math.hypot(r.points.at(-1).x - M.waypoint.x, r.points.at(-1).z - M.waypoint.z);
+    const type = M.waypoint.mission ? 'MISSION' : repair ? 'AUTO REPAIR' : 'WAYPOINT';
+    const info = !r || r.remaining <= 8 ? 'DIRECT' : offset > 25 ? 'TO ROAD END' : 'BY ROAD';
+    const cue = walking ? 'Walk to marker' : r?.remaining <= 8 ? 'Follow pin' : turn ? turn.label + ' · ' + (turn.at - r.head.at < 8 ? 'Now' : fmtDist(turn.at - r.head.at))
+      : r ? '↑ Continue' : 'No road route';
+    const html = '<small>' + type + ' · ' + info + ' ' + total + '</small>' + cue;
+    wpEl.classList.remove('hidden');
+    if (wpEl.innerHTML !== html) wpEl.innerHTML = html;
+    const label = root.querySelector('.fm-wp'), text = ' · ' + info + ' ' + total;
+    if (label.textContent !== text) label.textContent = text;
   }
 
   // ------------------------------------------------------------ input
@@ -776,6 +821,11 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
   root.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
   root.addEventListener('click', (e) => {
     const a = e.target.closest('button')?.dataset.a; if (!a) return;
+    if (a === 'repair' && garage && D) {
+      if(M.waypoint?.mission){hud.toast('Finish the active objective first');return;}
+      const p=toReal(garage.x,garage.z);
+      setWaypoint(p.x, p.z, false, true); close();return;
+    }
     if (a === 'close') close(); else if (a === 'me') centreOnMe(); else if (a === 'in') zoomAt(1.6); else if (a === 'out') zoomAt(1 / 1.6); else if (a === 'clear') clearWaypoint();
   });
   document.getElementById('mapWrap')?.addEventListener('click', (e) => { e.stopPropagation(); open(); });
@@ -824,9 +874,18 @@ export function createFullMap({ real, world, scene, hud, getFocus, getPolice = (
 
   // Minimap pin + HUD distance + beam (called at the minimap rate with the minimap's transform inputs).
   M.hudTick = (mg, S, px, pz, heading) => {
-    if (!M.waypoint || !D) return;
+    if (!M.waypoint || (!real && !D)) return;
     updateHud(); if (!M.waypoint) return;
     const sc = 0.6, lx = -(M.waypoint.gx - px) * sc, ly = -(M.waypoint.gz - pz) * sc;
+    if (M.route) {
+      mg.save();
+      mg.translate(S / 2, S / 2);
+      mg.beginPath(); mg.arc(0, 0, S / 2 - 3, 0, Math.PI * 2);
+      mg.moveTo(11, 0); mg.arc(0, 0, 11, 0, Math.PI * 2); mg.clip('evenodd');
+      mg.rotate(heading - Math.PI / 2);
+      drawRoute(mg, z => (z - pz) * sc, x => -(x - px) * sc, 380);
+      mg.restore();
+    }
     let X = lx * Math.cos(heading) - ly * Math.sin(heading), Y = lx * Math.sin(heading) + ly * Math.cos(heading);
     const R = S / 2 - 14, r = Math.hypot(X, Y);
     if (r > R) { X *= R / r; Y *= R / r; }

@@ -166,14 +166,16 @@ export function buildParapets(cws, openings, ghatGap, tileSize = 500) {
     for (let i = 0; i + 1 < c.n; i++) {
       const ghat = ghatGap(c, i);
       if (!open.outer[i] && (!ghat || promenadeAt(c, i))) parapet(tiles, c, i, i + 1, 1);
-      else if (c.b[i]) {
+      else {
+        // A gap in the rail is not a gap in the shoulder. The bank starts
+        // below the deck lip even on non-bridge portions of Ganga Path.
         const edge = (j, y) => [c.x[j] + c.nx[j] * (PARAPET + 0.15),
           c.elevation(j) + y, c.z[j] + c.nz[j] * (PARAPET + 0.15)];
         const inner = j => [c.x[j]+c.nx[j]*CW_OUT,c.elevation(j)+.02,c.z[j]+c.nz[j]*CW_OUT];
         const slab = tiles.get(c.x[i], c.z[i], 'conc');
         slab.quad(inner(i),inner(i+1),edge(i+1,.01),edge(i,.01),UP,null,concrete);
         slab.quad(edge(i, 0.01), edge(i + 1, 0.01),
-          edge(i + 1, -1), edge(i, -1), [c.nx[i], 0, c.nz[i]], null, concrete);
+          edge(i + 1, c.b[i] ? -1 : -.4), edge(i, c.b[i] ? -1 : -.4), [c.nx[i], 0, c.nz[i]], null, concrete);
       }
       if (c.gap[i] > MEDIAN_MAX) {
         if (!open.inner[i]) parapet(tiles,c,i,i+1,-1);
@@ -181,6 +183,9 @@ export function buildParapets(cws, openings, ghatGap, tileSize = 500) {
           const rim=(j,u,y)=>[c.x[j]+c.nx[j]*u,c.elevation(j)+y,c.z[j]+c.nz[j]*u];
           tiles.get(c.x[i],c.z[i],'conc').quad(rim(i,CW_IN,.02),rim(i+1,CW_IN,.02),
             rim(i+1,CW_IN-.5,.01),rim(i,CW_IN-.5,.01),UP,null,concrete);
+          const bottom = c.b[i] ? -1 : -.4;
+          tiles.get(c.x[i],c.z[i],'conc').quad(rim(i,CW_IN-.5,.01),rim(i+1,CW_IN-.5,.01),
+            rim(i+1,CW_IN-.5,bottom),rim(i,CW_IN-.5,bottom),[-c.nx[i],0,-c.nz[i]],null,concrete);
         }
       }
     }

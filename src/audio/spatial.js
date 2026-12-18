@@ -106,8 +106,10 @@ export class EngineVoice {
     c.load = d.load; c.speed = d.speed; c.skid = d.traction; c.brake = d.brake;
     c.wet = config.wet; c.rough = config.rough;
     c.gain = config.player ? .90 * catchUp : .52;
-    c.doppler = config.inside || config.teleported ? 1 : speedOfSound / (speedOfSound - radial);
-    if (recordedDiesel) c.doppler = config.player ? 1 : clamp(c.doppler, .982, 1.018);
+    // Orbiting or easing the chase camera changes microphone distance,
+    // but should never bend the pitch of the player's own engine.
+    c.doppler = config.player || config.inside || config.teleported ? 1 : speedOfSound / (speedOfSound - radial);
+    if (recordedDiesel) c.doppler = clamp(c.doppler, .982, 1.018);
     this.send();
     place(this.mount, this.position.x, this.position.y, this.position.z);
     smooth(this.filter.frequency, recordedDiesel ? 4800 - config.occlusion * 3650 : 9000 - config.occlusion * 7850, time, .1);

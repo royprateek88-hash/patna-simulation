@@ -101,7 +101,7 @@
 })();
 </script>
 <script nomodule>document.addEventListener('DOMContentLoaded', function () { window.__gpFatal && window.__gpFatal(null, 'old'); });</script>
-<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","./src/ui/career.js":"./src/ui/career.js?v=story-2","./src/ui/loading.js":"./src/ui/loading.js?v=story-2"}}</script>
 <style>
 :root{ --disp:"Arial Black",Impact,"Helvetica Neue",sans-serif; --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --acc:#ffb04a; }
 *{box-sizing:border-box}
@@ -302,7 +302,11 @@ body:has(#wanted[data-state="Busted"]) :is(#storyBadge,#mapWrap,#zoneBox,#speedo
 #loading .slow{margin-top:14px;font:500 12.5px/1.5 var(--body);letter-spacing:normal;text-transform:none;color:#8a96a6}
 #loading .slow button{margin:0 0 0 8px;padding:4px 10px;font:700 11px var(--body)}
 #rotate{display:none}
-#hpBar{left:24px;bottom:224px;width:180px}
+#hpBar{position:fixed;z-index:20;left:24px;bottom:220px;width:180px;color:#f7f8f9;font:800 10px/1.4 system-ui;letter-spacing:1px;pointer-events:none}
+#hpBar div{background:#091217c9;padding:4px 8px 6px;border-radius:4px;margin-top:3px}
+#hpBar strong{float:right;color:var(--meter)}
+#hpBar i{display:block;height:3px;margin-top:3px;background:var(--meter);box-shadow:0 0 6px #0005}
+#hpBar button{pointer-events:auto;background:linear-gradient(90deg,#72e2bd var(--progress,0%),#ffbd53 var(--progress,0%));color:#101418;border:0;padding:10px 6px;width:100%;border-radius:4px;margin-top:4px;font-weight:800;cursor:pointer}
 body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + env(safe-area-inset-top));bottom:auto;width:116px}
 #help,.envPanel{top:72px}
 .envPanel{max-height:calc(100vh - 210px)}
@@ -337,6 +341,36 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
 body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnReveal .42s ease-out both}
 @keyframes spawnReveal{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){#cineTitle>div{filter:none;letter-spacing:-.07em}#cineTitle{transition:none}body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:none}}
+#start:has(#modes:not([hidden])){
+  justify-content:center;gap:clamp(18px,7vh,76px);--acc:#ffbf59;
+  background:linear-gradient(90deg,#060c12ec,rgba(7,14,21,.68) 36%,transparent 83%),
+    linear-gradient(0deg,#070e17a8,transparent 72%),url("./assets/ui/loading/kurji.webp") center/cover;
+}
+#start:has(#modes:not([hidden])) :is(h1,.menu){margin:0;padding:0}
+#start:has(#modes:not([hidden])) h1{font-style:italic;font-size:clamp(42px,min(15vw,14vh),132px)}
+#start:has(#modes:not([hidden])) h1 span{font:800 .22em/2 var(--body);letter-spacing:.38em;padding-left:.3em}
+#modes:not([hidden]){display:grid;width:min(380px,100%);gap:6px}
+#modes button[hidden]{display:none}
+#modes button{position:relative;display:grid;gap:3px;text-align:left;background:#08111adc;color:#fff;
+  font:600 clamp(17px,3vh,23px)/1.15 var(--body);padding:13px 44px 13px 18px;cursor:pointer;
+  border:0;border-left:3px solid #ffffff55;border-radius:0}
+#modes small{font:500 13px/1.35 var(--body);opacity:.8}
+#modes button:after{content:"›";position:absolute;right:18px;top:50%;transform:translateY(-54%);font-size:1.5em}
+#modes button:hover,#modes:not(:has(button:hover)) button:focus{background:var(--acc);color:#10161c;border-color:#fff}
+#modes button:focus-visible{outline:2px solid white;outline-offset:2px}
+@media(max-height:430px){#modes button{padding-block:8px}}
+#watchFilm,#closeFilm{display:inline-flex;align-items:center;gap:10px;position:absolute;right:calc(var(--safe-right) + 4%);top:calc(var(--safe-top) + 4%);padding:12px 16px;border:1px solid #ffffff70;border-radius:3px;background:#081116dc;color:#fff;cursor:pointer;font:700 14px/1.3 var(--body)}
+#watchFilm svg{color:var(--acc)}
+#watchFilm small{font:500 12px var(--body);opacity:.8}
+#watchFilm:hover,#closeFilm:hover{background:#193238}
+#watchFilm:focus-visible,#closeFilm:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+#start:has(#modes[hidden]) #watchFilm{display:none}
+#filmPlayer{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;background:#000;color:white}
+#filmPlayer::backdrop{background:#000}
+#filmPlayer video{display:block;width:100%;height:100%;object-fit:contain}
+#filmPlayer p{position:absolute;top:45%;left:5%;width:90%;text-align:center}
+#filmPlayer a{color:var(--acc)}
+@media(max-height:430px){#watchFilm,#closeFilm{top:calc(var(--safe-top) + 8px);padding:9px 12px}}
 </style>
 <link rel="stylesheet" href="./src/ui/career.css">
 <link rel="stylesheet" href="./src/ui/loading.css">
@@ -388,13 +422,25 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
     <div id="loadTip">Drive along the Ganga or explore Patna on foot.</div>
   </div>
 </div>
+<dialog id="filmPlayer" aria-label="Riverlight — Patna Simulation cinematic">
+  <video controls playsinline preload="none" aria-label="Riverlight"></video>
+  <p role="status" hidden>Playback unavailable. <a href="./assets/intro/riverlight.mp4" target="_blank" rel="noopener">Open video</a></p>
+  <button type="button" id="closeFilm" autofocus>Close <span aria-hidden="true">×</span></button>
+</dialog>
 <div id="start">
+  <button type="button" id="watchFilm" aria-haspopup="dialog" aria-controls="filmPlayer">
+    <svg width="13" height="15" viewBox="0 0 13 15" fill="currentColor" aria-hidden="true"><path d="M1 1L12 7.5 1 14Z"/></svg>
+    Watch Cinematic <small>0:47</small>
+  </button>
   <h1>Patna <span>Simulation</span></h1>
   <div class="menu">
-    <button id="playCity" type="button" class="go" hidden>Play</button>
+    <div id="modes" hidden>
+      <button id="playCity" type="button"><strong>Free Roam</strong><small>Explore Patna</small></button>
+      <button id="playStory" type="button"><strong>Story Mode</strong><small></small></button>
+    </div>
     <h2 id="locationLabel" hidden>Choose your starting point</h2>
     <div id="places" role="group" aria-labelledby="locationLabel" hidden></div>
-    <div class="devNotice">We’re still working on Patna Simulation. You can play while we make improvements.</div>
+
   </div>
 </div>
 
@@ -414,13 +460,14 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
     <div><b>W</b>/<b>S</b> gas · brake</div><div><b>A</b>/<b>D</b> steer</div>
     <div><b>␣</b> handbrake / jump</div><div><b>F</b> exit · enter · hijack</div>
     <div><b>⇧</b> sprint · <b>Alt</b> jog · <b>Ctrl</b> crouch</div><div><b>C</b> camera · <b>V</b> first person</div>
-    <div><b>T</b> day · sunset · night</div><div><b>Y</b> weather</div><div><b>G</b> environment</div><div><b>P</b> ambient occlusion</div><div><b>O</b> source-data overlay</div><div><b>I</b> building source</div><div><b>R</b> reset</div>
+    <div><b>T</b> day · sunset · night</div><div><b>Y</b> weather</div><div><b>G</b> environment</div><div><b>P</b> ambient occlusion</div><div><b>O</b> source-data overlay</div><div><b>I</b> building source</div><div><b>R</b> recover vehicle</div><div><b>K</b> repair · first aid · restart</div>
     <div><b>H</b> horn</div><div><b>Q</b>/<b>E</b> indicate</div><div><b>X</b> hazards</div><div><b>N</b> sound</div><div><b>M</b> map</div>
     <div><b>E</b> / click punch</div><div><b>Esc</b> cancel approach</div>
     <div><b>Tab</b> controls</div><div><b>F3</b> inspect movement</div>
   </div>
 </div>
 <noscript><div style="position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#05070b;color:#cfd6df;font:15px system-ui;padding:24px;text-align:center">Patna Simulation needs JavaScript and WebGL 2 to run.</div></noscript>
-<script type="module" src="./src/main.js"></script>
+<script type="module" src="./src/ui/riverlight.js"></script>
+<script type="module" src="./src/main.js?v=story-2"></script>
 </body>
 </html>

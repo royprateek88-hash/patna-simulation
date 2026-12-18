@@ -57,6 +57,8 @@ The [fictional officer’s facial texture](assets/pedestrians/adults/constable-f
 
 The player (`assets/models/crowd/hero.glb`, built by `tools/assets/make-hero.mjs`) is "indian man in pattern shirt" (body, rig and wardrobe) wearing the face and hair texture of "Indian Man", both CC BY 4.0 by ar.jethin; the shirt is recoloured to a plain one and the skin roughness changed.
 
+The story cast (`assets/models/story/*.glb`, built by `tools/assets/make-story-cast.mjs`) recolours the models above without changing their meshes or rigs: Raghu is the player's recipe ("indian man in pattern shirt" with the "Indian Man" face, CC BY 4.0) with a crimson shirt; Mama ji is "Indian Man In Kurta" (Sketchfab Free Standard licence) with a cream kurta and greyed hair, and `mamaji-face.webp` is his tile of the pedestrian face atlas with the moustache and brows greyed; the girl is "Indian Woman in Saree" (Sketchfab Free Standard licence) with the print re-dyed; the pickpocket is "Indian Man In Tshirt" (CC BY 4.0) in dark clothes; the auto driver is "Indian Man" (CC BY 4.0) in khaki; the hawker is "Indian Man In Kurta (2)" (Sketchfab Free Standard licence) in an indigo kurta; the teen is "Indian Teenager" (CC BY 4.0) unchanged. All by ar.jethin. Their extra clips (`assets/anims/story-motion.bin.gz`, `tools/assets/bake-story-motion.mjs`) are the same retargets as the crowd's, plus Quaternius UAL "Interact" (CC0).
+
 All of these are decimated, and their animations are retargeted from the three.js Xbot (Mixamo clips). The runtime crowd meshes atlas the original wardrobe, skin and normal maps. The distant crowd atlas contains renders of these same avatars.
 
 ## Mocap animations (Sketchfab, CC BY 4.0)
@@ -67,7 +69,7 @@ These are retargeted onto the avatars above; only the skeleton motion is used, r
 - "man sitting" by Ace-of_spades
 
 ## Quaternius Universal Animation Library (CC0)
-`tools/sources/anims/ual1.glb` and `ual2.glb` are trimmed from it (Universal Animation Library 1 and 2, Standard, by Quaternius, CC0 1.0): rail lean, fold arms, eating, crouch, seated talk, formal walk, yes/no, phone idle, second idle loop (Idle_Loop), punches (Punch_Jab, Punch_Cross, Melee_Hook), hit reactions (Hit_Chest, Hit_Head), knock-back and fall (Hit_Knockback, Death01), get-up (LayToIdle), and the dive-roll used to dodge cars (Roll; Jump_Start and Jump_Land are baked as well), and the men's locomotion: the walk of every male crowd template and the player (Walk_Loop) and their sprint (Sprint_Loop). Women keep the Xbot walk. Fight footwork, the stance, lunges and the guard are procedural IK layered on these clips.
+`tools/sources/anims/ual1.glb` and `ual2.glb` are trimmed from it (Universal Animation Library 1 and 2, Standard, by Quaternius, CC0 1.0): rail lean, fold arms, eating, crouch, seated talk, formal walk, yes/no, phone idle, second idle loop (Idle_Loop), a reach-and-use gesture for the story cast (Interact), punches (Punch_Jab, Punch_Cross, Melee_Hook), hit reactions (Hit_Chest, Hit_Head), knock-back and fall (Hit_Knockback, Death01), get-up (LayToIdle), and the dive-roll used to dodge cars (Roll; Jump_Start and Jump_Land are baked as well), and the men's locomotion: the walk of every male crowd template and the player (Walk_Loop) and their sprint (Sprint_Loop). Women keep the Xbot walk. Fight footwork, the stance, lunges and the guard are procedural IK layered on these clips.
 
 ## Poly Haven (CC0)
 - Tree: tree_small_02 by Rico Cilliers (thinned LOD1)
@@ -181,7 +183,8 @@ Source recordings are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.
 | `diesel.wav` | [Diesel engine idle and gas, Iridiuss](https://freesound.org/people/Iridiuss/sounds/399773/) |
 | `diesel-start.wav` | [Car engine.wav, BeeProductive](https://freesound.org/people/BeeProductive/sounds/395586/) |
 | `petrol.wav`, `petrol-start.wav` | [Car Engine Start, Idle, and Revving.wav, NHumphrey](https://freesound.org/people/NHumphrey/sounds/200973/) |
-| `esteem-petrol.wav`, `esteem-petrol-start.wav` | [Car Start, Calcuttan](https://freesound.org/people/Calcuttan/sounds/187593/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Suzuki Esteem recording used for the Swift Dzire, Baleno, Brezza and Ertiga. |
+| `swift-petrol.wav` | [Suzuki Swift engine and exhaust, Highr Revs](https://commons.wikimedia.org/wiki/File:Suzuki_Swift_-_engine_and_exhaust_sound_%28YouTube_kAWnNJYrR6k%29.opus) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). Mixed to mono, filtered and crossfaded into idle and rev loops from 15.4 and 24.55 seconds. Used for the Swift Dzire. |
+| `esteem-petrol.wav`, `esteem-petrol-start.wav` | [Car Start, Calcuttan](https://freesound.org/people/Calcuttan/sounds/187593/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Suzuki Esteem recording used for Baleno, Brezza, Ertiga and Swift Dzire ignition. |
 | `sandero-petrol.wav`, `sandero-petrol-start.wav` | [Car Engine Start.wav, wesleywestmusic](https://freesound.org/people/wesleywestmusic/sounds/644420/). Renault Sandero recording used for the Alto, Wagon R, Nano and Nexon. |
 | `accord-petrol.wav`, `accord-petrol-start.wav` | [Car Startup (Engine Ignition), magnuswaker](https://freesound.org/people/magnuswaker/sounds/581082/). Honda Accord recording used for the Creta and Superb. |
 | `benz-petrol.wav` | [Acceleration Sweep - 4062.wav, Chippy569](https://freesound.org/people/Chippy569/sounds/162499/). Mercedes-Benz 190E-16V dyno recording used for the C-Class. |

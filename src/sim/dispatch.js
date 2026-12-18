@@ -4,8 +4,8 @@ import { Navigation } from './navigation.js';
 import { Crew } from './interactions.js';
 import { distance, level, mind, enter, excess } from './minds.js';
 
-// The player pursuit controller owns its own fleet, reports and wanted level.
-// Ambient units share the vehicle factory and physical obstacle queries only.
+// A patrol responding to a player impact stays reserved in the pool.
+// Police.update owns it until retirement, including movement and rendering.
 export class Dispatch {
   constructor(traffic, police, events, crowd) {
     this.traffic = traffic;
@@ -134,7 +134,7 @@ export class Dispatch {
     if (e[key] > t) return;
     e[key] = t + 2;
     for (const q of this.pool) {
-      if (!q.active || q.job || q.progress || q.medical !== medical || q.person || distance(q, at) > 550) continue;
+      if (!q.active || q.playerChase || q.job || q.progress || q.medical !== medical || q.person || distance(q, at) > 550) continue;
       eligible++;
       let goal = at.s;
       if (moving && path.open) {
@@ -198,7 +198,7 @@ export class Dispatch {
     // Continued speeding can enter a patrol's field of view after it began.
     // A historic red light or a completed merge cannot be witnessed retroactively.
     for (const u of this.pool) {
-      if (!u.active || u.medical || u.job) continue;
+      if (!u.active || u.playerChase || u.medical || u.job) continue;
       this.coverage.checks++;
       for (const v of this.traffic.near(u.x, u.z, 64, this.near)) {
         if (!v.active || v.parked || v.jacked || !v.mind || v.mind.ticket > t || !level(v, u)) continue;
@@ -237,7 +237,7 @@ export class Dispatch {
     }
     // Cover the busiest under-served corridor first, avoiding a patrol
     // stranded on a remote or stationary route monopolising coverage.
-    const idle = this.pool.filter((u) => u.active && !u.medical && !u.job && distance(u, focus) < 170);
+    const idle = this.pool.filter((u) => u.active && !u.playerChase && !u.medical && !u.job && distance(u, focus) < 170);
     if (idle.length >= 2 || (idle.length && t < 12)) return;
     const cars = this.traffic.near(focus.x, focus.z, 165, this.near);
     const scores = this.scored;
@@ -361,6 +361,7 @@ export class Dispatch {
               if (u.medical && !e.treated) {
                 e.treated = true;
                 this.events.totals.rescue++;
+                if (e.playerInjured && u.person) this.treatPlayer?.(u.person);
               }
               if (!e.medical || e.treated) {
                 e.phase = 'clearing';
@@ -486,7 +487,7 @@ export class Dispatch {
     }
     this.siren = null;
     for (const u of this.pool) {
-      if (!u.active) continue;
+      if (!u.active || u.playerChase) continue;
       const d = distance(u, focus);
       if (
         d > (u.job ? 650 : 470) ||
@@ -510,7 +511,7 @@ export class Dispatch {
       scene.push(u);
     }
     for (const u of this.pool)
-      if (u.active) {
+      if (u.active && !u.playerChase) {
         this.drive(u, t, dt, obstacles);
         if (u.job && dNearer(u, this.siren, focus)) this.siren = u;
       }

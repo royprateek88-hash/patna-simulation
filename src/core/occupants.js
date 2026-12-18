@@ -1,3 +1,4 @@
+import { driverFits } from '../vehicles/driver-fit.js';
 import * as THREE from 'three';
 import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
 import { mergeGeometries } from '../../lib/addons/BufferGeometryUtils.js';
@@ -8,33 +9,25 @@ import { AVATARS, HERO } from './avatar-roster.js';
 import { A } from './asset-registry.js';
 
 // Bake a posed avatar into static meshes (for drivers / passengers sitting in open vehicles).
-function bakePose(tpl, clip, t) {
-  const root = SkeletonUtils.clone(tpl.root),
-    mx = new THREE.AnimationMixer(root);
-  const driving = clip === 'drive';
-  mx.clipAction(tpl.clips[driving ? 'sitC' : clip] || tpl.clips.sitC || tpl.clips.idle).play();
-  mx.setTime(t);
-  root.updateMatrixWorld(true);
-  const out = [],
-    v = new THREE.Vector3(),
-    hips = new THREE.Vector3();
+function bakePose(tpl, clip, t, who) {
+  const root = SkeletonUtils.clone(tpl.root), mx = new THREE.AnimationMixer(root);
+  const fit = driverFits[clip];
+  const driving = clip === 'drive' || !!fit;
+  mx.clipAction(tpl.clips[driving ? 'sitC' : clip] || tpl.clips.sitC || tpl.clips.idle).play(); mx.setTime(t); root.updateMatrixWorld(true);
+  const out = [], v = new THREE.Vector3(), hips = new THREE.Vector3();
   const bones = getBones(root);
   bones.Hips?.getWorldPosition(hips);
   if (driving) {
-    const goal = new THREE.Vector3(),
-      pole = new THREE.Vector3();
-    for (const [name, side] of [
-      ['Left', 1],
-      ['Right', -1],
-    ]) {
-      goal.copy(hips).add(new THREE.Vector3(side * 0.19, 0.25, 0.42)); // hands at nine and three on the rim, not at chest height
-      reach(
-        bones[name + 'Arm'],
-        bones[name + 'ForeArm'],
-        bones[name + 'Hand'],
-        goal,
-        pole.set(side * 0.45, -1, -0.18)
-      );
+    const goal = new THREE.Vector3(), pole = new THREE.Vector3();
+    const {scale,depth} = fit ? driverSize(who,fit) : {};
+    if (fit) bones.Spine?.rotateX(fit.pitch);
+    for (const [name, side] of [['Left', 1], ['Right', -1]]) {
+      if (fit) {
+        goal.set(side*.12,fit.floor-fit.cushion+(.085-depth)*scale,fit.ankleZ-fit.z).divideScalar(scale).add(hips);
+        reach(bones[name+'UpLeg'],bones[name+'Leg'],bones[name+'Foot'],goal,pole.set(0,.18,1));
+        goal.set(side*fit.span,fit.controlY-fit.cushion-depth*scale,fit.controlZ-fit.z-.05).divideScalar(scale).add(hips);
+      } else goal.set(side*.19,.25,.42).add(hips);
+      reach(bones[name + 'Arm'], bones[name + 'ForeArm'], bones[name + 'Hand'], goal, pole.set(side * 0.45, -1, -0.18));
     }
   }
   root.traverse((o) => {
@@ -106,7 +99,7 @@ export function statueFigure(who = 1, clip = 'walk', t = 0.32) {
 export function seatedPerson(who, pose = 'sitC') {
   const tpl = who === HERO.name ? A.hero : A.people[who];
   const poses = (tpl.seated ||= new Map());
-  if (!poses.has(pose)) poses.set(pose, bakePose(tpl, pose, CAR_SEATED_TIME));
+  if (!poses.has(pose)) poses.set(pose, bakePose(tpl, pose, CAR_SEATED_TIME, who));
   return poses.get(pose);
 }
 
@@ -117,17 +110,44 @@ const THAR_CABIN = { front: -0.23, rear: -1.05, roof: 1.76, fore: 0.49, aft: -1.
 const ROXX_CABIN = { ...THAR_CABIN, rear: -1.45, aft: -1.96 };
 const poseBoxes = new WeakMap();
 
-function fitSeat(seat, cabin) {
-  const meshes = seatedPerson(seat.who, seat.driver ? 'drive' : 'sitC');
+function poseBounds(meshes) {
   let box = poseBoxes.get(meshes);
   if (!box) {
     box = new THREE.Box3();
-    for (const { geometry } of meshes) {
-      geometry.computeBoundingBox();
-      box.union(geometry.boundingBox);
-    }
+    for (const { geometry } of meshes) { geometry.computeBoundingBox(); box.union(geometry.boundingBox); }
     poseBoxes.set(meshes, box);
   }
+  return box;
+}
+
+function driverSize(who,fit) {
+  const meshes = seatedPerson(who,'drive');
+  const box = poseBounds(meshes);
+  if (box.depth === undefined) {
+    let depth = 0;
+    for (const m of meshes) {
+      const p = m.geometry.attributes.position;
+      for (let i=0; i<p.count; i++) {
+        if (Math.abs(p.getZ(i)) < .12 && Math.abs(p.getX(i)) < .16) depth = Math.max(depth,-p.getY(i));
+      }
+    }
+    box.depth = THREE.MathUtils.clamp(depth-.005,.085,.135);
+  }
+  // Scale about the cushion to preserve headroom without burying the pelvis.
+  const scale = Math.min(.96,(fit.roof-fit.cushion-.028)/(box.max.y+box.depth));
+  return {scale,depth:box.depth};
+}
+
+function fitSeat(seat, cabin, fit) {
+  if (seat.driver && fit) {
+    const {scale,depth} = driverSize(seat.who,fit);
+    seat.scale = scale;
+    seat.x = fit.x;
+    seat.y = fit.cushion + depth * seat.scale;
+    seat.z = fit.z;
+    return seat;
+  }
+  const box = poseBounds(seatedPerson(seat.who,seat.driver ? 'drive' : 'sitC'));
   const s = seat.scale;
   seat.x = THREE.MathUtils.clamp(seat.x, -cabin.side - box.min.x * s, cabin.side - box.max.x * s);
   seat.y = Math.min(seat.y, cabin.roof - 0.035 - box.max.y * s);
@@ -245,7 +265,7 @@ export function occupants(variant, type, dims, seed, player = false) {
     const seats = [seat(0, electric ? 0.83 : 0.74, electric ? 0.41 : 0.32, driver, 0.91, true)];
     if (seed % 5 !== 0) seats.push(seat(0.23, 0.79, -0.49, seed % 2 ? 2 : 4, 0.9));
     if (seed % 3 === 0) seats.push(seat(-0.23, 0.79, -0.53, (seed + 1) % 7, 0.9));
-    return seats.map((s) => fitSeat(s, cabin));
+    return seats.map((s) => fitSeat(s, cabin, driverFits[variant]));
   }
   if (type === 'bus' || type === 'truck') {
     const cabin = {
@@ -263,10 +283,12 @@ export function occupants(variant, type, dims, seed, player = false) {
         );
       }
     }
-    return seats.map((s) => fitSeat(s, cabin));
+    return seats.map((s) => fitSeat(s, cabin, driverFits[variant]));
   }
   const classic = variant === SCORPIO_S11;
-  const cabin = classic
+  const cabin = variant === 'Bolero'
+    ? { front:.06, rear:-.76, hip:.879, seatX:.38, side:.71, roof:1.67, fore:.645, aft:-1.33 }
+    : classic
     ? SCORPIO_S11_CABIN
     : variant === 'Fortuner'
       ? FORTUNER_CABIN
@@ -290,5 +312,5 @@ export function occupants(variant, type, dims, seed, player = false) {
     seats.push(seat(w * 0.19, cabin.hip - 0.03, cabin.rear, (seed + 1) % 7, 0.91));
     if (seed % 5 === 2) seats.push(seat(-w * 0.19, cabin.hip - 0.03, cabin.rear, (seed + 3) % 7, 0.89));
   }
-  return seats.map((s) => fitSeat(s, cabin));
+  return seats.map((s) => fitSeat(s, cabin, driverFits[variant]));
 }

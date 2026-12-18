@@ -26,13 +26,13 @@ export class Journeys {
       p = traffic.paths[v.lane],
       job = fares.jobs.get(v);
     if (!m || !p?.open || p.residential || v.jacked || !Number.isFinite(v.s)) return;
-    if (!job?.seat && !m.route && !v.damageLevel && !v.panelHits && !(m.ticket > t) && !m.lastImpact) return;
+    if (!job?.seat && !m.route && !v.damageLevel && !v.condition && !v.panelHits && !(m.ticket > t) && !m.lastImpact) return;
     const fare = job?.seat ? job : null;
     if (fare) {
       fares.release(v);
       fares.riding.add(fare.key);
     }
-    const speed = v.wreck || v.mech?.drivable === false ? 0 : Math.min(v.speed, p.localSpeed || 14);
+    const speed = v.wreck || v.condition?.health === 0 || v.mech?.drivable === false ? 0 : Math.min(v.speed, p.localSpeed || 14);
     this.saved.set(m.key, {
       mind: m,
       fare,
@@ -45,6 +45,7 @@ export class Journeys {
       until: t + 900,
       damage: v.damageLevel,
       wear: v.wear,
+      condition: v.condition,
       hits: v.panelHits,
       crush: v.crush,
     });
@@ -120,10 +121,12 @@ export class Journeys {
         mind: trip.mind,
         damageLevel: trip.damage,
         wear: trip.wear,
+        condition: trip.condition,
         panelHits: trip.hits,
         crush: trip.crush,
         speed: trip.speed,
       });
+      if (v.condition?.health <= 55) this.sim.traffic.smoking?.add(v);
       v.mind.next = 0;
       v.mind.cap = Infinity;
       if (trip.fare) {

@@ -116,6 +116,7 @@ export class Incidents {
       medical: crash && severity >= 8,
       severity,
       treated: false,
+      playerInjured: false,
       target: crash ? null : v,
       identity: v.mind,
       witnessed: false,

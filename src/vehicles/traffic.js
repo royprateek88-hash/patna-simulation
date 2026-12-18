@@ -97,6 +97,7 @@ export class Traffic {
     const nRing = this.paths.length;
     this.paths.push(...bridgeRoutes());
     this.vehicles = [];
+    this.smoking = new Set();
     const byVar = {};
     for (let lane = 0; lane < this.paths.length; lane++) {
       const p = this.paths[lane], br = lane >= nRing, n = br ? Math.round(p.len / 105 * Math.min(1, perLane / 48)) : perLane + (perLane ? lane * 8 : 0);
@@ -167,14 +168,27 @@ export class Traffic {
       const far = this.batch(scene, vd, list.length, false);
       for (const v of list) v.renderFar = far;
     }
+    // Keep the even passenger indices stable for boarding. Cache each fitted
+    // driver once per model and identity, not once per traffic vehicle.
     const seatCounts = A.people.flatMap(() => [MAX_FARES, 0]);
+    const driverBatches = new Map(), drivers = [];
     for (const v of this.vehicles) for (const seat of v.seats) {
-      seat.batch = seat.who * 2 + Number(seat.driver);
+      seat.batch = seat.who * 2;
+      if (seat.driver) {
+        const key = v.variant + '/' + seat.who;
+        if (!driverBatches.has(key)) {
+          const id = seatCounts.length;
+          driverBatches.set(key, id);
+          drivers[id] = { who: seat.who, variant: v.variant };
+          seatCounts.push(0);
+        }
+        seat.batch = driverBatches.get(key);
+      }
       seatCounts[seat.batch]++;
     }
     this.occupantGroups = seatCounts.map((n, id) => n ? {
       n: 0,
-      meshes: seatedPerson(Math.floor(id / 2), id % 2 ? 'drive' : 'sitC').map((person) => {
+      meshes: seatedPerson(drivers[id]?.who ?? Math.floor(id / 2), drivers[id]?.variant ?? 'sitC').map((person) => {
         const mesh = new THREE.InstancedMesh(person.geometry, person.material, n);
         mesh.frustumCulled = false; mesh.count = 0; mesh.matrixAutoUpdate = false;
         mesh.userData.noReflect = true;
@@ -401,6 +415,10 @@ export class Traffic {
     v.turnProgress=0;
     this.living?.fares.release(v);
     v.damageLevel=0;
+    this.smoking.delete(v);
+    v.condition = null;
+    v.plumeTime = 0;
+    v.hazard = false;
     v.panelHits=v.crush=v.wear=null;
     v.lateralG=v.rollRate=v.dive=0;
     if (v.mind) { v.mind=null; v.trip=(v.trip || 0)+1; }
@@ -894,6 +912,15 @@ export class Traffic {
         v.mind.route=null;edge=null;v.turnProgress=0;
       }
       if(edge && edge.from-v.s<24) target=Math.min(target,4);
+      if (v.condition) {
+        const health = v.condition.health;
+        if (!health) {
+          target = 0;
+          v.hazard = true;
+          v.plan = null;
+          v.accel = Math.min(0, v.accel || 0);
+        } else target *= Math.min(1, .28 + health * .012);
+      }
       if (v.jacked) target = 0;   // being dragged out of it
       let wantedAccel = THREE.MathUtils.clamp((target - v.speed) * 1.25, -6.3, TYPES[v.type].accel * 0.52);
       if(this.living && !v.mech) wantedAccel=limitAcceleration(v,wantedAccel,this.living.env.wetness || 0);
@@ -901,7 +928,8 @@ export class Traffic {
       const a0 = v.accel || 0;
       v.accel = a0 + THREE.MathUtils.clamp(wantedAccel - a0, -jerk * dt, jerk * dt);
       const waitingForGreen = signalGap < Infinity;
-      const nextSpeed = Math.min(Math.sqrt(9 * signalGap), Math.max(0, v.speed + v.accel * dt));
+      const nextSpeed = v.condition?.health === 0 && v.speed < .15 ? 0 :
+        Math.min(Math.sqrt(9 * signalGap), Math.max(0, v.speed + v.accel * dt));
       const ds = Math.min(signalGap, (v.speed + nextSpeed) * dt * 0.5);
       v.speed = nextSpeed;
       v.braking = v.accel < -0.72 || v.gap < 4.6 || (waitingForGreen && v.speed < 1);
@@ -1008,7 +1036,7 @@ export class Traffic {
       // Preserve queues during a red phase. For other prolonged stops,
       // out of sight it quietly respawns, in sight a junction standoff gets nudged through.
       if (!waitingForGreen && v.speed < 0.4 && !(v.stopT > 0)) v.stuck += dt; else v.stuck = 0;
-      if (v.stuck > 6 && !v.mind?.pursuit && !(v.mind?.hold>this.living?.t) && !this.inView(v)) { this.hide(v); v.respawn = 0.5 + R(); this.stats.watchdog++; continue; }
+      if (v.stuck > 6 && !(v.condition?.burnUntil > this.physics?.t) && !v.mind?.pursuit && !(v.mind?.hold>this.living?.t) && !this.inView(v)) { this.hide(v); v.respawn = 0.5 + R(); this.stats.watchdog++; continue; }
       if (v.leadKind === 'zone' && v.speed < 1.5) v.wait += dt; else if (v.speed > 3) v.wait = 0;
       if (v.stuck > STUCK_GHOST && v.leadKind === 'zone') { v.wait += 4; v.stuck = STUCK_GHOST - 3; }
       const travelled = Math.hypot(v.x - oldX, v.z - oldZ);

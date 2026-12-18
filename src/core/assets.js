@@ -1,3 +1,7 @@
+import { localTrim } from '../vehicles/local-trim.js';
+import { trafficCabin } from '../vehicles/car-interior.js';
+import { shellDoorProfile } from '../vehicles/shell-doors.js';
+import { debadge } from '../vehicles/debadge.js';
 import { A } from './asset-registry.js';
 import { loadMotion } from './motion-loader.js';
 import { bikeRider } from './occupants.js';
@@ -20,7 +24,7 @@ import { loadPedestrianCast } from '../pedestrians/cast.js';
 import { loadScanReview } from '../pedestrians/scan-review.js';
 import { waterNormal } from './tex.js';
 import { SCORPIO_S11, Z_BLACK } from '../vehicles/scorpio-s11.js';
-import { printTrafficPlate } from '../vehicles/traffic-car-detail.js';
+import { printTrafficPlate, glazeTrafficCar } from '../vehicles/traffic-car-detail.js';
 import { fitRegistrations, repaintModelPlate } from '../vehicles/plates.js';
 import { loadFacadePBR } from '../render/house-pbr.js';   // rx-houses: PBR facade scans (texture arrays)
 import { initPBRTextures } from '../realmap/pbr-textures.js';
@@ -400,19 +404,6 @@ const CAR_FIX = {
     ...Object.fromEntries([11, 12, 13, 14].map((n) => [`aiStandardSurface${n}SG`, { color: new THREE.Color(0xaeb2b4), roughness: 0.1, metalness: 0.65 }])) },
   // three-wheelers: authentic Patna forest-green & navy enamelled steel with heavy woven rexine canvas,
   // ribbed rubber mats, faux-leather seats and tarnished painted rims (no toy lime/yellow plastic)
-  get Auto() {
-    const t = threeWheelerTex();
-    return {
-      auto_body: { color: new THREE.Color(0xffffff), map: t.autoBody, roughness: 0.24, metalness: 0.20, envMapIntensity: 0.88 },
-      auto_canvas: { color: new THREE.Color(0xffffff), map: t.autoCanvas, bumpMap: t.canvasBump, bumpScale: 0.015, roughness: 0.88, metalness: 0, envMapIntensity: 0.30 },
-      auto_seat: { color: new THREE.Color(0xffffff), map: t.seatMap, bumpMap: t.canvasBump, bumpScale: 0.008, roughness: 0.66, metalness: 0, envMapIntensity: 0.35 },
-      auto_floor: { color: new THREE.Color(0xffffff), map: t.floorMap, roughness: 0.90, metalness: 0, envMapIntensity: 0.28 },
-      auto_black: { color: new THREE.Color(0x171819), roughness: 0.86, metalness: 0, envMapIntensity: 0.30 },
-      auto_tyre: { color: new THREE.Color(0x161617), roughness: 0.88, metalness: 0, envMapIntensity: 0.28 },
-      auto_rim: { color: new THREE.Color(0x7c8084), roughness: 0.46, metalness: 0.52, envMapIntensity: 0.68 },
-      auto_chrome: { color: new THREE.Color(0xb2b6ba), roughness: 0.24, metalness: 0.82, envMapIntensity: 0.92 },
-    };
-  },
   get Erick() {
     const t = threeWheelerTex();
     return {
@@ -460,7 +451,51 @@ const S11_DOOR_GLASS = S11_GLASS.clone();
 S11_DOOR_GLASS.side = THREE.DoubleSide;
 S11_DOOR_GLASS.onBeforeCompile = glassPatch;
 S11_DOOR_GLASS.customProgramCacheKey = S11_GLASS.customProgramCacheKey;
+// Some exports leave tread blocks in the body's rubber mesh along with
+// the spare. Split by hub in model space before either LOD builds its batches.
+function separateTread(root) {
+  root.updateMatrixWorld(true);
+  const hubs = new Map(), rubber = [];
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const key = vehiclePartName(o,root);
+    if (/^wheel\d+$/.test(key)) {
+      if (!hubs.has(key)) hubs.set(key,new THREE.Box3());
+      hubs.get(key).expandByObject(o,true);
+    } else if (/^(aiStandardSurface38SG|2020_Toyota_Fortuner_Legender_lambert9SG|Tire)$/.test(o.material.name)) rubber.push(o);
+  });
+  const wheels = [...hubs].map(([key,box]) => ({
+    key, center:box.getCenter(new THREE.Vector3()),
+    radius:(box.max.y-box.min.y)*.55, width:(box.max.x-box.min.x)*.5+.055,
+  }));
+  const p = new THREE.Vector3(), avg = new THREE.Vector3();
+  for (const mesh of rubber) {
+    const g = mesh.geometry, pos = g.attributes.position, index = g.index?.array;
+    const groups = new Map();
+    for (let i=0; i<(index?.length ?? pos.count); i+=3) {
+      const a=index?.[i] ?? i, b=index?.[i+1] ?? i+1, c=index?.[i+2] ?? i+2;
+      avg.fromBufferAttribute(pos,a).add(p.fromBufferAttribute(pos,b)).add(p.fromBufferAttribute(pos,c))
+        .multiplyScalar(1/3).applyMatrix4(mesh.matrixWorld);
+      const wheel = wheels.find(({center,width,radius}) => Math.abs(avg.x-center.x)<width &&
+        Math.hypot(avg.y-center.y,avg.z-center.z)<radius);
+      const key = wheel?.key || 'body';
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(a,b,c);
+    }
+    if (groups.size === 1 && groups.has('body')) continue;
+    const part = g.clone();
+    for (const [key,indices] of groups) {
+      part.setIndex(indices);
+      const copy = mesh.clone(false);
+      copy.name = key+'_rubber';
+      copy.geometry = part.toNonIndexed();
+      mesh.parent.add(copy);
+    }
+    mesh.removeFromParent();
+  }
+}
 function polishCar(node, hi = false) {
+  if (/^veh_(Thar|Roxx)$/.test(node.name) || (!hi && /^veh_(Fortuner|Truck)$/.test(node.name))) separateTread(node);
   const noPaint = /veh_(Auto|Erick|Truck|Bus)/.test(node.name);   // these keep their own livery
   // Known paint slots in the authored GLBs. Avoid scanning every triangle when a car streams in.
   const bodyPaint = /^(primary(?:\.\d+)?|carpaint|body_paint)$/i;
@@ -517,7 +552,7 @@ function polishCar(node, hi = false) {
 }
 // Share original full-detail assets between player cars and nearby traffic.
 const _hiLoading = {};
-const highSource = (name) => ROOT + `assets/models/cars/hi/${name}.glb`;
+const highSource = (name) => ROOT + `assets/models/cars/hi/${name}.glb` + (name === 'Auto' ? '?v=7' : '');
 export const hasHighModel = (name) => HI.includes(name);
 export function loadHi(name) {
   if (!hasHighModel(name) || !A.veh[name]) return Promise.resolve();
@@ -537,8 +572,10 @@ async function finishHighModel(name, pending) {
       }
     });
     h.updateMatrixWorld(true);
+    debadge(h, name, true);
     polishCar(h, true);
     fitRegistrations(h, name);
+    if (name === 'Erick') h.add(localTrim(name));
     A.veh[name].hi = h;
   } catch (e) { delete _hiLoading[name]; console.warn('hi', name, e); }
 }
@@ -560,15 +597,41 @@ async function loadVehicles(quality, requested) {
     // The bundled Defender is excluded from the playable fleet.
     if (name === 'SUV_03') continue;
     ch.traverse(o => { if (o.isMesh) printTrafficPlate(o.material); });
+    const clearCabin = /^(Hatchback_0[12]|Luxury_0[12]|EV_0[12]|SUV_04)$/.test(name) && glazeTrafficCar(ch);
     A.veh[name] = prepVehicle(ch);
-    // These shells have opaque windows baked into the body texture and no cockpit.
-    A.veh[name].exteriorOnly = /^(EV|Hatchback|Luxury|SUV)_/.test(name);
+    if (clearCabin) {
+      const vehicle = A.veh[name];
+      vehicle.clearCabin = trafficCabin(shellDoorProfile(name), vehicle.L, name === 'EV_01');
+      vehicle.parts.push({ geo: vehicle.clearCabin.geometry, mat: vehicle.clearCabin.material });
+    }
+
+    A.veh[name].exteriorOnly = !clearCabin && /^(EV|Hatchback|Luxury|SUV)_/.test(name);
   }
   carGroups.flat().forEach((g, i) => {
     const node = g.scene.getObjectByName('veh_' + CARS[i]) || g.scene;
+    debadge(node, CARS[i]);
     polishCar(node);
     fitRegistrations(node, CARS[i]);
-    A.veh[CARS[i]] = prepVehicle(node, CAR_FIX[CARS[i]]);
+    const bolero = CARS[i] === 'Bolero' && glazeTrafficCar(node, true);
+    if (bolero) {
+      // Retain the authored hinges, grip anchors and wheel geometry.
+      const placeholders = [];
+      node.traverse(o => {
+        if (o.isMesh && /^Bolero_(lining|seat|door_card)/.test(o.name)) placeholders.push(o);
+      });
+      for (const mesh of placeholders) mesh.removeFromParent();
+    }
+    const car = A.veh[CARS[i]] = prepVehicle(node, CAR_FIX[CARS[i]]);
+    if (bolero || CARS[i] === 'Erick') {
+      const trim = localTrim(CARS[i]);
+      node.add(trim);
+      car.parts.push({geo:trim.geometry,mat:trim.material});
+    }
+    if (bolero) {
+      car.cabinProfile = { body:.814, rear:-.145, front:.665, sill:.55, belt:1.18, roof:1.724 };
+      car.clearCabin = trafficCabin(car.cabinProfile, car.L, false);
+      car.parts.push({geo:car.clearCabin.geometry,mat:car.clearCabin.material});
+    }
     if (CARS[i] === SCORPIO_S11) A.veh[SCORPIO_S11].paint = Z_BLACK;
   });
   // Traffic and parking request the original meshes as they approach the camera.
@@ -840,7 +903,7 @@ export async function loadAll(renderer, quality = { high: true }, hero, real = f
   const roadside = loadTextures(Math.min(renderer.capabilities.getMaxAnisotropy(), quality.high ? 16 : quality.low ? 4 : 8), real);
   progress('Loading Patna');
   const people = loadPeople();
-  const shadows = loader.loadAsync(ROOT + 'assets/models/traffic-shadows.glb').then(({ scene }) => {
+  const shadows = loader.loadAsync(ROOT + 'assets/models/traffic-shadows.glb?v=7').then(({ scene }) => {
     A.shadows = new Map();
     scene.traverse((mesh) => {
       if (!mesh.isMesh) return;

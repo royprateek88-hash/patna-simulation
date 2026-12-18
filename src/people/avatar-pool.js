@@ -207,6 +207,7 @@ export class AvatarPool {
         if (a.tpl.checkpoint || a.tpl.portrait) {
           a.shoulderYaw = a.turnRate = 0;
           a.gaze?.setScalar(0);
+          a.acting?.setScalar(0);
         }
         a.pt = 0;
         a.strike = null;

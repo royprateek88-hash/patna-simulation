@@ -1,3 +1,5 @@
+import { driverFits } from '../vehicles/driver-fit.js';
+import { rickshawRim } from '../vehicles/local-trim.js';
 import { assignPlates, issuePlate } from '../vehicles/registration.js';
 import { bikes } from '../vehicles/bike-specs.js';
 import { copyFinish } from '../vehicles/finish.js';
@@ -8,9 +10,10 @@ import { A, occupants, seatedPerson, HERO, wearHelmet, bikeRider, lampGlowMat, v
 import { Avatar, advanceGait, bakePose } from '../people/people.js';
 import { contactMaterial, vehicleCaster } from '../vehicles/vehicle-shadows.js';
 import { lampKind, movingPart, collectLamps, buildAux, auxLampMat, beamMaterial, beamGeometry } from '../vehicles/vehicle-lamps.js';
+import { rigShellDoors, shellDoorProfile } from '../vehicles/shell-doors.js';
 import { VehicleDoor } from '../vehicles/door.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
-import { buildInterior } from '../vehicles/car-interior.js';
+import { buildInterior, CarInterior } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
 import { repair, queueDent } from '../vehicles/damage.js';
 import { resolveVehicles, resolvePole, resolveStatic, reportKerb, shellWidth } from '../vehicles/vehicle-contact.js';
@@ -154,7 +157,7 @@ export class PlayerVehicle {
     const detailed = options.detailed !== false && vd.hi;
     this.detailed = Boolean(detailed);
     this.trafficOnly = !!options.traffic;
-    const detailedExterior = vd.exteriorOnly && !this.trafficOnly;
+    const detailedExterior = (vd.exteriorOnly || (vd.clearCabin && !vd.cabinProfile)) && !this.trafficOnly;
     this.paint = new Map(); this.paintColor = options.paint || null;
     const wheelSet = new Set(vd.wheels.map((w) => w.node));
     const src = (vd.closeBike?.() || detailed || vd.node).clone(true);
@@ -239,6 +242,7 @@ export class PlayerVehicle {
         }
       }
       const r = (bb.max.y - bb.min.y) / 2;
+      if (!this.trafficOnly && variant === 'Erick') spin.add(rickshawRim(variant));
       if (detailedExterior) spin.add(detailTrafficTyre(r, bb.max.x - bb.min.x));
       return { pivot, mesh: spin, contactY, front: w.front, r, base: pivot.position.clone() };
     });
@@ -250,8 +254,31 @@ export class PlayerVehicle {
     this.model = src;
     // the Fortuner shell is empty inside: the player's own one gets a modelled cabin (wheel included)
     if (detailed && !this.trafficOnly) this.interior = buildInterior(variant, src);
-    this.steerWheel = steeringPivot(src);
     this.hasCabinDoors = (!this.trafficOnly || !!options.patrol) && /^(hatch|sedan|suv|car|bus|truck)$/.test(type);
+    if (this.hasCabinDoors) this.shellDoors = rigShellDoors(src, variant);
+    if (vd.clearCabin && this.trafficOnly) src.add(vd.clearCabin.clone());
+    if (vd.clearCabin && !this.trafficOnly) {
+      this.interior = new CarInterior(src, {
+        id: variant, shell: vd.cabinProfile || shellDoorProfile(variant), hip: occupants(variant, type, vd, 7, true)[0],
+        length: vd.L, short: variant === 'EV_01',
+      });
+    }
+    if (this.shellDoors) src.updateMatrixWorld(true);
+    this.steerWheel = steeringPivot(src);
+    if (this.steerWheel && (variant === 'Thar' || variant === 'Roxx')) {
+      const rise = driverFits[variant].controlY - this.steerWheel.position.y;
+      this.steerWheel.position.y += rise;
+      src.traverse(o => { if (/^int_column/.test(o.name)) o.position.y += rise; });
+    }
+    if (type === 'auto' && driverFits[variant]) {
+      const bar = this.handlebar = new THREE.Group();
+      const fit = driverFits[variant];
+      bar.position.set(0, fit.controlY, fit.controlZ);
+      src.add(bar);
+      const parts = [];
+      src.traverse(o => { if (o.isMesh && /^(handle|grip)/.test(o.name)) parts.push(o); });
+      for (const part of parts) bar.attach(part);
+    }
     this.doors = new Map();
     if (this.hasCabinDoors) for (const [side, name] of [[-1,'driver'],[1,'passenger']]) {
       const prefix = variant === SCORPIO_S11 ? 's11_' : 'front_';
@@ -279,13 +306,14 @@ export class PlayerVehicle {
       this.contact.position.y = .046;
       this.group.add(this.contact);
     }
+    this.fit = driverFits[variant];
     this.driver = new THREE.Group();
     if (!this.trafficOnly && type !== 'bike') {
       const seat = occupants(variant, type, vd, 7, true)[0];
       if (seat) {
         this.driver.position.set(seat.x, seat.y, seat.z);
         this.driver.scale.setScalar(seat.scale);
-        for (const mesh of seatedPerson(HERO.name, 'drive')) this.driver.add(mesh.clone());
+        for (const mesh of seatedPerson(HERO.name, this.fit ? variant : 'drive')) this.driver.add(mesh.clone());
       }
     }
     if (type === 'bike') {
@@ -430,6 +458,7 @@ export class PlayerVehicle {
     const offRoad = world.offRoad ? world.offRoad(this.x, this.z) : Math.abs(this.x) > 12.8 && Math.abs(this.z) < C.ZEND - 30;
     this.offRoad = offRoad;
     const vmax = P.maxV * (offRoad ? 0.55 : 1);
+    const power = this.condition ? Math.min(1,.28+this.condition.health*.012) : 1;
     const pedal = brake || hand || forward < -.08 ? 0 : throttle;
     const mass = P.mass || 1;
     this.pedal = THREE.MathUtils.damp(this.pedal, pedal, pedal ? 6.8 / Math.sqrt(mass) : 16, dt);
@@ -459,6 +488,7 @@ export class PlayerVehicle {
       if (!this.rigid && !this.vx && !this.vz) this.yawRate = 0;   // stopped from outside (reset, police): no leftover rotation
       if (!this.useRigid) { this.yawRate += this.spin; this.spin = 0; }     // aquaplane kicks land on the yaw rate
       const ctl = driverControls(P, m, { throttle, brake, hand, reversing, forward, lateral, pedal: this.pedal, steer: this.steer, vmax, offRoad, aquaK, driven: drive });
+      ctl.drive*=power;
       if(this.wear && !this.mech) {
         ctl.drive*=this.wear.power; ctl.brake*=this.wear.brake; ctl.delta*=this.wear.steer;
       }
@@ -483,7 +513,7 @@ export class PlayerVehicle {
       } else {
         const drag = (drive ? .27 : 2.8) + forward * forward * .0014;
         const ratio = Math.max(0, forward) / vmax;
-        const engine = this.driveForce * THREE.MathUtils.clamp(1 - ratio * ratio, 0, 1);
+        const engine = this.driveForce * power * THREE.MathUtils.clamp(1 - ratio * ratio, 0, 1);
         accel = this.pedal * engine - Math.sign(forward) * Math.min(Math.abs(forward) / dt, drag);
       }
       speed = forward + (accel + grade) * dt;
@@ -496,6 +526,11 @@ export class PlayerVehicle {
       const maxTurn = Math.atan(this.wheelbase * parkingCurvature / Math.hypot(1, cornerLoad));
       this.steerAngle = this.steer * maxTurn;
       yawRate = speed * Math.tan(this.steerAngle) / this.wheelbase;
+      // A rider can paddle a blocked bike around at walking pace. Keep the
+      // normal contact solver active as both wheels sweep through the turn.
+      if (isBike && this.blockedTime > .3 && !hand && !brake && Math.abs(forward) < .35) {
+        yawRate += this.steer * .85 * (1 - Math.abs(forward) / .35);
+      }
       const midYaw = this.yaw + (yawRate + this.spin) * dt * .5;
       this.yaw += (yawRate + this.spin) * dt;
       this.spin *= Math.exp(-dt * 5.5);
@@ -524,6 +559,10 @@ export class PlayerVehicle {
     const displacement = (this.x - oldX) * sin + (this.z - oldZ) * cos;
     this.travel = THREE.MathUtils.clamp(displacement, -Math.abs(speed * dt) * 1.1, Math.abs(speed * dt) * 1.1);
     this.yawTravel = this.yaw - oldYaw;
+    if (isBike) {
+      const blocked = throttle > .2 && !brake && !hand && this.speed < .35;
+      this.blockedTime = blocked ? (this.blockedTime || 0) + dt : 0;
+    }
     if (!this.rigid) {
       const frontY = world.heightAt(this.x + sin * this.frontAxle, this.z + cos * this.frontAxle, this.y);
       const rearY = world.heightAt(this.x + sin * this.backAxle, this.z + cos * this.backAxle, this.y);
@@ -574,7 +613,9 @@ export class PlayerVehicle {
     for (const wheel of this.wheels) {
       const { x, y, z } = wheel.base;
       const forward = z * c + y * s;
-      const road = world.driveSurfaceAt(this.x + cos * x + sin * forward, this.z - sin * x + cos * forward, this.y);
+      const sample = world.driveSurfaceAt(this.x + cos * x + sin * forward, this.z - sin * x + cos * forward, this.y);
+      // Reject samples from a different flyover deck, keeping this axle on the fitted grade.
+      const road = Math.abs(sample - this.y) < .3 + Math.abs(z)*.28 ? sample : this.y - z*s;
       const tyre = this.y + this.lift + y * c - z * s - wheel.r;
       wheel.roadOffset = THREE.MathUtils.clamp((road + .003 - tyre) / c, -.17, .17);
     }
@@ -648,7 +689,7 @@ export class PlayerVehicle {
       // no bounce at a push: leaning on a wall or a stopped car at walking pace rests against it instead of
       // rebounding every tick (which buzzed the car in place and kept the speedometer reading)
       const hit = -vn, e = THREE.MathUtils.lerp(0.3, 0.12, THREE.MathUtils.smoothstep(hit, 3, 16)) * THREE.MathUtils.smoothstep(hit, 0.6, 2.2);
-      const m2 = other ? (TYPES[other.type]?.mass || 1) * (other.parked ? 1.6 : 1) : Infinity;
+      const m2 = other && !other.checkpointJeep ? (TYPES[other.type]?.mass || 1) * (other.parked ? 1.6 : 1) : Infinity;
       const share = m2 === Infinity ? 1 : m2 / (m1 + m2);   // the part of the impulse this car takes
       const dv = (1 + e) * hit * share;
       // scraping along a wall or a car keeps most of the sliding speed; a hard hit scrubs some of it
@@ -668,7 +709,7 @@ export class PlayerVehicle {
       const jolt = Math.min(hit, 14) * share;
       this.pitchV = (this.pitchV || 0) - (nx * fx + nz * fz) * jolt * 0.09;
       this.rollV = (this.rollV || 0) + (nx * fz - nz * fx) * jolt * 0.07;
-      if (other) {
+      if (other && !other.checkpointJeep) {
         const j = (1 + e) * hit * m1 / (m1 + m2);   // the struck vehicle's change of speed along the normal
         const along = -(nx * Math.sin(other.yaw) + nz * Math.cos(other.yaw));
         if (other.lane !== undefined && !other.parked && hit > 4.5 && other.type !== 'bus' && other.type !== 'truck') {
@@ -684,7 +725,7 @@ export class PlayerVehicle {
       let cx = this.x + fx * off, cz = this.z + fz * off;
       for (const o of world.near(cz)) {
         // Let the vehicle contact pass below handle both bumpers.
-        if (this.rigid && (o.parkedCar || o.pole)) continue;
+        if (o.checkpointJeep || (this.rigid && (o.parkedCar || o.pole))) continue;
         const p = circleOBB(cx, cz, rad, o, tmp, bottom, height);
         // A kerb is ground to a rigid car: its tyres and sills meet it in kerb-contact.js.
         if (!p || this.rigid && o.kerb) continue;
@@ -719,9 +760,16 @@ export class PlayerVehicle {
       this.chassis.position.set(0, this.lift, 0);
       this.chassis.rotation.set(this.slope || 0, 0, 0);
       if (this.contact) this.contact.rotation.x = this.chassis.rotation.x;
-      this.body.rotation.set(cl(this.pitch, this.v2 ? .085 : .035), 0, this.type === 'bike' ? this.lean : cl(this.roll, this.v2 ? .15 : .055));
+      // Limit combined corner travel on the long bus overhang. Rigid cars
+      // use the actual chassis contacts above, including during a rollover.
+      const pitch = cl(this.pitch, this.v2 ? .085 : .035);
+      const roll = cl(this.roll, this.v2 ? .15 : .055);
+      const travel = Math.abs(pitch) * this.dims.L / 2 + Math.abs(roll) * this.dims.W / 2;
+      const scale = this.type === 'bus' && travel > .16 ? .16 / travel : 1;
+      this.body.rotation.set(pitch * scale, 0, this.type === 'bike' ? this.lean : roll * scale);
     }
     // about 14:1 steering ratio; the pivot z axis points away from the driver, so a left turn is a negative (anticlockwise) angle
+    if (this.handlebar) this.handlebar.rotation.y = this.steerAngle;
     if (this.bars) this.bars.rotation.y = this.steerAngle;
     if (this.steerWheel) this.steerWheel.rotation.z = THREE.MathUtils.clamp(-this.steerAngle * 14, -8.8, 8.8);
     this.interior?.update(this.speed, night);
@@ -743,12 +791,13 @@ export class PlayerVehicle {
       }
       if (this.bars && w.front) {
         w.pivot.position.copy(w.base).sub(this.bars.position);
+        w.pivot.position.y += w.roadOffset || 0;
         w.pivot.rotation.set(0, 0, 0);
       } else if (this.type === 'bike') {
         // the frame leans about the contact line, so each wheel centre swings with it; leaning a
         // wheel about its own hub left it standing while the frame slid sideways off it
         const c = Math.cos(this.lean), sn = Math.sin(this.lean), b = w.base;
-        w.pivot.position.set(b.x * c - b.y * sn, b.x * sn + b.y * c, b.z);
+        w.pivot.position.set(b.x * c - b.y * sn, b.x * sn + b.y * c + (w.roadOffset || 0), b.z);
         w.pivot.rotation.z = this.lean;
       }
     }
@@ -787,6 +836,7 @@ export class PlayerVehicle {
 }
 
 // ---------- on foot ----------
+export const RECOVERY_SECONDS = 3.2;
 export class Walker {
   constructor(scene) {
     const tpl = A.hero || A.people[0];
@@ -942,12 +992,21 @@ export class Walker {
         this.landTime += dt;
       }
     }
-    const hop = this.av.tpl.clips.hop;
+    const {hop, knock, getup} = this.av.tpl.clips;
+    let recovery = null;
+    if (inp.recovery && this.ground && knock && getup) {
+      // Finish the authored get-up just as controls return.
+      const rise = Math.min(1.6, getup.duration);
+      recovery = inp.recovery > rise
+        ? ['knock', (RECOVERY_SECONDS - inp.recovery) * Math.max(1, knock.duration / (RECOVERY_SECONDS - rise))]
+        : ['getup', (1 - inp.recovery / rise) * getup.duration];
+    }
     this.av.move(this.ground ? Math.max(actualSpeed, turnStride / dt) : 0, dt, inp.crouch ? 'crouch' : 'idle', gait, -this.balance.turn * .35, {
       phase: this.phase, groundAt: this.ground ? surface : null, fighting: inp.guarding || this.alert > 0,
       flinch: Math.max(this.flinch, this.stumble * .85), heavy: this.heavyHit, standing: !inp.crouch, balance: this.balance, steady: 0.75,
       onStep: this.onStep, alignFeet:true, landing,
-      down: !this.ground && hop ? ['hop', Math.min(.05 + this.airTime, .37 + .22 * THREE.MathUtils.smoothstep(-this.vy, 0, 4.6), hop.duration * .95)] : null,
+      reaction: recovery && { time: recovery[1], recovering: recovery[0] === 'getup', vx: this.vx, vz: this.vz },
+      down: recovery || (!this.ground && hop ? ['hop', Math.min(.05 + this.airTime, .37 + .22 * THREE.MathUtils.smoothstep(-this.vy, 0, 4.6), hop.duration * .95)] : null),
     });
   }
 }

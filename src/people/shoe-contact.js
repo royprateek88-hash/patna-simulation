@@ -63,7 +63,7 @@ export function groundShoes(av,world,y,folded=false) {
       shin.getWorldPosition(knee);
       foot.getWorldQuaternion(saved);
       const length=knee.distanceTo(ankle);
-      const dy=THREE.MathUtils.clamp(ankle.y+correction-knee.y,-length,length);
+      const dy=THREE.MathUtils.clamp(ankle.y+correction*folded-knee.y,-length,length);
       const d=Math.hypot(ankle.x-knee.x,ankle.z-knee.z);
       if (d>.04) {
         ankle.sub(knee).multiplyScalar(Math.sqrt(Math.max(0,length*length-dy*dy))/d).add(knee);

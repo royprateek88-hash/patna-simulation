@@ -41,7 +41,7 @@ function sharedViews(folder, files) {
 
 export async function loadModels(folder, ids, loader, pack, required = false, files) {
   const collect = jobs => required ? Promise.all(jobs) : Promise.allSettled(jobs);
-  const original = id => loader.loadAsync(new URL(id + '.glb', folder).href);
+  const original = id => loader.loadAsync(new URL(id + (id === 'Auto' ? '.glb?v=7' : '.glb'), folder).href);
   if (pack && typeof DecompressionStream === 'function') {
     try {
       const [bytes, dictionary] = await Promise.all([fetchPack(new URL(pack,folder)), sharedViews(folder,files)]);

@@ -9,6 +9,9 @@ try {
   const { page, errors } = await openPage(
     context,
     '?capture&intro=0&q=low&loc=marine-drive&mode=custom&hour=14&weather=clear',
+    // Exercise the archived campaign in this fixture only. Stage uses story-stage-check.
+    { transform: (file, source) => file === 'src/ui/career.js'
+      ? source.replace('const arrivalOnly = true;', 'const arrivalOnly = false;') : source },
   );
   page.setDefaultTimeout(12000);
   page.on('pageerror', (e) => console.error(e.stack));
@@ -57,7 +60,8 @@ try {
       let max = 0;
       for (let i = 0; i < 330 && c.state.run?.i === 0; i++) {
         const angle = Math.atan2(p.x - v.x, p.z - v.z) - v.yaw;
-        const input = distance() < 7 ? ['Space'] : ['KeyW'];
+        // Use the service brake at speed, then hold the stationary bike at the marker.
+        const input = distance() < 6 + v.speed ** 2 / 11 ? [v.speed > 1 ? 'KeyS' : 'Space'] : ['KeyW'];
         if (distance() > 9 && Math.abs(Math.sin(angle)) > 0.04) input.push(Math.sin(angle) > 0 ? 'KeyA' : 'KeyD');
         __step(1 / 30, input, i % 50 === 0);
         max = Math.max(max, v.speed);
@@ -67,11 +71,18 @@ try {
     console.log('Race approach', result);
     assert.ok(result.from > 15 && result.max > 2 && result.stage === 1, JSON.stringify(result));
   }
+  // Older saves can still finish the original two-stop opening.
+  await page.evaluate(async () => {
+    const { fresh, saveKey } = await import('/src/gameplay/career.js');
+    const run = { id: 'welcome', i: 0, left: 0, elapsed: 0, hits: 0, alerted: false };
+    localStorage.setItem(saveKey, JSON.stringify({ ...fresh(), run }));
+  });
+  await page.reload();
+  await ready();
   await board();
+  if (process.env.CAREER_SCREEN) await page.screenshot({ path: process.env.CAREER_SCREEN });
   await act('join');
   assert.equal(await page.evaluate(() => __game.car.variant), 'Motorbike_03');
-  if (process.env.CAREER_SCREEN) await page.screenshot({ path: process.env.CAREER_SCREEN });
-  await act('story');
   await page.evaluate(async () => {
     await __game.fullmap.ready();
     __step(1 / 30, [], true);
