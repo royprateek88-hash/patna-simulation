@@ -348,6 +348,14 @@ class Body {
     for (const [side, { target, weight }] of Object.entries(this.reaches)) {
       const point = target.isObject3D ? target.getWorldPosition(v1) : v1.copy(target);
       arm(side, point, weight, side === 'Left' ? .5 : -.5, -.85, -.2);
+      // The solver aims the wrist. At contact put the curled fingers on the
+      // glasses instead, compensating for the current hand orientation.
+      const grip = b[side + 'HandMiddle1'];
+      if (weight === 1 && target.userData?.prop === 'goggles' && grip) {
+        const wrist = b[side + 'Hand'].getWorldPosition(v2);
+        point.add(wrist.sub(grip.getWorldPosition(lat)));
+        arm(side, point, 1, side === 'Left' ? .5 : -.5, -.85, -.2);
+      }
     }
   }
 

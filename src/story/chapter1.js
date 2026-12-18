@@ -352,9 +352,10 @@ export default {
         await ctx.parallel(
           ctx.fade('clear', 0.8),
           ctx.shot({
-            pose: [s.camDoor, offsetFrom(s.doorOut, 1.25, 1.55, 2.8)],
+            pose: [offsetFrom(s.doorOut, .05, 1.26, 2.12), offsetFrom(s.doorOut, .21, 1.26, 2.18)],
             look: raghu,
-            lens: 35,
+            aim: [0, .88, 0],
+            lens: 19,
             duration: 3.4,
           }),
           (async () => {
@@ -382,27 +383,44 @@ export default {
         // Cut to forecourt arch: Raghu struts out in a great mood, goggles on
         await ctx.fade('black', 0.45);
         raghu.place(p.forecourt);
-        raghu.face(p.snatchPoint).catch(handleSceneCancellation);
+        await raghu.face(p.snatchPoint, { instant: true });
         pp.place([p.snatchPoint.x - 6.5, p.snatchPoint.y, p.snatchPoint.z + 3.2]);
         pp.face(p.snatchPoint).catch(handleSceneCancellation);
         await ctx.parallel(
           ctx.fade('clear', 0.45),
           ctx.shot({
-            pose: [offsetFrom(p.snatchPoint, -1.2, 1.55, 5.2), offsetFrom(p.snatchPoint, -0.6, 1.48, 3.4)],
+            pose: [offsetFrom(p.snatchPoint, -.6, 1.55, 3.4), offsetFrom(p.snatchPoint, -.6, 1.48, 3.4)],
             look: raghu,
-            lens: 40,
+            aim: [0, 1.0, 0],
+            lens: 32,
             duration: 3.4,
           }),
-          raghu.moveTo(p.snatchPoint, { speed: 1.3, clip: 'walk', face: p.autoStand }),
+          raghu.moveTo(p.snatchPoint, { speed: 1.3, clip: 'walk' }),
         );
+        await raghu.face(p.autoStand);
 
         await ctx.say('raghu', 'Naya shehar, nayi shuruwaat... Patna, ab Raghu aa gaya!', { voice: 'ch1_s5_raghu_03' });
 
         // Irony beat: pickpocket darts in, snatches the goggles, and bolts
-        await pp.moveTo(offsetFrom(p.snatchPoint, 0.2, 0, 0.75), { speed: 4.4, clip: 'run', face: raghu });
-        await pp.play('interact', { loop: false, hold: 0.25, then: 'sprint' });
+        // Approach from Raghu's open side, clear of the suitcase. Keep the same
+        // pair of glasses visible until the hand reaches the frame.
+        await ctx.parallel(
+          ctx.shot({
+            pose: [offsetFrom(raghu, -2.05, 1.48, 1.48)],
+            look: raghu, aim: [.13, 1.36, .21],
+            lens: 38, duration: 1.05, blend: .25,
+          }),
+          pp.moveTo(offsetFrom(raghu, .30, 0, .40), { speed: 4.4, clip: 'run', face: raghu }),
+        );
+        const glasses = raghu.props.get('goggles');
+        pp.play('interact', { loop: false, fade: .12 });
+        for (const weight of [.28, .68, 1]) {
+          pp.body.reach?.('Right', glasses, weight);
+          await ctx.wait(weight === 1 ? .2 : .1);
+        }
+        pp.body.reach?.('Right', null);
         raghu.detach('goggles');
-        pp.attach('goggles', 'RightHand', { mount: 'hand' });
+        pp.attach(glasses, 'RightHand', { mount: 'hand' });
         ctx.cue('snatch', { gain: 0.95 });
         ctx.cue('stinger', { gain: 0.85, at: 0.05 });
         ctx.cue('runSteps', { gain: 0.8, at: 0.1 });
@@ -456,7 +474,10 @@ export default {
         raghu.face(p.autoStand).catch(handleSceneCancellation);
         raghu.lookAt(null);
         ctx.actors?.get?.('teen')?.hide?.();
-        ctx.actors?.get?.('pickpocket')?.hide?.();
+        const thief = ctx.actors?.get?.('pickpocket');
+        thief?.body.reach?.('Right', null);
+        thief?.detach('prop:goggles')?.userData.dispose?.();
+        thief?.hide();
         ctx.actors?.get?.('hawker')?.hide?.();
       },
     },

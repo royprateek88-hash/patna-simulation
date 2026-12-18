@@ -9,7 +9,7 @@
 //   snatchPoint    : Forecourt plaza step-out (goggle snatch beat)            (-1835.0, -296.0)
 //   autoStand      : Patna Junction prepaid auto bay on forecourt             (-1837.3, -315.9)
 //   autoRoute      : Real streets Junction -> Fraser Rd -> Bailey Rd -> Boring Canal -> Ashok Rajpath -> Ganga Path -> Digha
-//   village        : Isolated flat far-bank flashback site                    (5150.0, -5500.0)
+//   village        : Isolated flat far-bank flashback site                    (5120.0, -5450.0)
 //   mamaHouse      : Quiet Digha residential plot off local lane              (3358.4, -4693.4)
 //   bulletRoute    : Real streets Digha house -> Ganga Path -> Marine Drive   (~1.1 km)
 //   chaiStall      : Marine Drive Digha promenade (s ~ 750)                   (3595.1, -4794.1)
@@ -166,7 +166,8 @@ export function storyPlaces(world) {
   ];
 
   // Isolated flat far-bank site across the Ganga for the village flashback
-  const village = pt(5150, -5500, 0.35, gY);
+  // Keep the cart and entire field walk clear of the streamed Mohalla lanes.
+  const village = pt(5120, -5450, 0.35, gY);
 
   // Quiet Digha residential plot off a real lane (verified free of OSM/infill buildings)
   const hx = 3358.37, hz = -4693.36, hyaw = 1.0319;

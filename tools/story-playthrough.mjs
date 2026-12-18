@@ -9,6 +9,7 @@ const out = process.argv[2] || '/tmp/patna-story';
 mkdirSync(out, { recursive: true });
 const check = process.argv.includes('--timing') ? 'timing' : process.argv.includes('--visual') ? 'visual' : null;
 const { browser, context } = await launch(check ? { width: 1280, height: 720 } : { width: 1100, height: 640 });
+const review = process.argv.includes('--review');
 // Optional checkpoint fixture for reproducing the drive independently.
 const resume = process.argv.includes('--resume-bike');
 if (resume) {
@@ -119,10 +120,11 @@ try {
       );
       if (!check)
         await page.screenshot({
-          path: out + '/' + Math.round(elapsed) + '-' + frame.state.split('/')[0] + '.jpg',
+          path: out + '/' + (review ? elapsed.toFixed(2) : Math.round(elapsed)) + '-' + frame.state.split('/')[0] + '.jpg',
+          timeout: 60000,
         });
       seen.add(frame.state);
-      next = elapsed + (frame.state.includes('playable') ? 4 : 3);
+      next = elapsed + (frame.state.includes('playable') ? 4 : review ? .75 : 3);
       before = frame.state;
     }
     if (frame.chapter === 1) break;
