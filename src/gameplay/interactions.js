@@ -37,6 +37,7 @@ const leanAxis = new THREE.Vector3(), leanQ = new THREE.Quaternion(), leanParent
 const cabinKeys = [0,1,2,3,4].map(()=>new THREE.Vector3()), footKey = new THREE.Vector3();
 const cabinWorld = new THREE.Vector3(), cabinTo = new THREE.Vector3(), cabinFoot = new THREE.Vector3(), cabinPlant = new THREE.Vector3(), cabinPlant2 = new THREE.Vector3();
 
+const gripDirection = new THREE.Vector3(), gripSpan = new THREE.Vector3();
 export class VehicleInteractions {
   constructor(services) {
     Object.assign(this, services);
@@ -436,7 +437,7 @@ export class VehicleInteractions {
     const breath = Math.sin(this.driverClock * 2.9) * .012;
     // The handlebar is attached to the frame mesh. Carry the rider
     // through the same bank and pitch before solving both arms.
-    if (bike || v.rigid) v.body.getWorldQuaternion(w.group.quaternion);
+    v.body.getWorldQuaternion(w.group.quaternion);
     if (bike) {
       // Ease the left boot down at a stop. Keep the other foot over the brake.
       const planted = 1 - THREE.MathUtils.smoothstep(Math.abs(v.speed), .18, 1.35);
@@ -446,10 +447,10 @@ export class VehicleInteractions {
     }
     const pitch = bike
       ? (v.bikeFit?.pitch ?? .14) + v.tuck * (1 - smoothstep(Math.abs(steering), .28, .62))
-      : clamp((v.accelLong || 0) * .016, -.14, .12);
-    av.seatPose(bike ? 'bike' : 'car', 1, hip, pitch + breath, bike ? 0 : v.body.rotation.z * .72, this.seatLook);
+      : (v.fit?.pitch || 0) + clamp(-(v.accelLong || 0) * .008, -.035, .075);
+    av.seatPose(bike ? 'bike' : 'car', 1, hip, pitch + breath, bike ? 0 : -v.body.rotation.z * .28, this.seatLook);
     av.seatedGaze(this.driverClock, steering);
-    if (v.bars) {
+    if (v.bars || v.handlebar) {
       // Rotate the shoulder line into a tight turn so the outside arm
       // can still reach the grip at full steering lock.
       av.riderTurn(steering, v.body.rotation.z, v.tuck);
@@ -472,6 +473,26 @@ export class VehicleInteractions {
     const bike = v.type === 'bike', wheel = v.steerWheel;
     if (bike && v.bikeFit) return av.bikeContacts(v, influence);
     for (const [name, side] of [['Left',1],['Right',-1]]) {
+      if (!bike && v.fit && !releasing && influence > 0) {
+        const fit = v.fit, bars = !!v.handlebar;
+        const frame = wheel || v.handlebar || v.body;
+        // Slide palms around the rim instead of crossing wrists at full lock.
+        const turn = bars ? 0 : clamp(-v.steerAngle * 14, -.72, .72);
+        const angle = turn - (wheel?.rotation.z || 0);
+        const radius = wheel ? wheel.userData.rimRadius - .016 : fit.span;
+        grip.set(side * radius * Math.cos(angle), side * radius * Math.sin(angle), 0);
+        if (frame === v.body) grip.add(localSeat.set(fit.x, fit.controlY, fit.controlZ));
+        frame.localToWorld(grip);
+        gripDirection.set(0,bars ? -.36 : .12,1).transformDirection(frame.matrixWorld);
+        if (bars) gripSpan.set(side,0,0);
+        else gripSpan.set(Math.sin(angle),-Math.cos(angle),0);
+        gripSpan.transformDirection(frame.matrixWorld);
+        av.gripControl(name, grip, gripDirection, gripSpan, influence);
+        foot.set(fit.x + side * (bars ? .19 : .115), fit.floor + .085*av.root.scale.x, fit.ankleZ);
+        v.body.localToWorld(foot);
+        av.footTo(side > 0 ? 0 : 1, foot, influence);
+        continue;
+      }
       if (!bike && wheel) {
         const r = wheel.userData.rimRadius * .93;
         // Riders regrip as the rim passes the bottom of the wheel.

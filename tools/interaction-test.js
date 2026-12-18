@@ -9,7 +9,7 @@ const breathe = () => new Promise(resolve=>setTimeout(resolve,0));
 
 async function fixture(name) {
   const vehicles = { splendor:'SplendorPlus', pulsar:'Pulsar150', ybr:'YBR125', classic:'Classic350',
-    bike: 'Motorbike_03', scooter: 'Motorbike_02', swift: 'Swift', fortuner: 'Fortuner', rickshaw: 'Erick',
+    bike: 'Motorbike_03', scooter: 'Motorbike_02', swift: 'Swift', fortuner: 'Fortuner', rickshaw: 'Erick', auto: 'Auto',
     sealed: 'Hatchback_02', baleno: 'Baleno', bolero: 'Bolero', 'scorpio-glass': 'Scorpio' };
   const vehicle = vehicles[name] || 'ScorpioS11';
   const real = name.startsWith('simulation-') && name !== 'simulation-police';

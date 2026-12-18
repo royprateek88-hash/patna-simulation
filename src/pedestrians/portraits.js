@@ -158,6 +158,6 @@ export function animatePortrait(avatar) {
   if (!mesh) return;
   avatar.gaze = new THREE.Vector3();
   avatar.eyeMaterial = mesh.material = mesh.material.clone();
-  if (avatar.tpl.story) avatar.acting = new THREE.Vector4(0,0,0,0);
+  avatar.acting = new THREE.Vector4(0,0,0,0);
   bind(mesh.material,avatar.tpl.portrait,avatar.gaze,avatar.acting);
 }

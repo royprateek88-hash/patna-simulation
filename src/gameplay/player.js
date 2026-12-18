@@ -1,3 +1,4 @@
+import { driverFits } from '../vehicles/driver-fit.js';
 import { rickshawRim } from '../vehicles/local-trim.js';
 import { assignPlates, issuePlate } from '../vehicles/registration.js';
 import { bikes } from '../vehicles/bike-specs.js';
@@ -264,6 +265,20 @@ export class PlayerVehicle {
     }
     if (this.shellDoors) src.updateMatrixWorld(true);
     this.steerWheel = steeringPivot(src);
+    if (this.steerWheel && (variant === 'Thar' || variant === 'Roxx')) {
+      const rise = driverFits[variant].controlY - this.steerWheel.position.y;
+      this.steerWheel.position.y += rise;
+      src.traverse(o => { if (/^int_column/.test(o.name)) o.position.y += rise; });
+    }
+    if (type === 'auto' && driverFits[variant]) {
+      const bar = this.handlebar = new THREE.Group();
+      const fit = driverFits[variant];
+      bar.position.set(0, fit.controlY, fit.controlZ);
+      src.add(bar);
+      const parts = [];
+      src.traverse(o => { if (o.isMesh && /^(handle|grip)/.test(o.name)) parts.push(o); });
+      for (const part of parts) bar.attach(part);
+    }
     this.doors = new Map();
     if (this.hasCabinDoors) for (const [side, name] of [[-1,'driver'],[1,'passenger']]) {
       const prefix = variant === SCORPIO_S11 ? 's11_' : 'front_';
@@ -291,13 +306,14 @@ export class PlayerVehicle {
       this.contact.position.y = .046;
       this.group.add(this.contact);
     }
+    this.fit = driverFits[variant];
     this.driver = new THREE.Group();
     if (!this.trafficOnly && type !== 'bike') {
       const seat = occupants(variant, type, vd, 7, true)[0];
       if (seat) {
         this.driver.position.set(seat.x, seat.y, seat.z);
         this.driver.scale.setScalar(seat.scale);
-        for (const mesh of seatedPerson(HERO.name, 'drive')) this.driver.add(mesh.clone());
+        for (const mesh of seatedPerson(HERO.name, this.fit ? variant : 'drive')) this.driver.add(mesh.clone());
       }
     }
     if (type === 'bike') {
@@ -597,7 +613,9 @@ export class PlayerVehicle {
     for (const wheel of this.wheels) {
       const { x, y, z } = wheel.base;
       const forward = z * c + y * s;
-      const road = world.driveSurfaceAt(this.x + cos * x + sin * forward, this.z - sin * x + cos * forward, this.y);
+      const sample = world.driveSurfaceAt(this.x + cos * x + sin * forward, this.z - sin * x + cos * forward, this.y);
+      // Reject samples from a different flyover deck, keeping this axle on the fitted grade.
+      const road = Math.abs(sample - this.y) < .3 + Math.abs(z)*.28 ? sample : this.y - z*s;
       const tyre = this.y + this.lift + y * c - z * s - wheel.r;
       wheel.roadOffset = THREE.MathUtils.clamp((road + .003 - tyre) / c, -.17, .17);
     }
@@ -742,9 +760,16 @@ export class PlayerVehicle {
       this.chassis.position.set(0, this.lift, 0);
       this.chassis.rotation.set(this.slope || 0, 0, 0);
       if (this.contact) this.contact.rotation.x = this.chassis.rotation.x;
-      this.body.rotation.set(cl(this.pitch, this.v2 ? .085 : .035), 0, this.type === 'bike' ? this.lean : cl(this.roll, this.v2 ? .15 : .055));
+      // Limit combined corner travel on the long bus overhang. Rigid cars
+      // use the actual chassis contacts above, including during a rollover.
+      const pitch = cl(this.pitch, this.v2 ? .085 : .035);
+      const roll = cl(this.roll, this.v2 ? .15 : .055);
+      const travel = Math.abs(pitch) * this.dims.L / 2 + Math.abs(roll) * this.dims.W / 2;
+      const scale = this.type === 'bus' && travel > .16 ? .16 / travel : 1;
+      this.body.rotation.set(pitch * scale, 0, this.type === 'bike' ? this.lean : roll * scale);
     }
     // about 14:1 steering ratio; the pivot z axis points away from the driver, so a left turn is a negative (anticlockwise) angle
+    if (this.handlebar) this.handlebar.rotation.y = this.steerAngle;
     if (this.bars) this.bars.rotation.y = this.steerAngle;
     if (this.steerWheel) this.steerWheel.rotation.z = THREE.MathUtils.clamp(-this.steerAngle * 14, -8.8, 8.8);
     this.interior?.update(this.speed, night);
@@ -766,12 +791,13 @@ export class PlayerVehicle {
       }
       if (this.bars && w.front) {
         w.pivot.position.copy(w.base).sub(this.bars.position);
+        w.pivot.position.y += w.roadOffset || 0;
         w.pivot.rotation.set(0, 0, 0);
       } else if (this.type === 'bike') {
         // the frame leans about the contact line, so each wheel centre swings with it; leaning a
         // wheel about its own hub left it standing while the frame slid sideways off it
         const c = Math.cos(this.lean), sn = Math.sin(this.lean), b = w.base;
-        w.pivot.position.set(b.x * c - b.y * sn, b.x * sn + b.y * c, b.z);
+        w.pivot.position.set(b.x * c - b.y * sn, b.x * sn + b.y * c + (w.roadOffset || 0), b.z);
         w.pivot.rotation.z = this.lean;
       }
     }

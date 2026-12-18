@@ -1,3 +1,4 @@
+import { patnaAuto } from '../vehicles/patna-auto.js';
 import { localTrim } from '../vehicles/local-trim.js';
 import { trafficCabin } from '../vehicles/car-interior.js';
 import { shellDoorProfile } from '../vehicles/shell-doors.js';
@@ -464,7 +465,52 @@ const S11_DOOR_GLASS = S11_GLASS.clone();
 S11_DOOR_GLASS.side = THREE.DoubleSide;
 S11_DOOR_GLASS.onBeforeCompile = glassPatch;
 S11_DOOR_GLASS.customProgramCacheKey = S11_GLASS.customProgramCacheKey;
+// Some exports leave tread blocks in the body's rubber mesh along with
+// the spare. Split by hub in model space before either LOD builds its batches.
+function separateTread(root) {
+  root.updateMatrixWorld(true);
+  const hubs = new Map(), rubber = [];
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const key = vehiclePartName(o,root);
+    if (/^wheel\d+$/.test(key)) {
+      if (!hubs.has(key)) hubs.set(key,new THREE.Box3());
+      hubs.get(key).expandByObject(o,true);
+    } else if (/^(aiStandardSurface38SG|2020_Toyota_Fortuner_Legender_lambert9SG|Tire)$/.test(o.material.name)) rubber.push(o);
+  });
+  const wheels = [...hubs].map(([key,box]) => ({
+    key, center:box.getCenter(new THREE.Vector3()),
+    radius:(box.max.y-box.min.y)*.55, width:(box.max.x-box.min.x)*.5+.055,
+  }));
+  const p = new THREE.Vector3(), avg = new THREE.Vector3();
+  for (const mesh of rubber) {
+    const g = mesh.geometry, pos = g.attributes.position, index = g.index?.array;
+    const groups = new Map();
+    for (let i=0; i<(index?.length ?? pos.count); i+=3) {
+      const a=index?.[i] ?? i, b=index?.[i+1] ?? i+1, c=index?.[i+2] ?? i+2;
+      avg.fromBufferAttribute(pos,a).add(p.fromBufferAttribute(pos,b)).add(p.fromBufferAttribute(pos,c))
+        .multiplyScalar(1/3).applyMatrix4(mesh.matrixWorld);
+      const wheel = wheels.find(({center,width,radius}) => Math.abs(avg.x-center.x)<width &&
+        Math.hypot(avg.y-center.y,avg.z-center.z)<radius);
+      const key = wheel?.key || 'body';
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(a,b,c);
+    }
+    if (groups.size === 1 && groups.has('body')) continue;
+    const part = g.clone();
+    for (const [key,indices] of groups) {
+      part.setIndex(indices);
+      const copy = mesh.clone(false);
+      copy.name = key+'_rubber';
+      copy.geometry = part.toNonIndexed();
+      mesh.parent.add(copy);
+    }
+    mesh.removeFromParent();
+  }
+}
 function polishCar(node, hi = false) {
+  if (/^veh_(Thar|Roxx)$/.test(node.name) || (!hi && /^veh_(Fortuner|Truck)$/.test(node.name))) separateTread(node);
+  if (node.name === 'veh_Auto') patnaAuto(node);
   const noPaint = /veh_(Auto|Erick|Truck|Bus)/.test(node.name);   // these keep their own livery
   // Known paint slots in the authored GLBs. Avoid scanning every triangle when a car streams in.
   const bodyPaint = /^(primary(?:\.\d+)?|carpaint|body_paint)$/i;

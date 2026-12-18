@@ -806,7 +806,7 @@ function poseOccupant(v, dt) {
   const job = v.interaction;
   const opening = job?.phase === 'open' ? .17 * THREE.MathUtils.smoothstep(job.elapsed,0,.22)
     : job?.phase === 'vacate' ? .17 * (1-THREE.MathUtils.smoothstep(job.elapsed,0,.48)) : 0;
-  a.seatPose(v.type === 'bike' ? 'bike' : 'car',1,seatedHip,-opening,opening,-opening * 2);
+  a.seatPose(v.type === 'bike' ? 'bike' : 'car',1,seatedHip,(v.fit?.pitch || 0)-opening,opening,-opening * 2);
   a.seatedGaze(a.gt,-opening*2);
   for (const seat of v.passengers || []) {
     const passenger = seat.occupant;

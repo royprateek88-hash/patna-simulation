@@ -113,6 +113,35 @@ function shareSkeleton(meshes) {
   }
 }
 
+const _pA = new THREE.Vector3(), _pB = new THREE.Vector3(), _pC = new THREE.Vector3(), _pD = new THREE.Vector3();
+function orientHand(hand, mid, index, pinky, wantDir, wantSpan, influence) {
+  if (!hand || !mid || influence <= 0.01) return;
+  hand.updateMatrixWorld(true);
+  hand.getWorldPosition(_pA);
+  mid.getWorldPosition(_pB).sub(_pA).normalize();
+  if (_pB.lengthSq() < 0.1) return;
+  q.setFromUnitVectors(_pB, wantDir);
+  hand.getWorldQuaternion(pq);
+  dev.copy(pq).premultiply(q);
+  hand.parent.getWorldQuaternion(q2);
+  hand.quaternion.slerp(q2.invert().multiply(dev), influence);
+  if (index && pinky && wantSpan) {
+    hand.updateMatrixWorld(true);
+    index.getWorldPosition(_pC);
+    pinky.getWorldPosition(_pD).sub(_pC);
+    _pD.addScaledVector(wantDir, -_pD.dot(wantDir));
+    _pB.copy(wantSpan).addScaledVector(wantDir, -wantSpan.dot(wantDir));
+    if (_pD.lengthSq() > 1e-6 && _pB.lengthSq() > 1e-6) {
+      _pD.normalize(); _pB.normalize();
+      q.setFromUnitVectors(_pD, _pB);
+      hand.getWorldQuaternion(pq);
+      hand.parent.getWorldQuaternion(q2);
+      hand.quaternion.slerp(q2.invert().multiply(q.multiply(pq)), influence);
+    }
+  }
+  hand.updateMatrixWorld(true);
+}
+
 // One animated person (a clone of a template) with idle / walk / run actions.
 export class Avatar {
   constructor(tpl) {
@@ -184,6 +213,19 @@ export class Avatar {
     q.setFromAxisAngle(pole, correction).multiply(pq);
     head.parent.getWorldQuaternion(pq);
     head.quaternion.copy(pq.invert().multiply(q));
+  }
+
+  gripControl(side, point, direction, span, weight) {
+    const b = this.bones, hand = b[side+'Hand'], mid = b[side+'HandMiddle1'];
+    if (!hand || weight <= 0) return;
+    hand.getWorldPosition(current);
+    const length = mid ? mid.getWorldPosition(palm).distanceTo(current)*.8 : .055;
+    wristGoal.copy(point).addScaledVector(direction,-length);
+    this.handTo(side,wristGoal,weight);
+    orientHand(hand,mid,b[side+'HandIndex1'],b[side+'HandPinky1'],direction,span,weight);
+    for (const digit of ['Index','Middle','Ring','Pinky']) {
+      for (let i=1; i<=3; i++) b[side+'Hand'+digit+i]?.rotateX(weight * (i === 2 ? .86 : .48));
+    }
   }
 
   handTo(side, point, influence = 1) {
@@ -788,6 +830,7 @@ export class Avatar {
     }
     if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(dt);
+
     if (this.clipPose) for (const [bone, pose] of this.clipPose) pose.copy(bone.quaternion);
     poseFace(this, motion, speed, act);
     if (motion.steady) this.steady(motion.steady * THREE.MathUtils.smoothstep(speed, 0.1, 0.7) * (1 - THREE.MathUtils.smoothstep(speed, 1.9, 2.5)) * (1 - this.fw), dt);
@@ -825,6 +868,13 @@ export class Avatar {
       const idle = speed < .25 && motion.standing && !fighting && !this.pt && act==='idle' && !this.tpl.checkpoint;
       const glance = idle ? .16*Math.sin(t*1.13)*THREE.MathUtils.smoothstep(Math.sin(t*.83),.1,.92) : 0;
       lookAtTraffic(this, head+glance, dt, phase);
+      // Use the mapped portrait shader, leaving authored dialogue in control.
+      if (this.acting && !this.tpl.story) {
+        const friendly = act === 'wave' || act === 'greet' || act === 'cheer' || act === 'agree';
+        this.acting.y = THREE.MathUtils.damp(this.acting.y, friendly ? .95 : act === 'talk' ? .42 : 0, 5, dt);
+        this.acting.z = THREE.MathUtils.damp(this.acting.z, flinch > 0 ? -.8 : friendly ? .7 : -this.gaze.y*6, 8, dt);
+        this.gaze.z = Math.max(officerBlink(t), Math.min(1, flinch*.8), this.acting.y*.09);
+      }
     }
     else this.hy = THREE.MathUtils.lerp(this.hy || 0, head, 1 - Math.exp(-dt * 4));
     const follow = this.shoulderYaw && motion.standing && !fighting && !this.pt ? this.shoulderYaw * (1-THREE.MathUtils.smoothstep(speed,.1,.65)) : 0;

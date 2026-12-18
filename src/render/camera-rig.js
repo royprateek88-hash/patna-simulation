@@ -186,7 +186,11 @@ export function createCameraRig({
     if (first) {
       // The Thar and Roxx have a modelled cabin: sit the eye at the driver's seat behind the wheel.
       const cabin = mode === 'car' && (car.variant === 'Thar' || car.variant === 'Roxx');
-      const eye = mode === 'car' && car.interior && (car.interior.eye ?? FORTUNER_CABIN.eye);
+      const eye = mode === 'car' && (car.interior ? (car.interior.eye ?? FORTUNER_CABIN.eye) :
+        car.fit && car.type !== 'bike' && car.driver && {
+          side: car.driver.position.x, ahead: car.driver.position.z + .09,
+          height: car.driver.position.y + .66 * car.driver.scale.x + car.lift,
+        });
       const heading = tgt.yaw,
         ahead = eye
           ? eye.ahead

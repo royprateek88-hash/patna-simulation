@@ -168,14 +168,27 @@ export class Traffic {
       const far = this.batch(scene, vd, list.length, false);
       for (const v of list) v.renderFar = far;
     }
+    // Keep the even passenger indices stable for boarding. Cache each fitted
+    // driver once per model and identity, not once per traffic vehicle.
     const seatCounts = A.people.flatMap(() => [MAX_FARES, 0]);
+    const driverBatches = new Map(), drivers = [];
     for (const v of this.vehicles) for (const seat of v.seats) {
-      seat.batch = seat.who * 2 + Number(seat.driver);
+      seat.batch = seat.who * 2;
+      if (seat.driver) {
+        const key = v.variant + '/' + seat.who;
+        if (!driverBatches.has(key)) {
+          const id = seatCounts.length;
+          driverBatches.set(key, id);
+          drivers[id] = { who: seat.who, variant: v.variant };
+          seatCounts.push(0);
+        }
+        seat.batch = driverBatches.get(key);
+      }
       seatCounts[seat.batch]++;
     }
     this.occupantGroups = seatCounts.map((n, id) => n ? {
       n: 0,
-      meshes: seatedPerson(Math.floor(id / 2), id % 2 ? 'drive' : 'sitC').map((person) => {
+      meshes: seatedPerson(drivers[id]?.who ?? Math.floor(id / 2), drivers[id]?.variant ?? 'sitC').map((person) => {
         const mesh = new THREE.InstancedMesh(person.geometry, person.material, n);
         mesh.frustumCulled = false; mesh.count = 0; mesh.matrixAutoUpdate = false;
         mesh.userData.noReflect = true;
