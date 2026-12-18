@@ -242,7 +242,7 @@ export class PlayerVehicle {
         }
       }
       const r = (bb.max.y - bb.min.y) / 2;
-      if (!this.trafficOnly && (variant === 'Auto' || variant === 'Erick')) spin.add(rickshawRim(variant));
+      if (!this.trafficOnly && variant === 'Erick') spin.add(rickshawRim(variant));
       if (detailedExterior) spin.add(detailTrafficTyre(r, bb.max.x - bb.min.x));
       return { pivot, mesh: spin, contactY, front: w.front, r, base: pivot.position.clone() };
     });
