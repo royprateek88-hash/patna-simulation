@@ -359,6 +359,18 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
 #modes button:hover,#modes:not(:has(button:hover)) button:focus{background:var(--acc);color:#10161c;border-color:#fff}
 #modes button:focus-visible{outline:2px solid white;outline-offset:2px}
 @media(max-height:430px){#modes button{padding-block:8px}}
+#watchFilm,#closeFilm{display:inline-flex;align-items:center;gap:10px;position:absolute;right:calc(var(--safe-right) + 4%);top:calc(var(--safe-top) + 4%);padding:12px 16px;border:1px solid #ffffff70;border-radius:3px;background:#081116dc;color:#fff;cursor:pointer;font:700 14px/1.3 var(--body)}
+#watchFilm svg{color:var(--acc)}
+#watchFilm small{font:500 12px var(--body);opacity:.8}
+#watchFilm:hover,#closeFilm:hover{background:#193238}
+#watchFilm:focus-visible,#closeFilm:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+#start:has(#modes[hidden]) #watchFilm{display:none}
+#filmPlayer{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;background:#000;color:white}
+#filmPlayer::backdrop{background:#000}
+#filmPlayer video{display:block;width:100%;height:100%;object-fit:contain}
+#filmPlayer p{position:absolute;top:45%;left:5%;width:90%;text-align:center}
+#filmPlayer a{color:var(--acc)}
+@media(max-height:430px){#watchFilm,#closeFilm{top:calc(var(--safe-top) + 8px);padding:9px 12px}}
 </style>
 <link rel="stylesheet" href="./src/ui/career.css">
 <link rel="stylesheet" href="./src/ui/loading.css">
@@ -410,7 +422,16 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
     <div id="loadTip">Drive along the Ganga or explore Patna on foot.</div>
   </div>
 </div>
+<dialog id="filmPlayer" aria-label="Riverlight — Patna Simulation cinematic">
+  <video controls playsinline preload="none" aria-label="Riverlight"></video>
+  <p role="status" hidden>Playback unavailable. <a href="./assets/intro/riverlight.mp4" target="_blank" rel="noopener">Open video</a></p>
+  <button type="button" id="closeFilm" autofocus>Close <span aria-hidden="true">×</span></button>
+</dialog>
 <div id="start">
+  <button type="button" id="watchFilm" aria-haspopup="dialog" aria-controls="filmPlayer">
+    <svg width="13" height="15" viewBox="0 0 13 15" fill="currentColor" aria-hidden="true"><path d="M1 1L12 7.5 1 14Z"/></svg>
+    Watch Cinematic <small>0:47</small>
+  </button>
   <h1>Patna <span>Simulation</span></h1>
   <div class="menu">
     <div id="modes" hidden>
@@ -446,6 +467,7 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
   </div>
 </div>
 <noscript><div style="position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#05070b;color:#cfd6df;font:15px system-ui;padding:24px;text-align:center">Patna Simulation needs JavaScript and WebGL 2 to run.</div></noscript>
+<script type="module" src="./src/ui/riverlight.js"></script>
 <script type="module" src="./src/main.js?v=story-2"></script>
 </body>
 </html>
