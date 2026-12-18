@@ -40,7 +40,7 @@ export function holdProp(body, prop) {
     const key = side + 'Hand',
       hand = b[key];
     const up = side === 'Left';
-    wrist.copy(point).addScaledVector(forward.normalize(), up ? -0.073 : -0.112);
+    wrist.copy(point).addScaledVector(forward.normalize(), up ? -0.073 : phone ? -0.066 : -0.112);
     pole.set(up ? 0.66 : -0.72, -1, -0.16).transformDirection(root.matrixWorld);
     reach(b[side + 'Arm'], b[side + 'ForeArm'], hand, root.localToWorld(wrist), pole, 1);
     hand.getWorldPosition(wrist);
@@ -71,7 +71,7 @@ export function holdProp(body, prop) {
       root.worldToLocal(b.Head.getWorldPosition(lip));
       if (phone) {
         prop.rotation.set(0.49, 0.12 + Math.PI, 0.04);
-        goal.set(-0.19, lip.y - 0.52, 0.35).lerp(wrist.set(-0.073, lip.y - 0.196, 0.405), k);
+        goal.set(-0.15, lip.y - 0.36, 0.29).lerp(wrist.set(-0.073, lip.y - 0.196, 0.405), k);
       } else {
         prop.rotation.set(-0.64 * tilt, 0, 0.05 * k);
         lip.y -= 0.062 - 0.024 * tilt;
@@ -81,29 +81,47 @@ export function holdProp(body, prop) {
         goal.z += 0.1 * Math.sin(Math.PI * k);
       }
       prop.position.copy(goal);
-      goal.x -= phone ? 0.035 : 0.04;
-      goal.z += phone ? 0.008 : 0;
+      if (phone) {
+        // The chassis is 72 x 155 x 8.5 mm. Support its back with the four
+        // fingers and bring only the thumb around the near edge to the glass.
+        const local = (x, y, z) => wrist.set(x, y, z).applyQuaternion(prop.quaternion).add(prop.position);
+        goal.copy(local(0.031, -0.013, -0.031));
+        hand(
+          'Right',
+          goal,
+          forward.set(-0.88, 0.38, 0).applyQuaternion(prop.quaternion),
+          across.set(0.38, 0.88, 0).applyQuaternion(prop.quaternion)
+        );
+        for (const name of ['Index', 'Middle', 'Ring', 'Pinky']) {
+          for (let i = 1; i <= 3; i++) b['RightHand' + name + i].quaternion.identity();
+        }
+        local(0.043, -0.01, 0.019);
+        pole.set(1, 0, 0.3).applyQuaternion(prop.quaternion).transformDirection(root.matrixWorld);
+        reach(b.RightHandThumb1, b.RightHandThumb2, b.RightHandThumb3, root.localToWorld(wrist), pole, 1);
+        b.RightHandThumb3.quaternion.identity();
+        return;
+      }
+      goal.x -= 0.04;
       forward.set(0.74, 0.21 + 0.38 * k, 0.55 - 0.91 * k);
-      if (phone) forward.set(0.55, 0.5, 0.55 - 0.38 * k);
       hand('Right', goal, forward, across.set(0, 0.82, -0.56));
-      const radius = phone ? 0.009 : 0.031;
+      const radius = 0.031;
       for (const f of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) {
         const key = 'RightHand' + f;
         if (!b[key + '3']) continue;
         const thumb = f === 'Thumb';
         wrist.set(
-          phone ? 0.012 : 0.003,
+          0.003,
           thumb ? 0.004 : f === 'Index' ? 0.018 : f === 'Middle' ? 0.003 : f === 'Ring' ? -0.01 : -0.023,
           thumb ? -radius : radius
         );
-        if (phone) wrist.z *= -1;
+
         wrist.applyQuaternion(prop.quaternion);
         wrist.add(prop.position);
         pole.set(-1, 0.1, thumb ? -1 : 1).transformDirection(root.matrixWorld);
         reach(b[key + '1'], b[key + '2'], b[key + '3'], root.localToWorld(wrist), pole, 0.93);
       }
     };
-  return function eat() {
+  return function feed() {
     const t = body.time - start;
     const pick = step(t, 0.45, 1.32),
       lift = step(t, 1.43, 2.45),
@@ -111,31 +129,49 @@ export function holdProp(body, prop) {
     const biteTime = step(t, 2.36, 2.55);
     const gaze = step(t, 0.12, 0.88) - step(t, 1.75, 2.34);
     const chew = (step(t, 2.5, 2.74) - step(t, 3.42, 3.88)) * Math.sin(t * 15);
-    body.bite = 0.95 * (step(t, 2.13, 2.42) - step(t, 2.56, 2.73)) + 0.22 * Math.abs(chew);
-    b.Neck.rotateX(0.18 * gaze + 0.07 * lift * (1 - lower) + 0.017 * chew);
-    b.Head.rotateX(0.15 * gaze + 0.025 * chew);
+    const recipient = body.recipient;
+    if (!recipient?.bones?.Head) return;
+    recipient.leanIn = step(t, 1.38, 2.35) - step(t, 2.7, 3.74);
+    recipient.bite = 0.95 * (step(t, 2.13, 2.42) - step(t, 2.56, 2.73)) + 0.22 * Math.abs(chew);
+    b.Neck.rotateX(0.192 * gaze + 0.07 * lift * (1 - lower));
+    b.Head.rotateX(0.15 * gaze);
     root.updateWorldMatrix(true, true);
-    const bowl = prop.position.set(0.093, 1.18 + 0.011 * Math.sin(2 * t) + 0.026 * gaze, 0.34);
+    const bowl = prop.position.set(0.176, 1.115 + 0.011 * Math.sin(2 * t) + 0.026 * gaze, 0.27);
     hand(
       'Left',
-      goal.copy(bowl).addScaledVector(y.set(0, 1, 0), -0.035),
-      forward.set(-0.49, 0.08, 1),
+      goal.copy(bowl).addScaledVector(y.set(0, 1, 0), -0.044),
+      forward.set(-0.49, -0.07, 1),
       across.set(1, 0, 0.49)
     );
-    b.Head.getWorldPosition(lip);
+    // Straighten the supporting fingers instead of inheriting a closed idle fist.
+    for (const finger of ['Index', 'Middle', 'Ring', 'Pinky']) {
+      const key = 'LeftHand' + finger;
+      for (let i = 1; i <= 3; i++) b[key + i].quaternion.identity();
+    }
+    for (let i = 1; i <= 3; i++) b['LeftHandThumb' + i].quaternion.identity();
+    // Track the receiving actor, including her lean, instead of Raghu's mouth.
+    recipient.bones.Head.getWorldPosition(lip);
+    lip.addScaledVector(
+      dir.set(0, 0, 1).transformDirection(recipient.group.matrixWorld),
+      0.142 - 0.023 * biteTime
+    );
     root.worldToLocal(lip);
-    lip.y -= 0.016;
-    lip.z += 0.135 - 0.026 * biteTime;
+    lip.y -= 0.008;
+
     goal.set(-0.16, 1.07, 0.3).lerp(bowl, pick);
-    goal.y += 0.05 * pick + 0.125 * Math.sin(Math.PI * pick);
-    goal.x -= 0.048 * pick;
+    goal.y += 0.046 * pick + 0.145 * Math.sin(Math.PI * pick);
     goal.lerp(lip, lift);
     goal.x -= 0.084 * Math.sin(Math.PI * lift);
-    goal.z += 0.056 * Math.sin(Math.PI * lift);
+    goal.y += 0.046 * Math.sin(Math.PI * lift);
     goal.lerp(wrist.set(-0.18, 1.08, 0.295), lower);
-    goal.z += 0.1 * Math.sin(Math.PI * lower);
+    goal.z -= 0.07 * Math.sin(Math.PI * lower);
     const raised = lift * (1 - lower);
-    hand('Right', goal, forward.set(0.91, 0.03 + 0.57 * raised, 0.25 - 0.81 * raised), across.set(0, 0.65, -1));
+    hand(
+      'Right',
+      wrist.copy(goal).addScaledVector(y.set(0, 1, 0), 0.035 * pick * (1 - lift)),
+      forward.set(1 - 0.72 * raised, -0.07 + 0.35 * raised - 0.92 * pick * (1 - lift), 0.18 + 0.82 * raised),
+      across.set(0, 0.65, -1)
+    );
     // Close the thumb and first two fingers around the shell, then release at the lips.
     const pinch = step(t, 1.05, 1.43) - step(t, 2.55, 2.82);
     if (pinch > 0) {
@@ -143,7 +179,7 @@ export function holdProp(body, prop) {
         const key = 'RightHand' + finger;
         const side = finger === 'Thumb' ? -1 : 1;
         wrist.copy(goal);
-        wrist.y += side * 0.024;
+        wrist.y += side * 0.028;
         wrist.z += finger === 'Middle' ? 0.015 : -0.006;
         pole.set(-0.1, side, 0.1).transformDirection(root.matrixWorld);
         reach(b[key + '1'], b[key + '2'], b[key + '3'], root.localToWorld(wrist), pole, pinch);

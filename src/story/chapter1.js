@@ -219,6 +219,8 @@ export default {
         raghu.attach('paanipuriPlate', 'LeftHand');
         raghu.play('idle', { fade: 0 });
         const girl = ctx.actor('girl', s.girlThela);
+        raghu.body.recipient = girl.body;
+        raghu.lookAt(girl);
         girl.lookAt(raghu).pose('warm', .72).play('idle');
       },
       async run(ctx) {
@@ -361,6 +363,9 @@ export default {
           })(),
         );
 
+        // Lower the case onto its casters as soon as both shoes are on the platform.
+        const trolley = raghu.props.get('suitcase');
+        if (trolley) trolley.userData.lifting = false;
         // Teen steps in to steady the suitcase
         await teen.moveTo(offsetFrom(s.doorOut, 0.65, 0, .55), { speed: 1.2, face: raghu });
         await teen.play('interact', { loop: false, hold: 0.8, then: 'idle' });
@@ -371,7 +376,6 @@ export default {
         await ctx.say('raghu', 'Waah, aate hi mehmaan nawazi! Sahi hai.', { kind: 'think', voice: 'ch1_s5_raghu_01' });
         raghu.play('yes', { loop: false, fade: 0.2 });
         raghu.attach('goggles', 'Head');
-        raghu.attach('suitcase', 'RightHand', { mount: 'roll' });
         await ctx.say('raghu', 'Shukriya chhote! Chalta hoon.', { voice: 'ch1_s5_raghu_02' });
 
         raghu.lookAt(null);
@@ -610,18 +614,48 @@ export default {
 
         // Raghu pays fare & auto leaves
         await ctx.shot({
-          pose: [s.camStreet, s.camGate],
+          pose: [offsetFrom(s.gate, -.66, 1.36, .84)],
           look: raghu,
-          lens: 36,
+          aim: [0, 1.05, 0],
+          lens: 24,
           duration: 1.8,
-          blend: 0.4,
+          blend: 0,
         });
         await raghu.play('interact', { loop: false, hold: 0.6, then: 'idle' });
         const autoLeave = auto.drive([offsetFrom(s.autoDrop, 0, 0, 28)], { speed: 7, stop: false, follow: false }).catch(handleSceneCancellation);
 
         // Steps aside, lights a cigarette, takes a puff
-        await raghu.moveTo(s.cigaretteSpot, { speed: 1.25, face: s.gate });
-        raghu.detach('suitcase');
+        await ctx.parallel(
+          raghu.moveTo(s.cigaretteSpot, { speed: 1.25, face: s.gate }),
+          ctx.shot({
+            pose: [offsetFrom(s.gate, .64, 1.35, -2.48)],
+            look: [offsetFrom(s.cigaretteSpot, 0, .87, 0)],
+            lens: 23,
+            duration: 2.5,
+            blend: .4,
+          }),
+        );
+        // Leave both bags by the gate before greeting Mama.
+        ctx.scene.bags = [];
+        raghu.body.lowerBagsAt = raghu.body.time;
+        await ctx.wait(.64);
+        raghu.play('crouch', { fade: .62 });
+        await ctx.wait(.86);
+        raghu.body.lowerBagsAt = null;
+        raghu.play('idle', { fade: .52 });
+        for (const key of ['suitcase', 'duffel']) {
+          const bag = raghu.props.get(key);
+          if (!bag) continue;
+          const floor = raghu.y;
+          const world = raghu.group.parent;
+          world.attach(bag);
+          raghu.detach(key);
+          world.add(bag);
+          bag.rotation.set(0, raghu.yaw + (key === 'suitcase' ? Math.PI : 0), 0);
+          bag.position.y = floor + (key === 'suitcase' ? bag.userData.groundOffset : .32);
+          ctx.scene.bags.push(bag);
+        }
+        await ctx.wait(.5);
         const cig = raghu.attach('cigarette', 'RightHand');
         ctx.cue('lighter', { gain: 0.85 });
         await ctx.wait(0.45);
@@ -639,19 +673,19 @@ export default {
         });
         await ctx.say('raghu', 'Bas Mama, aa gaya aapka chahita bhanja.', { voice: 'ch1_s8_raghu_01' });
 
-        // Flicks the cigarette away, hums an original tune, hurries up the outside stairs
+        // Call from the courtyard. Mama answers from the ground-floor doorway.
         raghu.detach(cig);
         ctx.cue('hum', { gain: 0.78 });
         await ctx.parallel(
           ctx.shot({
-            pose: [s.camStairs, offsetFrom(s.gateInside, 1, 2.3, -1)],
+            pose: [s.camStairs],
             look: raghu,
             lens: 35,
             duration: 5.0,
             blend: 0.5,
           }),
           (async () => {
-            await raghu.moveTo([s.gate, s.gateInside, s.stairsBottom, s.stairsMid, s.stairsTop], { speed: 1.8, clip: 'walk', face: s.upperDoor });
+            await raghu.moveTo([s.gate, s.gateInside], { speed: 1.25, clip: 'walk', face: s.mamaDoor });
             await autoLeave;
             auto.pv.group.visible = false;
           })(),
@@ -662,11 +696,11 @@ export default {
         // Mama ji shouts from off-screen inside
         await ctx.say('mamaji', 'Arre kaun hai subah subah? Kaun Raja ka bhanja aa gaya ab?', { kind: 'offscreen', voice: 'ch1_s8_mama_01' });
 
-        // Mama ji walks out toward the gate while Raghu slips down & appears from the side
+        // Raghu waits just inside the gate.
         mamaji.show(true).place(s.mamaDoor);
         await ctx.parallel(
           mamaji.moveTo(s.hugSpot, { speed: 1.15, clip: 'stroll', face: s.gate }),
-          raghu.moveTo([s.stairsMid, s.stairsBottom, s.raghuSideReveal], { speed: 2.1, clip: 'walk', face: s.hugSpot }),
+          raghu.face(s.hugSpot),
           ctx.shot({
             pose: [s.camHug],
             look: mamaji,
@@ -708,12 +742,16 @@ export default {
         await ctx.say('mamaji', 'Arre Raghu?! Chhe saal baad seedha gate pe! Jeete raho beta!', { voice: 'ch1_s8_mama_02' });
 
         // Warm hug — framed tight at shoulder level
-        await raghu.moveTo(offsetFrom(s.hugSpot, 0, 0, 0.275), { speed: .8, face: mamaji });
+        // Open arms before contact, step shoulder-to-shoulder and keep faces parallel.
+        raghu.pose('hug', .52);
+        mamaji.pose('hug', .48);
+        await raghu.moveTo(offsetFrom(s.hugSpot, .17, 0, .33), { speed: .62, keepFacing: true });
+        await raghu.face(s.hugSpot.yaw + Math.PI);
         raghu.pose('hug', 1);
         await ctx.wait(.14);
         mamaji.pose('hug', 1);
         await ctx.shot({
-          pose: [offsetFrom(s.hugSpot, 2.2, 1.48, 0.28)],
+          pose: [offsetFrom(s.hugSpot, 1.98, 1.49, 1.01)],
           look: [offsetFrom(s.hugSpot, 0, 1.38, 0.2)],
           lens: 55,
           dof: 1.3,
@@ -722,7 +760,7 @@ export default {
         });
         raghu.pose('hug', 0);
         mamaji.pose('hug', 0);
-        await ctx.wait(0.35);
+        await raghu.moveTo(offsetFrom(s.hugSpot, .04, 0, .68), { speed: .7, face: mamaji, keepFacing: true, clip: 'stroll' });
 
         await ctx.say('mamaji', 'Chalo andar chalo, haath-muh dho lo. Phir subah ki chai Marine Drive pe piyenge!', { voice: 'ch1_s8_mama_03' });
         await ctx.parallel(
@@ -732,9 +770,15 @@ export default {
         await ctx.fade('black', 0.65);
       },
       end(ctx) {
+        for (const bag of ctx.scene.bags || []) {
+          bag.removeFromParent();
+          bag.userData.dispose?.();
+        }
+        ctx.scene.bags = [];
         ctx.ambience('house', false, { fade: 0.3 });
         const raghu = ctx.actor('raghu');
         const mamaji = ctx.actor('mamaji');
+        raghu.body.lowerBagsAt = null;
         mamaji.pose('lookDown', 0);
         raghu.pose('pranam', 0); raghu.pose('hug', 0);
         mamaji.pose('hug', 0);

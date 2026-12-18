@@ -245,6 +245,10 @@ class Body {
       if (w < .002 && this.targets[o] === 0) this.weights[o] = 0;
     }
     perform(this, dt);
+    if (this.leanIn) {
+      this.bones.Spine1.rotateX(.125 * this.leanIn);
+      this.bones.Head.rotateX(-.09 * this.leanIn);
+    }
     if (this.gesture > .002 || OVERLAYS.some((o) => this.weights[o] > 0) || Object.keys(this.reaches).length) this.overlay();
     this.handPose?.();
   }
@@ -275,6 +279,10 @@ class Body {
   }
   detach(object) {
     if (!this.attached.delete(object)) return;
+    if (this.held === object && this.recipient) {
+      this.recipient.bite = this.recipient.leanIn = 0;
+      this.recipient = null;
+    }
     if (this.held === object) { this.handPose = this.held = null; this.bite = 0; }
     object.removeFromParent();
   }
@@ -323,11 +331,11 @@ class Body {
       // arms ringed round someone standing ~.3 m in front: hands meet on their back (one over the shoulder,
       // one under the arm), elbows wide; chin turned past their shoulder
       const k = w.hug, y = chestY();
-      turn(b.Spine2, lat, .1 * k);
-      turn(b.Head, up, .42 * k);
-      b.Spine1.rotateZ(.21 * k);
-      arm('Left', local(.07, y + .105, .39), k, 1, .05, -.25);
-      arm('Right', local(-.09, y - .105, .39), k, -1, -.15, -.25);
+      turn(b.Spine2, lat, .055 * k);
+      turn(b.Head, up, -.52 * k);
+      b.Spine1.rotateZ(.18 * k);
+      arm('Left', local(.16, y + .135, .445), k, 1, .05, -.25);
+      arm('Right', local(-.03, y - .09, .445), k, -1, -.15, -.25);
     }
     if (w.lookDown > 0) {
       const k = w.lookDown;

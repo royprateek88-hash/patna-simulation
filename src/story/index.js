@@ -6,6 +6,7 @@
 // falls back to crowd avatars, plain DOM subtitles and silence so a missing piece never stops a chapter.
 import * as THREE from 'three';
 import { Actor, StorySkip, StoryVehicle, resolvePoint, spawnActor } from './actors.js';
+import { carryLuggage } from './luggage.js';
 import { GRADES, createDirector } from './cutscene.js';
 
 export { StorySkip, Actor, StoryVehicle, GRADES };
@@ -287,7 +288,16 @@ export function createStory(game) {
   async function playable(opts = {}, own) {
     const { mode: kind = 'foot', vehicle: ride, objective, until, marker: goal, action, as = 'raghu', at, vehicles: allowVehicles = false, radius = 3 } = opts;
     const hero = actors.get(as);
+    // Keep the same bags on the playable walker through the station handoff.
+    const walker = game.walker;
+    const baggage = kind === 'foot' && hero?.props.has('suitcase') && walker.av?.bones?.RightHandMiddle1
+      ? { props: hero.props, group: walker.group, body: {bones: walker.av.bones}, groundAt: hero.groundAt.bind(hero) }
+      : null;
     const finish = () => {
+      if (baggage) for (const key of ['suitcase','duffel']) {
+        const prop = hero.props.get(key);
+        if (prop) hero.group.add(prop);
+      }
       // put the stand-in back where the player left off
       if (kind === 'foot' && hero) hero.show(true).place({ x: game.walker.x, y: game.walker.y, z: game.walker.z, yaw: game.walker.yaw });
       if (kind === 'drive' && ride) { ride.controlled = false; ride.snap(); game.releaseVehicle?.(ride.pv); ride.hideRider(); }
@@ -311,7 +321,11 @@ export function createStory(game) {
       if (hero) { if (hero.seated) hero.unseat(); hero.hide(); }
       game.toFoot(pose);
     }
-    playState = { vehicles: allowVehicles, pressed: new Set(), action };
+    if (baggage) for (const key of ['suitcase','duffel']) {
+      const prop = hero.props.get(key);
+      if (prop) walker.group.add(prop);
+    }
+    playState = { vehicles: allowVehicles, pressed: new Set(), action, baggage };
     enterPlayable();
     game.resetCamera?.(kind === 'drive' ? ride.yaw : game.walker.yaw);
     if (objective) ui.objective?.(objective);
@@ -556,6 +570,13 @@ export function createStory(game) {
     set?.update?.(dt, clock);
     for (const a of actors.values()) if (!a.hidden) a.update(dt);
     marker?.update(clock);
+    if (playState?.baggage) {
+      const carrier = playState.baggage;
+      carrier.body.time = clock;
+      carrier.speed = game.walker.speed;
+      carrier.y = game.walker.y;
+      carryLuggage(carrier, dt);
+    }
     if (playState?.check) playState.check();
     const post = game.post;
     if (post) { baseBloom = post.bloom; baseThreshold = post.threshold; baseWarmth = post.warmth; }

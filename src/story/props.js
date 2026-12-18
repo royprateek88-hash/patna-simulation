@@ -134,7 +134,7 @@ function suitcase() {
       roll: { bone: 'RightHand', position: [0, 0.075, 0.03], rotation: [PI - 0.55, 0, 0] },
       // lifted by the side handle (the luggage struggle in Scene 5)
       lift: { bone: 'RightHand', position: [0, 0.07, 0.04], rotation: [PI, PI / 2, 0], offsetGrip: [0, y0 + 0.06 + H * 0.5, D / 2 + 0.02] },
-    }, data: { size: [W, H + handle + 0.06, D], groundOffset: -y0 } });
+    }, data: { size: [W, H + handle + 0.06, D], groundOffset: -y0, axle: { height: -y0-.025, depth: D/2-.04 }, radius: .025, gripZ: -D/2+.025, align: new THREE.Quaternion() } });
   // the grip is at the origin with the handle extended; groundOffset puts the wheels on the floor when standing
   return grp;
 }
@@ -158,7 +158,8 @@ function duffel() {
   const straps = [];
   for (const s of [-1, 1]) straps.push(tube([[s * 0.12, -0.1, -0.11], [s * 0.1, -0.01, -0.06], [s * 0.05, 0.0, 0], [s * 0.1, -0.01, 0.06], [s * 0.12, -0.1, 0.11]], 0.008));
   straps.push(tube([[-0.06, 0, 0], [0, 0.004, 0], [0.06, 0, 0]], 0.014));                       // wrapped grip
-  straps.push(tube([[-L / 2 + 0.04, -0.2, 0], [-0.2, 0.08, -0.02], [0, 0.22, -0.03], [0.2, 0.08, -0.02], [L / 2 - 0.04, -0.2, 0]], 0.006)); // shoulder strap (slack)
+  // A cross-body strap runs over the left shoulder and back to the side ring.
+  straps.push(tube([[-.24,-.2,0],[-.13,.015,.15],[.05,.23,.27],[.1,.23,.34],[.17,.04,.16],[.24,-.2,0]], .012));
   for (const s of [-1, 1]) straps.push(new THREE.CylinderGeometry(R * 0.95, R * 0.95, 0.012, 16).rotateZ(PI / 2).translate(s * (L / 2 - 0.02), -0.22, 0).scale(1, 1, 0.85));
   const bits = [-1, 1].map((s) => new THREE.TorusGeometry(0.014, 0.003, 6, 12).translate(s * 0.12, -0.1, 0.11));
   bits.push(new THREE.BoxGeometry(0.03, 0.02, 0.008).translate(0.2, -0.12, 0.13));
@@ -291,7 +292,7 @@ function paanipuriPlate() {
   const filling = new THREE.CircleGeometry(.011,16).rotateX(-PI/2).translate(0,.020,0);
   const bite = assemble('filled', [[puri,[shell]],[pani,[filling]]], {});
   bite.name = 'filled puri';
-  bite.position.set(-.048,.05,0);
+  bite.position.set(0,.046,0);
   plate.add(bite);
   return plate;
 }

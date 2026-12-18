@@ -36,13 +36,15 @@ try {
       g.frame(1 / 60);
       const plate = a.props.get('paanipuriPlate'),
         bite = plate.getObjectByName('filled puri');
+      const girl = s.actors.get('girl').body;
       const pos = (b) => b.getWorldPosition(a.group.position.clone());
       return {
         visible: bite.visible,
         level: plate.quaternion.angleTo(plate.quaternion.clone().identity()),
         finger: pos(bite).distanceTo(pos(a.body.bone('RightHandIndex3'))),
-        head: pos(bite).distanceTo(pos(a.body.bone('Head'))),
-        mouth: a.body.avatar.acting.x,
+        head: pos(bite).distanceTo(pos(girl.bone('Head'))),
+        own: pos(bite).distanceTo(pos(a.body.bone('Head'))),
+        mouth: girl.avatar.acting.x,
       };
     }, t);
     console.log(t, values);
@@ -51,6 +53,7 @@ try {
     assert.equal(values.visible, t < 2.55);
     if (t === 2) assert.ok(values.finger < 0.085, 'Bite must travel with the fingers');
     if (t === 2.48) {
+      assert.ok(values.own > 0.4);
       assert.ok(values.head < 0.17 && values.head > 0.08, 'Bite must reach the face');
       assert.ok(values.mouth > 0.5, 'Mouth must open at contact');
     }

@@ -19,6 +19,12 @@ try {
       if (!s.active) return null;
       const state = [scene, s.mode, g.mode].join('/');
       if (s.mode === 'playable') {
+        if (scene === 'walkToAuto') {
+          const props = s.actors.get('raghu').props;
+          for (const key of ['suitcase', 'duffel']) {
+            if (props.get(key)?.parent !== g.walker.group) throw Error('Missing playable luggage ' + key);
+          }
+        }
         if (!g.fullmap.waypoint?.mission) throw Error('No story pin before first map open');
         if (g.mode === 'car' && !g.fullmap.route?.authored) throw Error('Missing Digha route');
         const p = scene === 'walkToAuto' ? s.places.autoStand :

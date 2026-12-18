@@ -5,6 +5,7 @@
 // Poses advance on the fixed 60 Hz story tick; present(alpha) blends the drawn pose between the last two ticks.
 import * as THREE from 'three';
 import { A, VARIANTS, occupants } from '../core/assets.js';
+import { carryLuggage } from './luggage.js';
 import { reach } from '../people/rig.js';
 import { Avatar } from '../people/people.js';
 import { PlayerVehicle } from '../gameplay/player.js';
@@ -116,7 +117,7 @@ export class Actor {
   }
 
   // Walk (or run) to a mark or along a path. Resolves on arrival; rejects if the scene is skipped.
-  moveTo(target, { speed, run = false, clip, then, face, ground } = {}) {
+  moveTo(target, { speed, run = false, clip, then, face, ground, keepFacing = false } = {}) {
     const marks = isPath(target) ? target : [target];
     const points = marks.map((m) => resolvePoint(this.story, m));
     this.leaveSeat();
@@ -124,7 +125,7 @@ export class Actor {
     const pace = speed ?? (run ? 3.6 : 1.35);
     const gait = clip ?? (pace >= 4.5 ? 'sprint' : pace >= 2.4 ? 'run' : 'walk');
     return this.story.task((resolve) => {
-      this.route = { points, i: 0, pace, gait, then, face, resolve, from: { x: this.x, y: this.y, z: this.z } };
+      this.route = { points, i: 0, pace, gait, then, face, keepFacing, resolve, from: { x: this.x, y: this.y, z: this.z } };
       if (this.story.instant) this.finishRoute();
     });
   }
@@ -186,6 +187,11 @@ export class Actor {
     this.body.attach(object, bone ?? mount.bone ?? 'RightHand', {
       position: opts.position ?? mount.position, rotation: opts.rotation ?? mount.rotation, scale: opts.scale ?? mount.scale,
     });
+    if (this.body.bones && (name === 'suitcase' || name === 'duffel')) {
+      this.group.add(object);
+      object.scale.setScalar(1);
+      object.userData.lifting = opts.mount === 'lift';
+    }
     this.props.set(name, object);
     return object;
   }
@@ -273,7 +279,7 @@ export class Actor {
       const goal = r.points[r.i];
       const dx = goal.x - this.x, dz = goal.z - this.z, d = Math.hypot(dx, dz);
       const final = r.i === r.points.length - 1;
-      const want = Math.atan2(dx, dz), off = angleTo(this.yaw, want);
+      const want = Math.atan2(dx, dz), off = r.keepFacing ? 0 : angleTo(this.yaw, want);
       if (d > .02) this.yaw += THREE.MathUtils.clamp(off, -7 * dt, 7 * dt);
       // ease to a stop on the last mark; slow while facing away so corners are walked round, not slid
       const target = (final ? Math.min(r.pace, .35 + d * 2.2) : r.pace) * Math.max(.3, Math.cos(off));
@@ -302,6 +308,7 @@ export class Actor {
     this.body.update(dt, { speed: this.speed });
     this.group.position.set(this.x, this.y, this.z);
     this.group.rotation.set(0, this.yaw, 0);
+    carryLuggage(this, dt);
     this.aimHead(dt);
   }
   updateSeated(dt) {
